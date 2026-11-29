@@ -499,9 +499,10 @@ class SiteTest < Minitest::Test
     assert_equal({ "frames" => ["<g/>"], "turn" => "click", "fps" => 30, "sound" => "pop" }, result["partsCopy"]["p1"])
   end
 
-  # A kaleidoscope's frames: tiling windows (crispEdges), the shared picture
-  # once and a <use> of it in every slice; a reacting part is drawn in every
-  # slice instead. The playground's checker lets all of it through.
+  # A kaleidoscope's frames: a window (clipPath) for every slice, the slices
+  # added up (plus-lighter) in a group of their own (isolation), the shared
+  # picture once and a <use> of it in every slice; a reacting part is drawn
+  # in every slice instead. The playground's checker lets all of it through.
   def test_a_kaleidoscope_reel_passes_the_checker
     code = "flower = petal.repeat(8).in_fan.colored(:crimson, :navy).spin(every: 2).kaleidoscope(6)\n" \
            "show [flower, circle(3).pulse.when_clicked.move(up: 9).kaleidoscope(4)].to_art\n"
@@ -511,7 +512,9 @@ class SiteTest < Minitest::Test
         ids = frame.scan(/<g id="(asobi-[0-9a-z]+)">/).flatten
         assert_equal 1, ids.size, "the flower once"
         assert_equal 12, frame.scan(%(<use href="##{ids.first}"/>)).size
-        assert_equal 20, frame.scan(%(<g shape-rendering="crispEdges">)).size
+        assert_equal 20, frame.scan(%r{<clipPath id="asobi-[0-9a-z]+">}).size
+        assert_equal 20, frame.scan('<g style="mix-blend-mode:plus-lighter" clip-path="url(#asobi-').size
+        assert_equal 20 + 2, frame.scan(%(<g style="isolation:isolate">)).size, "inside each window, and the two groups of slices"
         assert_equal 8, frame.scan("<!--asobi:p1-->").size, "the reacting dot in every slice"
       end
       result = node_check("safe-reel-check.js", File.join(out, "assets", "safe-reel.js"), File.join(out, "reels"))

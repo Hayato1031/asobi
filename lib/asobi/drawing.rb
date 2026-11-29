@@ -117,6 +117,13 @@ module Asobi
   #                    seen only where the group's shapes are. The shapes
   #                    give only where they are, not their colour: even a
   #                    shape with a colour of its own shows the sheet.
+  #   :tiles           only on a group of a kaleidoscope's slices, where the
+  #                    kaleidoscope put them (see Drawing.slices?): true. Its
+  #                    parts' windows meet edge to edge, so draw the parts
+  #                    added up (SVG mix-blend-mode plus-lighter, Canvas
+  #                    "lighter"), all in a layer of their own that is then
+  #                    laid over what is below as one: where a seam crosses a
+  #                    pixel, the two parts of it add up to the whole pixel.
   #
   # A group with a style is drawn in this order, each step around the last:
   #
@@ -187,6 +194,7 @@ module Asobi
         look ? painter.styled(look, node.art) : painter.nothing
       when Many
         look = style(node.style, group: true) { Box.union(node.items.map { _1.box(IDENTITY) }) }
+        look = look.merge(tiles: true) if look && slices?(node.items)
         look ? painter.group(look, node.items) : painter.nothing
       when Path then painter.path(node.commands, node.fill_rule)
       when Circle then painter.circle(node.r)
@@ -277,11 +285,13 @@ module Asobi
     #   { effect: "clip", window: picture, window_box: }   only what shows through
     #                                                      the window's shapes
     #   { effect: "clip", window:, window_box:, tile: true }
-    #       a window whose edges must tile (Asobi::Tiling: the slices of a
-    #       kaleidoscope). Windows that meet along an edge must leave no
-    #       pixel between them and cover none twice, so draw the window's
-    #       edges exactly, without smoothing (SVG: shape-rendering
-    #       crispEdges). A plain clip never has the tile key.
+    #       a window whose edges tile (Asobi::Tiling: the slices of a
+    #       kaleidoscope). Windows that meet along an edge leave no pixel
+    #       between them and cover none twice: drawn in their group, the
+    #       slices are added up (the group's :tiles, see above), so cut
+    #       what is inside as one picture, with smooth edges (a pixel the
+    #       edge crosses gets just its share of it). A plain clip never has
+    #       the tile key.
     #
     # A clip whose window shows nothing (no box) answers no entry: the
     # picture is then drawn as nothing at all (see Drawing.style).
@@ -316,6 +326,31 @@ module Asobi
     def tiling?(window)
       window = window.art while window.is_a?(Transformed)
       window.is_a?(Tiling)
+    end
+
+    # Are +parts+ the slices of one kaleidoscope where it put them: two or
+    # more pictures, each one shared picture (the same object) seen through
+    # a window that tiles, all moved alike? Their windows then meet edge to
+    # edge without overlapping, and the group is drawn added up (:tiles).
+    # Slices moved apart (dots.in_row) or mixed with other pictures are
+    # drawn like any group.
+    def slices?(parts)
+      return false if parts.size < 2
+
+      shared = matrix = nil
+      parts.all? do |part|
+        moved = IDENTITY
+        while part.is_a?(Transformed)
+          moved *= part.matrix
+          part = part.art
+        end
+        window = part.is_a?(Styled) && part.style[:effects]&.[](:clip)
+        next false unless window && tiling?(window)
+
+        inside = part.art
+        inside = inside.art while inside.is_a?(Transformed)
+        inside.is_a?(Shared) && (shared ||= inside).equal?(inside) && (matrix ||= moved) == moved
+      end
     end
 
     # Who turns the frames of a reacting part, and what it sounds: a named
@@ -486,7 +521,9 @@ module Asobi
     # The whole page as plain data, for JSON.generate (options as for page).
     #
     #   JSON.generate(Asobi::Drawing.of(flower, on: :black))
-    def of(art, **options) = plain(page(Asobi.art(art), **options))
+    # (In one Memo.during, so a part met many times is measured and
+    # recorded once.)
+    def of(art, **options) = Memo.during { plain(page(Asobi.art(art), **options)) }
 
     # One picture's drawing as plain data. While a reel or document is being
     # built (Memo.during), a picture object already recorded is answered

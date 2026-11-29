@@ -23,9 +23,9 @@
   // Every element and attribute lib/asobi/svg.rb writes inside a frame.
   // (<use> takes one attribute only, href, and only "#asobi-..." in it:
   // see useOk. No other element may have an href.)
-  var NAMES = set("g circle ellipse rect path text defs linearGradient radialGradient stop mask filter " +
+  var NAMES = set("g circle ellipse rect path text defs linearGradient radialGradient stop mask clipPath filter " +
     "feFlood feComposite feGaussianBlur feMerge feMergeNode feOffset feTurbulence feColorMatrix use");
-  var ATTRIBUTES = set("r rx ry x y width height fill stroke stroke-width opacity mask filter style d fill-rule " +
+  var ATTRIBUTES = set("r rx ry x y width height fill stroke stroke-width opacity mask clip-path filter style d fill-rule " +
     "text-anchor dominant-baseline xml:space font-family font-size transform id gradientUnits x1 y1 x2 y2 cx cy " +
     "offset stop-color maskUnits filterUnits color-interpolation-filters flood-color flood-opacity in in2 " +
     "operator result stdDeviation dx dy type baseFrequency numOctaves seed stitchTiles values shape-rendering");
@@ -43,7 +43,8 @@
   var ATTRIBUTE = / ([A-Za-z0-9:-]+)="([^"<>]*)"/g;
   var ID = /^asobi-[a-z0-9]+$/;
   var URL_ID = /^url\(#asobi-[a-z0-9]+\)$/;
-  var STYLE = /^(?:mask-type:alpha|pointer-events:none|mix-blend-mode:[a-z-]+)$/;
+  // (isolation: a kaleidoscope's slices are added up in a group of their own)
+  var STYLE = /^(?:mask-type:alpha|pointer-events:none|isolation:isolate|mix-blend-mode:[a-z-]+)$/;
   // asobi writes only these four: anything else (&#40; is "(", &lpar; too)
   // could spell what the checks below look for.
   var ENTITY = /&(?!(?:amp|lt|gt|quot);)/;
@@ -65,7 +66,8 @@
     if (v.indexOf("\\") !== -1 || ENTITY.test(v)) return false;
     if (name === "id") return ID.test(v);
     if (name === "style") return STYLE.test(v);
-    if (name === "shape-rendering") return v === "crispEdges"; // a kaleidoscope's windows
+    if (name === "clip-path") return URL_ID.test(v); // a kaleidoscope's windows: url(#asobi-...) only
+    if (name === "shape-rendering") return v === "crispEdges"; // a window that is not one plain shape
     return URL_ID.test(v) || parensOk(v);
   }
 

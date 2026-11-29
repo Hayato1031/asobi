@@ -105,7 +105,7 @@ class RetiredWordsTest < Minitest::Test
 
   # Only these words, in the way asobi had them: other errors stay Ruby's own.
   def test_other_errors_are_left_alone
-    [-> { nil.drop(1) }, -> { Object.new.grow }, -> { "x".turn }, -> { circle.drop(1) }, -> { Object.new.moon },
+    [-> { nil.drop(1) }, -> { Object.new.grow }, -> { "x".turn }, -> { Object.new.drop(1) }, -> { Object.new.moon },
      -> { circle.flowr }].each do |call|
       refute_includes hint_for(&call), "asobi 0.3.0"
     end

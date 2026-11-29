@@ -53,10 +53,10 @@ module Asobi
     end
     alias_method :slice, :[]
 
-    def first(*count) = count.empty? ? items.first : pick(items.first(*count))
-    def last(*count) = count.empty? ? items.last : pick(items.last(*count))
-    def take(count) = pick(items.take(count))
-    def drop(count) = pick(items.drop(count))
+    def first(*count) = count.empty? ? items.first : pick(items.first(how_many(:first, count.first)))
+    def last(*count) = count.empty? ? items.last : pick(items.last(how_many(:last, count.first)))
+    def take(count) = pick(items.take(how_many(:take, count)))
+    def drop(count) = pick(items.drop(how_many(:drop, count)))
 
     # Without a block, an Enumerator whose answer is still a Many:
     #   grid.select.with_index { |_, i| i.even? }
@@ -198,6 +198,11 @@ module Asobi
 
     def place
       Asobi::Many.new(items.each_with_index.map { |art, i| yield art, i.fdiv(size), i }, style)
+    end
+
+    # A count for take, drop, first, last: a whole number, 0 or more.
+    def how_many(word, count)
+      Asobi::Check.whole(count, word:, name: :count, example: "dots.#{word}(3)")
     end
 
     # Some of the pictures, as a Many with this one's style.

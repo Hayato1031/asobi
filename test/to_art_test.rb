@@ -192,6 +192,31 @@ class ToArtTest < Minitest::Test
     assert g.to_svg.start_with?("<svg")
   end
 
+  # Picking from a single picture (circle.select ...) belongs to asobi's own
+  # pictures, not to Asobi::Art: a Struct or an Enumerable of yours that
+  # includes Art keeps its own select, first and the rest.
+  Moon = Struct.new(:size) do
+    include Asobi::Art
+    def to_art = Asobi.circle(size)
+  end
+
+  class Shelf
+    include Enumerable
+    include Asobi::Art
+    def each(&) = [1, 2, 3].each(&)
+    def to_art = [1, 2, 3].to_art
+  end
+
+  def test_your_own_collections_keep_their_picking
+    assert_equal [5], Moon.new(5).select { true }
+    assert_equal 5, Moon.new(5).first
+    assert_equal [1, 3], Shelf.new.select(&:odd?)
+    assert_equal [2, 3], Shelf.new.drop(1)
+    assert_equal 1, Shelf.new.first
+    assert_instance_of Asobi::Many, Asobi.circle.select.with_index { |_, i| i.even? }
+    assert_instance_of Asobi::Circle, Asobi.circle.first
+  end
+
   def test_unknown_objects_teach_to_art
     e = assert_raises(TypeError) { Asobi.art(Object.new) }
     assert_includes e.message, "to_art"

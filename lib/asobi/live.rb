@@ -73,7 +73,7 @@ module Asobi
     # slice of the whole Reel may take.
     def run(path, port: DEFAULT_PORT, open: true, initial: nil, out: $stdout,
             timeout: EVAL_TIMEOUT, finish_timeout: FINISH_TIMEOUT)
-      path = File.expand_path(path.to_s)
+      path = Sketch.expand_path(path)
       server = Server.new(port:)
       main_stamp = stamp(path)
       first = server.push(initial || evaluate(path, timeout:))
@@ -173,12 +173,12 @@ module Asobi
     # Ruby's own library), unless that place is the sketch's folder or holds
     # it (ruby -I. play.rb).
     def local_requires(path)
-      expanded = File.expand_path(path)
+      expanded = Sketch.expand_path(path)
       roots = folders(File.dirname(expanded))
       own = [expanded, File.expand_path("../asobi.rb", __dir__)].flat_map { spellings(_1) }
       libraries = library_dirs.map { folders(_1) }.reject { |lib| roots.any? { _1.start_with?(*lib) } }
       skip = [*folders(__dir__), *libraries.flatten]
-      $LOADED_FEATURES.select do |file|
+      $LOADED_FEATURES.map { Sketch.utf8_path(_1) }.select do |file|
         file.end_with?(".rb") && file.start_with?(*roots) && !file.start_with?(*skip) && !own.include?(file)
       end
     end
@@ -192,7 +192,7 @@ module Asobi
 
     # A path as written and with its links followed (on macOS /tmp is /private/tmp).
     def spellings(path)
-      path = File.expand_path(path)
+      path = Sketch.expand_path(path)
       [path, (File.realpath(path) rescue path)].uniq
     end
 
@@ -207,9 +207,9 @@ module Asobi
       files = paths.flat_map { spellings(_1) }
       Object.constants(false).each do |name|
         file, = Object.const_source_location(name)
-        Object.send(:remove_const, name) if files.include?(file)
+        Object.send(:remove_const, name) if file && files.include?(Sketch.utf8_path(file))
       end
-      paths.each { $LOADED_FEATURES.delete(_1) }
+      $LOADED_FEATURES.delete_if { paths.include?(Sketch.utf8_path(_1)) }
     end
 
     def stamps(paths)
@@ -304,9 +304,20 @@ module Asobi
     def words
       sketch = [ShowWord, PlayWord].flat_map { _1.private_instance_methods(false) }
       to_art = defined?(CoreExt::ToArt) ? CoreExt::ToArt.public_instance_methods(false) : []
-      names = Shapes.public_instance_methods(false) + Art.public_instance_methods(false) + sketch + to_art
+      motion = MOTION_WORDS.select { Motion.method_defined?(_1) }
+      names = Shapes.public_instance_methods(false) + Art.public_instance_methods(false) + sketch + to_art + motion
+      names -= NOT_WORDS
       names.map(&:to_s).grep(/\A[a-z_][a-z0-9_]*[?!]?\z/).uniq.sort
     end
+
+    # Words a sketch writes on a motion (the site lists them with the motion
+    # words); the rest of Motion's methods are the library's own.
+    MOTION_WORDS = %i[at].freeze
+
+    # Public on a picture, but not words to play with: Ruby's own picking names
+    # (Array and Many have them too) and measuring/saving helpers the site's
+    # reference leaves out.
+    NOT_WORDS = (Node::PICKING + %i[width height svg]).freeze
 
     # The piece of a file of +size+ bytes that a Range header asks for:
     #

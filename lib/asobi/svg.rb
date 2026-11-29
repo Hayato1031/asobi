@@ -177,12 +177,32 @@ module Asobi
       end
 
       # The <defs> of the pictures inside are gathered to the front, once each.
+      #
+      # The slices of a kaleidoscope (style[:tiles], see Drawing.slices?)
+      # are added up, not laid over each other: each is drawn with
+      # mix-blend-mode plus-lighter, all of them in a group of their own
+      # (isolation), which is then laid over what is below as one. Where two
+      # windows meet, a pixel the seam crosses is partly in each, and the
+      # two parts add up to the whole pixel: no seam shows, whether the
+      # picture is solid, see-through or glowing, and whatever the browser
+      # does with edges. (Laid over each other, two half-covered pixels
+      # leave a quarter of what is below showing: a thin line.)
       def group(style, parts)
-        inside = parts.map { SVG.fragment(_1) }.join
+        inside = parts.map { SVG.fragment(_1) }
+        inside = inside.map { added(_1) } if style[:tiles]
+        inside = inside.join
         return "" if inside.empty?
 
+        inside = %(<g style="isolation:isolate">#{inside}</g>) if style[:tiles]
         render(style, inside, hoist: inside.include?("<defs>"))
       end
+
+      # A slice drawn added up: the group of its window (the first
+      # clip-path in it, the slice's own: what it shows comes after) gets
+      # mix-blend-mode plus-lighter, on that very element, so what is added
+      # is the slice already cut by its window. (A window that is not one
+      # plain shape is a mask with exact edges instead, laid over as before.)
+      def added(slice) = slice.sub(/<g (?=clip-path="url\(#)/, '<g style="mix-blend-mode:plus-lighter" ')
 
       # --- styles and effects ----------------------------------------------------
 
@@ -217,6 +237,11 @@ module Asobi
           defs.concat(extra) if extra
           id = SVG.id_for(body)
           defs << SVG.with_id(body, id)
+          # A tiling window cuts what is inside as one picture (isolation):
+          # some browsers (WebKit) would cut each shape inside on its own,
+          # and two overlapping shapes would then cover a pixel on the seam
+          # more than its share.
+          out = %(<g style="isolation:isolate">#{out}</g>) if attribute == "clip-path"
           out = %(<g #{attribute}="url(##{id})">#{out}</g>)
         end
         out = %(<g style="mix-blend-mode:#{style[:blend]}">#{out}</g>) if style[:blend]
@@ -291,7 +316,9 @@ module Asobi
         # A window object always makes the same mask (its box and whether it
         # tiles come from it too), so inside Memo.during it is written once:
         # a kaleidoscope's windows are the same in every frame of a reel.
-        return Memo.recall(:mask, effect[:window]) { mask(effect) } if effect[:effect] == "clip"
+        if effect[:effect] == "clip"
+          return Memo.recall(:mask, effect[:window]) { effect[:tile] ? tile(effect) : mask(effect) }
+        end
 
         area = effect[:area]
         area = area.grow([area.width, area.height].max * 0.05 + 2)
@@ -333,9 +360,24 @@ module Asobi
         [found, rest << svg[at..]]
       end
 
+      # A window that tiles (a kaleidoscope's slice) as a <clipPath>:
+      # [definition without id, "clip-path", other <defs>]. Its edges are
+      # smooth like any other; the slices of one kaleidoscope are added up
+      # where they meet (see group), so no seam shows. (A <mask> would not
+      # do: in a page Chrome draws its edges smooth even when asked for
+      # exact ones, and WebKit cuts a glowing picture's glow short inside
+      # it.) A window that is not one plain shape (never so for a
+      # kaleidoscope) stays a mask, drawn with exact edges.
+      def tile(effect)
+        window = SVG.fragment(effect[:window])
+        return mask(effect) unless window.match?(%r{\A<(?:path|circle|ellipse|rect) [^<>]*/>\z})
+
+        [%(<clipPath>#{window}</clipPath>), "clip-path", [].freeze].freeze
+      end
+
       # A clip as a mask: [definition without id, "mask", other <defs> its
-      # window needs]. Windows that tile (a kaleidoscope's slices) get exact
-      # edges, so every pixel falls in just one of them: no seam shows.
+      # window needs]. A window that tiles but is not one plain shape (see
+      # tile) gets exact edges (crispEdges).
       def mask(effect)
         window = SVG.fragment(effect[:window])
         inner_defs, window = split_defs(window)

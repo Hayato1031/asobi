@@ -261,7 +261,9 @@ module Asobi
 
     # --- measuring ---------------------------------------------------------
 
-    def bounds = Asobi.art(self).box(IDENTITY) || Box.new(0.0, 0.0, 0.0, 0.0)
+    # Measured in one Memo.during, so a part met many times (the picture
+    # every slice of a kaleidoscope shares) is measured once.
+    def bounds = Memo.during { Asobi.art(self).box(IDENTITY) } || Box.new(0.0, 0.0, 0.0, 0.0)
     def width = bounds.width
     def height = bounds.height
 
@@ -271,7 +273,8 @@ module Asobi
 
     # The SVG of this picture alone, without the page around it (what one
     # frame of a reel is). Asobi::SVG writes it; the picture only asks.
-    def svg = SVG.fragment(Asobi.art(self))
+    # Written in one Memo.during, so a part met many times is written once.
+    def svg = Memo.during { SVG.fragment(Asobi.art(self)) }
 
     def save(path, **options)
       saver = SAVERS[File.extname(path.to_s).downcase]
@@ -289,6 +292,20 @@ module Asobi
   # knows how to draw each kind.
   module Node
     def to_art = self
+
+    # The picking words of Asobi::Many work on asobi's own single pictures
+    # too: a picture is a group of one, so circle.select.with_index { ... }
+    # is a Many of that circle (and not Kernel#select). They live here, not
+    # in Asobi::Art, because your own classes include Art: a Struct or an
+    # Enumerable of yours keeps its own select, first and the rest. (Many
+    # defines its own; Motion has none.)
+    PICKING = %i[first last take drop select filter reject].freeze
+
+    PICKING.each do |word|
+      define_method(word) do |*args, &block|
+        Many.of(self).public_send(word, *args, &block)
+      end
+    end
   end
 
   class << self
@@ -648,13 +665,13 @@ module Asobi
     end
   end
 
-  # A window whose edges must tile: the window of one slice of a
-  # kaleidoscope. Neighbouring slices meet edge to edge, so their windows
-  # are drawn with exact edges, not smoothed ones: then every pixel belongs
-  # to exactly one slice, and nothing shows along the seams, whether the
-  # picture is solid or see-through. As the window of a clip the drawing
-  # says so (tile: true, see Asobi::Drawing); anywhere else it is simply
-  # its picture.
+  # A window whose edges tile: the window of one slice of a kaleidoscope.
+  # Neighbouring slices meet edge to edge, so where a seam crosses a pixel
+  # the two windows share it, and drawn added up (see Drawing, :tiles) the
+  # two shares make the whole pixel: nothing shows along the seams, whether
+  # the picture is solid, see-through or glowing. As the window of a clip
+  # the drawing says so (tile: true, see Asobi::Drawing); anywhere else it
+  # is simply its picture.
   Tiling = Data.define(:art) do
     include Art
     include Node
@@ -674,7 +691,17 @@ module Asobi
     include Node
     undef_method :with
 
-    def box(m) = art.box(m)
+    # Every slice measures the picture under its own matrix, and in a
+    # kaleidoscope of a kaleidoscope the picture inside is measured under
+    # every product of the slices' matrices: slices to the power of the
+    # depth. Those products are only the same few turns and mirror images,
+    # apart from rounding, so while a picture is measured or drawn
+    # (Memo.during) each is worked out once.
+    def box(m)
+      boxes = Memo.recall(:shared_box, self) { {} }
+      key = Kaleidoscope.key(m)
+      boxes.fetch(key) { boxes[key] = art.box(m) }
+    end
   end
 
   # How kaleidoscope cuts a picture and lays the slices round (see
@@ -698,7 +725,12 @@ module Asobi
   module Kaleidoscope
     module_function
 
-    def of(thing, slices, mirror)
+    # Cutting measures the picture, and a kaleidoscope inside measures its
+    # shared picture again and again (see Shared#box): all of it is one
+    # Memo.during, so each box is worked out once.
+    def of(thing, slices, mirror) = Memo.during { cut(thing, slices, mirror) }
+
+    def cut(thing, slices, mirror)
       count = mirror ? slices * 2 : slices
       width = 360.0 / count
       first = mirror ? 0.0 : -width / 2 # where the first slice starts, clockwise from straight up
@@ -845,18 +877,25 @@ module Asobi
       end
     end
 
-    # Is there a reacting part anywhere in +node+?
+    # Is there a reacting part anywhere in +node+? (A shared picture is
+    # asked once: every slice of a kaleidoscope inside has it.)
     def reacting?(node)
       case node
       when Reaction then true
       when Many then node.items.any? { reacting?(_1) }
-      when Transformed, Shared then reacting?(node.art)
+      when Transformed then reacting?(node.art)
+      when Shared then Memo.recall(:reacting, node) { reacting?(node.art) }
       when Styled
         window = node.style[:effects]&.[](:clip)
         reacting?(node.art) || (!window.nil? && reacting?(window))
       else false
       end
     end
+
+    # The matrix as a key for Shared#box: its numbers to 9 decimals, so
+    # products of the same turns and mirror images that differ only in
+    # rounding (1e-15) are one key.
+    def key(m) = [m.a.round(9), m.b.round(9), m.c.round(9), m.d.round(9), m.e.round(9), m.f.round(9)]
 
     # The picture's box, a little grown so nothing at its edge is cut. For
     # mirror: false it is made even on both sides of straight up, so both

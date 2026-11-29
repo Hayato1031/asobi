@@ -199,6 +199,21 @@ module Asobi
         nil
       end
 
+      # A path as UTF-8 text. With no locale (LANG and LC_ALL unset) Ruby tags
+      # file names it hands us as US-ASCII or binary, and meeting a UTF-8
+      # string they fail with Encoding::CompatibilityError. File names are
+      # UTF-8 on macOS and nearly everywhere else, so say so when the bytes fit.
+      def utf8_path(path)
+        text = path.to_s
+        return text if text.encoding == Encoding::UTF_8
+
+        fixed = text.dup.force_encoding(Encoding::UTF_8)
+        fixed.valid_encoding? ? fixed : text
+      end
+
+      # File.expand_path that survives the same (the folder it starts from too).
+      def expand_path(path) = File.expand_path(utf8_path(path), utf8_path(Dir.pwd))
+
       # The script being run by plain `ruby x.rb`, or nil (irb, ruby -e ...).
       def script_file
         return nil if defined?(::IRB) || defined?(::Pry)
@@ -206,13 +221,13 @@ module Asobi
         name = $PROGRAM_NAME.to_s
         return nil if name.empty? || name == "-e" || name == "-" || !File.file?(name)
 
-        File.expand_path(name)
+        expand_path(name)
       end
 
       # Run a sketch file and answer its Reel. Never raises for mistakes in
       # the sketch: they come back as an error Reel. preview: as for run.
       def evaluate(path, preview: false)
-        path = File.expand_path(path.to_s)
+        path = expand_path(path)
         begin
           code = File.read(path, encoding: "UTF-8")
         rescue SystemCallError
@@ -418,7 +433,7 @@ module Asobi
       def folder_of_caller
         spot = caller_locations.find { !(_1.absolute_path || _1.path).to_s.start_with?("#{__dir__}/") }
         file = spot && (spot.absolute_path || spot.path)
-        file && File.file?(file) ? File.dirname(File.expand_path(file)) : Dir.pwd
+        file && File.file?(file) ? File.dirname(expand_path(file)) : utf8_path(Dir.pwd)
       end
     end
   end

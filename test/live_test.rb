@@ -814,6 +814,24 @@ class LiveTest < Minitest::Test
     assert(words.all? { _1.match?(/\A[a-z_][a-z0-9_]*[?!]?\z/) }, words.inspect)
   end
 
+  # The tint list and the site's reference must not drift apart. The only
+  # difference allowed: +beat+ is an alias of +beats+ (the reference lists one).
+  def test_the_live_words_match_the_sites_reference
+    require "yaml"
+    file = File.expand_path("../site/data/words.yml", __dir__)
+    listed = YAML.safe_load_file(file).map { _1["word"] }.grep(/\A[a-z_][a-z0-9_]*[?!]?\z/).uniq.sort
+    live = Asobi::Live.words
+    assert_equal %w[beat], live - listed, "live words the site's reference does not list"
+    assert_equal [], listed - live, "words the site lists but the live view does not tint"
+    assert_includes live, "at" # motion.at(1)
+  end
+
+  # The page brings its own icon (an inline data: URL), so the browser does
+  # not ask the server for /favicon.ico and log a 404.
+  def test_the_page_has_an_inline_icon
+    assert_match(/<link rel="icon" href="data:image\/svg\+xml,/, Asobi::Live.page)
+  end
+
   # asobi's grain in the live view: the player gets the frames as they are
   # (grain and all); on screen flat.css hides exactly SVG.grain's rect and the
   # page lays the grain once over the whole window (grain.js); the recorder

@@ -211,11 +211,20 @@ Lengths are relative to the other shapes in the sketch, and the preview fits the
 
 Rows and columns line pictures up by their middles. `align: :bottom` stands them all on one line instead, and a list of numbers becomes a bar chart. A group is also a list, so you can pick from it: `chart.last(3)` is the last three bars, still standing where they were, and still a picture you can paint.
 
+<table>
+<tr>
+<td>
+
 ```ruby
 bars = [3, 7, 4, 9, 6, 2, 8].map { |n| rect(10, n * 8) }.to_art
 chart = bars.in_row(gap: 4, align: :bottom).colored(:teal)
 show chart + chart.last(3).colored(:gold)
 ```
+
+</td>
+<td align="center" width="270"><img src="docs/readme/media/align.png" alt="Seven bars of different heights stand on one line like a bar chart: the first four teal, the last three gold." width="240"></td>
+</tr>
+</table>
 
 `in_column` takes `align: :left` or `:right`, and `beside` and `above` take `align:` too. `take`, `drop`, `first(3)`, `[2..4]` and `select { }` pick like `last(3)`. To turn or stretch around a point of the picture other than its centre, name it: `needle.rotate(30, around: :bottom)` turns a needle around its foot, and `bar.scale(height: 2, from: :bottom)` grows a bar upwards.
 
@@ -321,6 +330,8 @@ end
 show lace.kaleidoscope(6).colored(from: :cyan, to: :hotpink, around: true).glowing(2).pulse(beats: 1, to: 1.04), on: :black
 ```
 
+<p align="center"><img src="docs/readme/media/kaleidoscope.gif" alt="On black, three wavy threads mirrored six ways make hairline lace, cyan at the centre through light violet to hot pink at the edge. The lace keeps changing shape and swells a little on every beat." width="320"></p>
+
 The gradient from cyan to hot pink is mixed in the Oklab colour space, so its middle is a clear light violet, not grey; `shift_color` mixes the same way. Change `bpm`, a number inside `noise` or the `6` of `kaleidoscope` while it plays: the live view keeps the old lace moving until the new one is ready. This is [examples/kaleidoscope_lace.rb](examples/kaleidoscope_lace.rb), and it moves on the [examples page](https://asobi.myura.me/examples#kaleidoscope_lace).
 
 ### React to clicks, the pointer and sound
@@ -413,10 +424,13 @@ Each piece is a single Ruby file. Select a picture to read its code. From a chec
 
 The examples on the website can be edited right in the browser. Select an animation, then **Open in playground**.
 
-| Flower | Through a heart | Night sky |
-| :---: | :---: | :---: |
-| [![Crimson and navy petals turn around a gold centre.](docs/readme/flower.gif)](https://asobi.myura.me/examples#flower) | [![Red and gold stripes rotate behind a heart-shaped window.](docs/readme/through_a_heart.gif)](https://asobi.myura.me/examples#through_a_heart) | [![Gold stars twinkle beside a glowing full moon.](docs/readme/night_sky.gif)](https://asobi.myura.me/examples#night_sky) |
-| [`in_fan`](examples/flower.rb) | [`clipped_by`](examples/through_a_heart.rb) | [`fade`](examples/night_sky.rb) |
+| Flower | Through a heart |
+| :---: | :---: |
+| [![Crimson and navy petals turn around a gold centre.](docs/readme/flower.gif)](https://asobi.myura.me/examples#flower) | [![Red and gold stripes rotate behind a heart-shaped window.](docs/readme/through_a_heart.gif)](https://asobi.myura.me/examples#through_a_heart) |
+| [`in_fan`](examples/flower.rb) | [`clipped_by`](examples/through_a_heart.rb) |
+| **Night sky** | **Wormhole** |
+| [![Gold stars twinkle beside a glowing full moon.](docs/readme/night_sky.gif)](https://asobi.myura.me/examples#night_sky) | [![Thin neon rings make a tunnel that bends this way and that, while waves of cyan and pink run through them.](docs/readme/wormhole.gif)](https://asobi.myura.me/examples#wormhole) |
+| [`fade`](examples/night_sky.rb) | [`noise`](examples/wormhole.rb) |
 
 Find more in the [examples folder](examples/README.md) and on the [examples page](https://asobi.myura.me/examples).
 
@@ -515,10 +529,10 @@ From the repository root, use `ruby exe/asobi examples/flower.rb` to try changes
 ```sh
 bundle install
 bundle exec rake test
-bundle exec rake site
+bundle exec rake site:local
 ```
 
-Open `_site/index.html` in a browser for English or `_site/ja/index.html` for Japanese. Editing and running code in the playground requires an internet connection to load its Ruby WebAssembly runtime from a CDN.
+`rake site` builds clean links (`/docs`) for a web server; `rake site:local` keeps `.html` in the links so the pages also work when opened straight from the disk. Open `_site/index.html` in a browser for English or `_site/ja/index.html` for Japanese. Editing and running code in the playground requires an internet connection to load its Ruby WebAssembly runtime from a CDN.
 
 The suite checks the library and CLI, builds the site with test data, and runs the sketches from the gallery and both READMEs. To rebuild the GIFs in this README, use the scripts in [docs/readme/tools](docs/readme/tools).
 

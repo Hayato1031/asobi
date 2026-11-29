@@ -125,7 +125,24 @@ const attacks = [
     return "<defs>" + defs.join("") + "</defs>";
   })(),
   '<g shape-rendering="geometricPrecision"><path d="M 0 0 L 1 1"/></g>',
-  '<g shape-rendering="crispEdges;fill:url(https://example.com/x)">'
+  '<g shape-rendering="crispEdges;fill:url(https://example.com/x)">',
+  // a kaleidoscope's windows: clip-path="url(#asobi-...)" and nothing else
+  '<g clip-path="url(https://example.com/x.svg#asobi-a)"><circle r="1"/></g>',
+  '<g clip-path="url(#x)"><circle r="1"/></g>',
+  '<g clip-path="url(#asobi-a) url(https://example.com/x)"><circle r="1"/></g>',
+  '<g clip-path="url(&#35;asobi-a)"><circle r="1"/></g>',
+  '<g clip-path="inset(10px)"><circle r="1"/></g>',
+  '<g clip-path="circle(10px)"><circle r="1"/></g>',
+  '<g clip-path="polygon(0 0, 1 1, 0 1)"><circle r="1"/></g>',
+  '<g clip-path="border-box"><circle r="1"/></g>',
+  '<defs><clipPath id="asobi-c" clipPathUnits="objectBoundingBox"><path d="M 0 0 L 1 1 Z"/></clipPath></defs>',
+  '<defs><clipPath id="asobi-c" onload="alert(1)"><path d="M 0 0 L 1 1 Z"/></clipPath></defs>',
+  '<defs><clipPath id="code"><path d="M 0 0 L 1 1 Z"/></clipPath></defs>',
+  '<defs><ClipPath id="asobi-c"><path d="M 0 0 L 1 1 Z"/></ClipPath></defs>',
+  '<defs><clipPath id="asobi-c"><path d="M 0 0 L 1 1 Z"/></clipPath></defs><use href="#asobi-c"/>', // not a <g> definition
+  '<g style="isolation:isolate;background:url(https://example.com/x)">',
+  '<g style="isolation:isolate; mix-blend-mode:plus-lighter">',
+  '<g style="isolation:url(x)">'
 ];
 result.attacks = attacks.length;
 result.attacksPassed = attacks.filter((a) => Safe.markup(a) !== false);
@@ -138,7 +155,16 @@ const fine = [
   '<g fill="hsl(200, 80%, 50%)"><text text-anchor="middle" dominant-baseline="central" xml:space="preserve" font-family="&quot;a&quot; &amp; b" font-size="12">1 &lt; 2 &amp; 3</text></g>',
   '<defs><mask id="asobi-1x2y" maskUnits="userSpaceOnUse" style="mask-type:alpha" x="0" y="0" width="1" height="1"></mask></defs><rect fill="url(#asobi-ab12)" mask="url(#asobi-1x2y)"/>',
   '<g style="mix-blend-mode:screen"><!--asobi:p12--></g>',
-  // a kaleidoscope: tiling windows, the shared picture once, a <use> for each slice
+  // a kaleidoscope: a window for each slice, the shared picture once, a <use> for each slice,
+  // the slices added up in a group of their own
+  '<defs><clipPath id="asobi-w1"><path d="M 0 -11.951 L 6.9 -11.951 L 0 0 Z"/></clipPath>' +
+    '<g id="asobi-s1"><g><g fill="crimson"><path d="M 0 -10 L 2.6 -3.6 L 0 0 Z"/></g></g></g>' +
+    '<clipPath id="asobi-w2"><path d="M 10.35 -5.976 L 6.9 -11.951 L 0 0 Z"/></clipPath></defs>' +
+    '<g style="isolation:isolate"><g style="mix-blend-mode:plus-lighter"><g clip-path="url(#asobi-w1)">' +
+    '<g style="isolation:isolate"><use href="#asobi-s1"/></g></g></g>' +
+    '<g style="mix-blend-mode:plus-lighter"><g clip-path="url(#asobi-w2)"><g style="isolation:isolate">' +
+    '<g transform="matrix(-0.5 -0.866 -0.866 0.5 0 0)"><use href="#asobi-s1"/></g></g></g></g></g>',
+  // a window that tiles but is not one plain shape: a mask with exact edges
   '<defs><mask id="asobi-m1" maskUnits="userSpaceOnUse" style="mask-type:alpha" x="-1.6" y="-13.5" width="10.1" height="15.1">' +
     '<g shape-rendering="crispEdges"><path d="M 0 -11.951 L 6.9 -11.951 L 0 0 Z"/></g></mask>' +
     '<mask id="asobi-m2" maskUnits="userSpaceOnUse" style="mask-type:alpha" x="-1.6" y="-13.5" width="13.5" height="15.1">' +

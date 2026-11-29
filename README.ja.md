@@ -211,11 +211,20 @@ show flower.beside(flower.scale(0.6), gap: 12)
 
 横や縦に並べると、絵の真ん中がそろいます。`align: :bottom` にすると全部が1本の線の上に立つので、数の配列がそのまま棒グラフになります。絵の集まりはリストでもあるので、一部を選び出せます。`chart.last(3)` は最後の3本の棒で、元の場所に立ったまま、色を塗れる絵のままです。
 
+<table>
+<tr>
+<td>
+
 ```ruby
 bars = [3, 7, 4, 9, 6, 2, 8].map { |n| rect(10, n * 8) }.to_art
 chart = bars.in_row(gap: 4, align: :bottom).colored(:teal)
 show chart + chart.last(3).colored(:gold)
 ```
+
+</td>
+<td align="center" width="270"><img src="docs/readme/media/align.png" alt="高さの違う7本の棒が、棒グラフのように1本の線の上に立つ。最初の4本は青緑、最後の3本は金色。" width="240"></td>
+</tr>
+</table>
 
 `in_column` は `align: :left` と `:right` を受け取り、`beside` と `above` にも `align:` を書けます。`take`、`drop`、`first(3)`、`[2..4]`、`select { }` も `last(3)` と同じように選べます。中心以外の点を基準に回したり伸ばしたりするときは、その点を名前で書きます。`needle.rotate(30, around: :bottom)` は針を根元のまわりで回し、`bar.scale(height: 2, from: :bottom)` は棒を上へ伸ばします。
 
@@ -321,6 +330,8 @@ end
 show lace.kaleidoscope(6).colored(from: :cyan, to: :hotpink, around: true).glowing(2).pulse(beats: 1, to: 1.04), on: :black
 ```
 
+<p align="center"><img src="docs/readme/media/kaleidoscope.gif" alt="黒い背景で、3本の波の糸が6方向に映し合い、中心のシアンから薄紫、外側のホットピンクへ色の移る細いレースになる。レースは形を変え続け、拍ごとに少しふくらむ。" width="320"></p>
+
 シアンからホットピンクへのグラデーションは Oklab という色空間で混ぜるので、真ん中は灰色ではなく澄んだ薄紫になります。`shift_color` も同じ混ぜ方です。動かしたまま `bpm` や `noise` の中の数、`kaleidoscope` の `6` を書き換えてみてください。新しいレースができるまで、ライブ表示は前のレースを動かし続けます。このスケッチは [examples/kaleidoscope_lace.rb](examples/kaleidoscope_lace.rb) にあり、[サイトの作例ページ](https://asobi.myura.me/ja/examples#kaleidoscope_lace)で動きを見られます。
 
 ### クリック、マウス、音に反応する
@@ -413,10 +424,13 @@ show keys.to_art.in_row(gap: 16).on(beat), on: :black
 
 公式サイトの作例は、ブラウザの中でそのまま書き換えられます。画像を選び、「遊び場で開く」を押してください。
 
-| 花 | ハートの窓 | 夜空 |
-| :---: | :---: | :---: |
-| [![金色の中心のまわりを、深紅と紺の花びらが回る。](docs/readme/flower.gif)](https://asobi.myura.me/ja/examples#flower) | [![ハート形の窓の向こうで、赤から金色へ変わるしま模様が回る。](docs/readme/through_a_heart.gif)](https://asobi.myura.me/ja/examples#through_a_heart) | [![光る満月のそばで、金色の星がまたたく。](docs/readme/night_sky.gif)](https://asobi.myura.me/ja/examples#night_sky) |
-| [`in_fan`](examples/flower.rb) | [`clipped_by`](examples/through_a_heart.rb) | [`fade`](examples/night_sky.rb) |
+| 花 | ハートの窓 |
+| :---: | :---: |
+| [![金色の中心のまわりを、深紅と紺の花びらが回る。](docs/readme/flower.gif)](https://asobi.myura.me/ja/examples#flower) | [![ハート形の窓の向こうで、赤から金色へ変わるしま模様が回る。](docs/readme/through_a_heart.gif)](https://asobi.myura.me/ja/examples#through_a_heart) |
+| [`in_fan`](examples/flower.rb) | [`clipped_by`](examples/through_a_heart.rb) |
+| **夜空** | **ワームホール** |
+| [![光る満月のそばで、金色の星がまたたく。](docs/readme/night_sky.gif)](https://asobi.myura.me/ja/examples#night_sky) | [![細いネオンの輪がトンネルになってあちこちへ曲がり、その中をシアンとピンクの色の波が流れる。](docs/readme/wormhole.gif)](https://asobi.myura.me/ja/examples#wormhole) |
+| [`fade`](examples/night_sky.rb) | [`noise`](examples/wormhole.rb) |
 
 ほかの作例は [examples フォルダ](examples/README.md)と[サイトの作例ページ](https://asobi.myura.me/ja/examples)にあります。
 
@@ -515,10 +529,10 @@ p5.js や Processing は `setup` / `draw` の中でミュータブルなキャ�
 ```sh
 bundle install
 bundle exec rake test
-bundle exec rake site
+bundle exec rake site:local
 ```
 
-生成された `_site/ja/index.html` をブラウザで開くと日本語版、`_site/index.html` を開くと英語版を読めます。「遊び場」でコードを編集して実行するには、CDN から ruby.wasm を読み込むためのインターネット接続が必要です。
+`rake site` は Web サーバー向けに `.html` なしのリンク（`/docs` など）で作ります。`rake site:local` はリンクに `.html` を残すので、ディスクから直接開いてもページ間を移動できます。生成された `_site/ja/index.html` をブラウザで開くと日本語版、`_site/index.html` を開くと英語版を読めます。「遊び場」でコードを編集して実行するには、CDN から ruby.wasm を読み込むためのインターネット接続が必要です。
 
 テストでは、ライブラリと CLI の動作、テスト用データからのサイト生成、ギャラリーと両言語の README に載せたスケッチを検証します。README の GIF は [docs/readme/tools](docs/readme/tools) のスクリプトで作り直せます。
 

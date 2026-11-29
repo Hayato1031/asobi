@@ -76,18 +76,21 @@ class SvgTest < Minitest::Test
     assert_includes circle.rotate(90).svg, %(transform="matrix(0 1 -1 0 0 0)")
   end
 
-  # A window that tiles (a kaleidoscope's slice) is drawn inside its mask
-  # with exact edges; everything else about the mask is as for any clip.
-  def test_a_window_that_tiles_has_crisp_edges
+  # A window that tiles (a kaleidoscope's slice) is a <clipPath> of its one
+  # shape, and cuts what is inside as one picture (isolation); a plain clip
+  # is a mask as before. A window that tiles but is not one plain shape is
+  # a mask with exact edges.
+  def test_a_window_that_tiles_is_a_clip_path
     plain = square(20).clipped_by(circle(5)).svg
     tiled = square(20).clipped_by(Asobi::Tiling.new(Asobi.circle(5))).svg
-    refute_includes plain, "shape-rendering"
-    assert_includes tiled, %(<g shape-rendering="crispEdges"><circle r="5"/></g></mask>)
-    same = ->(svg) { svg.gsub(/asobi-[0-9a-z]+/, "ID") }
-    assert_equal same.(plain), same.(tiled).sub(%(<g shape-rendering="crispEdges">), "").sub("</g></mask>", "</mask>")
-    refute_equal plain[/asobi-[0-9a-z]+/], tiled[/asobi-[0-9a-z]+/] # ids from content
+    assert_match %r{\A<defs><mask id="(asobi-[0-9a-z]+)" maskUnits="userSpaceOnUse" style="mask-type:alpha" [^>]*><circle r="5"/></mask></defs><g mask="url\(#\1\)"><rect [^>]*/></g>\z}, plain
+    assert_match %r{\A<defs><clipPath id="(asobi-[0-9a-z]+)"><circle r="5"/></clipPath></defs><g clip-path="url\(#\1\)"><g style="isolation:isolate"><rect [^>]*/></g></g>\z}, tiled
+    odd = square(20).clipped_by(Asobi::Tiling.new(Asobi.circle(5).colored(:red))).svg
+    assert_includes odd, %(<mask )
+    assert_includes odd, %(<g shape-rendering="crispEdges"><g fill="red"><circle r="5"/></g></g></mask>)
     k = star.move(up: 5).kaleidoscope(3).svg
-    assert_equal 6, k.scan(%(<g shape-rendering="crispEdges">)).size # one window for each slice
+    assert_equal 6, k.scan("<clipPath ").size # one window for each slice
+    refute_includes k, "<mask"
   end
 
   # A shared picture (the picture of a kaleidoscope's slices) is one

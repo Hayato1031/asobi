@@ -90,10 +90,12 @@ class MemoTest < Minitest::Test
 
   # The SVG renderer's notes: the SVG of a picture object is written once
   # per build, and a part shared by many pictures is reused inside them.
+  # (svg is a build of its own; SVG.fragment outside one writes it all.)
   def test_svg_of_each_picture_object_is_written_once
     spark = petal(15, 2)
     fan = spark.repeat(100).in_ring # 100 moved copies of the very same spark
-    assert_equal 1 + 100 + 100, draws { fan.svg }
+    assert_equal 1 + 100 + 100, draws { Asobi::SVG.fragment(fan) }
+    assert_equal 1 + 100 + 1, draws { fan.svg }
     Asobi::Memo.during do
       assert_equal 1 + 100 + 1, draws { fan.svg }
       assert_equal 0, draws { fan.svg }

@@ -77,9 +77,13 @@ class KaleidoscopeTest < Minitest::Test
       assert_same picture, (i.zero? ? slice.art : slice.art.art) # so a renderer works it out once
     end
     svg = k.svg
-    assert_equal 12, svg.scan("<mask").size # a window for each slice
-    assert_equal 12, svg.scan(%(<g shape-rendering="crispEdges">)).size
-    assert_equal 12, svg.scan("mask=").size
+    assert_equal 12, svg.scan(%r{<clipPath id="asobi-[0-9a-z]+"><path d="[^"]*"/></clipPath>}).size # a window for each slice
+    refute_includes svg, "<mask"
+    refute_includes svg, "crispEdges"
+    # the slices added up (each cut by its window, as one picture), all in a group of their own
+    slice = %r{<g style="mix-blend-mode:plus-lighter" clip-path="url\(#asobi-[0-9a-z]+\)"><g style="isolation:isolate">}
+    assert_equal 12, svg.scan(slice).size
+    assert_match %r{\A<defs>.*</defs><g style="isolation:isolate">(?:#{slice}.*?</g></g>){12}</g>\z}, svg
     # the picture written once, and a <use> of it in every slice
     definitions = svg.scan(/<g id="(asobi-[0-9a-z]+)">/).flatten
     assert_equal 1, definitions.size
@@ -458,9 +462,63 @@ class KaleidoscopeTest < Minitest::Test
   def test_a_moving_kaleidoscope_has_the_same_windows_in_every_frame
     reel = Asobi::Reel.of(petal.repeat(8).in_fan.colored(:crimson, :navy).spin(every: 8).kaleidoscope(6))
     assert_equal 240, reel["frames"].size
-    masks = reel["frames"].map { _1.scan(%r{<mask .*?</mask>}) }
-    assert(masks.all? { _1.size == 12 && _1.all? { |m| m.include?(%(<g shape-rendering="crispEdges">)) } })
-    assert_equal 1, masks.uniq.size
+    windows = reel["frames"].map { _1.scan(%r{<clipPath .*?</clipPath>}) }
+    assert(windows.all? { _1.size == 12 })
+    assert_equal 1, windows.uniq.size
+    assert(reel["frames"].all? { _1.scan("mix-blend-mode:plus-lighter").size == 12 })
+  end
+
+  # The slices are added up only where the kaleidoscope put them: picked
+  # (take, [1..3]) or moved, turned and spun as a whole they still meet edge
+  # to edge; one slice alone, slices moved apart, or slices of two
+  # kaleidoscopes mixed in one group are drawn like any picture.
+  def test_slices_are_added_up_only_where_they_meet
+    k = flower.kaleidoscope(6)
+    added = ->(picture) { picture.svg.scan("mix-blend-mode:plus-lighter").size }
+    isolated = ->(picture) { picture.svg.include?(%(<g style="isolation:isolate"><g style="mix-blend-mode:plus-lighter")) }
+    assert_equal 12, added.(k)
+    assert_equal 12, added.(k.move(right: 20).rotate(30).scale(2))
+    assert_equal 3, added.(k.take(3))
+    assert_equal 3, added.(k[1..3])
+    assert isolated.(k.take(3))
+    assert_equal 12, added.([k, star].to_art)
+    assert_equal 0, added.(k[3])
+    assert_equal 0, added.(k.in_row(gap: 4))
+    assert_equal 0, added.(k.scattered(seed: 2))
+    assert_equal 0, added.(Asobi::Many.new(k.items + star.kaleidoscope(3).items))
+    assert_equal 0, added.(Asobi::Many.new(k.items.first(5) + [star]))
+    spinning = k.spin(every: 2)
+    assert_equal 12, added.(spinning.at(0.5))
+    # the same in the data form: the group says it tiles
+    assert_equal true, Asobi::Drawing.of(k)["picture"]["style"]["tiles"]
+    refute Asobi::Drawing.of(k.in_row)["picture"]["style"].key?("tiles")
+    # a plain clip is still a mask, byte for byte
+    plain = flower.clipped_by(circle(10))
+    assert_includes plain.svg, '<g mask="url(#'
+    refute_includes plain.svg, "clipPath"
+  end
+
+  # A kaleidoscope inside a kaleidoscope measures the picture inside under
+  # every product of the slices' turns: once each, not once for every way
+  # to get there (slices to the power of the depth). The frame grows by
+  # about the same for every level, and so does the time.
+  def test_nested_kaleidoscopes_take_time_in_step_with_their_depth
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    picture = petal
+    sizes = Array.new(5) do
+      picture = picture.kaleidoscope(12)
+      picture.bounds
+      picture.svg.bytesize
+    end
+    reel = Asobi::Reel.of(picture)
+    spinning = flower.spin(every: 2).kaleidoscope(6).kaleidoscope(6).kaleidoscope(6)
+    Asobi::Reel.of(spinning)
+    took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+    # (before: 55 s for the five levels alone, 18 s for the spinning three)
+    assert_operator took, :<, 10, "took #{took.round(2)} s"
+    steps = sizes.each_cons(2).map { _2 - _1 }
+    assert(steps.all? { (_1 - steps.first).abs < steps.first * 0.05 }, "the frame grows by one level at a time: #{sizes}")
+    assert_equal 1, reel["frames"].size
   end
 
   # The new words with require "asobi/pure" (no shape words on Object).
@@ -469,7 +527,7 @@ class KaleidoscopeTest < Minitest::Test
     script = <<~RUBY
       require "asobi/pure"
       k = Asobi.star.kaleidoscope
-      raise "kaleidoscope" unless k.is_a?(Asobi::Many) && k.size == 12 && k.svg.include?("crispEdges")
+      raise "kaleidoscope" unless k.is_a?(Asobi::Many) && k.size == 12 && k.svg.include?("mix-blend-mode:plus-lighter")
       raise "motion" unless Asobi.star.orbit(30).kaleidoscope(8).is_a?(Asobi::Motion)
       raise "turned" unless Asobi.circle(8).move(right: 20).kaleidoscope(6).svg.include?("<use ")
       bar = Asobi.rect(8, 20).scale(height: 2, from: :bottom)

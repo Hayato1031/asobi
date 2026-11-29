@@ -319,4 +319,33 @@ class ManyTest < Minitest::Test
       assert_includes e.message, ":bottom は横に並べるとき（in_row、beside）に使います"
     end
   end
+
+  # A count that is not a whole number 0 or more teaches, not "negative size".
+  def test_taking_a_wrong_count_teaches
+    %i[take drop first last].each do |word|
+      e = assert_raises(ArgumentError) { dots.public_send(word, -1) }
+      assert_includes e.message, "#{word} needs a whole number"
+      assert_includes e.message, "dots.#{word}(3)"
+      assert_raises(ArgumentError, TypeError) { dots.public_send(word, 1.5) }
+    end
+    Asobi.language = :ja
+    assert_includes assert_raises(ArgumentError) { dots.take(-1) }.message, "dots.take(3)"
+  ensure
+    Asobi.language = :en
+  end
+
+  # The picking words work on any picture, as a group of one (like in_ring).
+  def test_picking_words_work_on_one_picture
+    one = circle(3)
+    assert_instance_of Asobi::Many, one.select.with_index { |_, i| i.even? }
+    assert_equal 1, one.select.with_index { |_, i| i.even? }.size
+    assert_equal 0, one.reject { true }.size
+    assert_equal 1, one.take(2).size
+    assert_equal 0, one.drop(1).size
+    assert_equal 1, one.filter { true }.size
+    assert_equal one, one.first
+    assert_equal one, one.last
+    assert_equal 0, one.first(0).size
+    assert_raises(ArgumentError) { one.take(-1) }
+  end
 end
