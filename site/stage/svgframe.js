@@ -11,23 +11,26 @@
 //     expensive thing an SVG can ask for, and it is the same in every frame.
 // The flat and side views lay the grain once over the whole window instead
 // (grain.js, shared with the live view: it also finds the grain, grainAtEnd).
-import { GRAIN, STRENGTH, grainAtEnd } from "./grain.js";
+import { grainAtEnd } from "./grain.js";
 
 const MAX_DEPTH = 32;
+// What the copies of parts may add to one frame, in elements and in
+// characters: the same numbers as the player and the playground's checker.
+const COPY_LIMIT = 200000;
+const COPY_TEXT = 20000000;
 
-// The markup without the grain, and the grain's strength (0 when there is none).
+// The markup without the grain, and the grain's strength (0 when there is
+// none). SVG.grain puts the grain at the very end of a frame (in a mirrored
+// picture only closing tags follow it), so only the end is looked at: the
+// time grows with the frame, never faster.
 export function stripGrain(markup) {
-  const m = GRAIN.exec(markup);
-  if (!m) return { markup, grain: 0 };
-  const k = STRENGTH.exec(m[0]);
-  return { markup: markup.slice(0, m.index) + markup.slice(m.index + m[0].length), grain: k ? Number(k[1]) / 4 : 0.12 };
-}
-
-// The markup without the grain at its end (as it is when there is none).
-export function withoutGrainAtEnd(markup) {
   const g = grainAtEnd(markup);
   return g ? { markup: markup.slice(0, g.at) + markup.slice(g.at + g.length), grain: g.grain } : { markup, grain: 0 };
 }
+
+// The same, by the name the flat views use: the markup without the grain at
+// its end (as it is when there is none).
+export const withoutGrainAtEnd = stripGrain;
 
 // A Reel without its grain, and the grain's strength: a shallow copy whose
 // frames end before the grain (the checked Reel itself is left as it is; others
@@ -44,13 +47,27 @@ export function reelWithoutGrain(reel) {
 }
 
 // A frame with every reacting part at rest (its first frame), as the player
-// shows it before anyone clicks, hovers, plays or speaks.
-export function restFrame(frame, parts, depth = 0) {
-  if (!parts || depth >= MAX_DEPTH) return frame;
-  return frame.replace(/<!--asobi:(p[0-9]+)-->/g, (all, id) => {
+// shows it before anyone clicks, hovers, plays or speaks. Like the player, it
+// stops MAX_DEPTH deep, and where the next copy would make the copies add
+// more than COPY_LIMIT elements or COPY_TEXT characters: the markers left
+// stay as they are (they draw nothing). Frames drawn into one picture share
+// one room (copyRoom()), so together they add no more than one frame may.
+export function copyRoom() { return { cost: COPY_LIMIT, text: COPY_TEXT }; }
+export function restFrame(frame, parts, room = copyRoom()) {
+  if (!parts) return frame;
+  const costs = new Map(); // part id -> what one copy of its first frame adds
+  const costOf = (f) => 1 + (f.match(/<[A-Za-z]|<!--asobi:/g) || []).length;
+  const rest = (text, depth) => text.replace(/<!--asobi:(p[0-9]+)-->/g, (all, id) => {
     const d = parts[id];
-    return d ? `<g>${restFrame(d.frames[0], parts, depth + 1)}</g>` : all;
+    if (!d || depth >= MAX_DEPTH || room.cost < 0) return all;
+    const f = d.frames[0];
+    if (!costs.has(id)) costs.set(id, costOf(f));
+    const cost = costs.get(id);
+    if (cost > room.cost || f.length > room.text) { room.cost = -1; return all; }
+    room.cost -= cost; room.text -= f.length;
+    return `<g>${rest(f, depth + 1)}</g>`;
   });
+  return rest(frame, 0);
 }
 
 // A standalone <svg> of w x h pixels for one frame (already without grain).
