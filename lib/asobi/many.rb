@@ -207,12 +207,16 @@ module Asobi
     # whole line centred on the origin. Across the line the pictures meet
     # at +side+: their middles (:center), or their tops, bottoms, left or
     # right edges, which then lie on one line through the edge of the
-    # biggest picture, so the line stays centred both ways.
+    # biggest picture, so the line stays centred both ways. Words are made
+    # flush with that side of their box (see Asobi::Text.flush): their box
+    # is an estimate, but the side they keep to is exact, so lines of words
+    # really do line up.
     def line_up(gap, axis, side = :center)
-      boxes = items.map { _1.box(IDENTITY) }
+      flushed = items.map { axis == :x ? Asobi::Text.flush(_1, y: side) : Asobi::Text.flush(_1, x: side) }
+      boxes = flushed.map { _1.box(IDENTITY) }
       across = side == :center ? 0.0 : boxes.compact.map { axis == :x ? _1.height : _1.width }.max.to_f / 2.0
       cursor = 0.0
-      placed = items.each_with_index.map do |art, i|
+      placed = flushed.each_with_index.map do |art, i|
         b = boxes[i]
         next [art, false] unless b
 

@@ -21,6 +21,97 @@ module Asobi
   Messages.add(:sketch_unreadable,
                en: "asobi can't read %{file}. Check that the file exists, like:  asobi flower.rb",
                ja: "%{file} を読めません。ファイルがあるか確かめてください。例：asobi flower.rb")
+  Messages.add(:retired_scale,
+               en: "%{word} was retired in asobi 0.3.0. Use scale instead (more than 1 is bigger, less than 1 is smaller), like %{example}",
+               ja: "%{word} は asobi 0.3.0 でなくなりました。かわりに scale を使ってください（1 より大きいと大きく、小さいと小さくなります）。例：%{example}")
+  Messages.add(:retired_turn,
+               en: "%{word} was retired in asobi 0.3.0. Angles are plain degrees now: %{value}.%{word} is %{degrees} degrees, like rotate(%{degrees})",
+               ja: "%{word} は asobi 0.3.0 でなくなりました。角度はそのまま度で書きます（%{value}.%{word} は %{degrees} 度）。例：rotate(%{degrees})")
+  Messages.add(:retired_gray,
+               en: "gray was retired in asobi 0.3.0. Use the colour :gray, or hsl for any shade of gray, like colored(:gray) or colored(%{example})",
+               ja: "gray は asobi 0.3.0 でなくなりました。色の :gray か、好きな明るさの灰色なら hsl を使ってください。例：colored(:gray)、colored(%{example})")
+  Messages.add(:retired_shape,
+               en: "%{word} was retired in asobi 0.3.0. Make it from simpler shapes, like %{example}",
+               ja: "%{word} は asobi 0.3.0 でなくなりました。かんたんな形を組み合わせて作れます。例：%{example}")
+  Messages.add(:retired_moon,
+               en: "moon was retired in asobi 0.3.0. Make one from circles: a full moon is circle(20).colored(:ivory).glowing(8), and a crescent is a circle with one in the colour of the paper on it, like %{example}",
+               ja: "moon は asobi 0.3.0 でなくなりました。丸で作れます。満月は circle(20).colored(:ivory).glowing(8)、三日月は丸に紙の色の丸を重ねます。例：%{example}")
+
+  # The words asobi 0.3.0 retired: cloud, drop, moon, gray (the helper;
+  # the colour :gray stays), Numeric#turn and turns, grow and shrink. They
+  # are not methods any more and nothing answers to them, but an old sketch
+  # that still says one is told what to write now, not only Ruby's bare
+  # "undefined method". The sketch runner (live view, web playground) puts
+  # the hint in its error, and NameError#detailed_message (what Ruby
+  # prints for plain `ruby sketch.rb` and irb) adds it under Ruby's own.
+  module Retired
+    SHAPES = {
+      moon: "circle(20).colored(:gold) + circle(17).move(right: 8, up: 4).colored(:white)",
+      drop: "petal(30, 20)",
+      cloud: "circle(12).repeat(3).in_row(gap: -8)"
+    }.freeze
+
+    module_function
+
+    # The teaching text for +error+, or nil when it is not about a retired
+    # word. Asked narrowly, so other libraries' errors stay as they are:
+    # grow and shrink of something that has scale, turn of a number, and
+    # the others only when called on their own (or as Asobi.moon).
+    def hint(error)
+      return nil unless error.is_a?(NameError)
+
+      name = error.name
+      receiver = begin
+        error.receiver
+      rescue ArgumentError
+        nil
+      end
+      case name
+      when :grow, :shrink
+        return nil unless receiver.respond_to?(:scale)
+
+        Messages.text(:retired_scale, word: name, example: "scale(#{amount(error, name == :grow ? 2 : 0.5)})")
+      when :turn, :turns
+        return nil unless receiver.is_a?(Numeric) && receiver.real?
+
+        degrees = receiver * 360
+        degrees = degrees.round if degrees == degrees.round
+        Messages.text(:retired_turn, word: name, value: receiver.inspect, degrees:)
+      when :gray
+        Messages.text(:retired_gray, example: "hsl(0, 0, #{amount(error, 50)})") if alone?(error, receiver)
+      when *SHAPES.keys
+        return nil unless alone?(error, receiver)
+
+        Messages.text(name == :moon ? :retired_moon : :retired_shape, word: name, example: SHAPES[name])
+      end
+    rescue StandardError
+      nil
+    end
+
+    # Called with no receiver (or on Asobi itself), as the shape words were.
+    def alone?(error, receiver)
+      return true if receiver.equal?(Asobi)
+
+      !error.is_a?(NoMethodError) || error.private_call?
+    end
+
+    # The number the old call gave (grow(3), grow(to: 3), gray(30)), or +usual+.
+    def amount(error, usual)
+      given = error.is_a?(NoMethodError) ? error.args.first : nil
+      given = given[:to] if given.is_a?(Hash)
+      Check.number?(given) ? given : usual
+    end
+
+    # What Ruby prints for an error nobody rescued (and irb shows): its own
+    # message, then the hint on the next line.
+    module Detailed
+      def detailed_message(highlight: false, **)
+        text = super
+        hint = Retired.hint(self)
+        hint ? "#{text}\n#{hint}" : text
+      end
+    end
+  end
 
   # show and play, and running a sketch file.
   #
@@ -272,9 +363,10 @@ module Asobi
         end
 
         line = line_in(error, path)
-        head = message.lines.first.to_s.strip
+        retired = Retired.hint(error)
+        head = retired || message.lines.first.to_s.strip
         text = line ? "#{name}:#{line}  #{head}" : head
-        text + suggestion(error)
+        retired ? text : text + suggestion(error)
       end
 
       def line_in(error, path)
@@ -363,3 +455,4 @@ end
 
 Object.include(Asobi::ShowWord)
 Object.include(Asobi::PlayWord)
+NameError.prepend(Asobi::Retired::Detailed)

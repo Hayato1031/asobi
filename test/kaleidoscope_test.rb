@@ -279,13 +279,132 @@ class KaleidoscopeTest < Minitest::Test
     assert_equal ids, flower.kaleidoscope(5).svg.scan(/id="(asobi-[0-9a-z]+)"/).flatten
   end
 
-  def test_nothing_in_the_wedge_draws_nothing
+  def test_nothing_draws_nothing
     assert_equal nothing, nothing.kaleidoscope
-    assert_equal nothing, star.move(left: 40).kaleidoscope # all of it is left of straight up
     assert_equal "", nothing.kaleidoscope(5, mirror: false).svg
     empty = nothing.spin.kaleidoscope
     assert_instance_of Asobi::Motion, empty
     assert_equal "", empty.at(1).svg
+  end
+
+  # --- a picture away from straight up ------------------------------------
+
+  # Which slice shows the picture unturned (the one that looks at it).
+  def facing(kaleidoscope) = kaleidoscope.items.index { _1.art.is_a?(Asobi::Shared) }
+  def matrices(kaleidoscope) = kaleidoscope.map { _1.art.is_a?(Asobi::Transformed) ? _1.art.matrix : Asobi::IDENTITY }
+
+  # Placed anywhere, a picture still becomes a kaleidoscope: when the
+  # usual wedge would show nothing, the slice facing the picture looks at
+  # it instead.
+  def test_a_picture_away_from_the_wedge_is_seen_by_the_slice_facing_it
+    k = circle(8).move(right: 20).kaleidoscope(6)
+    assert_equal 12, k.size
+    assert_includes [2, 3], facing(k) # the slices either side of 90 degrees
+    # Six whole dots round the circle, as from circle(8).move(up: 20).
+    assert_box k.bounds, -28, -(20 * Math.sin(Math::PI / 3) + 8), 28, 20 * Math.sin(Math::PI / 3) + 8, 0.1
+    [star.move(down: 30).kaleidoscope, star.move(left: 40).kaleidoscope, star.move(left: 40, down: 10).kaleidoscope(7),
+     circle(8).move(right: 20).kaleidoscope(5, mirror: false), heart.move(down: 50, right: 5).kaleidoscope(3)].each do |turned|
+      refute_empty turned.svg
+      assert_includes turned.svg, "<use "
+      assert_operator turned.bounds.width, :>, 10
+    end
+  end
+
+  def test_the_facing_slice_shows_the_picture_where_it_is
+    pic = star(5, 20).move(down: 40, left: 6)
+    k = pic.kaleidoscope(6)
+    j = facing(k)
+    refute_nil j
+    corners = windows(k)[j]
+    # Every point of the picture's box in that slice's wedge is inside its window.
+    from = j * 30.0
+    box = pic.bounds
+    (0..20).each do |a|
+      (0..20).each do |b|
+        x = box.x0 + box.width * a / 20.0
+        y = box.y0 + box.height * b / 20.0
+        degrees = (Math.atan2(x, -y) * 180 / Math::PI) % 360
+        assert inside?(corners, x, y), "#{x}, #{y} is cut off" if degrees.between?(from, from + 30)
+      end
+    end
+    # The same as turning the picture into the first wedge and back.
+    back = pic.rotate(-from).kaleidoscope(6).rotate(from)
+    assert_equal 0, facing(pic.rotate(-from).kaleidoscope(6))
+    assert_box k.bounds, *back.bounds.then { [_1.x0, _1.y0, _1.x1, _1.y1] }, 1e-6
+  end
+
+  def test_turned_the_seams_are_still_mirror_lines_and_the_ring_closes
+    [2, 3, 5, 6, 7, 12].each do |n|
+      span = 180.0 / n
+      k = star.move(down: 30, left: 4).kaleidoscope(n)
+      refute_equal 0, facing(k)
+      ms = matrices(k)
+      assert_equal 2 * n, ms.size
+      ms.each_with_index do |m, i|
+        following = ms[(i + 1) % (2 * n)]
+        assert_matrix following, reflection((i + 1) * span) * m, "seam #{i + 1} of #{n}"
+      end
+    end
+    [2, 5, 6].each do |n|
+      k = star.move(down: 30).kaleidoscope(n, mirror: false)
+      ms = matrices(k)
+      j = facing(k)
+      ms.each_with_index { |m, i| assert_matrix Asobi::Affine.rotate((i - j) * 360.0 / n), m }
+    end
+  end
+
+  def test_turned_the_windows_still_tile_and_share_their_seams_exactly
+    # All below the middle, so even two slices (the top half first) turn.
+    [circle(12).move(right: 30, down: 20), star(5, 30).move(down: 45, left: 8), text("asobi", size: 22).move(left: 40, down: 30)].each do |picture|
+      [[6, true], [5, true], [7, true], [5, false], [2, false], [3, false]].each do |n, mirror|
+        k = picture.kaleidoscope(n, mirror:)
+        refute_equal 0, facing(k), "#{picture.class} #{n} #{mirror}"
+        corners = windows(k)
+        count = corners.size
+        width = 360.0 / count
+        first = mirror ? 0.0 : -width / 2
+        corners.each_with_index do |window, i|
+          ux, uy = Asobi::Geometry.polar(1.0, first + (i + 1) * width)
+          on = ->(list) { list.select { |x, y| (ux * y - uy * x).abs < 1e-6 && ux * x + uy * y > -1e-6 }.sort }
+          assert_equal on.(window), on.(corners[(i + 1) % count]), "#{n} #{mirror}: seam #{i + 1}"
+        end
+        # No point inside two windows, all round the ring.
+        (0...72).each do |step|
+          degrees = step * 5 + 1.25
+          [10, 30, 45].each { |r| assert_operator seen_by(k, *Asobi::Geometry.polar(r, degrees)), :<=, 1 }
+        end
+      end
+    end
+  end
+
+  def test_turned_a_motion_keeps_one_window_for_the_whole_loop
+    orbiting = star(5, 12).orbit(10).move(right: 40)
+    k = orbiting.kaleidoscope(8)
+    assert_instance_of Asobi::Motion, k
+    times = [0, 0.7, 1.9, 3.3]
+    windows_at = times.map { |t| k.at(t).map { _1.style[:effects][:clip] } }
+    windows_at.each { |list| list.each_with_index { |w, i| assert_same windows_at.first[i], w } }
+    assert_equal [facing(k.at(0))] * times.size, times.map { facing(k.at(_1)) }
+    refute_equal 0, facing(k.at(0))
+    j = facing(k.at(0))
+    corners = windows(k.at(0))[j]
+    (0...40).each do |step|
+      box = orbiting.at(step / 10.0).bounds
+      [[box.x0, box.y0], [box.x1, box.y0], [box.x0, box.y1], [box.x1, box.y1], [box.cx, box.cy]].each do |x, y|
+        degrees = (Math.atan2(x, -y) * 180 / Math::PI) % 360
+        assert inside?(corners, x, y), "cut off at #{step / 10.0}s" if degrees.between?(j * 22.5, (j + 1) * 22.5)
+      end
+    end
+    reel = Asobi::Reel.of(k)
+    assert(reel["frames"].all? { _1.scan("<use ").size == 16 || _1.empty? })
+  end
+
+  # A picture the usual wedge catches, even a little, is cut just as before.
+  def test_a_picture_the_usual_wedge_catches_is_not_turned
+    [star, circle(40), star(5, 30).move(right: 12, up: 8), circle(8).move(right: 10, up: 2), rect(100, 4),
+     circle(10).move(up: 30), heart.move(up: 20, left: 5)].each do |picture|
+      [[6, true], [5, false]].each { |n, mirror| assert_equal 0, facing(picture.kaleidoscope(n, mirror:)) }
+    end
   end
 
   def test_the_picture_keeps_its_own_effects_inside_each_slice
@@ -352,6 +471,7 @@ class KaleidoscopeTest < Minitest::Test
       k = Asobi.star.kaleidoscope
       raise "kaleidoscope" unless k.is_a?(Asobi::Many) && k.size == 12 && k.svg.include?("crispEdges")
       raise "motion" unless Asobi.star.orbit(30).kaleidoscope(8).is_a?(Asobi::Motion)
+      raise "turned" unless Asobi.circle(8).move(right: 20).kaleidoscope(6).svg.include?("<use ")
       bar = Asobi.rect(8, 20).scale(height: 2, from: :bottom)
       raise "from" unless bar.bounds.y1 == 10.0
       needle = Asobi.rect(2, 40).move(up: 10).rotate(90, around: :bottom)

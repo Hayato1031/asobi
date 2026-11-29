@@ -227,7 +227,9 @@ module Asobi
     # The answer is a Many of the slices, clockwise from the top, so it can
     # be painted, turned or spun like any group. What you see is what lies
     # just right of straight up from the origin (around straight up with
-    # mirror: false): move the picture first to choose it.
+    # mirror: false): move the picture first to choose it. A picture with
+    # nothing there is seen by the slice facing it instead, so a picture
+    # placed anywhere still becomes a kaleidoscope.
     def kaleidoscope(slices_ = nil, slices: slices_ || 6, mirror: true)
       n = Check.whole(slices, word: :kaleidoscope, name: :slices, example: "kaleidoscope(6)", min: 2)
       raise Messages.error(ArgumentError, :bad_mirror, got: mirror.inspect) unless [true, false].include?(mirror)
@@ -697,28 +699,99 @@ module Asobi
     module_function
 
     def of(thing, slices, mirror)
-      # The same windows at every moment: big enough for the whole loop.
-      box = defined?(Motion) ? Motion.extent(thing) : Asobi.art(thing).box(IDENTITY)
       count = mirror ? slices * 2 : slices
       width = 360.0 / count
       first = mirror ? 0.0 : -width / 2 # where the first slice starts, clockwise from straight up
-      room = box && room(box, mirror)
-      corners = room && window(room, first, first + width)
-      return Asobi.change(thing) { Many.new([]) } if corners.nil? || corners.size < 3
+      # The same windows at every moment: big enough for the whole loop.
+      seen = facing(thing, slices, mirror, count, width, first)
+      return Asobi.change(thing) { Many.new([]) } if seen.nil?
 
+      j, room, corners = seen
       places = places(slices, mirror)
       seams = { room:, count:, width:, first:, mirror: }
       clips = places.each_with_index.map do |m, k|
         Effects.put(nil, :clip, Tiling.new(Path.polyline(placed(corners, m, k, **seams), closed: true)))
       end
+      moves = j.zero? ? places : Array.new(count) { |k| move(k, j, slices, mirror) }
+      back = j.zero? ? IDENTITY : undo(j, slices, mirror)
       Asobi.change(thing) do |art|
-        inside = Shared.new(thin(art, corners))
+        inside = Shared.new(thin(art, corners, back))
         # Each a layer of its own, so a clip the picture already has stays.
-        cut = places.each_with_index.map do |m, k|
+        cut = moves.each_with_index.map do |m, k|
           Styled.new(m.identity? ? inside : Transformed.new(inside, m), { effects: clips[k] })
         end
         Many.new(cut)
       end
+    end
+
+    # [j, room, corners]: which slice looks at the picture, and its window
+    # as the first slice holds it (nil when there is nothing to see).
+    # Usually the first slice, just right of straight up. When the
+    # picture's box misses that wedge, the slice facing the middle of the
+    # box (or, failing that, the nearest one that catches some of it): the
+    # picture is turned back by that slice's place, cut as usual, and every
+    # slice is laid round from there, so the slice where the picture lies
+    # shows it just as it is.
+    def facing(thing, slices, mirror, count, width, first)
+      box = extent(thing, IDENTITY)
+      return nil unless box
+      return seen(box, mirror, width, first, 0) if sees?(box, width, first)
+
+      middle = ((Math.atan2(box.cx, -box.cy) * 180 / Math::PI) - first) % 360
+      start = (middle / width).floor % count
+      nearest = (0...count).flat_map { [start + _1, start - _1] }.map { _1 % count }.uniq - [0]
+      nearest.each do |j|
+        turned = extent(thing, undo(j, slices, mirror))
+        return seen(turned, mirror, width, first, j) if turned && sees?(turned, width, first)
+      end
+      nil
+    end
+
+    # Does the first slice's wedge catch some of this box? Asked of the box
+    # itself (a little grown), not of the room made even for mirror: false,
+    # which may reach over the origin where there is nothing to see.
+    def sees?(box, width, first) = window(room(box, true), first, first + width).size >= 3
+
+    def seen(box, mirror, width, first, j)
+      room = room(box, mirror)
+      corners = window(room, first, first + width)
+      corners.size >= 3 ? [j, room, corners] : nil
+    end
+
+    # The box of the picture moved by +m+, over the whole loop of a motion.
+    def extent(thing, m)
+      return Asobi.art(thing).box(m) unless defined?(Motion)
+
+      Motion.extent(m.identity? ? thing : Asobi.change(thing) { Transformed.new(_1, m) })
+    end
+
+    # Slice +k+'s place as [degrees, mirrored?]: turned clockwise by
+    # degrees, after a mirror image across straight up when mirrored.
+    def place(k, slices, mirror)
+      return [k * 360.0 / slices, false] unless mirror
+
+      span = 180.0 / slices
+      k.even? ? [k * span, false] : [(k + 1) * span, true]
+    end
+
+    def turn(degrees, mirrored) = mirrored ? Affine.rotate(degrees) * Affine.scale(-1.0, 1.0) : Affine.rotate(degrees)
+
+    # Slice +j+'s place undone: it takes slice j's wedge to the first's. A
+    # mirror image is its own undoing.
+    def undo(j, slices, mirror)
+      degrees, mirrored = place(j, slices, mirror)
+      turn(mirrored ? degrees : -degrees, mirrored)
+    end
+
+    # Where slice +k+ goes when slice +j+ looks at the picture: slice j's
+    # place undone, then slice k's, as one turn (and mirror).
+    def move(k, j, slices, mirror)
+      return IDENTITY if k == j
+
+      to, to_mirrored = place(k, slices, mirror)
+      from, from_mirrored = place(j, slices, mirror)
+      from = -from unless from_mirrored
+      turn(to_mirrored ? to - from : to + from, to_mirrored ^ from_mirrored)
     end
 
     # +art+ without the pictures of its groups that cannot show through
@@ -964,6 +1037,7 @@ module Asobi
     # Across its row a cell sits in the middle. A column or row with nothing
     # to measure takes no room, as in in_row.
     def lay_out(rows, aligns)
+      rows = flush(rows, aligns)
       boxes = rows.map { |row| row.is_a?(Array) ? row.map { _1.box(IDENTITY) } : row.box(IDENTITY) }
       widths = []
       boxes.each do |row|
@@ -996,6 +1070,17 @@ module Asobi
         Many.new(cells)
       end
       Many.new(placed)
+    end
+
+    # Words in a cell keep to the side their column lines up by, so a
+    # column flush left or right is exact (see Text.flush); across their
+    # row they sit in the middle, as every cell does.
+    def flush(rows, aligns)
+      rows.map do |row|
+        next Text.flush(row, x: :center, y: :center) unless row.is_a?(Array)
+
+        row.each_with_index.map { |cell, j| Text.flush(cell, x: aligns[j] || aligns.last, y: :center) }
+      end
     end
 
     # Where each of these sizes starts when they are laid end to end, GAP

@@ -31,6 +31,28 @@ class SvgTest < Minitest::Test
     end
   end
 
+  # Centred words write what they always wrote. Words flush with a side
+  # are anchored there (start or end, the font's top line or the baseline),
+  # at that side of their box; only the far side is left to the font.
+  def test_text_is_written_at_its_origin
+    assert_equal %(<text text-anchor="middle" dominant-baseline="central" xml:space="preserve" ) +
+                 %(font-family="sans-serif" font-size="16">a &lt; b</text>), text("a < b").svg
+    words = text("ruby") # 38.4 x 19.2
+    {
+      left: %(<text x="-19.2" text-anchor="start" dominant-baseline="central"),
+      right: %(<text x="19.2" text-anchor="end" dominant-baseline="central"),
+      top: %(<text y="-9.6" text-anchor="middle" dominant-baseline="text-before-edge"),
+      bottom: %(<text y="9.6" text-anchor="middle" dominant-baseline="alphabetic"),
+      top_left: %(<text x="-19.2" y="-9.6" text-anchor="start" dominant-baseline="text-before-edge"),
+      bottom_right: %(<text x="19.2" y="9.6" text-anchor="end" dominant-baseline="alphabetic")
+    }.each do |side, start|
+      flush = Asobi::Text.new(string: "ruby", align: side)
+      assert flush.svg.start_with?(start), "#{side}: #{flush.svg}"
+      assert flush.svg.end_with?(%( xml:space="preserve" font-family="sans-serif" font-size="16">ruby</text>))
+      assert_equal words.box(Asobi::IDENTITY), flush.box(Asobi::IDENTITY) # the box is the same
+    end
+  end
+
   def test_paper
     svg = circle.to_svg(paper: [800, 600])
     assert_includes svg, %(viewBox="-400 -300 800 600")

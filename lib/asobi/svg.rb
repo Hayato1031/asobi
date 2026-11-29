@@ -93,6 +93,14 @@ module Asobi
       DEFS = %r{<defs>(.*?)</defs>}m
       LETTERS = { move: "M", line: "L", cubic: "C", close: "Z" }.freeze
       ATTRIBUTES = { fill: "fill", stroke: "stroke", stroke_width: "stroke-width", opacity: "opacity" }.freeze
+      # A text's origin (see Asobi::Drawing, "Text") as text-anchor and
+      # dominant-baseline.
+      TEXT_ORIGINS = {
+        center: %w[middle central], left: %w[start central], right: %w[end central],
+        top: %w[middle text-before-edge], bottom: %w[middle alphabetic],
+        top_left: %w[start text-before-edge], top_right: %w[end text-before-edge],
+        bottom_left: %w[start alphabetic], bottom_right: %w[end alphabetic]
+      }.freeze
 
       module_function
 
@@ -112,9 +120,12 @@ module Asobi
         %(<path d="#{d}"#{rule}/>)
       end
 
-      # Centred both ways; spaces kept as written.
-      def text(string, size, font)
-        %(<text text-anchor="middle" dominant-baseline="central" xml:space="preserve" ) +
+      # The point +origin+ of the words at x, y (centred words write neither);
+      # spaces kept as written.
+      def text(string, size, font, origin, x, y)
+        across, along = TEXT_ORIGINS.fetch(origin)
+        at = (x.zero? ? "" : %(x="#{Asobi.fmt(x)}" )) + (y.zero? ? "" : %(y="#{Asobi.fmt(y)}" ))
+        %(<text #{at}text-anchor="#{across}" dominant-baseline="#{along}" xml:space="preserve" ) +
           %(font-family="#{Asobi.escape(font)}" font-size="#{Asobi.fmt(size)}">) +
           "#{Asobi.escape(string)}</text>"
       end
@@ -343,29 +354,57 @@ module Asobi
 
   module SVG
     @ids = {}
+    @long = {}
+    @long_bytes = 0
+
+    # The definitions that come back again and again (gradients, filters,
+    # windows) are a few hundred bytes. A whole picture a kaleidoscope
+    # shares is kilobytes, and new in every frame of a motion: those are
+    # remembered apart, up to LONG_BYTES in all, so they never pile up to
+    # tens of megabytes over a live session.
+    LONG = 1024
+    LONG_BYTES = 4_000_000
 
     class << self
       # An id made from the definition itself (FNV-1a, 64 bits): equal
       # definitions get equal ids, different ones (practically) never do.
-      #
-      # Worked out in two 32-bit halves so every number stays small (a
-      # 64-bit one is a Bignum in Ruby, made anew for every byte): the
-      # prime is 2**40 + 0x1b3, so h * prime is h * 0x1b3 + (h << 40). The
-      # same ids as byte by byte on 64 bits, about twice as fast, which
-      # counts for the picture a kaleidoscope shares, hashed every frame.
+      # Remembered: short ones up to 4,096 of them, long ones up to
+      # LONG_BYTES (the slices of a kaleidoscope ask for the same picture
+      # one after another, and a sketch run again draws the same frames).
       def id_for(body)
+        return long_id(body) if body.bytesize > LONG
+
         @ids.clear if @ids.size > 4096
-        @ids[body] ||= begin
-          hi = 0xcbf29ce4
-          lo = 0x84222325
-          body.each_byte do |b|
-            lo ^= b
-            t = lo * 0x1b3
-            hi = (hi * 0x1b3 + (t >> 32) + (lo << 8)) & 0xffffffff
-            lo = t & 0xffffffff
+        @ids[body] ||= fnv(body)
+      end
+
+      def long_id(body)
+        @long.fetch(body) do
+          if @long_bytes + body.bytesize > LONG_BYTES
+            @long = {}
+            @long_bytes = 0
           end
-          "asobi-#{((hi << 32) | lo).to_s(36)}"
+          @long_bytes += body.bytesize
+          @long[body] = fnv(body)
         end
+      end
+
+      # FNV-1a on 64 bits, worked out in two 32-bit halves so every number
+      # stays small (a 64-bit one is a Bignum in Ruby, made anew for every
+      # byte): the prime is 2**40 + 0x1b3, so h * prime is h * 0x1b3 +
+      # (h << 40). The same ids as byte by byte on 64 bits, about twice as
+      # fast, which counts for the picture a kaleidoscope shares, hashed
+      # every frame.
+      def fnv(body)
+        hi = 0xcbf29ce4
+        lo = 0x84222325
+        body.each_byte do |b|
+          lo ^= b
+          t = lo * 0x1b3
+          hi = (hi * 0x1b3 + (t >> 32) + (lo << 8)) & 0xffffffff
+          lo = t & 0xffffffff
+        end
+        "asobi-#{((hi << 32) | lo).to_s(36)}"
       end
 
       # The definition with its id in the opening tag.

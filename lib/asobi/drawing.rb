@@ -27,7 +27,9 @@ module Asobi
   #      painter.rect(x, y, width, height)    a rectangle; x, y is its top-left
   #                                           corner (it is centred on the origin)
   #      painter.path(commands, fill_rule)    see Asobi::Path (:nonzero or :evenodd)
-  #      painter.text(string, size, font)     words, centred on the origin both ways
+  #      painter.text(string, size, font, origin, x, y)
+  #                                           words; the point +origin+ of
+  #                                           them is at x, y (see "Text")
   #      painter.nothing                      draws nothing (Space, or a picture
   #                                           clipped by a window that shows nothing)
   #      painter.transformed(matrix, part)    +part+ under an Affine (six numbers)
@@ -55,6 +57,8 @@ module Asobi
   #    It is made by one more painter, Recorder, below:
   #
   #      { "shape" => "circle", "r" => 5.0 }
+  #      { "shape" => "text", "text" => "ruby", "size" => 16.0, "font" => "sans-serif",
+  #        "origin" => "center", "x" => 0.0, "y" => 0.0 }
   #      { "transform" => [a, b, c, d, e, f], "draw" => {...} }
   #      { "style" => {...}, "draw" => {...} }
   #      { "group" => [{...}, ...], "style" => {...} }
@@ -66,6 +70,31 @@ module Asobi
   # Every shape is drawn around the origin, x to the right and y DOWN.
   # Moving it is a transform: x' = a*x + c*y + e, y' = b*x + d*y + f
   # (the order of the six numbers in the data form: a, b, c, d, e, f).
+  #
+  # == Text
+  #
+  # Only the renderer knows how wide words really are (asobi's box of a
+  # text is an estimate), so the drawing says which point of the words goes
+  # where, and the renderer measures from there. +origin+ is :center or a
+  # side or corner (:left, :right, :top, :bottom, :top_left ... as in
+  # Asobi::Anchor), the point of the words' own box that sits at x, y:
+  #
+  #   across   :left is where the first letter starts, :right where the
+  #            last one ends, otherwise the middle of the words
+  #   along    :top is the font's top line (its ascent, above every
+  #            letter), :bottom the baseline the letters stand on (tails
+  #            such as g and y hang below it), otherwise halfway between
+  #            the font's top and bottom lines
+  #
+  # Centred words are at 0, 0. Words that line up by an edge (in a column
+  # flush left, say) have that edge on the side of their box, so the edge
+  # is exact in any font and only the far side may differ from the box.
+  # Words of any size in a row flush bottom stand on one baseline, as on
+  # ruled paper, and those flush top hang from one line.
+  # (SVG: text-anchor start / middle / end and dominant-baseline
+  # text-before-edge / central / alphabetic. A Canvas comes close with
+  # textAlign left / center / right and textBaseline top / middle /
+  # alphabetic.)
   #
   # == Style
   #
@@ -163,13 +192,26 @@ module Asobi
       when Circle then painter.circle(node.r)
       when Ellipse then painter.ellipse(node.rx, node.ry)
       when Rect then painter.rect(-node.w / 2.0, -node.h / 2.0, node.w, node.h)
-      when Text then painter.text(node.string, node.size, node.font || FONT)
+      when Text then text(node, painter)
       when Space then painter.nothing
       when Reaction then painter.reacting(node)
       when Tiling then draw(node.art, painter) # only a window says more (see Drawing.effect)
       when Shared then painter.respond_to?(:shared) ? painter.shared(node.art) : draw(node.art, painter)
       else raise ArgumentError, "asobi does not know how to draw #{node.inspect}"
       end
+    end
+
+    # Words where their align says (see Asobi::Text): in the middle of their
+    # box, or with one edge exactly on a side of it. +origin+ names the
+    # point of the words that goes at x, y (see "Text" above).
+    def text(node, painter)
+      font = node.font || FONT
+      box = node.align == :center ? nil : node.box(IDENTITY)
+      return painter.text(node.string, node.size, font, :center, 0.0, 0.0) unless box
+
+      x = { left: box.x0, right: box.x1 }.fetch(node.across, 0.0)
+      y = { top: box.y0, bottom: box.y1 }.fetch(node.along, 0.0)
+      painter.text(node.string, node.size, font, node.align, x, y)
     end
 
     # A picture's style as the drawing gives it. A plain style (colours,
@@ -337,12 +379,17 @@ module Asobi
     # see-through end always gets 5 (renderers blend see-through colours in
     # different ways).
     #
-    # Worked out once per pair and remembered.
+    # Worked out once per pair and remembered, up to PAIRS pairs in all
+    # (a motion can shade from one colour to a new one every frame).
     def colors(from, to)
-      found = (@colors[from] ||= {})[to]
+      found = @colors[from]&.[](to)
       return found if found
 
-      @colors.clear if @colors.size > 256
+      if @pairs >= PAIRS
+        @colors = {}
+        @pairs = 0
+      end
+      @pairs += 1
       (@colors[from] ||= {})[to] = colors_now(from, to).freeze
     end
 
@@ -350,7 +397,9 @@ module Asobi
     # the smallest difference an eye can see (CSS uses the same number).
     CLOSE = 0.02
     SAMPLES = 16 # points along the gradient where that is checked
+    PAIRS = 4096 # pairs of colours remembered by colors
     @colors = {}
+    @pairs = 0
 
     def colors_now(from, to)
       a = Color.rgba(from)
@@ -471,8 +520,8 @@ module Asobi
         { "shape" => "path", "commands" => Drawing.plain(commands), "fill_rule" => fill_rule.to_s }
       end
 
-      def text(string, size, font)
-        { "shape" => "text", "text" => string, "size" => size, "font" => font, "origin" => "center" }
+      def text(string, size, font, origin, x, y)
+        { "shape" => "text", "text" => string, "size" => size, "font" => font, "origin" => origin.to_s, "x" => x, "y" => y }
       end
 
       def nothing = { "shape" => "nothing" }

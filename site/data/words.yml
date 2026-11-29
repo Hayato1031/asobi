@@ -823,13 +823,13 @@
     en: |-
       The slice is cut like a piece of pie, with its point on the centre. With `mirror: true` (the default) each slice lies next to its mirror image, as between the two mirrors of a real kaleidoscope, so the picture flows across every seam: `slices` pairs go round, for any number. With `mirror: false` the slices are only turned, `slices` of them.
 
-      What you see is the part of the picture just to the right of straight up from the centre (with `mirror: false`, the part around straight up). Move the picture first to choose what shows.
+      What you see is the part of the picture just to the right of straight up from the centre (with `mirror: false`, the part around straight up). Move the picture first to choose what shows. When nothing of the picture is there, the slice that faces the picture shows it instead, so `circle(8).move(right: 20).kaleidoscope` still makes a ring of dots.
 
       A motion stays a motion: `star.orbit(30).kaleidoscope(8)` moves in every slice at once. The answer is a group of slices, so it can be painted, turned or spun like any picture: `flower.kaleidoscope(6).spin(every: 8)`. asobi writes the picture only once per frame and every slice reuses it, so a moving kaleidoscope stays light to save and to send; the browser still paints it in every slice, so a very busy picture with many slices can play slowly.
     ja: |-
       切り取るのは、中心に先を置いたパイの1切れの形です。`mirror: true`(省いたときの値)では、本物の万華鏡の2枚の鏡のように、1切れの隣にその鏡像が並びます。だから絵が継ぎ目を越えてつながります。`slices` 組が一周し、どんな数でもきれいに閉じます。`mirror: false` では、切れを回して `slices` 枚並べるだけです。
 
-      見えるのは、中心から真上のすぐ右にある部分です(`mirror: false` なら真上をはさむ部分)。先に絵を `move` しておくと、見せる部分を選べます。
+      見えるのは、中心から真上のすぐ右にある部分です(`mirror: false` なら真上をはさむ部分)。先に絵を `move` しておくと、見せる部分を選べます。そこに絵が何もないときは、絵のほうを向いた切れがかわりに絵を映すので、`circle(8).move(right: 20).kaleidoscope` でもちゃんと丸の輪になります。
 
       動きは動きのままです。`star.orbit(30).kaleidoscope(8)` は、すべての切れの中で同時に動きます。答えは切れの集まりなので、ほかの絵と同じように塗ったり、回したりできます。`flower.kaleidoscope(6).spin(every: 8)`。絵は1コマに1回だけ書いて、どの切れもそれを使い回すので、動く万華鏡も保存や送るときは軽いままです。ただしブラウザは切れの数だけ描くので、とても込み入った絵を切れの多い万華鏡にすると、再生が重くなることがあります。
   examples:

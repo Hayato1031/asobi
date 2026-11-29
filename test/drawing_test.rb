@@ -31,10 +31,31 @@ class DrawingTest < Minitest::Test
   end
 
   def test_text_is_centred_and_always_has_a_font
-    assert_equal({ "shape" => "text", "text" => "ruby", "size" => 16.0, "font" => "sans-serif", "origin" => "center" },
+    assert_equal({ "shape" => "text", "text" => "ruby", "size" => 16.0, "font" => "sans-serif",
+                   "origin" => "center", "x" => 0.0, "y" => 0.0 },
                  data(text("ruby")))
     assert_equal "serif", data(text("x", font: "serif"))["font"]
     assert_equal "<&>", data(text("<&>"))["text"] # the words as they are: escaping is a renderer's business
+    assert_equal [:text, "ruby", 16.0, "sans-serif", :center, 0.0, 0.0], step(text("ruby"))
+  end
+
+  # Words flush with a side of their box: the drawing says which point of
+  # them goes where, on that side of the box (the box is the same).
+  def test_flush_text_puts_its_edge_on_the_side_of_its_box
+    words = text("ruby") # estimated 38.4 wide, 19.2 tall
+    box = words.box(Asobi::IDENTITY)
+    {
+      left: [box.x0, 0.0], right: [box.x1, 0.0], top: [0.0, box.y0], bottom: [0.0, box.y1],
+      top_left: [box.x0, box.y0], bottom_right: [box.x1, box.y1]
+    }.each do |side, (x, y)|
+      flush = words.flush_to(x: side.to_s[/left|right/]&.to_sym, y: side.to_s[/top|bottom/]&.to_sym)
+      assert_equal side, flush.align
+      assert_equal({ "shape" => "text", "text" => "ruby", "size" => 16.0, "font" => "sans-serif",
+                     "origin" => side.to_s, "x" => x, "y" => y }, data(flush))
+      assert_equal [:text, "ruby", 16.0, "sans-serif", side, x, y], step(flush)
+    end
+    # Nothing to put anywhere: an empty text is centred whatever its align.
+    assert_equal [:text, "", 16.0, "sans-serif", :center, 0.0, 0.0], step(text("").flush_to(x: :left))
   end
 
   def test_path_commands_and_fill_rule

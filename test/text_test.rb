@@ -1,0 +1,153 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+
+# Words lined up by an edge (DESIGN.md sections 4 and 14). asobi cannot
+# measure words, so a text's box is an estimate; but words that line up by
+# an edge keep to that side of their box (Text#align), and the drawing puts
+# that edge of the words exactly there. These check the picture (which
+# words are flush, and with which side) and the exact-edge rule (where the
+# drawing puts each text's edge on the page).
+class TextTest < Minitest::Test
+  # Every text of +art+ as [words, origin, x, y]: the point +origin+ of the
+  # words and where it is on the page, worked out from the data form.
+  def anchors(art, m = Asobi::IDENTITY, drawing = Asobi::Drawing.data(Asobi.art(art)))
+    if (t = drawing["transform"])
+      anchors(nil, m * Asobi::Affine.new(*t), drawing["draw"])
+    elsif drawing["group"]
+      drawing["group"].flat_map { anchors(nil, m, _1) }
+    elsif drawing["draw"]
+      anchors(nil, m, drawing["draw"])
+    elsif drawing["shape"] == "text"
+      [[drawing["text"], drawing["origin"], *m.apply(drawing["x"], drawing["y"]).map { _1.round(9) }]]
+    else
+      []
+    end
+  end
+
+  WORDS = ["a", "longer words", "日本語", "mid size"].freeze
+
+  # --- the picture -------------------------------------------------------------
+
+  def test_flush_to_names_the_side_or_corner
+    words = text("ruby")
+    assert_equal :center, words.align
+    assert_equal :left, words.flush_to(x: :left).align
+    assert_equal :bottom_left, words.flush_to(x: :left).flush_to(y: :bottom).align
+    assert_equal :top_right, words.flush_to(x: :right, y: :top).align
+    assert_equal :bottom, words.flush_to(x: :left, y: :bottom).flush_to(x: :center).align # :center undoes a side
+    assert_same words, words.flush_to(x: :center, y: :center) # nothing changes: the very same text
+    assert_same words, words.flush_to
+    flush = words.flush_to(x: :left)
+    assert_equal words.box(Asobi::IDENTITY), flush.box(Asobi::IDENTITY) # the box does not move
+    refute_equal words, flush
+    assert_raises(ArgumentError) { Asobi::Text.new(string: "x", align: :middle) }
+  end
+
+  def test_flush_reaches_words_in_colours_effects_moves_and_resizes
+    flush = ->(art) { Asobi::Text.flush(art, x: :left) }
+    painted = text("hi").colored(:crimson).glowing(3).move(right: 2)
+    assert_equal :left, flush.(painted).art.art.align
+    assert_equal painted.box(Asobi::IDENTITY), flush.(painted).box(Asobi::IDENTITY)
+    moved = text("hi").move(right: 5).scale(2, height: 3)
+    assert_equal :left, flush.(moved).art.align
+    assert_equal moved.matrix, flush.(moved).matrix
+    # Turned or mirrored, its sides are not its sides: left as it is.
+    [text("hi").rotate(30), text("hi").scale(-1, height: 1), text("hi").scale(1, height: -1)].each do |art|
+      assert_same art, flush.(art)
+    end
+    # A group's edges are its pictures' boxes, and it keeps its arrangement.
+    group = text("hi").on(circle(20))
+    assert_same group, flush.(group)
+    [circle, nothing, rect].each { assert_same _1, flush.(_1) }
+  end
+
+  # --- the exact-edge rule ---------------------------------------------------
+
+  def test_a_column_flush_left_or_right_has_its_words_on_one_line
+    left = WORDS.to_art.in_column(gap: 4, align: :left)
+    found = anchors(left)
+    assert_equal WORDS, found.map(&:first)
+    assert_equal ["left"], found.map { _1[1] }.uniq
+    assert_equal [left.bounds.x0.round(9)], found.map { _1[2] }.uniq # every first letter starts on the edge
+    right = WORDS.to_art.in_column(gap: 4, align: :right)
+    assert_equal ["right"], anchors(right).map { _1[1] }.uniq
+    assert_equal [right.bounds.x1.round(9)], anchors(right).map { _1[2] }.uniq
+    # The boxes are where they always were: only the words keep to a side.
+    assert_equal WORDS.to_art.in_column(gap: 4, align: :left).bounds, left.bounds
+  end
+
+  def test_sizes_colours_and_resized_words_line_up_too
+    column = [text("Big", size: 32), text("small", size: 10).colored(:crimson), text("scaled").scale(2)]
+             .to_art.in_column(align: :left)
+    assert_equal [column.bounds.x0.round(9)], anchors(column).map { _1[2] }.uniq
+    stacked = text("a").above(text("longer words"), gap: 2, align: :right)
+    assert_equal [stacked.bounds.x1.round(9)], anchors(stacked).map { _1[2] }.uniq
+  end
+
+  def test_a_row_flush_bottom_stands_on_one_baseline_and_flush_top_hangs_from_one_line
+    row = text("Big", size: 40).beside(text("small", size: 12), align: :bottom).beside(rect(8, 50), align: :bottom)
+    found = anchors(row)
+    assert_equal %w[bottom bottom], found.map { _1[1] }
+    assert_equal [row.bounds.y1.round(9)], found.map { _1[3] }.uniq # the baselines, on the bars' bottom line
+    top = [text("Top", size: 40), text("hangs", size: 12)].to_art.in_row(align: :top)
+    assert_equal %w[top top], anchors(top).map { _1[1] }
+    assert_equal [top.bounds.y0.round(9)], anchors(top).map { _1[3] }.uniq
+  end
+
+  def test_both_ways_at_once
+    words = text("hi").beside(text("there", size: 30), align: :bottom)
+    stacked = Asobi::Many.new(words.items).in_column(align: :left)
+    assert_equal %w[bottom_left bottom_left], anchors(stacked).map { _1[1] }
+  end
+
+  def test_arranging_again_starts_from_scratch
+    left = WORDS.to_art.in_column(align: :left)
+    again = left.in_column
+    assert_equal ["center"], anchors(again).map { _1[1] }.uniq
+    assert_equal WORDS.to_art.in_column.svg, again.svg
+    assert_equal ["left"], anchors(left.in_row(align: :center)).map { _1[1] }.uniq # a row leaves left and right alone
+  end
+
+  def test_centred_arrangements_keep_their_words_centred
+    [WORDS.to_art, WORDS.to_art.in_column, WORDS.to_art.in_row(align: :center), WORDS.to_art.in_grid,
+     [WORDS, WORDS.reverse].to_art, text("a").beside(text("b")), text("a").above(text("b"))].each do |art|
+      assert_equal ["center"], anchors(art).map { _1[1] }.uniq
+    end
+  end
+
+  def test_a_hash_has_its_keys_flush_right_and_its_values_flush_left
+    table = { name: "asobi", language: "Ruby", 作者: "はやと" }.to_art
+    found = anchors(table)
+    keys = found.each_slice(2).map(&:first)
+    values = found.each_slice(2).map(&:last)
+    assert_equal ["right"], keys.map { _1[1] }.uniq
+    assert_equal ["left"], values.map { _1[1] }.uniq
+    assert_equal 1, keys.map { _1[2] }.uniq.size
+    assert_equal 1, values.map { _1[2] }.uniq.size
+    assert_close 4.0, values[0][2] - keys[0][2] # every key exactly the gap from its value
+    # A cell that is not words is placed as before.
+    assert_equal({ sun: 14 }.to_art[0][1].bounds, { sun: 14 }.to_art[0][1].bounds)
+  end
+
+  def test_a_table_of_lists_keeps_its_cells_centred
+    table = [["planet", "moons"], ["earth", 1], ["jupiter", "many"]].to_art
+    assert_equal ["center"], anchors(table).map { _1[1] }.uniq
+  end
+
+  def test_words_in_motion_line_up_at_every_moment
+    column = [text("a").pulse, text("longer")].to_art.in_column(align: :left)
+    assert_instance_of Asobi::Motion, column
+    [0, 0.3].each do |t|
+      frame = column.at(t)
+      assert_equal ["left"], anchors(frame).map { _1[1] }.uniq
+      assert_equal [frame.bounds.x0.round(9)], anchors(frame).map { _1[2] }.uniq
+    end
+  end
+
+  def test_pure_words_line_up_too
+    words = [Asobi.text("a"), Asobi.text("longer")]
+    column = Asobi.art(words).in_column(align: :right)
+    assert_equal ["right"], anchors(column).map { _1[1] }.uniq
+  end
+end
