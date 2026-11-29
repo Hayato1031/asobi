@@ -19,6 +19,7 @@ module Asobi
   #   :moments   motion.at(seconds) (Memo.at, below)
   #   :svg       the SVG written for a picture (Asobi::SVG.fragment)
   #   :drawing   the data form of its drawing (Asobi::Drawing.data)
+  #   :mask      the <mask> written for a clip's window (Asobi::SVG)
   # A renderer that wants to remember its own work uses a shelf of its own.
   #
   # The notes are keyed by the object itself (equal?), not by == : two

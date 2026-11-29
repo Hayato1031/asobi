@@ -1,12 +1,7 @@
-// Flat mode: the picture alone, filling the window (contain), over its own
-// background colour, like the live view.
+// The stage window's flat and side views: Flat (flat.js, the live view's own:
+// the stage's own player and the grain over the whole window), plus what only
+// this window does:
 //
-// Two ways to get the picture:
-//   play(reel): the stage's own player (lib/asobi/web/player.js, the same one
-//     the playground uses), visible, full window: native SVG, crisp, nothing
-//     drawn twice. The Reel was checked with AsobiSafeReel first, exactly as
-//     the playground checks it. Pointer events never reach it, so reacting
-//     parts rest; the song is left out (sound stays with the playground).
 //   show(svg, background, view): a picture mirrored from the playground (a Reel
 //     with reacting parts while the playground is visible, so a click there
 //     shows here). Two <img> elements take turns: the new picture loads into
@@ -17,93 +12,61 @@
 // the window's edges. The player's svg lets it out by itself; an image never
 // paints past its box, so the mirrored picture's root viewBox (only that
 // attribute, numbers made here) is widened to the image's whole box, the
-// paper landing exactly where the player puts it.
-//
-// The side view (main.js) uses this same machinery, its art box moved to one
-// side; it colours the whole window with the background of the picture on
-// show (background, as written; onBackground says when it changes).
-//
-// asobi's grain comes out of the picture on both ways (svgframe.js) and is
-// laid once over the whole window instead (grain.js), so the paper never shows
-// an edge where its grain stops.
-import { reelWithoutGrain, withoutGrainAtEnd, withViewBox } from "./svgframe.js";
-import { WindowGrain } from "./grain.js";
+// paper landing exactly where the player puts it. Its grain comes out of the
+// picture (svgframe.js) and is laid over the whole window, as for the player.
+import { Flat } from "./flat.js";
+import { withoutGrainAtEnd, withViewBox } from "./svgframe.js";
 
-export class Flat {
+export class MirrorFlat extends Flat {
   constructor(root, onShown) {
-    this.root = root;
+    super(root);
     this.onShown = onShown || (() => {});
-    this.onBackground = () => {};
-    this.background = null;  // the background of the picture on show, as written (null: none)
-    this.art = root.querySelector(".art");
+    this.observer = null;
     this.pics = root.querySelector(".pics");
-    this.live = root.querySelector(".live");
-    this.grain = new WindowGrain(root.querySelector(".grain"));
-    this.strength = 0;       // the grain of the picture on show (0: none)
-    this.view = null;        // its view, for the grain's speck size
-    this.bare = new WeakMap(); // checked Reel -> { reel: a copy without grain, grain }
-    this.stripMs = null;     // how long taking the grain out of the last new Reel took
     this.markup = null;      // the newest mirrored picture, without grain (as it came otherwise)
     this.fitBox = null;      // the viewBox that fills the image's box (null: leave the picture's own)
-    addEventListener("resize", () => this.layout());
     this.imgs = [...this.pics.querySelectorAll("img")];
     this.urls = [null, null];
     this.front = 0;
     this.loading = null;     // the running image load, if any
     this.next = null;
-    this.player = null;
-    this.observer = null;
   }
 
   play(reel, lang) {
     this.pics.hidden = true;
-    this.live.hidden = false;
-    if (!this.player) {
-      this.player = AsobiPlayer.mount(this.live, { controls: false, keys: false, language: lang });
-      // Only to note when the picture changed (asobiStage.artTimes): one note per animation frame.
-      let queued = false;
-      this.observer = new MutationObserver(() => {
-        if (queued) return;
-        queued = true;
-        requestAnimationFrame(() => { queued = false; this.onShown(); });
-      });
-      this.observer.observe(this.live, { subtree: true, childList: true });
-    }
-    // The player gets a copy without the grain (made once per Reel).
-    let bare = this.bare.get(reel);
-    if (!bare) {
-      const t0 = performance.now();
-      // A Reel from the worker comes without grain already (reel-tools.js).
-      bare = reel.grainless ? { reel, grain: reel.grain || 0 } : reelWithoutGrain(reel);
-      this.stripMs = performance.now() - t0;
-      this.bare.set(reel, bare);
-    }
-    this.player.update(bare.reel);
-    // The picture's shape, for the side view, which sizes the art to its
-    // paper (stage.css): set once per Reel, never per frame.
-    const v = reel.view;
-    const shape = Array.isArray(v) && v[2] > 0 && v[3] > 0 ? v[2] / v[3] : 1;
-    this.live.style.setProperty("--shape", String(shape));
-    this.strength = bare.grain;
-    this.view = v;
-    this.setBackground(reel.background);
-    this.placeGrain();
+    if (!super.play(reel, lang) || this.observer) return;
+    // Only to note when the picture changed (asobiStage.artTimes): one note per animation frame.
+    let queued = false;
+    this.observer = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; this.onShown(); });
+    });
+    this.observer.observe(this.live, { subtree: true, childList: true });
   }
 
-  // After the art's boxes changed (a resize, flat <-> side): the grain's
-  // speck size, and the mirrored picture's widened viewBox (redrawn if it changed).
+  // After the art's boxes changed (a resize, flat <-> side): the grain, and the
+  // mirrored picture's widened viewBox (redrawn if it changed).
   layout() {
-    this.placeGrain();
+    super.layout();
     const box = this.pics.hidden ? null : this.mirrorView();
     if (box === this.fitBox) return;
     this.fitBox = box;
     if (this.markup && !this.pics.hidden && !this.root.hidden) { this.next = this.markup; this.kick(); }
   }
 
+  // Leaves the player (a mirrored picture or a 3D world takes over).
+  stop() {
+    if (this.observer) this.observer.disconnect();
+    if (this.player) this.player.destroy();
+    this.player = this.observer = this.reel = null;
+    this.live.hidden = true;
+  }
+
   // The rectangle, in the picture's user units, that the image's box (.pics)
   // covers when the paper sits where the player puts it. The player's svg
   // fills the art box (flat) or is the paper's shape in whole pixels, centred
-  // in it (side: the same sums as stage.css); the paper is contained in the
+  // in it (side: the same sums as flat.css); the paper is contained in the
   // svg. Both boxes move together (the glide), so only where one is in the
   // other counts. Answers a viewBox, or null.
   mirrorView() {
@@ -124,29 +87,6 @@ export class Flat {
     const y = v[1] + (p.top - a.top - sy - (sh - v[3] * s) / 2) / s;
     const r = (n) => Math.round(n * 1000) / 1000;
     return `${r(x)} ${r(y)} ${r(p.width / s)} ${r(p.height / s)}`;
-  }
-
-  // The window's grain for the picture on show, its specks the size they
-  // are in the picture: the paper's longer side as shown (contain, in the art box).
-  placeGrain() {
-    const v = this.view, w = this.art.offsetWidth, h = this.art.offsetHeight;
-    const ok = this.strength > 0 && Array.isArray(v) && v[2] > 0 && v[3] > 0 && w > 0 && h > 0;
-    this.grain.set(ok ? this.strength : 0, ok ? Math.max(v[2], v[3]) * Math.min(w / v[2], h / v[3]) : 0);
-  }
-
-  setBackground(background) {
-    const b = typeof background === "string" && background ? background : null;
-    if (b === this.background) return;
-    this.background = b;
-    this.onBackground(b);
-  }
-
-  // Leaves the player (flat mode is off, or a mirrored picture takes over).
-  stop() {
-    if (this.observer) this.observer.disconnect();
-    if (this.player) this.player.destroy();
-    this.player = this.observer = null;
-    this.live.hidden = true;
   }
 
   // Answers a promise that settles once the newest picture is on show.

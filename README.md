@@ -148,7 +148,7 @@ Here is one picture: 6×6 square tiles, rotating and shrinking, in two colors. T
 
 ```ruby
 require "asobi"
-tiles = square(18).repeat(36).change_each { |s, t| s.rotate(t * 90).grow(to: 1 - t * 0.5) }
+tiles = square(18).repeat(36).change_each { |s, t| s.rotate(t * 90).scale(1 - t * 0.5) }
 show tiles.in_grid(6, gap: 4).colored(:tomato, :navy)
 ```
 
@@ -180,7 +180,7 @@ function draw() {
 }
 ```
 
-In asobi, `in_grid` does the layout, `change_each` does the gradual change, and `colored(:tomato, :navy)` alternates the two colors. [Open the asobi version in the playground](https://asobi.myura.me/playground#code=cmVxdWlyZSAiYXNvYmkiCnRpbGVzID0gc3F1YXJlKDE4KS5yZXBlYXQoMzYpLmNoYW5nZV9lYWNoIHsgfHMsIHR8IHMucm90YXRlKHQgKiA5MCkuZ3Jvdyh0bzogMSAtIHQgKiAwLjUpIH0Kc2hvdyB0aWxlcy5pbl9ncmlkKDYsIGdhcDogNCkuY29sb3JlZCg6dG9tYXRvLCA6bmF2eSkK) and change a number to see what moves.
+In asobi, `in_grid` does the layout, `change_each` does the gradual change, and `colored(:tomato, :navy)` alternates the two colors. [Open the asobi version in the playground](https://asobi.myura.me/playground#code=cmVxdWlyZSAiYXNvYmkiCnRpbGVzID0gc3F1YXJlKDE4KS5yZXBlYXQoMzYpLmNoYW5nZV9lYWNoIHsgfHMsIHR8IHMucm90YXRlKHQgKiA5MCkuc2NhbGUoMSAtIHQgKiAwLjUpIH0Kc2hvdyB0aWxlcy5pbl9ncmlkKDYsIGdhcDogNCkuY29sb3JlZCg6dG9tYXRvLCA6bmF2eSkK) and change a number to see what moves.
 
 ## Key features
 
@@ -207,9 +207,21 @@ show flower.beside(flower.scale(0.6), gap: 12)
 
 Lengths are relative to the other shapes in the sketch, and the preview fits the drawing to the screen. Angles are measured in degrees clockwise, so `rotate(90)` makes a quarter turn.
 
+### Line pictures up by an edge, and pick from a group
+
+Rows and columns line pictures up by their middles. `align: :bottom` stands them all on one line instead, and a list of numbers becomes a bar chart. A group is also a list, so you can pick from it: `chart.last(3)` is the last three bars, still standing where they were, and still a picture you can paint.
+
+```ruby
+bars = [3, 7, 4, 9, 6, 2, 8].map { |n| rect(10, n * 8) }.to_art
+chart = bars.in_row(gap: 4, align: :bottom).colored(:teal)
+show chart + chart.last(3).colored(:gold)
+```
+
+`in_column` takes `align: :left` or `:right`, and `beside` and `above` take `align:` too. `take`, `drop`, `first(3)`, `[2..4]` and `select { }` pick like `last(3)`. To turn or stretch around a point of the picture other than its centre, name it: `needle.rotate(30, around: :bottom)` turns a needle around its foot, and `bar.scale(height: 2, from: :bottom)` grows a bar upwards.
+
 ### Object to Art: turn Ruby values into pictures
 
-With `to_art`, any Ruby value becomes a shape: numbers become discs, strings and symbols become typography, arrays and ranges become visual rows in element order, and hashes become key-value tables. Pass `as:` to use each number as the size of another shape — here the Fibonacci sequence becomes a row of growing stars that you can colour and set in motion.
+With `to_art`, any Ruby value becomes a shape: numbers become discs, strings and symbols become typography, arrays and ranges become visual rows in element order, and arrays of arrays and hashes become tables whose columns line up. Pass `as:` to use each number as the size of another shape — here the Fibonacci sequence becomes a row of growing stars that you can colour and set in motion.
 
 <table>
 <tr>
@@ -258,7 +270,7 @@ show Flower.new(7, :coral).spin(every: 4)
 
 ### Ask for motion by name
 
-Motion comes from words too: `spin`, `pulse`, `sway`, `orbit`. The dots below grow to twice their size and shrink back over two seconds. Placing `one_by_one` after `pulse` offsets the start of each dot's motion, sending a pulse around the ring. For a motion of your own, write it in an `animate` block.
+Motion comes from words too: `spin`, `pulse`, `sway`, `orbit`. The dots below swell to twice their size and return over two seconds. Placing `one_by_one` after `pulse` offsets the start of each dot's motion, sending a pulse around the ring. For a motion of your own, write it in an `animate` block. To keep time with music, write `bpm 128` at the top: every motion word then also counts in beats, so `pulse(beats: 1)` swells once on every beat.
 
 <table>
 <tr>
@@ -292,6 +304,24 @@ show glow, on: :black, grain: true
 <td align="center" width="230"><img src="docs/readme/media/effects.gif" alt="A glowing pink and cyan flower spins on black, leaving a short trail." width="200"></td>
 </tr>
 </table>
+
+### Keep time, wander, and mirror
+
+A sketch for a VJ set. `bpm 128` sets the tempo: `animate(beats: 8)` loops every two bars, and `pulse(beats: 1)` kicks on every beat. Inside, `noise` gives each wavy thread a height and an angle that drift smoothly, and with `loop: t` they come back exactly where they started, so the loop has no seam. `kaleidoscope(6)` cuts the slice just right of straight up and lays it round in six mirrored pairs: three threads become lace that keeps changing shape.
+
+```ruby
+bpm 128
+lace = wave.repeat(3).animate(beats: 8) do |threads, t|
+  threads.change_each do |_, _, i|
+    height = 6 + 24 * noise(i, loop: t, radius: 0.35, seed: 2)
+    angle = -6 + 42 * noise(i, 4, loop: t, radius: 0.35, seed: 2)
+    wave(80, height, 3).outlined(:white, width: 0.4).rotate(90).move(up: 40 + i * 10).rotate(angle)
+  end
+end
+show lace.kaleidoscope(6).colored(from: :cyan, to: :hotpink, around: true).glowing(2).pulse(beats: 1, to: 1.04), on: :black
+```
+
+The gradient from cyan to hot pink is mixed in the Oklab colour space, so its middle is a clear light violet, not grey; `shift_color` mixes the same way. Change `bpm`, a number inside `noise` or the `6` of `kaleidoscope` while it plays: the live view keeps the old lace moving until the new one is ready. This is [examples/kaleidoscope_lace.rb](examples/kaleidoscope_lace.rb), and it moves on the [examples page](https://asobi.myura.me/examples#kaleidoscope_lace).
 
 ### React to clicks, the pointer and sound
 
@@ -337,14 +367,18 @@ Click the gold circles to hear C, E, G and C. Write a note as `:c4` or `"C#4"`. 
 
 ### Save the file, see the change
 
-While a sketch runs, asobi watches its file. Save it in your editor and the picture in the browser is replaced without a page reload. The animation clock keeps running, so you can tune a number while watching the motion.
+While a sketch runs, asobi watches its file. Save it in your editor and the picture in the browser is replaced without a page reload. The animation clock keeps running, so you can tune a number while watching the motion. While a new motion is being built, the old one keeps playing and a small dot lights up in the corner; the new one, with its song, takes over the moment it is ready.
 
 | In the live preview | What happens |
 | --- | --- |
-| Press **C** | The sketch's source code appears over the picture, like subtitles. Press again to hide it. |
+| Press **0** | The picture alone, filling the window. This is how the preview starts. |
+| Press **1** or **3** | Your code beside the picture: code on the left, picture on the right (in a tall window, the picture on top). |
+| Press **C** | Show or hide the code. Alone with the picture, it runs over it like subtitles, and the line you just changed lights up. Press again to hide it. |
 | Press **R**, then **R** again | Start recording, then download the clip as MP4 or WebM in a supported browser. The clip includes the sound asobi plays. |
 | Press **F** | Switch to full screen. Press again to go back. |
 | Press **M** | Mute the sound asobi plays. Press again to hear it. |
+| Move the mouse | A small bar appears at the top for a few seconds, with the same choices and a **Stage window** button. |
+| Select **Stage window** | A second, clean window for a projector: the same picture and code, no buttons, and no sound, so the song plays once, from your own window. Pictures that react still move on the stage. |
 | Save a sketch with an error | The last picture stays visible, with the error message underneath. The message includes an example of how to fix it. |
 
 ## Sketch gallery
@@ -381,7 +415,7 @@ The examples on the website can be edited right in the browser. Select an animat
 
 | Flower | Through a heart | Night sky |
 | :---: | :---: | :---: |
-| [![Crimson and navy petals turn around a gold centre.](docs/readme/flower.gif)](https://asobi.myura.me/examples#flower) | [![Red and gold stripes rotate behind a heart-shaped window.](docs/readme/through_a_heart.gif)](https://asobi.myura.me/examples#through_a_heart) | [![Gold stars twinkle beside a glowing crescent moon.](docs/readme/night_sky.gif)](https://asobi.myura.me/examples#night_sky) |
+| [![Crimson and navy petals turn around a gold centre.](docs/readme/flower.gif)](https://asobi.myura.me/examples#flower) | [![Red and gold stripes rotate behind a heart-shaped window.](docs/readme/through_a_heart.gif)](https://asobi.myura.me/examples#through_a_heart) | [![Gold stars twinkle beside a glowing full moon.](docs/readme/night_sky.gif)](https://asobi.myura.me/examples#night_sky) |
 | [`in_fan`](examples/flower.rb) | [`clipped_by`](examples/through_a_heart.rb) | [`fade`](examples/night_sky.rb) |
 
 Find more in the [examples folder](examples/README.md) and on the [examples page](https://asobi.myura.me/examples).
@@ -393,14 +427,16 @@ Look up arguments and defaults in the [method reference](https://asobi.myura.me/
 | To do this | Words |
 | --- | --- |
 | **Start with a shape** | `circle` `ellipse` `rect` `square` `triangle` `polygon` `star` `line` `text` |
-| **Playful shapes** | `heart` `petal` `moon` `drop` `cloud` |
+| **Playful shapes** | `heart` `petal` |
 | **Draw lines** | `arc` `wave` `ring` `path` |
-| **Layer and combine** | `+` `on` `under` `beside` `above` `repeat` (`*`) |
-| **Arrange** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each` |
-| **Transform** | `move` `rotate` `scale` `grow` `shrink` `mirror` `flip` |
-| **Colour** | `colored` `outlined` `stroke` `opacity` `hsl` `gray`, and `colored(from: :gold, to: :crimson)` for a gradient |
-| **Add effects** | `glowing` `blurred` `blended` `shadowed` `clipped_by` `trail`, and `grain: true` in `show` |
-| **Set in motion** | `spin` `pulse` `sway` `orbit` `fade` `bounce` `drift` `shift_color` `animate` `one_by_one` |
+| **Layer and combine** | `+` `on` `under` `beside` `above` `repeat` (`*`), and `align:` to line two pictures up by an edge |
+| **Arrange** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each`, and `in_row(align: :bottom)` for a bar chart |
+| **Pick from a group** | `take` `drop` `first(n)` `last(n)` `[1..3]` `select` `reject`: a group that stays where it was, still a picture |
+| **Transform** | `move` `rotate` `scale` `mirror` `flip`, and `rotate(30, around: :bottom)` or `scale(2, from: :bottom)` around a point you name |
+| **Colour** | `colored` `outlined` `stroke` `opacity` `hsl`, and `colored(from: :gold, to: :crimson)` for a gradient, mixed in Oklab so its middle stays bright |
+| **Add effects** | `glowing` `blurred` `blended` `shadowed` `clipped_by` `kaleidoscope` `trail`, and `grain: true` in `show` |
+| **Set in motion** | `spin` `pulse` `sway` `orbit` `fade` `flash` `bounce` `drift` `shift_color` `animate` `one_by_one`, and `bpm` with `beats:` (or `beats(4)`) to count in beats |
+| **Vary smoothly** | `noise(x, y)` for a smooth random number from 0 to 1, and `noise(x, loop: t)` inside `animate` for a loop with no seam |
 | **React** | `when_clicked` `while_hovered` `when_pressed` `on_beat`, and `by` to follow a value (`:mouse_x` `:mouse_y` `:mic` `:music`) |
 | **Make sound** | `play` for a song, `sounding` for effect sounds and notes |
 | **Turn values into pictures** | `to_art` on numbers, arrays, ranges, hashes, strings and symbols, and the `to_art` you define in your own class |

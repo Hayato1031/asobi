@@ -146,6 +146,25 @@ module Asobi
         id ? Parts.marker(id) : SVG.fragment(reaction.rest)
       end
 
+      # A part this frame draws several times (the picture in every slice of
+      # a kaleidoscope): a definition, <g id="asobi-...">, and a <use> of it
+      # for this copy. The <defs> inside the part go beside the definition,
+      # never inside it (DEFS stops at the nearest </defs>), and the group
+      # around gathers them all, one of each (group, render), so the picture
+      # is written once a frame however many slices show it. A part with a
+      # reacting part in it is written out in full: the player puts a frame
+      # into each copy of a part's marker (Parts.marker), and a click must
+      # land on the copy itself, not on a reference to it.
+      def shared(part)
+        inside = SVG.fragment(part)
+        return inside if inside.empty? || inside.include?("<!--asobi:")
+
+        defs, rest = split_defs(inside)
+        body = %(<g>#{rest}</g>)
+        id = SVG.id_for(body)
+        %(<defs>#{defs.join}#{SVG.with_id(body, id)}</defs><use href="##{id}"/>)
+      end
+
       # The <defs> of the pictures inside are gathered to the front, once each.
       def group(style, parts)
         inside = parts.map { SVG.fragment(_1) }.join
@@ -163,10 +182,7 @@ module Asobi
         return "<g#{attributes(style)}>#{inside}</g>" if plain && !hoist
 
         defs = []
-        if hoist
-          defs.concat(inside.scan(DEFS).flatten)
-          inside = inside.gsub(DEFS, "")
-        end
+        defs, inside = split_defs(inside) if hoist
 
         urls = {}.compare_by_identity
         [style[:fill], style[:stroke]].each do |paint|
@@ -220,11 +236,14 @@ module Asobi
       end
 
       # A gradient from the drawing, as <linearGradient> or
-      # <radialGradient>, without its id.
+      # <radialGradient>, without its id. Its colours are evenly spaced:
+      # one <stop> each, from offset 0 to 1.
       def gradient(paint)
-        from, to = paint[:colors]
-        stops = %(<stop offset="0" stop-color="#{Asobi.escape(from)}"/>) +
-                %(<stop offset="1" stop-color="#{Asobi.escape(to)}"/>)
+        colors = paint[:colors]
+        last = colors.size - 1
+        stops = colors.each_with_index.map do |color, i|
+          %(<stop offset="#{Asobi.fmt(i.fdiv(last))}" stop-color="#{Asobi.escape(color)}"/>)
+        end.join
         if paint[:gradient] == "radial"
           return %(<radialGradient gradientUnits="userSpaceOnUse" cx="#{Asobi.fmt(paint[:cx])}" cy="#{Asobi.fmt(paint[:cy])}" ) +
                  %(r="#{Asobi.fmt(paint[:r])}">#{stops}</radialGradient>)
@@ -258,15 +277,10 @@ module Asobi
       # [definition without id, the attribute that uses it, other <defs> it
       # needs] for one effect from the drawing.
       def definition(effect)
-        if effect[:effect] == "clip"
-          window = SVG.fragment(effect[:window])
-          inner_defs = window.scan(DEFS).flatten
-          window = window.gsub(DEFS, "")
-          b = effect[:window_box]
-          b = b.grow([b.width, b.height].max * 0.05 + 1)
-          mask = %(<mask maskUnits="userSpaceOnUse" style="mask-type:alpha" #{region(b)}>#{window}</mask>)
-          return [mask, "mask", inner_defs]
-        end
+        # A window object always makes the same mask (its box and whether it
+        # tiles come from it too), so inside Memo.during it is written once:
+        # a kaleidoscope's windows are the same in every frame of a reel.
+        return Memo.recall(:mask, effect[:window]) { mask(effect) } if effect[:effect] == "clip"
 
         area = effect[:area]
         area = area.grow([area.width, area.height].max * 0.05 + 2)
@@ -289,6 +303,38 @@ module Asobi
         [%(<filter filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" #{region(area)}>#{primitives}</filter>), "filter"]
       end
 
+      # [what is inside each <defs> of +svg+, +svg+ without them]: what
+      # svg.scan(DEFS) and svg.gsub(DEFS, "") answer, in one pass and with
+      # no regular expression. Every group of every frame does this, and in
+      # a kaleidoscope each slice brings the shared picture's definition
+      # along (each fragment is complete by itself): this is 7 times faster.
+      def split_defs(svg)
+        return [[], svg] unless svg.include?("<defs>")
+
+        found = []
+        rest = +""
+        at = 0
+        while (open = svg.index("<defs>", at)) && (close = svg.index("</defs>", open + 6))
+          rest << svg[at...open]
+          found << svg[(open + 6)...close]
+          at = close + 7
+        end
+        [found, rest << svg[at..]]
+      end
+
+      # A clip as a mask: [definition without id, "mask", other <defs> its
+      # window needs]. Windows that tile (a kaleidoscope's slices) get exact
+      # edges, so every pixel falls in just one of them: no seam shows.
+      def mask(effect)
+        window = SVG.fragment(effect[:window])
+        inner_defs, window = split_defs(window)
+        inner_defs.freeze
+        window = %(<g shape-rendering="crispEdges">#{window}</g>) if effect[:tile]
+        b = effect[:window_box]
+        b = b.grow([b.width, b.height].max * 0.05 + 1)
+        [%(<mask maskUnits="userSpaceOnUse" style="mask-type:alpha" #{region(b)}>#{window}</mask>), "mask", inner_defs].freeze
+      end
+
       def region(b)
         %(x="#{Asobi.fmt(b.x0)}" y="#{Asobi.fmt(b.y0)}" width="#{Asobi.fmt([b.width, 0.001].max)}" height="#{Asobi.fmt([b.height, 0.001].max)}")
       end
@@ -296,19 +342,29 @@ module Asobi
   end
 
   module SVG
-    MASK64 = (1 << 64) - 1
-    FNV_PRIME = 0x100000001b3
     @ids = {}
 
     class << self
       # An id made from the definition itself (FNV-1a, 64 bits): equal
       # definitions get equal ids, different ones (practically) never do.
+      #
+      # Worked out in two 32-bit halves so every number stays small (a
+      # 64-bit one is a Bignum in Ruby, made anew for every byte): the
+      # prime is 2**40 + 0x1b3, so h * prime is h * 0x1b3 + (h << 40). The
+      # same ids as byte by byte on 64 bits, about twice as fast, which
+      # counts for the picture a kaleidoscope shares, hashed every frame.
       def id_for(body)
         @ids.clear if @ids.size > 4096
         @ids[body] ||= begin
-          h = 0xcbf29ce484222325
-          body.each_byte { |b| h = ((h ^ b) * FNV_PRIME) & MASK64 }
-          "asobi-#{h.to_s(36)}"
+          hi = 0xcbf29ce4
+          lo = 0x84222325
+          body.each_byte do |b|
+            lo ^= b
+            t = lo * 0x1b3
+            hi = (hi * 0x1b3 + (t >> 32) + (lo << 8)) & 0xffffffff
+            lo = t & 0xffffffff
+          end
+          "asobi-#{((hi << 32) | lo).to_s(36)}"
         end
       end
 

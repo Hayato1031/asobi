@@ -1,7 +1,9 @@
 // Checks the stage window's SVG tools (site/stage/svgframe.js) on real asobi
-// output, and the side view's code palettes (code.js, beside it), in plain Node:
+// output, and the grain finding (grain.js) and the side view's code palettes
+// (code.js), both from lib/asobi/web, in plain Node, from a built site, where
+// they all sit side by side in assets/stage/:
 //
-//   node test/web/stage-check.mjs <svgframe.js> <frames.json>
+//   node test/web/stage-check.mjs <_site/assets/stage/svgframe.js> <frames.json>
 //
 // frames.json: { "grain": "<a frame with grain: true>", "plain": "<a frame without>",
 //                "parts": { "frame": "...<!--asobi:p1-->...", "parts": {...} } }
@@ -9,7 +11,8 @@
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 const [lib, data] = process.argv.slice(2);
-const { stripGrain, restFrame, frameSvg, withoutBackground, grainAtEnd, withoutGrainAtEnd, reelWithoutGrain, withViewBox, withBackgroundBox } = await import(pathToFileURL(lib).href);
+const { stripGrain, restFrame, frameSvg, withoutBackground, withoutGrainAtEnd, reelWithoutGrain, withViewBox, withBackgroundBox } = await import(pathToFileURL(lib).href);
+const { grainAtEnd } = await import(new URL("./grain.js", pathToFileURL(lib)).href);
 const { paletteOn, contrast, LIGHT, DARK } = await import(new URL("./code.js", pathToFileURL(lib)).href);
 const X = await import(new URL("./extent.js", pathToFileURL(lib)).href);
 const T = await import(new URL("./reel-tools.js", pathToFileURL(lib)).href);

@@ -231,7 +231,7 @@ class MotionTest < Minitest::Test
     base = m.at(t)
     {
       ->(x) { x.move(right: 5, up: 2) } => nil, ->(x) { x.rotate(30) } => nil, ->(x) { x.scale(2) } => nil,
-      ->(x) { x.scale(width: 2, height: 1) } => nil, ->(x) { x.grow(to: 3) } => nil, ->(x) { x.shrink } => nil,
+      ->(x) { x.scale(width: 2, height: 1) } => nil, ->(x) { x.scale(3) } => nil, ->(x) { x.scale(0.5) } => nil,
       ->(x) { x.mirror } => nil, ->(x) { x.flip } => nil, ->(x) { x.colored(:crimson) } => nil,
       ->(x) { x.outlined(:navy, width: 2) } => nil, ->(x) { x.stroke(:red) } => nil, ->(x) { x.opacity(0.3) } => nil,
       ->(x) { x.repeat(3) } => nil, ->(x) { x * 4 } => nil
@@ -248,7 +248,7 @@ class MotionTest < Minitest::Test
     words = [
       ->(x) { x.in_row(gap: 2) }, ->(x) { x.in_column(2) }, ->(x) { x.in_grid(columns: 3) },
       ->(x) { x.in_ring(40) }, ->(x) { x.in_fan(over: 90) }, ->(x) { x.in_spiral },
-      ->(x) { x.scattered(seed: 7) }, ->(x) { x.change_each { |one, t| one.grow(to: 1 + t) } },
+      ->(x) { x.scattered(seed: 7) }, ->(x) { x.change_each { |one, t| one.scale(1 + t) } },
       ->(x) { x.colored(:red, :blue) }
     ]
     words.each do |word|
@@ -262,7 +262,7 @@ class MotionTest < Minitest::Test
     m = circle.spin
     assert_equal circle.rotate(90).in_ring, m.in_ring.at(1)
     assert_instance_of Asobi::Many, m.in_grid.at(1)
-    assert_equal circle.rotate(90).change_each { |one| one.grow }, m.change_each { |one| one.grow }.at(1)
+    assert_equal circle.rotate(90).change_each { |one| one.scale }, m.change_each { |one| one.scale }.at(1)
     assert_equal 1, m.scattered.at(2).size
   end
 

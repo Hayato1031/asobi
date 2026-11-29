@@ -21,13 +21,21 @@
   }
 
   // Every element and attribute lib/asobi/svg.rb writes inside a frame.
+  // (<use> takes one attribute only, href, and only "#asobi-..." in it:
+  // see useOk. No other element may have an href.)
   var NAMES = set("g circle ellipse rect path text defs linearGradient radialGradient stop mask filter " +
-    "feFlood feComposite feGaussianBlur feMerge feMergeNode feOffset feTurbulence feColorMatrix");
+    "feFlood feComposite feGaussianBlur feMerge feMergeNode feOffset feTurbulence feColorMatrix use");
   var ATTRIBUTES = set("r rx ry x y width height fill stroke stroke-width opacity mask filter style d fill-rule " +
     "text-anchor dominant-baseline xml:space font-family font-size transform id gradientUnits x1 y1 x2 y2 cx cy " +
     "offset stop-color maskUnits filterUnits color-interpolation-filters flood-color flood-opacity in in2 " +
-    "operator result stdDeviation dx dy type baseFrequency numOctaves seed stitchTiles values");
+    "operator result stdDeviation dx dy type baseFrequency numOctaves seed stitchTiles values shape-rendering");
   var FUNCTIONS = set("rgb rgba hsl hsla translate matrix");
+  var HREF = /^#asobi-[a-z0-9]+$/;
+  // A <use> copies a picture written once in the frame (a kaleidoscope's
+  // slices). Copies of copies multiply, and a browser draws every copy: a
+  // frame of 2 KB could ask for a million and stop the page. asobi's own
+  // frames copy a few thousand elements at most.
+  var COPY_LIMIT = 200000;
 
   // One piece of a frame: text, a part marker, a closing tag, or an opening
   // (or self-closing) tag with its attributes.
@@ -57,6 +65,7 @@
     if (v.indexOf("\\") !== -1 || ENTITY.test(v)) return false;
     if (name === "id") return ID.test(v);
     if (name === "style") return STYLE.test(v);
+    if (name === "shape-rendering") return v === "crispEdges"; // a kaleidoscope's windows
     return URL_ID.test(v) || parensOk(v);
   }
 
@@ -69,16 +78,98 @@
     return true;
   }
 
-  function markup(text) {
-    if (typeof text !== "string") return false;
-    var pos = 0, m;
+  // <use href="#asobi-..."/>, as asobi writes it, and nothing more: the
+  // id it points at (or null).
+  function useOk(text, tag) {
+    var m = /^ href="([^"]*)"$/.exec(text);
+    return m && HREF.test(m[1]) && /\/>$/.test(tag) ? m[1].slice(1) : null;
+  }
+
+  // The frame, checked: null when it is not asobi's own SVG, otherwise
+  // the <g id> definitions in it (id -> their markup), which a Reel keeps
+  // the same in all its frames (see sameDefinitions).
+  //
+  // A frame with <use> or a <g id> is checked further: every <use> points
+  // at a <g id> in the same frame, the tags are balanced, no definition
+  // copies itself, and the frame copies at most COPY_LIMIT elements in all
+  // (a copy of a definition is all the elements in it, copies included).
+  var G_ID = /<g(?: [A-Za-z0-9:-]+="[^"<>]*")* id="/;
+  function check(text) {
+    if (typeof text !== "string") return null;
+    var deep = text.indexOf("<use") !== -1 || G_ID.test(text);
+    var defs = Object.create(null), stack = [], owners = [], top = [], count = 0, pos = 0, m;
     TOKEN.lastIndex = 0;
     while (pos < text.length) {
       m = TOKEN.exec(text);
-      if (!m || m.index !== pos) return false;
+      if (!m || m.index !== pos) return null;
       pos = TOKEN.lastIndex;
-      if (m[3] !== undefined && !NAMES[m[3]]) return false;
-      if (m[4] !== undefined && (!NAMES[m[4]] || !attributesOk(m[5]))) return false;
+      if (m[3] !== undefined) {
+        if (!NAMES[m[3]]) return null;
+        if (!deep) continue;
+        var open = stack.pop();
+        if (!open || open.name !== m[3]) return null;
+        if (open.id) {
+          owners.pop();
+          var markup = text.slice(open.at, pos);
+          if (defs[open.id] && defs[open.id].markup !== markup) return null;
+          defs[open.id] = { markup: markup, count: count - open.count, uses: open.uses };
+        }
+        continue;
+      }
+      if (m[4] === undefined) continue;
+      if (!NAMES[m[4]]) return null;
+      var to = null;
+      if (m[4] === "use") {
+        if (!(to = useOk(m[5], m[0]))) return null;
+      } else if (!attributesOk(m[5])) return null;
+      if (!deep) continue;
+      count++;
+      if (to) (owners.length ? owners[owners.length - 1].uses : top).push(to); // its nearest definition, or the frame
+      if (/\/>$/.test(m[0])) continue;
+      var id = m[4] === "g" ? / id="([^"]*)"/.exec(m[5]) : null;
+      var entry = { name: m[4], id: id && id[1], at: m.index, count: count, uses: [] };
+      stack.push(entry);
+      if (entry.id) owners.push(entry);
+    }
+    if (!deep) return defs;
+    return stack.length === 0 && copiesOk(defs, top) ? defs : null;
+  }
+
+  // Every <use> points at a definition in the frame, none copies itself,
+  // and all the copies come to at most COPY_LIMIT elements.
+  function copiesOk(defs, top) {
+    var size = Object.create(null), busy = Object.create(null);
+    function sizeOf(id) {
+      if (!defs[id]) return Infinity; // not in this frame
+      if (size[id] !== undefined) return size[id];
+      if (busy[id]) return Infinity; // it copies itself
+      busy[id] = true;
+      var d = defs[id], n = d.count;
+      for (var j = 0; j < d.uses.length && n <= COPY_LIMIT; j++) n += sizeOf(d.uses[j]);
+      busy[id] = false;
+      size[id] = n;
+      return n;
+    }
+    var total = 0;
+    for (var i = 0; i < top.length && total <= COPY_LIMIT; i++) total += sizeOf(top[i]);
+    // A definition no <use> reaches from the frame may still point anywhere.
+    for (var id in defs) if (sizeOf(id) > COPY_LIMIT) return false;
+    return total <= COPY_LIMIT;
+  }
+
+  function markup(text) {
+    return check(text) !== null;
+  }
+
+  // One id is one definition in the whole Reel: the player puts a part's
+  // frames into the frame around them, and a <use> takes the first
+  // element with its id, so a part must not bring another picture under
+  // an id the frame already checked. (asobi makes every id from what it
+  // names, so its own Reels always pass.)
+  function sameDefinitions(all, defs) {
+    for (var id in defs) {
+      if (all[id] !== undefined && all[id] !== defs[id].markup) return false;
+      all[id] = defs[id].markup;
     }
     return true;
   }
@@ -93,11 +184,14 @@
   function finite(v) { return typeof v === "number" && isFinite(v); }
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
-  function frames(list) {
+  // +all+ gathers the definitions of every frame of the Reel (see
+  // sameDefinitions).
+  function frames(list, all) {
     if (!Array.isArray(list) || list.length === 0) return null;
     var out = [];
     for (var i = 0; i < list.length; i++) {
-      if (!markup(list[i])) return null;
+      var defs = check(list[i]);
+      if (!defs || !sameDefinitions(all, defs)) return null;
       out.push(list[i]);
     }
     return out;
@@ -105,13 +199,13 @@
 
   var PART_FIELDS = ["turn", "from", "fps", "sound", "what", "note", "key"];
 
-  function parts(value) {
+  function parts(value, all) {
     if (!plain(value)) return null;
     var out = Object.create(null), keys = Object.keys(value);
     for (var i = 0; i < keys.length; i++) {
       var id = keys[i], d = value[id];
       if (!/^p[0-9]+$/.test(id) || !plain(d)) return null;
-      var f = frames(d.frames);
+      var f = frames(d.frames, all);
       if (!f) return null;
       var copy = { frames: f };
       PART_FIELDS.forEach(function (k) {
@@ -153,7 +247,8 @@
     var code = typeof value.code === "string" ? value.code : null;
     if (typeof value.error === "string" && value.error !== "") return { error: value.error, code: code };
 
-    var f = frames(value.frames);
+    var all = Object.create(null);
+    var f = frames(value.frames, all);
     if (!f) return null;
     var out = { frames: f };
     if (!finite(value.fps) || value.fps <= 0) return null;
@@ -170,7 +265,7 @@
     if (typeof value.pending === "boolean") out.pending = value.pending;
     if (typeof value.controls === "boolean") out.controls = value.controls;
     if (value.parts !== undefined && value.parts !== null) {
-      var p = parts(value.parts);
+      var p = parts(value.parts, all);
       if (!p) return null;
       out.parts = p;
     }

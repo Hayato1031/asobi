@@ -47,20 +47,27 @@ module Asobi
 
     def *(count) = repeat(count)
 
-    # Side by side, this one on the left.
-    def beside(other, gap: 0)
+    # Side by side, this one on the left. align: :top or :bottom lines up
+    # their tops or bottoms instead of their middles (see Many#in_row).
+    def beside(other, gap: 0, align: :center)
       Check.number(gap, word: :beside, name: :gap, example: "a.beside(b, gap: 4)")
-      Asobi.pair(self, other) { |a, b| Many.new([a, b]).in_row(gap:) }
+      side = Anchor.align(align, word: :beside, along: :row, example: "a.beside(b, align: :bottom)")
+      Asobi.pair(self, other) { |a, b| Many.new([a, b]).in_row(gap:, align: side) }
     end
 
-    # Stacked, this one on top.
-    def above(other, gap: 0)
+    # Stacked, this one on top. align: :left or :right lines up their left
+    # or right edges instead of their middles (see Many#in_column).
+    def above(other, gap: 0, align: :center)
       Check.number(gap, word: :above, name: :gap, example: "a.above(b, gap: 4)")
-      Asobi.pair(self, other) { |a, b| Many.new([a, b]).in_column(gap:) }
+      side = Anchor.align(align, word: :above, along: :column, example: "a.above(b, align: :left)")
+      Asobi.pair(self, other) { |a, b| Many.new([a, b]).in_column(gap:, align: side) }
     end
 
     # --- changing ----------------------------------------------------------
-    # Every change happens around the origin (the centre of a fresh shape).
+    # Every change happens around the origin (the centre of a fresh shape),
+    # unless you name another point: rotate(around:) and scale(from:) take
+    # a point of the picture's own box (:center, :top, :bottom_left ...,
+    # see Asobi::Anchor) or [x, y].
 
     def move(right: 0, left: 0, up: 0, down: 0)
       { right:, left:, up:, down: }.each do |name, v|
@@ -69,30 +76,26 @@ module Asobi
       Asobi.change(self) { |art| Asobi.transform(art, Affine.translate(right - left, down - up)) }
     end
 
-    # Clockwise, in degrees.  rotate(45), rotate(0.25.turn)
-    def rotate(degrees = 45)
+    # Clockwise, in degrees.  rotate(45), rotate(90)
+    # needle.rotate(30, around: :bottom) turns a needle around its foot.
+    def rotate(degrees = 45, around: :origin)
       Check.number(degrees, word: :rotate, name: :degrees, example: "rotate(45)")
-      Asobi.change(self) { |art| Asobi.transform(art, Affine.rotate(degrees)) }
+      point = Anchor.check(around, word: :rotate, name: :around, example: "rotate(30, around: :bottom)")
+      turn = Affine.rotate(degrees)
+      Asobi.change(self) { |art| Asobi.transform(art, Anchor.apply(turn, art, point)) }
     end
 
     # scale(2), or scale(width: 2, height: 1) to stretch one way only.
-    def scale(factor = nil, width: nil, height: nil)
+    # bar.scale(height: 2, from: :bottom) grows upwards, its foot staying put.
+    def scale(factor = nil, width: nil, height: nil, from: :origin)
       factor = 2 if factor.nil? && width.nil? && height.nil?
       w = width || factor || 1
       h = height || factor || 1
       Check.number(w, word: :scale, name: :width, example: "scale(width: 2, height: 1)")
       Check.number(h, word: :scale, name: :height, example: "scale(width: 2, height: 1)")
-      Asobi.change(self) { |art| Asobi.transform(art, Affine.scale(w, h)) }
-    end
-
-    def grow(amount = nil, to: amount || 2)
-      Check.number(to, word: :grow, name: :to, example: "grow(to: 2)")
-      scale(to)
-    end
-
-    def shrink(amount = nil, to: amount || 0.5)
-      Check.number(to, word: :shrink, name: :to, example: "shrink(to: 0.5)")
-      scale(to)
+      point = Anchor.check(from, word: :scale, name: :from, example: "scale(height: 2, from: :bottom)")
+      stretch = Affine.scale(w, h)
+      Asobi.change(self) { |art| Asobi.transform(art, Anchor.apply(stretch, art, point)) }
     end
 
     # Left becomes right.
@@ -156,7 +159,7 @@ module Asobi
     end
 
     # --- effects -----------------------------------------------------------
-    # Sizes are lengths in the picture, so effects grow and shrink with it.
+    # Sizes are lengths in the picture, so effects scale with it.
     # The same effect given again replaces the old one.
 
     # A soft light around the edges, +size+ wide, in the picture's own
@@ -208,6 +211,28 @@ module Asobi
                                 Affine.translate(box.cx, box.cy))
       end
       Asobi.pair(self, shape) { |art, window| Asobi.affect(art, :clip, window) }
+    end
+
+    # A slice of the picture, cut like a piece of pie with its point on the
+    # origin, laid round the circle as in a kaleidoscope. With mirror: true
+    # each slice is 180 / slices degrees wide and lies next to its mirror
+    # image, as between two mirrors: slices pairs in all, and they close
+    # up for any number. With mirror: false the slices are 360 / slices
+    # degrees wide and only turned.
+    #
+    #   flower.move(up: 10).kaleidoscope          6 pairs
+    #   star.orbit(30).kaleidoscope(8)            a motion stays a motion
+    #   flower.kaleidoscope(5, mirror: false)     5 turned copies
+    #
+    # The answer is a Many of the slices, clockwise from the top, so it can
+    # be painted, turned or spun like any group. What you see is what lies
+    # just right of straight up from the origin (around straight up with
+    # mirror: false): move the picture first to choose it.
+    def kaleidoscope(slices_ = nil, slices: slices_ || 6, mirror: true)
+      n = Check.whole(slices, word: :kaleidoscope, name: :slices, example: "kaleidoscope(6)", min: 2)
+      raise Messages.error(ArgumentError, :bad_mirror, got: mirror.inspect) unless [true, false].include?(mirror)
+
+      Kaleidoscope.of(self, n, mirror)
     end
 
     # Earlier moments drawn under a moving picture, fainter and fainter.
@@ -402,6 +427,9 @@ module Asobi
         when Transformed
           art = clear_paint(node.art, color, seen)
           art.equal?(node.art) ? node : Transformed.new(art, node.matrix)
+        when Shared # still one picture for every slice (seen keeps the answer)
+          art = clear_paint(node.art, color, seen)
+          art.equal?(node.art) ? node : Shared.new(art)
         when Styled
           art = clear_paint(node.art, color, seen)
           style = Style.clear_paint(node.style, color)
@@ -525,6 +553,331 @@ module Asobi
       changed.freeze
     end
   end
+
+  # Points of a picture by name, for the words that work around a point
+  # (rotate(around:), scale(from:)) and for the ones that line pictures
+  # up (in_row and in_column align:, beside, above).
+  #
+  # A named point is a point of the picture's own box, as bounds gives it
+  # (glow and shadow included); y grows downwards, so :top is the top edge.
+  # :origin is the origin whatever the picture, and an empty picture has
+  # every point there. A picture in motion uses the box of each moment:
+  # the word does the same to the picture at every moment.
+  module Anchor
+    POINTS = %i[origin center top bottom left right top_left top_right bottom_left bottom_right].freeze
+    # Where pictures meet across a row, and across a column.
+    ROW = %i[top center bottom].freeze
+    COLUMN = %i[left center right].freeze
+    ORIGIN = [0.0, 0.0].freeze
+
+    module_function
+
+    # A name from POINTS (a Symbol or a String) or a point [x, y] of two
+    # numbers (answered as Floats). Anything else is a teaching error.
+    def check(anchor, word:, name:, example:)
+      if anchor.is_a?(Array)
+        return anchor.map(&:to_f).freeze if anchor.size == 2 && anchor.all? { Check.number?(_1) }
+      elsif POINTS.include?(key = name_of(anchor))
+        return key
+      end
+
+      raise Messages.error(ArgumentError, :bad_anchor, word:, name:, example:, got: anchor.inspect,
+                                                       names: list(POINTS), hint: suggestion(anchor, POINTS))
+    end
+
+    # Where the checked +anchor+ is for +art+: [x, y].
+    def point(art, anchor)
+      return anchor if anchor.is_a?(Array)
+      return ORIGIN if anchor == :origin
+
+      box = art.box(IDENTITY)
+      return ORIGIN unless box
+
+      x =
+        case anchor
+        when :left, :top_left, :bottom_left then box.x0
+        when :right, :top_right, :bottom_right then box.x1
+        else box.cx
+        end
+      y =
+        case anchor
+        when :top, :top_left, :top_right then box.y0
+        when :bottom, :bottom_left, :bottom_right then box.y1
+        else box.cy
+        end
+      [x, y]
+    end
+
+    # +matrix+ working around the +anchor+ of +art+ instead of the origin.
+    # Around the origin it is the matrix itself, exactly.
+    def apply(matrix, art, anchor)
+      return matrix if anchor == :origin
+
+      x, y = point(art, anchor)
+      return matrix if x.zero? && y.zero?
+
+      Affine.translate(x, y) * matrix * Affine.translate(-x, -y)
+    end
+
+    # The align: of a row (:top, :center, :bottom) or of a column (:left,
+    # :center, :right), as a Symbol. Anything else is a teaching error that
+    # says which names fit, and where a name of the other direction belongs.
+    def align(value, word:, along:, example:)
+      fits, others, elsewhere = along == :row ? [ROW, COLUMN, :align_in_a_row] : [COLUMN, ROW, :align_in_a_column]
+      key = name_of(value)
+      return key if fits.include?(key)
+
+      said = { word:, example:, got: value.inspect, names: list(fits) }
+      raise Messages.error(ArgumentError, elsewhere, **said) if others.include?(key)
+
+      raise Messages.error(ArgumentError, :bad_align, **said, hint: suggestion(value, fits))
+    end
+
+    def name_of(value) = value.is_a?(Symbol) || value.is_a?(String) ? value.to_s.downcase.to_sym : nil
+    def list(names) = names.map { ":#{_1}" }.join(", ")
+
+    # " (did you mean :center?)" for a near miss such as :centre, else "".
+    def suggestion(value, names)
+      key = name_of(value)
+      return "" if key.nil? || key.empty? || !defined?(DidYouMean::SpellChecker)
+
+      found = DidYouMean::SpellChecker.new(dictionary: names.map(&:to_s)).correct(key.to_s).first
+      found ? Messages.text(:did_you_mean, name: found) : ""
+    end
+  end
+
+  # A window whose edges must tile: the window of one slice of a
+  # kaleidoscope. Neighbouring slices meet edge to edge, so their windows
+  # are drawn with exact edges, not smoothed ones: then every pixel belongs
+  # to exactly one slice, and nothing shows along the seams, whether the
+  # picture is solid or see-through. As the window of a clip the drawing
+  # says so (tile: true, see Asobi::Drawing); anywhere else it is simply
+  # its picture.
+  Tiling = Data.define(:art) do
+    include Art
+    include Node
+    undef_method :with
+
+    def box(m) = art.box(m)
+  end
+
+  # A picture drawn several times in one frame: the picture a kaleidoscope
+  # shows in every slice. A renderer may write it once and draw each copy
+  # as a reference to it (SVG: one definition and a <use> per slice), so
+  # the frame is about as big as the picture, not slices times bigger. The
+  # drawing says so (painter.shared, see Asobi::Drawing); anything else
+  # about it is simply its picture.
+  Shared = Data.define(:art) do
+    include Art
+    include Node
+    undef_method :with
+
+    def box(m) = art.box(m)
+  end
+
+  # How kaleidoscope cuts a picture and lays the slices round (see
+  # Art#kaleidoscope).
+  #
+  # The window is the wedge cut down to the picture's box, a little grown:
+  # the picture lies inside its box, so nothing of it is lost, and each
+  # slice measures (bounds) about as big as what it shows.
+  #
+  # Each slice is one and the same picture object (the picture, thinned to
+  # what the window can show), turned, or mirrored and turned, into its
+  # place. It is marked as shared (Asobi::Shared), so SVG writes it once per
+  # frame and draws every slice as a <use> of it. Each slice has its
+  # own window, already in place, and the windows tile (Asobi::Tiling):
+  # the corners on a seam are worked out once, from the seam's own angle
+  # and distance, so the two windows that meet there have exactly the same
+  # numbers. (One shared window turned into place would not do: an SVG
+  # matrix keeps three decimals, so two turned copies of one edge miss each
+  # other by about a hundredth of a pixel, and now and then a pixel falls
+  # in both windows or in neither.)
+  module Kaleidoscope
+    module_function
+
+    def of(thing, slices, mirror)
+      # The same windows at every moment: big enough for the whole loop.
+      box = defined?(Motion) ? Motion.extent(thing) : Asobi.art(thing).box(IDENTITY)
+      count = mirror ? slices * 2 : slices
+      width = 360.0 / count
+      first = mirror ? 0.0 : -width / 2 # where the first slice starts, clockwise from straight up
+      room = box && room(box, mirror)
+      corners = room && window(room, first, first + width)
+      return Asobi.change(thing) { Many.new([]) } if corners.nil? || corners.size < 3
+
+      places = places(slices, mirror)
+      seams = { room:, count:, width:, first:, mirror: }
+      clips = places.each_with_index.map do |m, k|
+        Effects.put(nil, :clip, Tiling.new(Path.polyline(placed(corners, m, k, **seams), closed: true)))
+      end
+      Asobi.change(thing) do |art|
+        inside = Shared.new(thin(art, corners))
+        # Each a layer of its own, so a clip the picture already has stays.
+        cut = places.each_with_index.map do |m, k|
+          Styled.new(m.identity? ? inside : Transformed.new(inside, m), { effects: clips[k] })
+        end
+        Many.new(cut)
+      end
+    end
+
+    # +art+ without the pictures of its groups that cannot show through
+    # the window with these +corners+, so each slice carries only what it
+    # shows (a scattered crowd shrinks to the few in the wedge). Nothing you
+    # see changes: only a group with a plain style is thinned (a glow
+    # reaches past each picture and a gradient spans the whole group), and
+    # a picture with a reacting part always stays (its sound still plays).
+    def thin(art, corners, m = IDENTITY)
+      case art
+      when Many
+        return art unless Style.plain?(art.style)
+
+        kept = art.items.filter_map do |item|
+          next thin(item, corners, m) if seen?(item.box(m), corners)
+
+          item if reacting?(item)
+        end
+        kept.size == art.size && kept.each_with_index.all? { |item, i| item.equal?(art.items[i]) } ? art : Many.new(kept, art.style)
+      when Transformed
+        inner = thin(art.art, corners, m * art.matrix)
+        inner.equal?(art.art) ? art : Transformed.new(inner, art.matrix)
+      when Styled
+        return art unless Style.plain?(art.style)
+
+        inner = thin(art.art, corners, m)
+        inner.equal?(art.art) ? art : Styled.new(inner, art.style)
+      else art
+      end
+    end
+
+    # Can a picture with this +box+ show through the convex window with
+    # these +corners+? Asked generously: the box is grown by half its size
+    # (the box of a text is an estimate). They are apart when one side of
+    # the box, or one straight edge of the window, has the other wholly
+    # beyond it.
+    def seen?(box, corners)
+      return false unless box
+
+      b = box.grow([box.width, box.height].max * 0.5)
+      return false if corners.all? { |x, _| x < b.x0 } || corners.all? { |x, _| x > b.x1 } ||
+                      corners.all? { |_, y| y < b.y0 } || corners.all? { |_, y| y > b.y1 }
+
+      points = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]
+      cx = corners.sum(&:first) / corners.size
+      cy = corners.sum(&:last) / corners.size
+      corners.each_with_index.none? do |(ax, ay), i|
+        bx, by = corners[(i + 1) % corners.size]
+        inner = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        points.all? { |x, y| ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) * inner < 0 }
+      end
+    end
+
+    # Is there a reacting part anywhere in +node+?
+    def reacting?(node)
+      case node
+      when Reaction then true
+      when Many then node.items.any? { reacting?(_1) }
+      when Transformed, Shared then reacting?(node.art)
+      when Styled
+        window = node.style[:effects]&.[](:clip)
+        reacting?(node.art) || (!window.nil? && reacting?(window))
+      else false
+      end
+    end
+
+    # The picture's box, a little grown so nothing at its edge is cut. For
+    # mirror: false it is made even on both sides of straight up, so both
+    # straight edges of the window reach as far (each seam joins the two).
+    def room(box, mirror)
+      room = box.grow([box.width, box.height].max * 0.05 + 1)
+      return room if mirror
+
+      x = [room.x0.abs, room.x1.abs].max
+      Box.new(-x, room.y0, x, room.y1)
+    end
+
+    # The corners of what of +room+ lies in the wedge from +from+ to +to+
+    # degrees (clockwise from straight up, with its point on the origin).
+    # Empty when the room misses the wedge.
+    def window(room, from, to)
+      corners = [[room.x0, room.y0], [room.x1, room.y0], [room.x1, room.y1], [room.x0, room.y1]]
+      [Geometry.polar(1.0, from - 90), Geometry.polar(1.0, to + 90)].reduce(corners) do |polygon, (nx, ny)|
+        keep(polygon, nx, ny, 0.0)
+      end
+    end
+
+    # The window of slice +k+ where the slice lies: its corners moved by
+    # +m+, except the ones on a straight edge, which are put on their seam
+    # by the seam's angle and their distance along it (the near or far end
+    # of the room on that line). Both slices that meet at a seam work these
+    # out from the same two numbers, so they share the edge exactly.
+    def placed(corners, m, k, room:, count:, width:, first:, mirror:)
+      from = Geometry.polar(1.0, first)
+      to = Geometry.polar(1.0, first + width)
+      ends_to = along(room, first + width)
+      ends_from = mirror ? along(room, first) : ends_to # mirror: false is even both sides
+      # The seams the window's two straight edges go to: a mirrored slice
+      # has them the other way round.
+      seam_from, seam_to = mirror && k.odd? ? [k + 1, k] : [k, k + 1]
+      angle = ->(seam) { first + (seam % count) * width }
+      points = corners.map do |p|
+        if ends_from && on?(p, from) then Geometry.polar(nearest(p, ends_from), angle.(seam_from))
+        elsif ends_to && on?(p, to) then Geometry.polar(nearest(p, ends_to), angle.(seam_to))
+        else m.apply(*p)
+        end
+      end
+      points.chunk_while { _1 == _2 }.map(&:first).then { |list| list.size > 1 && list.first == list.last ? list[0...-1] : list }
+    end
+
+    # Is the point +p+ on the ray from the origin in direction +u+?
+    def on?(p, u)
+      size = [Math.hypot(*p), 1.0].max
+      (u[0] * p[1] - u[1] * p[0]).abs <= 1e-9 * size && u[0] * p[0] + u[1] * p[1] >= -1e-9 * size
+    end
+
+    # Of the two ends [near, far], the one at the distance of point +p+.
+    def nearest(p, ends)
+      t = Math.hypot(*p)
+      (t - ends[0]).abs <= (t - ends[1]).abs ? ends[0] : ends[1]
+    end
+
+    # [near, far]: where the ray from the origin at +degrees+ runs inside
+    # +room+ (nil when it misses).
+    def along(room, degrees)
+      ends = [0.0, Float::INFINITY]
+      Geometry.polar(1.0, degrees).zip([[room.x0, room.x1], [room.y0, room.y1]]).each do |u, (low, high)|
+        if u.zero?
+          return nil unless low <= 0 && high >= 0
+        else
+          a, b = [low / u, high / u].minmax
+          ends = [[ends[0], a].max, [ends[1], b].min]
+        end
+      end
+      ends[0] <= ends[1] ? ends : nil
+    end
+
+    # The part of a convex +polygon+ where nx * x + ny * y <= c.
+    def keep(polygon, nx, ny, c)
+      polygon.each_with_index.with_object([]) do |(p, i), kept|
+        q = polygon[(i + 1) % polygon.size]
+        dp = nx * p[0] + ny * p[1] - c
+        dq = nx * q[0] + ny * q[1] - c
+        kept << p if dp <= 0
+        kept << [p[0] + (q[0] - p[0]) * dp / (dp - dq), p[1] + (q[1] - p[1]) * dp / (dp - dq)] if dp * dq < 0
+      end
+    end
+
+    # Where each slice goes, clockwise from the top. With +mirror+ every
+    # other slice is the mirror image, turned to lie against the one before
+    # it: each seam is then a mirror line, and the picture flows across it.
+    def places(slices, mirror)
+      return Array.new(slices) { |k| Affine.rotate(k * 360.0 / slices) } unless mirror
+
+      span = 180.0 / slices
+      flip = Affine.scale(-1.0, 1.0)
+      Array.new(slices * 2) { |k| k.even? ? Affine.rotate(k * span) : Affine.rotate((k + 1) * span) * flip }
+    end
+  end
 end
 
 module Asobi
@@ -568,20 +921,96 @@ module Asobi
       n.negative? ? picture.outlined : picture
     end
 
-    # Side by side with a small gap; a list of lists becomes stacked rows.
+    # Side by side with a small gap. A list with lists in it is a table
+    # (see grid).
     def sequence(items, as)
-      Asobi.gather(items, as:) do |arts|
-        many = Many.new(arts)
-        items.any?(Array) ? many.in_column(gap: GAP) : many.in_row(gap: GAP)
+      return grid(items, as) if items.any?(Array)
+
+      Asobi.gather(items, as:) { |arts| Many.new(arts).in_row(gap: GAP) }
+    end
+
+    # A list of lists is a table: each inner list is a row, each thing in
+    # it a cell, and the cells sit in the middle of their place (a cell that
+    # is itself a list becomes a picture by these same rules: a row, or a
+    # small table). Something in the list that is not a list is a row of
+    # its own, centred across the table. The answer is a Many of rows, each
+    # a Many of its cells, so colours given to it go row by row.
+    def grid(items, as)
+      counts = items.map { _1.is_a?(Array) ? _1.size : nil }
+      cells = items.flat_map { _1.is_a?(Array) ? _1 : [_1] }
+      Asobi.gather(cells, as:) do |arts|
+        at = 0
+        rows = counts.map do |n|
+          row = n ? arts[at, n] : arts[at]
+          at += n || 1
+          row
+        end
+        lay_out(rows, [:center])
       end
     end
 
-    # One row per pair, "key beside value", stacked.
+    # One row per pair: the keys in one column, each flush right against
+    # its value, and the values in the next, flush left.
     def table(hash, as)
-      Asobi.gather(hash.to_a.flatten(1), as:) do |arts|
-        rows = arts.each_slice(2).map { |key, value| Many.new([key, value]).in_row(gap: GAP) }
-        Many.new(rows).in_column(gap: GAP)
+      Asobi.gather(hash.to_a.flatten(1), as:) { |arts| lay_out(arts.each_slice(2).to_a, %i[right left]) }
+    end
+
+    # Rows of cells set as a table: +rows+ holds, for each row, a list of
+    # its cell pictures, or one picture that is a row of its own. Every
+    # column is as wide as its widest cell and every row as tall as its
+    # tallest, GAP apart, and the whole table is centred on the origin.
+    # +aligns+ says, column by column, where a cell sits across its column:
+    # :left, :center or :right (the last one goes on for further columns).
+    # Across its row a cell sits in the middle. A column or row with nothing
+    # to measure takes no room, as in in_row.
+    def lay_out(rows, aligns)
+      boxes = rows.map { |row| row.is_a?(Array) ? row.map { _1.box(IDENTITY) } : row.box(IDENTITY) }
+      widths = []
+      boxes.each do |row|
+        next unless row.is_a?(Array)
+
+        row.each_with_index { |b, j| widths[j] = [widths[j] || 0.0, b.width].max if b }
       end
+      heights = boxes.map { |row| row.is_a?(Array) ? row.compact.map(&:height).max : row&.height }
+      lefts = starts(widths)
+      tops = starts(heights)
+      placed = rows.each_with_index.map do |row, i|
+        b = boxes[i]
+        next row.is_a?(Array) ? Many.new(row) : row unless heights[i]
+
+        middle = tops[i] + heights[i] / 2.0
+        next row.move(right: -b.cx, down: middle - b.cy) unless row.is_a?(Array)
+
+        cells = row.each_with_index.map do |cell, j|
+          next cell unless (c = b[j])
+
+          left = lefts[j]
+          right =
+            case aligns[j] || aligns.last
+            when :left then left - c.x0
+            when :right then left + widths[j] - c.x1
+            else left + widths[j] / 2.0 - c.cx
+            end
+          cell.move(right:, down: middle - c.cy)
+        end
+        Many.new(cells)
+      end
+      Many.new(placed)
+    end
+
+    # Where each of these sizes starts when they are laid end to end, GAP
+    # apart and centred on 0 (nil for a size that is nil: it takes no room).
+    def starts(sizes)
+      at = 0.0
+      found = sizes.map do |size|
+        next nil unless size
+
+        start = at
+        at += size + GAP
+        start
+      end
+      half = [at - GAP, 0.0].max / 2.0
+      found.map { _1 && _1 - half }
     end
 
     def range_items(range)
@@ -602,3 +1031,18 @@ Asobi::Messages.add(:bad_blend,
 Asobi::Messages.add(:bad_all,
                     en: "all: on %{word} can be true or false (true paints the pictures inside a group too), like %{example}. You gave %{got}.",
                     ja: "%{word} の all: には true か false を渡してください（いまは %{got}）。true にするとグループの中の絵も塗り直します。例：%{example}")
+Asobi::Messages.add(:bad_anchor,
+                    en: "%{word} needs %{name}: to be a point of the picture (%{names}) or [x, y], like %{example}. You gave %{got}%{hint}.",
+                    ja: "%{word} の %{name}: には絵の点（%{names}）か [x, y] を渡してください（いまは %{got}）%{hint}。例：%{example}")
+Asobi::Messages.add(:bad_align,
+                    en: "%{word} can line pictures up by %{names}, like %{example}. You gave %{got}%{hint}.",
+                    ja: "%{word} の align: には %{names} のどれかを渡してください（いまは %{got}）%{hint}。例：%{example}")
+Asobi::Messages.add(:align_in_a_row,
+                    en: "%{word} puts pictures side by side, so align: can be %{names}, like %{example}. You gave %{got}, which is for pictures stacked top to bottom (in_column, above).",
+                    ja: "%{word} は横に並べる言葉なので、align: には %{names} のどれかを渡してください（いまは %{got}。%{got} は縦に積むとき（in_column、above）に使います）。例：%{example}")
+Asobi::Messages.add(:align_in_a_column,
+                    en: "%{word} stacks pictures top to bottom, so align: can be %{names}, like %{example}. You gave %{got}, which is for pictures side by side (in_row, beside).",
+                    ja: "%{word} は縦に積む言葉なので、align: には %{names} のどれかを渡してください（いまは %{got}。%{got} は横に並べるとき（in_row、beside）に使います）。例：%{example}")
+Asobi::Messages.add(:bad_mirror,
+                    en: "kaleidoscope's mirror: can be true or false (true lays each slice next to its mirror image), like kaleidoscope(6, mirror: false). You gave %{got}.",
+                    ja: "kaleidoscope の mirror: には true か false を渡してください（いまは %{got}）。true にすると、切り取った1切れの隣にその鏡像を並べます。例：kaleidoscope(6, mirror: false)")

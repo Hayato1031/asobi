@@ -75,6 +75,22 @@ release, pitch of a sweep rises from near 0 to near 1).
 It also checks the plain parts of asobi's own sound: which parts sound (the six names and notes;
 never a value part, never an unknown name) and which song a Reel plays (volume absent means 1).
 
+`pending-check.js` mounts the player on a tiny pretend page (no browser) and feeds it Reels as the
+live view does while a motion is being made (`test/live_test.rb` runs it): a first look
+(`"pending": true`) shows at once over nothing or over another first look; over a whole Reel it is
+held back, so the motion, its reacting parts and its song go on and only the wait dot lights, until
+the whole Reel swaps in; an error puts the dot out and keeps the picture moving; a first look after
+an error takes the error away. It also checks what the live view's pages use: `sound: false` (no
+song, no microphone, no audio context, no hint), `code: false` (`c` does nothing), `takes(key)`,
+`hold(markup)`, and that a click a moment after the frame's clock still plays its part.
+
+    node test/web/pending-check.js lib/asobi/web/player.js
+
+`stage-check.mjs` (run by `test/site_test.rb`) loads the stage window's modules from a built site,
+where the live view's shared ones (`code.js` and the rest, from `lib/asobi/web`) sit beside them:
+
+    node test/web/stage-check.mjs _site/assets/stage/svgframe.js frames.json
+
 Headless example:
 
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \

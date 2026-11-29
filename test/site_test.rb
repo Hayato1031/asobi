@@ -9,6 +9,7 @@ require "digest"
 require "open3"
 require "rbconfig"
 require_relative "../site/build"
+require "asobi/live"
 
 # The website builder (site/build.rb), built from the small fixture data in
 # test/site/fixtures (the same schema as site/data).
@@ -496,6 +497,27 @@ class SiteTest < Minitest::Test
     assert_equal({ "error" => "boom", "code" => "show x" }, result["errorReel"])
     assert_equal %w[background code controls error fps frames parts view], result["partsCopy"]["keys"]
     assert_equal({ "frames" => ["<g/>"], "turn" => "click", "fps" => 30, "sound" => "pop" }, result["partsCopy"]["p1"])
+  end
+
+  # A kaleidoscope's frames: tiling windows (crispEdges), the shared picture
+  # once and a <use> of it in every slice; a reacting part is drawn in every
+  # slice instead. The playground's checker lets all of it through.
+  def test_a_kaleidoscope_reel_passes_the_checker
+    code = "flower = petal.repeat(8).in_fan.colored(:crimson, :navy).spin(every: 2).kaleidoscope(6)\n" \
+           "show [flower, circle(3).pulse.when_clicked.move(up: 9).kaleidoscope(4)].to_art\n"
+    build_with(code) do |out|
+      reel = reel_in(out, code)
+      reel["frames"].each do |frame|
+        ids = frame.scan(/<g id="(asobi-[0-9a-z]+)">/).flatten
+        assert_equal 1, ids.size, "the flower once"
+        assert_equal 12, frame.scan(%(<use href="##{ids.first}"/>)).size
+        assert_equal 20, frame.scan(%(<g shape-rendering="crispEdges">)).size
+        assert_equal 8, frame.scan("<!--asobi:p1-->").size, "the reacting dot in every slice"
+      end
+      result = node_check("safe-reel-check.js", File.join(out, "assets", "safe-reel.js"), File.join(out, "reels"))
+      assert_equal [], result["reels"]["rejected"]
+      assert_equal [], result["reels"]["changed"]
+    end
   end
 
   # The whole Reel in slices (what the worker does), in a plain Ruby.
@@ -1482,7 +1504,7 @@ class SiteTest < Minitest::Test
     faq = YAML.safe_load_file(File.join(AsobiSite::SITE, "data", "home.yml")).fetch("faq")
     lines = <<~RUBY.lines.map(&:chomp)
       require "asobi"
-      tiles = square(18).repeat(36).change_each { |s, t| s.rotate(t * 90).grow(to: 1 - t * 0.5) }
+      tiles = square(18).repeat(36).change_each { |s, t| s.rotate(t * 90).scale(1 - t * 0.5) }
       show tiles.in_grid(6, gap: 4).colored(:tomato, :navy)
     RUBY
     { "README.md" => ["## Why asobi", "## FAQ", "en", ""], "README.ja.md" => ["## asobi を選ぶ理由", "## よくある質問", "ja", "ja/"] }.each do |name, (why, faq_heading, lang, folder)|
@@ -1544,6 +1566,44 @@ class SiteTest < Minitest::Test
     refute_includes read("sitemap.xml"), "stage"
     %w[llms.txt llms-full.txt].each { |f| refute_match(%r{/stage\b}, read(f), f) if File.exist?(File.join(@out, f)) }
     refute File.exist?(File.join(@out, "stage.md"))
+  end
+
+  # The live view's browser files that the site uses (AsobiSite::SHARED) are
+  # kept once, in lib/asobi/web: the site gets byte-identical copies where its
+  # pages load them, and no file of the same name lives under site/.
+  def test_the_live_views_files_are_copied_byte_for_byte_and_kept_once
+    AsobiSite::SHARED.each do |name, rel|
+      assert_equal File.binread(File.join(AsobiSite::WEB, name)), File.binread(File.join(@out, rel)), rel
+    end
+    site_files = Dir.glob(File.join(AsobiSite::SITE, "**", "*")).select { File.file?(_1) }.reject { _1.include?("/vendor/") }
+    assert_empty AsobiSite::SHARED.keys & site_files.map { File.basename(_1) }, "a shared file is kept under site/ too"
+    %w[code.js subtitles.js side.js flat.js flat.css grain.js].each { assert_equal "assets/stage/#{_1}", AsobiSite::SHARED[_1] }
+    assert_equal "assets/tint.js", AsobiSite::SHARED["tint.js"]
+    # The live view serves the same ones to its own pages.
+    assert_equal (AsobiSite::SHARED.keys - ["player.js"]).sort, Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
+    # Nothing the 3D worlds need is in lib/.
+    web = Dir.children(AsobiSite::WEB)
+    %w[three uyuni fog stage3d raster extent frames pieces code-canvas vendor].each do |part|
+      assert(web.none? { _1.include?(part) }, "#{part} is in lib/asobi/web")
+    end
+  end
+
+  def test_build_stops_when_a_shared_file_is_kept_twice
+    original = AsobiSite::STAGE
+    Dir.mktmpdir do |dir|
+      stage = File.join(dir, "stage")
+      FileUtils.cp_r(original, stage)
+      File.write(File.join(stage, "side.js"), "// an old copy\n")
+      AsobiSite.send(:remove_const, :STAGE)
+      AsobiSite.const_set(:STAGE, stage)
+      error = assert_raises(AsobiSite::BuildError) do
+        AsobiSite::Builder.new(data: FIXTURES, out: File.join(dir, "out"), log: nil).build
+      end
+      assert_includes error.message, "lib/asobi/web/side.js"
+    ensure
+      AsobiSite.send(:remove_const, :STAGE)
+      AsobiSite.const_set(:STAGE, original)
+    end
   end
 
   def test_build_stops_when_the_stage_page_is_missing
@@ -1650,7 +1710,7 @@ class SiteTest < Minitest::Test
       data = File.join(dir, "frames.json")
       File.write(data, JSON.generate("grain" => grain["frames"][0], "plain" => plain["frames"][0],
                                      "parts" => { "frame" => reacting["frames"][0], "parts" => reacting["parts"] }))
-      out, err, status = Open3.capture3(node, File.expand_path("web/stage-check.mjs", __dir__), File.join(AsobiSite::STAGE, "svgframe.js"), data)
+      out, err, status = Open3.capture3(node, File.expand_path("web/stage-check.mjs", __dir__), File.join(@out, "assets", "stage", "svgframe.js"), data)
       assert status.success?, err
       JSON.parse(out)
     end

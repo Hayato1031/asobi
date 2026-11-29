@@ -42,11 +42,11 @@
       code: |
         show circle(radius: 30)
     - text:
-        en: "There are many shapes. Try them one by one: `rect`, `triangle`, `star`, `heart`, `moon`, `cloud`."
-        ja: "形はたくさんあります。1つずつ試してみてください。`rect`、`triangle`、`star`、`heart`、`moon`、`cloud`。"
+        en: "There are many shapes. Try them one by one: `rect`, `triangle`, `star`, `heart`, `polygon`, `ring`."
+        ja: "形はたくさんあります。1つずつ試してみてください。`rect`、`triangle`、`star`、`heart`、`polygon`、`ring`。"
       code: |
         show star(points: 7, radius: 30)
-      words: [star, heart, rect, triangle, moon, cloud]
+      words: [star, heart, rect, triangle, polygon, ring]
     - text:
         en: "A picture is a value, so you can keep it in a variable. Think of it as a sticker: you make it once, and then you can ask it to do things."
         ja: "絵は値なので、変数に入れておけます。シールのようなものだと思ってください。1枚作っておいて、あとからいろいろ頼みます。"
@@ -111,9 +111,16 @@
         en: "To change each copy a little differently, use `change_each`. The block gets the picture, `t` (0.0 for the first, up to nearly 1.0 for the last) and the number."
         ja: "コピーを1つずつ違うように変えたいときは `change_each` を使います。ブロックには、絵と `t`(最初が 0.0、最後が 1.0 の少し手前)と番号が渡されます。"
       code: |
-        dots = circle(5).repeat(12).change_each { |dot, t| dot.grow(to: 1 + t * 2) }
+        dots = circle(5).repeat(12).change_each { |dot, t| dot.scale(1 + t * 2) }
         show dots.in_row(gap: 4)
-      words: [change_each, grow]
+      words: [change_each, scale]
+    - text:
+        en: "A row lines its pictures up by their middles. `align: :bottom` stands them all on one line instead, like the bars of a chart. A column takes `align: :left` and `align: :right`."
+        ja: "横に並べると、絵の真ん中がそろいます。`align: :bottom` にすると、グラフの棒のように全部が1本の線の上に立ちます。縦に並べるときは `align: :left` と `align: :right` が使えます。"
+      code: |
+        bars = rect(12, 60).repeat(8).change_each { |bar, t| bar.scale(height: 0.2 + t) }
+        show bars.in_row(gap: 4, align: :bottom).colored(:teal, :navy)
+      words: [in_row, in_column]
 
 - id: color
   title: { en: "Add colour", ja: "色を付ける" }
@@ -202,8 +209,8 @@
         show "asobi".chars.to_art.colored(:crimson, :navy)
       words: [text]
     - text:
-        en: "An array of arrays is a table: each inner array is a row."
-        ja: "配列の配列は表になります。内側の配列が1行です。"
+        en: "An array of arrays is a table: each inner array is a row. The columns line up, each as wide as its widest cell, and colours go row by row."
+        ja: "配列の配列は表になります。内側の配列が1行です。列はいちばん広いマスに合わせてまっすぐそろい、色は1行ずつ塗り分けられます。"
       code: |
         table = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
         show table.to_art(as: square).colored(:teal, :navy)
@@ -250,11 +257,27 @@
         planet = circle(4).colored(:skyblue).orbit(radius: 30, every: 5)
         show sun + planet, on: :black
     - text:
+        en: "To keep time with music, count in beats. `bpm 128` sets the tempo, and every motion word takes `beats:` in place of `every:`. Change that one number, and every motion follows."
+        ja: "曲に合わせるときは、拍で数えます。`bpm 128` でテンポを決めると、どの動きの言葉も `every:` の代わりに `beats:` を受け取ります。その1つの数を変えれば、動きが全部ついてきます。"
+      code: |
+        bpm 128
+        flower = petal.repeat(8).in_fan.colored(:crimson, :navy)
+        show flower.spin(beats: 16).pulse(beats: 1)
+      words: [bpm, beats]
+    - text:
         en: "For your own motion, `animate` gives you the picture and `t`, which runs from 0.0 up to 1.0 and starts again."
         ja: "自分で動きを作りたいときは `animate` です。絵と `t` が渡され、`t` は 0.0 から 1.0 へ進んでは最初に戻ります。"
       code: |
-        show star(radius: 20).animate(4) { |picture, t| picture.rotate(t * 360).grow(to: 1 + t) }
+        show star(radius: 20).animate(4) { |picture, t| picture.rotate(t * 360).scale(1 + t) }
       words: [animate]
+    - text:
+        en: "`noise` gives numbers that change smoothly, for movement that wanders. Hand it the `t` of `animate` as `loop: t`, and the wandering comes back to where it started: the loop has no seam."
+        ja: "`noise` は、なめらかに変わる数をくれます。気ままに動かしたいときに使います。`animate` の `t` を `loop: t` として渡すと、さまよった動きが最初の場所に戻ってくるので、ループに継ぎ目ができません。"
+      code: |
+        dots = circle(3).repeat(24).in_row(gap: 5)
+        swell = dots.animate(4) { |row, t| row.change_each { |dot, u, i| dot.move(up: 40 * noise(i * 0.2, loop: t)) } }
+        show swell.colored(:deeppink), on: :black
+      words: [noise]
 
 - id: react
   title: { en: "Make it react", ja: "反応させる" }
@@ -369,21 +392,31 @@
         stripes = rect(10, 80).repeat(10).in_row.colored(:crimson, :gold)
         show stripes.clipped_by(heart(60))
       words: [clipped_by]
+    - text:
+        en: "A window can also make a pattern. `kaleidoscope` cuts a slice of the picture, like a piece of pie with its point on the centre, and lays it round the circle next to its mirror image, as a real kaleidoscope does. One wavy line becomes lace."
+        ja: "窓で模様も作れます。`kaleidoscope` は、中心に先を置いたパイの1切れの形で絵を切り取り、本物の万華鏡のように、その鏡像と組にして円周に並べます。波の線1本が、レースになります。"
+      code: |
+        thread = wave(80, 14, 3).outlined(:cyan, width: 1.5).rotate(80).move(up: 50)
+        show thread.kaleidoscope.glowing, on: :black
+      words: [kaleidoscope]
 
 - id: live
   title: { en: "Show it live, and record it", ja: "ライブで見る、録画する" }
   steps:
     - text:
-        en: "When you run a sketch, the browser opens and watches the file. Every time you save, the picture is swapped for the new one, and the motion carries on from where it was."
-        ja: "スケッチを動かすとブラウザが開き、ファイルを見張ります。保存するたびに新しい絵に差し替わり、動きは続きから再生されます。"
+        en: "When you run a sketch, the browser opens and watches the file. Every time you save, the picture is swapped for the new one, and the motion carries on from where it was. While a new motion is being made, the old one keeps playing and a small dot lights up in the corner, until the new one takes over."
+        ja: "スケッチを動かすとブラウザが開き、ファイルを見張ります。保存するたびに新しい絵に差し替わり、動きは続きから再生されます。新しい動きを作っている間は、前の動きが止まらずに流れ、隅に小さな点が灯ります。できあがった瞬間に入れ替わります。"
       code: |
         show circle(30).colored(:crimson).pulse
     - text:
         en: "If you make a typing mistake, nothing closes. The last good picture stays on the screen, and the error is written below it, with a hint on how to fix it. Fix it and save."
         ja: "書き間違えても、何も閉じません。最後に出せた絵が残り、画面の下にエラーと直し方のヒントが出ます。直して保存すれば、続きから遊べます。"
     - text:
-        en: "Move the mouse and small controls appear at the edge for a few seconds. Press `c` to lay the code over the picture. Press `r` to start recording, and `r` again to stop: the browser saves a video file."
-        ja: "マウスを動かすと、数秒だけ端に小さな操作が出ます。`c` キーでコードが絵の上に重なります。`r` キーで録画を始め、もう一度 `r` で止めると、ブラウザが動画ファイルを保存します。"
+        en: "Press `0` for the picture alone, filling the window, and `1` or `3` to put your code beside it. `c` shows or hides the code; over the picture it runs like subtitles, and the line you just changed lights up. Press `r` to start recording, and `r` again to stop: the browser saves a video file. Move the mouse, and a small bar at the top offers the same for a few seconds."
+        ja: "`0` キーで絵だけをウィンドウいっぱいに、`1` か `3` キーでコードを絵の隣に出します。`c` キーでコードを出したり消したりできます。絵の上では字幕のように流れ、いま書き換えた行が光ります。`r` キーで録画を始め、もう一度 `r` で止めると、ブラウザが動画ファイルを保存します。マウスを動かすと、数秒だけ上に小さなバーが出て、同じことができます。"
+    - text:
+        en: "For a projector, choose Stage window in that bar. It opens a second, clean window with the same picture and code, and no buttons. It makes no sound, so a song plays once, from your own window, while pictures that react still move on the stage."
+        ja: "プロジェクターに映すときは、そのバーの「別ウィンドウ」を選びます。同じ絵とコードを映す、ボタンのないきれいなウィンドウが開きます。別ウィンドウは音を出さないので、曲は自分のウィンドウから1回だけ流れ、反応する絵も別ウィンドウでそのまま動きます。"
     - text:
         en: "`show` can also take a background (`on:`) and a paper size (`paper:`)."
         ja: "`show` には、背景の色(`on:`)と紙の大きさ(`paper:`)も渡せます。"

@@ -340,6 +340,20 @@ module Asobi
         value.to_f
       end
 
+      # The loop of a motion word in seconds: +every+ (seconds; the word's
+      # +default+ when nil), or +beats+ at the tempo now (see Asobi::Tempo),
+      # never both. +example+ shows every:, +in_beats+ shows beats:.
+      #   Motion.period(:spin, nil, 8, 4, "spin(every: 4)", "spin(beats: 8)")   # 4.0 at 120 bpm
+      def period(word, every, beats, default, example, in_beats)
+        return seconds(every.nil? ? default : every, word, :every, example) if beats.nil?
+        unless every.nil?
+          raise Messages.error(ArgumentError, :every_and_beats, word:, every: every.inspect, beats: beats.inspect,
+                                                                 example: in_beats)
+        end
+
+        Tempo.seconds(beats, word:, name: :beats, example: in_beats)
+      end
+
       # The size of a picture or motion, as a Box (nil when empty).
       def extent(thing)
         found = reach(thing)
@@ -356,16 +370,9 @@ module Asobi
       # Run +block+ with seedless randomness drawn from +seed+, starting
       # from the first call each time, and put things back afterwards. So a
       # motion that scatters at every moment scatters the same way at every
-      # moment, and sampling it never disturbs anything else.
-      def quietly(seed)
-        saved_seed = Asobi::Random.session_seed
-        saved_calls = Asobi::Random.calls
-        Asobi::Random.session_seed = seed
-        yield
-      ensure
-        Asobi::Random.session_seed = saved_seed
-        Asobi::Random.instance_variable_set(:@calls, saved_calls)
-      end
+      # moment, and sampling it never disturbs anything else. (The session
+      # seed stays as it is: seedless noise is the same inside and out.)
+      def quietly(seed, &) = Asobi::Random.drawing_from(seed, &)
     end
 
     def staggerable? = !@stagger.nil?
@@ -392,17 +399,22 @@ module Asobi
   def self.motion(every = 1.0, &) = Motion.new(every, &)
 
   # --- the motion words, on every picture (and every motion) ---------------
+  #
+  # Each takes its loop in seconds (every:, or the first number where that
+  # is the loop) or in beats at the tempo (beats:, see Asobi::Tempo), not
+  # both:  flower.spin(every: 4), flower.spin(4), flower.spin(beats: 8).
+  # Beats become seconds when the word is called, so write bpm first.
   module Art
     # Turn round and round, once every +every+ seconds.
-    def spin(every_ = nil, every: every_ || 4, clockwise: true)
-      period = Motion.seconds(every, :spin, :every, "spin(every: 4)")
+    def spin(every_ = nil, every: nil, beats: nil, clockwise: true)
+      period = Motion.period(:spin, every.nil? ? every_ : every, beats, 4, "spin(every: 4)", "spin(beats: 8)")
       sign = clockwise ? 1 : -1
       Motion.word(self, period) { |art, p| Asobi.transform(art, Affine.rotate(sign * 360.0 * p)) }
     end
 
     # Grow to +to+ times the size and back.
-    def pulse(every_ = nil, every: every_ || 1, to: 1.2)
-      period = Motion.seconds(every, :pulse, :every, "pulse(every: 1, to: 1.2)")
+    def pulse(every_ = nil, every: nil, beats: nil, to: 1.2)
+      period = Motion.period(:pulse, every.nil? ? every_ : every, beats, 1, "pulse(every: 1, to: 1.2)", "pulse(beats: 1)")
       Check.number(to, word: :pulse, name: :to, example: "pulse(every: 1, to: 1.2)", min: 0)
       Motion.word(self, period, farthest: 0.5) do |art, p|
         Asobi.transform(art, Affine.scale(1 + (to - 1) * Asobi.swell(p)))
@@ -410,8 +422,8 @@ module Asobi
     end
 
     # Rock +by+ degrees one way, then the other.
-    def sway(every_ = nil, every: every_ || 2, by: 10)
-      period = Motion.seconds(every, :sway, :every, "sway(every: 2, by: 10)")
+    def sway(every_ = nil, every: nil, beats: nil, by: 10)
+      period = Motion.period(:sway, every.nil? ? every_ : every, beats, 2, "sway(every: 2, by: 10)", "sway(beats: 4)")
       Check.number(by, word: :sway, name: :by, example: "sway(every: 2, by: 10)")
       # farthest a quarter of the way in, then back, then the other way
       Motion.word(self, period, farthest: 0.25) do |art, p|
@@ -421,8 +433,8 @@ module Asobi
 
     # Go round a circle of +radius+ (clockwise from the top). Without
     # radius:, twice the picture's size (its larger side).
-    def orbit(radius_ = nil, radius: radius_, every: 4)
-      period = Motion.seconds(every, :orbit, :every, "orbit(radius: 40, every: 4)")
+    def orbit(radius_ = nil, radius: radius_, every: nil, beats: nil)
+      period = Motion.period(:orbit, every, beats, 4, "orbit(radius: 40, every: 4)", "orbit(radius: 40, beats: 8)")
       if radius.nil?
         box = Motion.extent(self)
         radius = box ? [box.width, box.height].max : 20.0
@@ -438,8 +450,8 @@ module Asobi
     # With +from:+, fades from +from+ to +to+ (1 if left out) and back,
     # replacing any opacity the picture already had. Without +from:+,
     # multiplies the picture's own opacity from 1 to +to+ (0.2 if left out).
-    def fade(every_ = nil, every: every_ || 2, from: nil, to: nil)
-      period = Motion.seconds(every, :fade, :every, "fade(every: 2, to: 0.2)")
+    def fade(every_ = nil, every: nil, beats: nil, from: nil, to: nil)
+      period = Motion.period(:fade, every.nil? ? every_ : every, beats, 2, "fade(every: 2, to: 0.2)", "fade(beats: 4)")
       if from.nil?
         target = to.nil? ? 0.2 : Check.number(to, word: :fade, name: :to, example: "fade(every: 2, to: 0.2)", min: 0, max: 1)
         Motion.word(self, period, farthest: 0.5) do |art, p|
@@ -464,8 +476,8 @@ module Asobi
     # and keys (on_beat, when_clicked), and blinks on the clock too.
     #   dot.flash.on_beat(:music)
     #   ring.flash(from: 0.15, every: 0.4).on_beat(:music)
-    def flash(every_ = nil, every: every_ || 0.5, from: 0, to: 1)
-      period = Motion.seconds(every, :flash, :every, "flash(every: 0.5)")
+    def flash(every_ = nil, every: nil, beats: nil, from: 0, to: 1)
+      period = Motion.period(:flash, every.nil? ? every_ : every, beats, 0.5, "flash(every: 0.5)", "flash(beats: 1)")
       example = "flash(every: 0.5, from: 0, to: 1)"
       start = Check.number(from, word: :flash, name: :from, example:, min: 0, max: 1)
       target = Check.number(to, word: :flash, name: :to, example:, min: 0, max: 1)
@@ -477,8 +489,8 @@ module Asobi
 
     # Jump +height+ up and fall back, like a ball: slow at the top, fast
     # near the ground.
-    def bounce(height_ = nil, height: height_ || 20, every: 1)
-      period = Motion.seconds(every, :bounce, :every, "bounce(height: 20, every: 1)")
+    def bounce(height_ = nil, height: height_ || 20, every: nil, beats: nil)
+      period = Motion.period(:bounce, every, beats, 1, "bounce(height: 20, every: 1)", "bounce(height: 20, beats: 2)")
       Check.number(height, word: :bounce, name: :height, example: "bounce(height: 20, every: 1)")
       Motion.word(self, period, farthest: 0.5) do |art, p|
         Asobi.transform(art, Affine.translate(0, -height * 4 * p * (1 - p)))
@@ -487,8 +499,8 @@ module Asobi
 
     # Go there and come back, smoothly. With nothing given, to the right by
     # the picture's width.
-    def drift(right_ = nil, right: right_, left: nil, up: nil, down: nil, every: 4)
-      period = Motion.seconds(every, :drift, :every, "drift(right: 40, every: 4)")
+    def drift(right_ = nil, right: right_, left: nil, up: nil, down: nil, every: nil, beats: nil)
+      period = Motion.period(:drift, every, beats, 4, "drift(right: 40, every: 4)", "drift(right: 40, beats: 8)")
       if [right, left, up, down].all?(&:nil?)
         box = Motion.extent(self)
         right = box ? box.width : 0
@@ -507,7 +519,7 @@ module Asobi
     #   shift_color(:gold)           black, gold, black ...
     #   shift_color(:navy, :gold)    navy, gold, navy ...
     # With all: true the colour wins inside a group too, as colored(all: true).
-    def shift_color(first = nil, second = nil, from: nil, to: nil, every: 4, all: false)
+    def shift_color(first = nil, second = nil, from: nil, to: nil, every: nil, beats: nil, all: false)
       if second.nil?
         to ||= first
       else
@@ -516,7 +528,8 @@ module Asobi
       end
       from ||= :black
       to ||= :crimson
-      period = Motion.seconds(every, :shift_color, :every, "shift_color(to: :crimson, every: 4)")
+      period = Motion.period(:shift_color, every, beats, 4, "shift_color(to: :crimson, every: 4)",
+                             "shift_color(:navy, :gold, beats: 8)")
       Color.css(from)
       Color.css(to)
       all = Asobi.all_option(all, word: :shift_color, example: "row.shift_color(:navy, :gold, all: true)")
@@ -533,15 +546,19 @@ module Asobi
     end
 
     # Your own motion. The block gets the picture and t, which runs from
-    # 0.0 up to 1.0 every +seconds+ seconds, and answers the picture then.
-    #   star.animate(4) { |picture, t| picture.rotate(t * 360).grow(to: 1 + t) }
-    def animate(seconds = 4, every: seconds, &block)
+    # 0.0 up to 1.0 every +seconds+ seconds (or every +beats+ beats), and
+    # answers the picture then.
+    #   star.animate(4) { |picture, t| picture.rotate(t * 360).scale(1 + t) }
+    #   star.animate(beats: 2) { |picture, t| picture.scale(1 + t) }
+    def animate(seconds = nil, every: nil, beats: nil, &block)
       unless block
         raise Messages.error(ArgumentError, :need_block, word: :animate,
                                                          example: "animate(4) { |picture, t| picture.rotate(t * 360) }")
       end
 
-      period = Motion.seconds(every, :animate, :every, "animate(4) { |picture, t| picture.rotate(t * 360) }")
+      period = Motion.period(:animate, every.nil? ? seconds : every, beats, 4,
+                             "animate(4) { |picture, t| picture.rotate(t * 360) }",
+                             "animate(beats: 8) { |picture, t| picture.rotate(t * 360) }")
       Motion.word(self, period) { |art, t| block.call(art, t) }
     end
 

@@ -9,15 +9,11 @@
 //     over the whole view, at the end of every frame) is taken out and drawn
 //     by the GPU instead. feTurbulence at a few megapixels is the most
 //     expensive thing an SVG can ask for, and it is the same in every frame.
-// The flat and side views take the grain out too (grainAtEnd, reelWithoutGrain)
-// and lay it once over the whole window (grain.js), so it has no edge.
+// The flat and side views lay the grain once over the whole window instead
+// (grain.js, shared with the live view: it also finds the grain, grainAtEnd).
+import { GRAIN, STRENGTH, grainAtEnd } from "./grain.js";
 
 const MAX_DEPTH = 32;
-
-// The grain fragment: <defs><filter id=..>..feTurbulence..</filter></defs><rect .. filter="url(#id)" ../>
-const GRAIN = /<defs><filter id="(asobi-[a-z0-9]+)"[^>]*>(?:(?!<\/filter>)[\s\S])*?<feTurbulence(?:(?!<\/filter>)[\s\S])*<\/filter><\/defs><rect [^>]*filter="url\(#\1\)"[^>]*?(?:\/>|><\/rect>)/;
-// Its strength: the black specks' alpha row of the first feColorMatrix ("... K 0 0 0 -K/2").
-const STRENGTH = /values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ([0-9.]+) 0 0 0 -/;
 
 // The markup without the grain, and the grain's strength (0 when there is none).
 export function stripGrain(markup) {
@@ -25,22 +21,6 @@ export function stripGrain(markup) {
   if (!m) return { markup, grain: 0 };
   const k = STRENGTH.exec(m[0]);
   return { markup: markup.slice(0, m.index) + markup.slice(m.index + m[0].length), grain: k ? Number(k[1]) / 4 : 0.12 };
-}
-
-// asobi's grain where SVG.grain puts it: at the very end of a frame (or, in a
-// mirrored picture, followed only by closing tags). Found from the tail, so a
-// big frame is never scanned. Answers { at, length, grain } or null.
-const GRAIN_START = '<defs><filter id="asobi-';
-const GRAIN_HERE = new RegExp(GRAIN.source, "y");
-const ONLY_CLOSING = /^(?:\s*<\/[A-Za-z]+>)*\s*$/;
-export function grainAtEnd(markup) {
-  const at = markup.lastIndexOf(GRAIN_START);
-  if (at < 0) return null;
-  GRAIN_HERE.lastIndex = at;
-  const m = GRAIN_HERE.exec(markup);
-  if (!m || !ONLY_CLOSING.test(markup.slice(at + m[0].length))) return null;
-  const k = STRENGTH.exec(m[0]);
-  return { at, length: m[0].length, grain: k ? Number(k[1]) / 4 : 0.12 };
 }
 
 // The markup without the grain at its end (as it is when there is none).

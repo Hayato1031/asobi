@@ -55,6 +55,89 @@ class ToArtTest < Minitest::Test
     assert_close 38.0, table[1].width
   end
 
+  # --- tables (DESIGN.md section 7) --------------------------------------------
+
+  def centres(row) = row.map { [_1.bounds.cx.round(9), _1.bounds.cy.round(9)] }
+
+  def test_a_list_of_lists_is_a_real_table
+    table = [[1, 20, 3], [15, 2, 8]].to_art
+    assert_instance_of Asobi::Many, table
+    assert_equal [3, 3], table.map(&:size) # a Many of rows, each a Many of cells
+    # Columns as wide as their widest cell (30, 40, 16) and rows as tall as
+    # their tallest (40, 30), 4 apart, each cell in the middle of its place.
+    assert_equal [[-32, -17], [7, -17], [39, -17]], centres(table[0])
+    assert_equal [[-32, 22], [7, 22], [39, 22]], centres(table[1])
+    assert_box table.bounds, -47, -37, 47, 37
+  end
+
+  def test_a_table_is_coloured_row_by_row
+    table = [[1, 2, 3], [4, 5, 6], [7, 8, 9]].to_art(as: square).colored(:teal, :navy)
+    assert_equal %w[teal navy teal], table.map { _1.style[:fill] }
+  end
+
+  def test_ragged_rows_keep_their_columns
+    table = [[3, 9], [12, 2, 6, 4], [5]].to_art
+    assert_equal [2, 4, 1], table.map(&:size)
+    xs = table.map { |row| row.map { _1.bounds.cx.round(9) } }
+    assert_equal xs[1][0, 2], xs[0]  # the short rows start in the first column
+    assert_equal xs[1][0, 1], xs[2]
+    assert_close 0.0, table.bounds.cx # widths 24, 18, 12, 8: the table is centred
+  end
+
+  def test_a_thing_that_is_not_a_list_is_a_row_of_its_own_across_the_table
+    table = [text("scores"), [4, 9, 2], [7, 3, 8]].to_art
+    assert_equal 3, table.size
+    assert_instance_of Asobi::Transformed, table[0] # the text itself, moved
+    assert_close 0.0, table[0].bounds.cx
+    assert_equal table[1].map { _1.bounds.cx.round(9) }, table[2].map { _1.bounds.cx.round(9) }
+    assert_operator table[0].bounds.y1, :<=, table[1].bounds.y0 - 4 + 1e-9
+  end
+
+  def test_a_cell_that_is_a_list_is_a_row_or_a_small_table
+    table = [[[2, 4], [6]], [[8], [3, 3, 3]]].to_art
+    assert_equal [2, 2], table.map(&:size)
+    assert_equal 2, table[0][0].size # [2, 4] is a row of two in one cell
+    assert_equal 3, table[1][1].size
+    assert_equal table[0].map { _1.bounds.cx.round(9) }, table[1].map { _1.bounds.cx.round(9) }
+    inner = [[[[1, 2], [3]]]].to_art # a small table inside a cell
+    assert_equal 2, inner[0][0].size
+  end
+
+  def test_empty_rows_and_cells_take_no_room
+    table = [[1, 2], [], [3, nil, 4]].to_art
+    assert_equal [2, 0, 3], table.map(&:size)
+    assert_close table[0].bounds.y1 + 4, table[2].bounds.y0 # the empty row adds no gap
+    assert_equal nothing, table[2][1]
+    assert_equal [[], []].to_art, Asobi::Many.new([Asobi::Many.new([]), Asobi::Many.new([])])
+    assert_nil [[], [nil]].to_art.box(Asobi::IDENTITY)
+  end
+
+  def test_as_reaches_every_cell_of_a_table
+    table = [[1, [2, 3]], 4, [[[5]]]].to_art(as: square)
+    leaves = []
+    walk = lambda do |node|
+      case node
+      when Asobi::Many then node.each { walk.(_1) }
+      when Asobi::Transformed then node.art.is_a?(Asobi::Rect) ? leaves << node : walk.(node.art)
+      end
+    end
+    walk.(table)
+    assert_equal 5, leaves.size # 1, 2, 3, 4 and 5, every one a square
+  end
+
+  def test_a_table_with_a_motion_in_it_is_a_motion
+    table = [[circle(2).pulse(to: 3), 3], [4, 5]].to_art
+    assert_instance_of Asobi::Motion, table
+    frame = table.at(0.5)
+    assert_equal [8.0, 10.0], [frame[1][0].width, frame[1][1].width]
+    assert_equal frame[0].map { _1.bounds.cx.round(9) }, frame[1].map { _1.bounds.cx.round(9) }
+  end
+
+  def test_lists_and_ranges_of_one_level_are_rows_as_before
+    assert_equal Asobi::Many.new([circle(3), circle(1), circle(4)]).in_row(gap: 4), [3, 1, 4].to_art
+    assert_equal Asobi::Many.new([circle(1), circle(2)]).in_row(gap: 4), (1..2).to_art
+  end
+
   def test_strings_and_symbols
     assert_equal text("hi"), "hi".to_art
     assert_equal text("hi"), :hi.to_art
@@ -66,6 +149,23 @@ class ToArtTest < Minitest::Test
     assert_equal 2, t[0].size
     assert_operator t[0].bounds.cy, :<, t[1].bounds.cy
     assert_operator t[0][0].bounds.cx, :<, t[0][1].bounds.cx
+  end
+
+  def test_hash_keys_and_values_stand_in_columns
+    t = { ruby: 6, art: 11, strawberry: 2 }.to_art
+    keys = t.map { _1[0].bounds }
+    values = t.map { _1[1].bounds }
+    # The keys flush right against the values, the values flush left: each
+    # key is the gap (4) from its value, and both columns are straight.
+    assert_equal [keys[0].x1.round(9)], keys.map { _1.x1.round(9) }.uniq
+    assert_equal [values[0].x0.round(9)], values.map { _1.x0.round(9) }.uniq
+    assert_close 4.0, values[0].x0 - keys[0].x1
+    # Each row as tall as its tallest cell, both cells in its middle.
+    t.each { |row| assert_close row[0].bounds.cy, row[1].bounds.cy }
+    assert_close t[0].bounds.y1 + 4, t[1].bounds.y0
+    assert_close 0.0, t.bounds.cx
+    assert_close 0.0, t.bounds.cy
+    assert_equal 2, { a: [1, 2] }.to_art[0][1].size # a list as a value is a row in its cell
   end
 
   def test_nil
@@ -103,10 +203,5 @@ class ToArtTest < Minitest::Test
     assert_equal [circle, square], Asobi.pair(10, square) { |a, b| [a, b] }
     assert_equal [circle(1), circle(2)], Asobi.gather([1, 2]) { _1 }
     assert_close 2.0, Asobi.gather([1], as: square) { _1 }.first.width
-  end
-
-  def test_turn
-    assert_equal 90.0, 0.25.turn
-    assert_equal 720.0, 2.turns
   end
 end

@@ -160,42 +160,6 @@ module Asobi
       Shapes.map_path(raw) { |x, y| [x * w / box.width, y * l] }
     end
 
-    # A crescent opening to the right; +size+ is its height.
-    def moon(size_ = nil, size: size_ || 20)
-      s = Shapes.size(size, :moon, :size, "moon(size: 20)")
-      d = 0.45
-      inner = 0.8
-      x = (d * d + 1 - inner * inner) / (2 * d) # where the two circles cross
-      tip = Math.asin(x) * 180 / Math::PI
-      back = Math.asin((x - d) / inner) * 180 / Math::PI
-      raw = Path.build do |pen|
-        pen.move(*Geometry.polar(1.0, tip))
-        Shapes.arc_to(pen, 0.0, 0.0, 1.0, tip, -180 - tip)
-        Shapes.arc_to(pen, d, 0.0, inner, 180 - back, 360 + back)
-        pen.close
-      end
-      Shapes.fit(raw.commands, height: s)
-    end
-
-    # A water drop, point up; +size+ is its height.
-    def drop(size_ = nil, size: size_ || 20)
-      s = Shapes.size(size, :drop, :size, "drop(size: 20)")
-      raw = Path.build do |pen|
-        pen.move(0.0, -1.0)
-        pen.curve(0.1, -0.65, 0.7, -0.3, 0.7, 0.3)
-        Shapes.arc_to(pen, 0.0, 0.3, 0.7, 90, 270)
-        pen.curve(-0.7, -0.3, -0.1, -0.65, 0.0, -1.0)
-        pen.close
-      end
-      Shapes.fit(raw.commands, height: s)
-    end
-
-    # One outline of soft bumps over a flat bottom; +size+ is its width.
-    def cloud(size_ = nil, size: size_ || 30)
-      s = Shapes.size(size, :cloud, :size, "cloud(size: 30)")
-      Shapes.fit(Shapes.cloud_outline(Shapes::CLOUD_BUMPS), width: s)
-    end
-
     # Invisible, but takes up room.
     def space(width_ = nil, height_ = nil, width: width_ || 10, height: height_ || width)
       w = Shapes.size(width, :space, :width, "space(width: 10)")
@@ -209,13 +173,31 @@ module Asobi
     # hue in degrees (0..360), saturation and lightness 0..100.
     def hsl(hue = 0, saturation = 70, lightness = 50) = Color.hsl(hue, saturation, lightness)
 
-    # 0 is black, 100 is white.
-    def gray(lightness = 50) = Color.gray(lightness)
+    # The words below answer numbers, not pictures. They live here with the
+    # shape words so that they work in the same places (everywhere with
+    # require "asobi", as Asobi.noise with "asobi/pure", inside a class that
+    # includes Asobi::Art) and are never called on another object. Their
+    # work is done in tempo.rb and noise.rb.
 
+    # The tempo in beats per minute. bpm 128 sets it (and answers 128.0);
+    # bpm alone answers it: 120.0 until a sketch sets one.
+    def bpm(tempo = nil) = tempo.nil? ? Tempo.bpm : Tempo.set(tempo)
+
+    # Seconds in +count+ beats at the tempo: beats(4) is 2.0 at 120 bpm.
+    #   flower.spin(every: beats(8)), dots.pulse.one_by_one(gap: beats(0.25))
+    def beats(count = 1) = Tempo.seconds(count)
+    alias beat beats
+
+    # A number from 0.0 to 1.0 that changes smoothly with x, y and z. With
+    # loop: t (0.0 to 1.0) it goes round and is back where it started at
+    # t = 1.0; radius: is how far it wanders in one loop. seed: picks
+    # another pattern (see Asobi::Noise).
+    #   noise(i * 0.1)    star.animate(4) { |s, t| s.move(up: noise(loop: t) * 20) }
+    def noise(x = 0, y = 0, z = 0, loop: nil, radius: 1, seed: nil) = Noise.value(x, y, z, loop, radius, seed)
+
+    # Every word of this module, made private wherever it is included
+    # (Object, Asobi::Art): circle and noise work bare, 5.noise does not.
     WORDS = instance_methods(false).freeze
-
-    # Circles [x, y, radius] for cloud, left to right, all resting on y = 0.
-    CLOUD_BUMPS = [[-0.62, -0.3, 0.3], [-0.2, -0.45, 0.45], [0.3, -0.38, 0.38], [0.68, -0.28, 0.28]].freeze
 
     # Adds the arc of a circle (centre cx, cy) from one angle to another as
     # cubic curves of at most 90 degrees each. The pen must already be at
@@ -264,34 +246,6 @@ module Asobi
         [name, *n.each_slice(2).flat_map { |x, y| yield(x, y) }]
       end
       Path.new(commands:, fill_rule: path.fill_rule)
-    end
-
-    def self.cloud_outline(bumps)
-      pen = Path::Pen.new
-      cuts = bumps.each_cons(2).map { |a, b| upper_crossing(a, b) }
-      bumps.each_with_index do |(cx, cy, r), i|
-        from = i.zero? ? 180.0 : angle(cx, cy, *cuts[i - 1])
-        to = i == bumps.size - 1 ? 180.0 : angle(cx, cy, *cuts[i])
-        to += 360 while to <= from
-        pen.move(*Geometry.polar(r, from).then { |x, y| [cx + x, cy + y] }) if i.zero?
-        arc_to(pen, cx, cy, r, from, to)
-      end
-      pen.close
-      pen.commands
-    end
-
-    def self.angle(cx, cy, x, y) = Math.atan2(x - cx, cy - y) * 180 / Math::PI
-
-    def self.upper_crossing(a, b)
-      dx = b[0] - a[0]
-      dy = b[1] - a[1]
-      d = Math.hypot(dx, dy)
-      along = (a[2]**2 - b[2]**2 + d * d) / (2 * d)
-      h = Math.sqrt([a[2]**2 - along**2, 0].max)
-      [a[0] + (along * dx - h * dy) / d, a[1] + (along * dy + h * dx) / d].then do |p1|
-        q = [a[0] + (along * dx + h * dy) / d, a[1] + (along * dy - h * dx) / d]
-        p1[1] < q[1] ? p1 : q
-      end
     end
 
     def self.size(value, word, name, example) = Check.number(value, word:, name:, example:, min: 0)

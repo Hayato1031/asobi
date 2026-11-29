@@ -36,6 +36,14 @@ module Asobi
   #                                           together in a style
   #      painter.reacting(reaction)           a part whose frames something
   #                                           else turns (see "Reacting parts")
+  #      painter.shared(part)                 optional: +part+, which this frame
+  #                                           draws several times (the picture
+  #                                           in every slice of a kaleidoscope,
+  #                                           Asobi::Shared). A painter may draw
+  #                                           it once and refer to it for the
+  #                                           other copies (SVG: one definition,
+  #                                           a <use> per copy). A painter
+  #                                           without it simply gets +part+.
   #
   #    A +part+ is a picture again: the painter draws it by handing it back
   #    to Drawing.draw (or to its own memory of parts it already drew, as
@@ -51,6 +59,7 @@ module Asobi
   #      { "style" => {...}, "draw" => {...} }
   #      { "group" => [{...}, ...], "style" => {...} }
   #      { "reacting" => { "turn" => "click", "sound" => "pop" }, "fps" => 30, "frames" => [{...}, ...] }
+  #      { "shared" => {...} }       a part drawn several times in this frame
   #
   # == Shapes and transforms
   #
@@ -157,6 +166,8 @@ module Asobi
       when Text then painter.text(node.string, node.size, node.font || FONT)
       when Space then painter.nothing
       when Reaction then painter.reacting(node)
+      when Tiling then draw(node.art, painter) # only a window says more (see Drawing.effect)
+      when Shared then painter.respond_to?(:shared) ? painter.shared(node.art) : draw(node.art, painter)
       else raise ArgumentError, "asobi does not know how to draw #{node.inspect}"
       end
     end
@@ -223,6 +234,12 @@ module Asobi
     #   { effect: "shadow", right:, down:, blur:, color:, opacity: }
     #   { effect: "clip", window: picture, window_box: }   only what shows through
     #                                                      the window's shapes
+    #   { effect: "clip", window:, window_box:, tile: true }
+    #       a window whose edges must tile (Asobi::Tiling: the slices of a
+    #       kaleidoscope). Windows that meet along an edge must leave no
+    #       pixel between them and cover none twice, so draw the window's
+    #       edges exactly, without smoothing (SVG: shape-rendering
+    #       crispEdges). A plain clip never has the tile key.
     #
     # A clip whose window shows nothing (no box) answers no entry: the
     # picture is then drawn as nothing at all (see Drawing.style).
@@ -239,13 +256,24 @@ module Asobi
         when :shadow then { effect: "shadow", **value }
         when :clip
           window_box = value.box(IDENTITY)
-          window_box && { effect: "clip", window: value, window_box: }
+          if window_box
+            clip = { effect: "clip", window: value, window_box: }
+            clip[:tile] = true if tiling?(value)
+            clip
+          end
         end
       if entry
         entry[:box] = box
         entry[:area] = after
       end
       [entry, after]
+    end
+
+    # Is +window+ one whose edges must tile (Asobi::Tiling), maybe moved as
+    # a whole (a group's clip moves along with the group)?
+    def tiling?(window)
+      window = window.art while window.is_a?(Transformed)
+      window.is_a?(Tiling)
     end
 
     # Who turns the frames of a reacting part, and what it sounds: a named
@@ -266,18 +294,21 @@ module Asobi
     # A gradient laid over +box+ (in the coordinates of the picture it
     # paints): from one colour to the other.
     #
-    #   { gradient: "linear", x1:, y1:, x2:, y2:, colors: [from, to] }
-    #       from colour 1 at (x1, y1) to colour 2 at (x2, y2), unchanging
-    #       across the flow
-    #   { gradient: "radial", cx:, cy:, r:, colors: [from, to] }
-    #       from colour 1 at the centre to colour 2 at radius r
+    #   { gradient: "linear", x1:, y1:, x2:, y2:, colors: [from, ..., to] }
+    #       from the first colour at (x1, y1) to the last at (x2, y2),
+    #       unchanging across the flow
+    #   { gradient: "radial", cx:, cy:, r:, colors: [from, ..., to] }
+    #       from the first colour at the centre to the last at radius r
     #
+    # +colors+ are evenly spaced along the flow (2, 3 or 5 of them: see
+    # Drawing.colors); between two neighbours a renderer blends plainly.
     # Past either end, the end colour carries on.
     def gradient(g, box)
       box ||= NO_BOX
+      colors = colors(g.from, g.to)
       if g.around
         r = [[box.width, box.height].max / 2.0, 1e-3].max
-        return { gradient: "radial", cx: box.cx, cy: box.cy, r:, colors: [g.from, g.to] }
+        return { gradient: "radial", cx: box.cx, cy: box.cy, r:, colors: }
       end
 
       radians = g.angle * Math::PI / 180
@@ -290,7 +321,61 @@ module Asobi
         half = 1.0 if half < 1e-6
       end
       { gradient: "linear", x1: box.cx - dx * half, y1: box.cy - dy * half,
-        x2: box.cx + dx * half, y2: box.cy + dy * half, colors: [g.from, g.to] }
+        x2: box.cx + dx * half, y2: box.cy + dy * half, colors: }
+    end
+
+    # The colours of a gradient from +from+ to +to+, evenly spaced from the
+    # first to the last: what asobi's mix (Color.mix, in Oklab) gives there.
+    #
+    # A renderer blends two neighbours plainly (in sRGB, as SVG and Canvas
+    # do), which dulls the middle (blue to yellow through gray). So the
+    # gradient carries as many colours as that needs: just the two ends when
+    # the plain blend is already within CLOSE of the mix all the way
+    # (deeppink to crimson), else 3, else 5 (blue to yellow), the most it
+    # ever writes: each colour is written into every frame of a motion.
+    # Colours that do not mix (none, currentcolor) stay as the two ends; a
+    # see-through end always gets 5 (renderers blend see-through colours in
+    # different ways).
+    #
+    # Worked out once per pair and remembered.
+    def colors(from, to)
+      found = (@colors[from] ||= {})[to]
+      return found if found
+
+      @colors.clear if @colors.size > 256
+      (@colors[from] ||= {})[to] = colors_now(from, to).freeze
+    end
+
+    # How close a plain blend must stay to the mix: 0.02 in Oklab, about
+    # the smallest difference an eye can see (CSS uses the same number).
+    CLOSE = 0.02
+    SAMPLES = 16 # points along the gradient where that is checked
+    @colors = {}
+
+    def colors_now(from, to)
+      a = Color.rgba(from)
+      b = Color.rgba(to)
+      return [from, to] unless a && b
+
+      mix = ->(t) { t.zero? ? from : (t == 1 ? to : Color.mix(from, to, t)) }
+      tried = a[3] < 1 || b[3] < 1 ? [5] : [2, 3, 5]
+      tried.each do |count|
+        list = Array.new(count) { |i| mix.call(i.fdiv(count - 1)) }
+        return list if count == tried.last || plain_close?(list, mix)
+      end
+    end
+
+    # Does blending neighbours of +list+ plainly stay within CLOSE of +mix+?
+    def plain_close?(list, mix)
+      rgbs = list.map { Color.rgba(_1) }
+      (1...SAMPLES).all? do |k|
+        t = k.fdiv(SAMPLES)
+        place = t * (list.size - 1)
+        i = [place.floor, list.size - 2].min
+        u = place - i
+        blend = rgbs[i].first(3).zip(rgbs[i + 1]).map { |p, q| p + (q - p) * u }
+        Math.sqrt(Color.oklab(mix.call(t)).zip(Color.oklab_of(*blend)).sum { |p, q| (p - q)**2 }) <= CLOSE
+      end
     end
 
     # --- the page ------------------------------------------------------------
@@ -394,6 +479,8 @@ module Asobi
       def transformed(matrix, part) = { "transform" => Drawing.plain(matrix), "draw" => Drawing.data(part) }
       def styled(style, part) = { "style" => Drawing.plain(style), "draw" => Drawing.data(part) }
       def group(style, parts) = { "group" => parts.map { Drawing.data(_1) }, "style" => Drawing.plain(style) }
+
+      def shared(part) = { "shared" => Drawing.data(part) }
 
       # Every frame drawn out, at 30 a second (the first is the rest picture).
       def reacting(reaction)

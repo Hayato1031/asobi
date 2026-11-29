@@ -115,15 +115,15 @@ class DocsTest < Minitest::Test
     documented = WORDS.map { _1["word"] }
     # Words a sketch author uses, as named in DESIGN.md sections 4 to 9.
     expected = %w[circle ellipse rect square triangle polygon star line text path arc wave ring heart petal
-                  moon drop cloud space nothing hsl gray
+                  space nothing hsl noise
                   on under + repeat * beside above
-                  move rotate scale grow shrink mirror flip
-                  colored outlined stroke opacity
+                  move rotate scale mirror flip
+                  colored outlined stroke opacity kaleidoscope
                   in_row in_column in_grid in_ring in_fan in_spiral scattered change_each
                   to_art
-                  spin pulse sway orbit fade flash bounce drift shift_color one_by_one animate at
+                  spin pulse sway orbit fade flash bounce drift shift_color one_by_one animate at bpm beats
                   when_clicked while_hovered when_pressed on_beat by sounding play
-                  show save turn]
+                  show save]
     assert_empty expected - documented, "words with no entry in words.yml"
   end
 
@@ -153,7 +153,7 @@ class DocsTest < Minitest::Test
   def test_examples_schema
     assert_kind_of Array, EXAMPLES
     assert_operator EXAMPLES.size, :>=, 8
-    assert_operator EXAMPLES.size, :<=, 16
+    assert_operator EXAMPLES.size, :<=, 18
     ids = EXAMPLES.map { _1["id"] }
     assert_equal ids.uniq, ids, "example ids must be unique"
 

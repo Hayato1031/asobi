@@ -42,7 +42,7 @@ module Asobi
     @song = nil # what the last play asked for (an Asobi::Song), or nil
     @playground = false
     @evaluating = false
-    @waiting = nil # what finish will make: { shown:, song:, code:, path: } (and steps: once finish_some began), or nil
+    @waiting = nil # what finish will make: { shown:, song:, code:, path:, bpm: } (and steps: once finish_some began), or nil
     @exit_hook = false
     @server = nil
 
@@ -61,10 +61,13 @@ module Asobi
       # your computer. true means no songs at all. false everywhere else.
       attr_accessor :playground
 
+      # Drop what the last sketch showed and played, the whole Reel still
+      # waiting to be made, and its tempo (back to 120 bpm).
       def forget
         @shown = nil
         @song = nil
         @waiting = nil
+        Tempo.reset!
       end
 
       def evaluating? = @evaluating
@@ -148,6 +151,11 @@ module Asobi
       # The whole Reel of the motion whose preview run (or evaluate) just
       # answered, or nil when nothing is waiting. Never raises for mistakes
       # in the sketch: they come back as an error Reel.
+      #
+      # The frames are made now, after the sketch ran, and a block in them
+      # can ask for the tempo (animate { ... beats(1) ... }): they are made
+      # at the tempo the sketch ended with, whatever it is now, and the
+      # tempo is put back afterwards. So is finish_some.
       def finish
         @mutex.synchronize do
           waiting = @waiting
@@ -155,8 +163,10 @@ module Asobi
           next nil unless waiting
 
           shown = waiting[:shown]
-          guarded(waiting[:path], waiting[:code]) do
-            Reel.of(shown.thing, **shown.options, code: waiting[:code], song: waiting[:song])
+          Tempo.during(waiting[:bpm]) do
+            guarded(waiting[:path], waiting[:code]) do
+              Reel.of(shown.thing, **shown.options, code: waiting[:code], song: waiting[:song])
+            end
           end
         end
       end
@@ -174,9 +184,11 @@ module Asobi
           next nil unless waiting
 
           shown = waiting[:shown]
-          whole = guarded(waiting[:path], waiting[:code]) do
-            waiting[:steps] ||= Reel.steps(shown.thing, **shown.options, code: waiting[:code], song: waiting[:song])
-            waiting[:steps].step(seconds)
+          whole = Tempo.during(waiting[:bpm]) do
+            guarded(waiting[:path], waiting[:code]) do
+              waiting[:steps] ||= Reel.steps(shown.thing, **shown.options, code: waiting[:code], song: waiting[:song])
+              waiting[:steps].step(seconds)
+            end
           end
           @waiting = nil if whole
           whole
@@ -191,8 +203,13 @@ module Asobi
 
       private
 
+      # Every run starts afresh: the random call counter at 0, the tempo at
+      # 120, nothing shown or played. (The tempo the sketch sets then stays,
+      # like what it showed, until the next run or forget: the Reel is made
+      # at that tempo, also later by finish.)
       def run_now(code, path, preview: false)
         Random.reset_calls!
+        Tempo.reset!
         @waiting = nil
         @shown = nil
         @song = nil
@@ -230,7 +247,7 @@ module Asobi
         first = guarded(path, code) do
           Reel.preview(shown.thing, **shown.options, code:, song:)
         end
-        @waiting = { shown:, song:, code:, path: } unless first["error"]
+        @waiting = { shown:, song:, code:, path:, bpm: Tempo.bpm } unless first["error"]
         first
       end
 

@@ -25,7 +25,7 @@ install:
 # ---- optional keys read only by the site's home page (see site/build.rb) ----
 
 # After hero_code, the home stage plays these gallery pieces in turn (dark ones).
-stage: [neon_flower, aurora, through_a_heart, night_sky]
+stage: [kaleidoscope_lace, neon_flower, aurora, through_a_heart, night_sky]
 
 # A glimpse of the gallery further down the home page.
 gallery: [planets, tiles, paper_cutouts]
@@ -138,16 +138,16 @@ cycle:
         en: "Array of Arrays"
         ja: "2次元配列"
       result:
-        en: "Inner arrays become rows stacked into a grid."
-        ja: "内側の配列を1行として、縦横に積んだ格子になります。"
+        en: "A table: inner arrays become rows, and the columns line up."
+        ja: "表になります。内側の配列が1行になり、列がまっすぐそろいます。"
       code: |
         show [[2, 5, 8], [8, 5, 2]].to_art(as: square).colored(:tomato, :navy)
     - kind:
         en: "Hash"
         ja: "ハッシュ"
       result:
-        en: "Each pair draws its key picture beside its value picture."
-        ja: "1組ごとに、キーの絵と値の絵を横に並べて縦に積みます。"
+        en: "Two aligned columns: keys flush right against their values."
+        ja: "2列の表に。キーは値に寄せて右でそろい、値は左でそろいます。"
       code: |
         show({ ruby: 6, art: 11 }.to_art)
     - kind:

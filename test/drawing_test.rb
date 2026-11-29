@@ -103,14 +103,54 @@ class DrawingTest < Minitest::Test
   def test_linear_gradient_is_two_points_in_the_pictures_coordinates
     fill = style_of(circle.colored(from: :gold, to: :crimson))["fill"]
     assert_equal({ "gradient" => "linear", "x1" => 0.0, "y1" => -10.0, "x2" => 0.0, "y2" => 10.0,
-                   "colors" => %w[gold crimson] }, fill)
+                   "colors" => ["gold", Asobi::Color.mix(:gold, :crimson, 0.5), "crimson"] }, fill)
     turned = style_of(circle.colored(from: :gold, to: :crimson, angle: 90))["fill"]
     assert_equal [10.0, 0.0, -10.0, 0.0], turned.values_at("x1", "y1", "x2", "y2")
   end
 
   def test_radial_gradient_is_a_centre_and_a_radius
     fill = data(rect(width: 40, height: 10).colored(from: :white, to: :navy, around: true))["style"]["fill"]
-    assert_equal({ "gradient" => "radial", "cx" => 0.0, "cy" => 0.0, "r" => 20.0, "colors" => %w[white navy] }, fill)
+    assert_equal({ "gradient" => "radial", "cx" => 0.0, "cy" => 0.0, "r" => 20.0,
+                   "colors" => ["white", *[0.25, 0.5, 0.75].map { Asobi::Color.mix(:white, :navy, _1) }, "navy"] }, fill)
+  end
+
+  # The colours are evenly spaced, and mixed in Oklab as Color.mix mixes
+  # them. A renderer blends neighbours plainly (sRGB), so the drawing gives
+  # as many as that needs: the two ends when they blend cleanly anyway, 3,
+  # or at most 5. The ends are the colours as written.
+  def test_gradient_colours_are_mixed_in_oklab_with_as_few_as_needed
+    colors = ->(from, to) { style_of(circle.colored(from:, to:))["fill"]["colors"] }
+    assert_equal %w[deeppink crimson], colors.(:deeppink, :crimson)          # near hues: two are enough
+    assert_equal %w[crimson orchid], colors.(:crimson, :orchid)
+    assert_equal 3, colors.(:hotpink, :gold).size
+    blue_yellow = colors.(:blue, :yellow)                                    # in sRGB, gray in the middle
+    assert_equal ["blue", *[0.25, 0.5, 0.75].map { Asobi::Color.mix(:blue, :yellow, _1) }, "yellow"], blue_yellow
+    assert_equal 5, colors.(:cyan, :hotpink).size
+    assert_equal 5, colors.(:black, :white).size
+    # how many is a matter of the two colours only, never of the picture
+    assert_equal blue_yellow, style_of(star.repeat(3).in_row.colored(from: :blue, to: :yellow, around: true))["fill"]["colors"]
+    # see-through ends always get five; colours that do not mix stay as they are
+    assert_equal ["transparent", "rgba(255, 0, 0, 0.25)", "rgba(255, 0, 0, 0.5)", "rgba(255, 0, 0, 0.75)", "red"],
+                 colors.(:transparent, :red)
+    assert_equal %w[none red], Asobi::Drawing.colors("none", "red")
+  end
+
+  # A plain blend between neighbouring colours stays near the Oklab mix:
+  # what the renderer shows is what asobi means.
+  def test_gradient_colours_keep_the_plain_blend_close_to_the_mix
+    %i[blue yellow cyan hotpink gold crimson white navy red lime].each_slice(2) do |from, to|
+      list = Asobi::Drawing.colors(Asobi::Color.css(from), Asobi::Color.css(to))
+      rgbs = list.map { Asobi::Color.rgb(_1) }
+      (1..31).each do |k|
+        t = k / 32.0
+        place = t * (list.size - 1)
+        i = [place.floor, list.size - 2].min
+        blend = rgbs[i].zip(rgbs[i + 1]).map { |p, q| p + (q - p) * (place - i) }
+        mixed = Asobi::Color.oklab(Asobi::Color.mix(from, to, t))
+        gap = Math.sqrt(mixed.zip(Asobi::Color.oklab_of(*blend)).sum { |p, q| (p - q)**2 })
+        assert_operator gap, :<, 0.04, "#{from} to #{to} at #{t}"
+      end
+    end
   end
 
   def test_a_line_gradient_flows_along_the_line
@@ -157,6 +197,45 @@ class DrawingTest < Minitest::Test
     assert_equal({ "transform" => [1.0, 0.0, 0.0, 1.0, 2.0, 0.0], "draw" => { "shape" => "circle", "r" => 5.0 } }, clip["window"])
     assert_equal [-3.0, -5.0, 10.0, 10.0], clip["window_box"]
     assert_equal [-3.0, -5.0, 10.0, 10.0], clip["area"] # what is left: where both are
+  end
+
+  # The windows of a kaleidoscope's slices tile (Asobi::Tiling): the drawing
+  # says so, and a renderer draws their edges exactly, so windows that meet
+  # along an edge leave no pixel between them and cover none twice. A plain
+  # clip never has the key.
+  def test_a_window_that_tiles_says_so
+    window = Asobi::Tiling.new(Asobi.circle(5))
+    plain, = style_of(square(20).clipped_by(circle(5)))["effects"]
+    tiled, = style_of(square(20).clipped_by(window))["effects"]
+    refute plain.key?("tile")
+    assert_equal plain.merge("tile" => true), tiled # drawn as its picture, with tile: true
+    assert_equal true, Asobi::Drawing.effect(:clip, window, Asobi::Box.new(-10.0, -10.0, 10.0, 10.0)).first[:tile]
+    # Moved along with a group, it still tiles.
+    group = circle(3).repeat(2).in_row.clipped_by(window).rotate(30)
+    assert_equal true, style_of(group)["effects"].first["tile"]
+    # Anywhere else it is simply its picture.
+    assert_equal data(circle(5)), data(window)
+    assert_equal step(circle(5)), step(window)
+    # Every slice of a kaleidoscope is clipped by a window that tiles.
+    slices = data(star.move(up: 5).kaleidoscope(3))["group"]
+    assert_equal 6, slices.size
+    assert(slices.all? { _1["style"]["effects"].first["tile"] == true })
+  end
+
+  # A part a frame draws several times (the picture in every slice of a
+  # kaleidoscope, Asobi::Shared) says so: painter.shared(part), and
+  # { "shared" => ... } in the data form. A painter without shared simply
+  # gets the part.
+  def test_a_shared_picture_says_so
+    picture = circle(5).colored(:gold)
+    shared = Asobi::Shared.new(picture)
+    assert_equal({ "shared" => data(picture) }, data(shared))
+    assert_equal step(picture), step(shared) # the Spy has no shared: it draws the part itself
+    assert_equal JSON.parse(JSON.generate(data(shared))), data(shared)
+    slices = data(star.move(up: 5).kaleidoscope(3))["group"]
+    first = slices[0]["draw"] # the first slice is not turned
+    assert_equal ["shared"], first.keys
+    slices.drop(1).each { assert_equal first, _1["draw"]["draw"] } # the others turn the same picture
   end
 
   # Effects come in the order written, each covering everything before it.

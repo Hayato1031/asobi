@@ -107,7 +107,7 @@ class ManyTest < Minitest::Test
   end
 
   def test_change_each
-    grown = circle.repeat(4).in_row.change_each { |one, t, i| one.grow(to: 1 + t + i * 0) }
+    grown = circle.repeat(4).in_row.change_each { |one, t, i| one.scale(1 + t + i * 0) }
     assert_close 20.0, grown[0].width
     assert_close 35.0, grown[3].width
     seen = []
@@ -136,7 +136,7 @@ class ManyTest < Minitest::Test
     words = {
       in_row: ->(x) { x.in_row }, in_column: ->(x) { x.in_column(gap: 2) }, in_grid: ->(x) { x.in_grid },
       in_ring: ->(x) { x.in_ring }, in_fan: ->(x) { x.in_fan(90) }, in_spiral: ->(x) { x.in_spiral },
-      scattered: ->(x) { x.scattered(seed: 3) }, change_each: ->(x) { x.change_each { |one, t, i| one.grow(to: 1 + t + i) } }
+      scattered: ->(x) { x.scattered(seed: 3) }, change_each: ->(x) { x.change_each { |one, t, i| one.scale(1 + t + i) } }
     }
     [circle, star, heart, circle.move(up: 5).colored(:red), Badge.new].each do |picture|
       words.each do |name, word|
@@ -147,7 +147,7 @@ class ManyTest < Minitest::Test
       end
     end
     assert_equal circle.repeat(1).in_ring, circle.in_ring
-    assert_equal circle.grow, circle.change_each { |one| one.grow }.first
+    assert_equal circle.scale, circle.change_each { |one| one.scale }.first
   end
 
   def test_a_group_of_one_is_still_a_group
@@ -175,5 +175,148 @@ class ManyTest < Minitest::Test
   def test_a_shape_that_is_not_centred_sits_on_the_ring_by_its_middle
     ring = petal(20, 10).repeat(4).in_ring(50)
     boxes(ring).each { |b| assert_in_delta 50, Math.hypot(b.cx, b.cy), 1e-6 }
+  end
+
+  # --- picking (DESIGN.md section 6) ------------------------------------------
+
+  def dots = circle(3).repeat(8).in_row(gap: 2).colored(:red)
+
+  def test_picking_some_answers_a_many_with_the_same_style_where_they_stood
+    all = dots
+    picks = {
+      "take(3)" => [all.take(3), all.items.take(3)], "drop(5)" => [all.drop(5), all.items.drop(5)],
+      "first(2)" => [all.first(2), all.items.first(2)], "last(3)" => [all.last(3), all.items.last(3)],
+      "[1..3]" => [all[1..3], all.items[1..3]], "[1, 3]" => [all[1, 3], all.items[1, 3]],
+      "[-2..]" => [all[-2..], all.items[-2..]], "slice(2..4)" => [all.slice(2..4), all.items[2..4]],
+      "slice(0, 2)" => [all.slice(0, 2), all.items[0, 2]],
+      "select" => [all.select { _1.bounds.cx > 0 }, all.items[4..]],
+      "filter" => [all.filter { _1.bounds.cx > 0 }, all.items[4..]],
+      "reject" => [all.reject { _1.bounds.cx > 0 }, all.items[0, 4]]
+    }
+    picks.each do |name, (picked, expected)|
+      assert_instance_of Asobi::Many, picked, name
+      assert_equal({ fill: "red" }, picked.style, name)
+      assert_equal expected, picked.items, name # the same pictures, not moved
+    end
+    assert_includes all.take(2).svg, %(fill="red")
+  end
+
+  def test_one_picture_is_that_picture
+    all = dots
+    assert_same all.items[0], all[0]
+    assert_same all.items[-1], all[-1]
+    assert_same all.items.first, all.first
+    assert_same all.items.last, all.last
+    assert_nil all[20]
+    assert_nil nothing.first
+    assert_nil nothing.last
+  end
+
+  def test_picking_nothing_is_an_empty_many_not_nil
+    all = dots
+    [all[20..25], all[8..], all[20, 2], all.first(0), all.take(0), all.drop(99), all.select { false }].each do |picked|
+      assert_instance_of Asobi::Many, picked
+      assert_empty picked
+      assert_equal({ fill: "red" }, picked.style)
+      assert_equal "", picked.svg
+    end
+  end
+
+  def test_select_and_reject_without_a_block_still_answer_a_many
+    ring = circle(4).repeat(12).in_ring
+    enum = ring.select
+    assert_kind_of Enumerator, enum
+    assert_equal 12, enum.size
+    evens = ring.select.with_index { |_, i| i.even? }
+    assert_instance_of Asobi::Many, evens
+    assert_equal ring.items.each_slice(2).map(&:first), evens.items
+    assert_instance_of Asobi::Motion, evens.spin
+    odds = ring.reject.with_index { |_, i| i.even? }
+    assert_equal ring.items.each_slice(2).map(&:last), odds.items
+    assert_equal 3, ring.filter.each_with_index { |_, i| i < 3 }.size
+    assert_kind_of Enumerator, ring.reject
+  end
+
+  def test_picked_groups_go_on_as_pictures
+    all = dots
+    gold = all.take(5).colored(:gold)
+    assert_instance_of Asobi::Many, gold
+    assert_equal 5, gold.size
+    assert_equal "gold", gold.style[:fill]
+    pulsing = all[0..3].pulse
+    assert_instance_of Asobi::Motion, pulsing
+    assert_equal 4, pulsing.at(0.25).size
+    assert_equal all.take(3).in_ring(20), Asobi::Many.new(all.items.take(3), all.style).in_ring(20)
+  end
+
+  def test_the_rest_of_enumerable_is_as_ruby_has_it
+    all = dots
+    assert_instance_of Array, all.map { _1 }
+    assert_instance_of Array, all.sort_by { -_1.bounds.cx }
+    assert_instance_of Array, all.find_all { true } # as with a Hash, whose select is a Hash
+    assert_instance_of Array, all.take_while { true }
+    assert_instance_of Array, all.each_slice(2).first
+    assert_equal [4, 4], all.partition { _1.bounds.cx < 0 }.map(&:size)
+    assert_same all.items[0], all.min_by { _1.bounds.cx }
+    assert_equal all.items, all.to_a
+  end
+
+  # --- align (DESIGN.md section 6) --------------------------------------------
+
+  def test_in_row_align_lines_up_tops_or_bottoms_and_stays_centred
+    bars = [rect(8, 10), rect(8, 30), rect(8, 20)].to_art
+    chart = bars.in_row(gap: 4, align: :bottom)
+    chart.each { assert_close 15.0, _1.bounds.y1 }
+    assert_box chart.bounds, -16, -15, 16, 15
+    hanging = bars.in_row(gap: 4, align: :top)
+    hanging.each { assert_close(-15.0, _1.bounds.y0) }
+    assert_box hanging.bounds, -16, -15, 16, 15
+    assert_equal bars.in_row(gap: 4), bars.in_row(gap: 4, align: :center)
+    assert_equal bars.in_row(4, align: :bottom), chart
+    assert_equal chart, bars.in_row(gap: 4, align: "bottom")
+  end
+
+  def test_in_column_align_lines_up_left_or_right_edges
+    lines = [rect(10, 4), rect(30, 4), rect(20, 4)].to_art
+    left = lines.in_column(gap: 2, align: :left)
+    left.each { assert_close(-15.0, _1.bounds.x0) }
+    assert_box left.bounds, -15, -8, 15, 8
+    right = lines.in_column(gap: 2, align: :right)
+    right.each { assert_close 15.0, _1.bounds.x1 }
+    assert_equal lines.in_column(gap: 2), lines.in_column(gap: 2, align: :center)
+  end
+
+  def test_align_works_at_every_moment_of_a_motion
+    row = [circle(3).pulse(to: 2), rect(8, 20)].to_art.in_row(gap: 2, align: :bottom)
+    assert_instance_of Asobi::Motion, row
+    [0, 0.25, 0.5].each do |t|
+      frame = row.at(t)
+      assert_in_delta frame[0].bounds.y1, frame[1].bounds.y1, 1e-9
+    end
+    assert_instance_of Asobi::Motion, circle(3).pulse.repeat(3).in_column(align: :right)
+  end
+
+  def test_align_that_belongs_to_the_other_direction_teaches
+    e = assert_raises(ArgumentError) { square.repeat(3).in_row(align: :left) }
+    assert_includes e.message, "in_row puts pictures side by side, so align: can be :top, :center, :bottom, like in_row(gap: 4, align: :bottom)"
+    assert_includes e.message, "You gave :left, which is for pictures stacked top to bottom (in_column, above)."
+    e = assert_raises(ArgumentError) { square.repeat(3).in_column(align: :top) }
+    assert_includes e.message, "in_column stacks pictures top to bottom, so align: can be :left, :center, :right"
+    assert_includes e.message, "which is for pictures side by side (in_row, beside)"
+    e = assert_raises(ArgumentError) { square.repeat(3).in_row(align: :centre) }
+    assert_includes e.message, "in_row can line pictures up by :top, :center, :bottom, like in_row(gap: 4, align: :bottom)"
+    assert_includes e.message, "You gave :centre (did you mean :center?)."
+    [:middle, nil, 1, [0, 1]].each do |bad|
+      e = assert_raises(ArgumentError) { square.repeat(3).in_column(align: bad) }
+      assert_includes e.message, "You gave #{bad.inspect}"
+    end
+    assert_raises(ArgumentError) { circle.pulse.repeat(3).in_row(align: :left) } # a motion says so at once
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { square.repeat(3).in_row(align: :left) }
+      assert_equal "in_row は横に並べる言葉なので、align: には :top, :center, :bottom のどれかを渡してください" \
+                   "（いまは :left。:left は縦に積むとき（in_column、above）に使います）。例：in_row(gap: 4, align: :bottom)", e.message
+      e = assert_raises(ArgumentError) { square.repeat(3).in_column(align: :bottom) }
+      assert_includes e.message, ":bottom は横に並べるとき（in_row、beside）に使います"
+    end
   end
 end

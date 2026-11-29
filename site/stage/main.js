@@ -35,10 +35,9 @@
 // textContent. The side view's colours are read from the background with a
 // canvas (fillStyle takes only a colour), never put into a style as written.
 import { Raster } from "./raster.js";
-import { Flat } from "./flat.js";
+import { MirrorFlat } from "./mirror.js";
 import { Subtitles } from "./subtitles.js";
 import { SideCode } from "./side.js";
-import { paletteOn } from "./code.js";
 import { stripGrain, withoutBackground, withViewBox, withBackgroundBox } from "./svgframe.js";
 import { ReelSource, localSource, unpack } from "./reel-tools.js";
 import { plainExtent } from "./extent.js";
@@ -111,7 +110,7 @@ const el = {
   black: document.getElementById("black"),
 };
 const flatTimes = [];
-const flat = new Flat(el.flat, () => { flatTimes.push(performance.now()); if (flatTimes.length > 4096) flatTimes.splice(0, 1024); });
+const flat = new MirrorFlat(el.flat, () => { flatTimes.push(performance.now()); if (flatTimes.length > 4096) flatTimes.splice(0, 1024); });
 const subs = new Subtitles(el.subs);
 const beside = new SideCode(el.beside);
 flat.onBackground = () => paintSide();
@@ -267,7 +266,6 @@ function showMirrored() {
 // (or one we cannot read) counts as white, asobi's default.
 const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
 const darkness = new Map();
-const papers = new Map();
 function isDark(background) {
   if (darkness.has(background)) return darkness.get(background);
   let rgb = [255, 255, 255];
@@ -284,42 +282,10 @@ function isDark(background) {
   return dark;
 }
 
-// The colour a background makes on the window, [r, g, b]: drawn over white,
-// so a see-through one gives what it looks like over asobi's default white.
-// None, transparent, currentcolor (no fixed colour here) or anything that is
-// not a colour: white.
-function paperOf(background) {
-  if (papers.has(background)) return papers.get(background);
-  probe.clearRect(0, 0, 1, 1);
-  probe.fillStyle = "#ffffff";
-  probe.fillRect(0, 0, 1, 1);
-  if (background && !/^\s*currentcolor\s*$/i.test(background)) {
-    probe.fillStyle = background; // an invalid colour is ignored and white stays
-    probe.fillRect(0, 0, 1, 1);
-  }
-  const d = probe.getImageData(0, 0, 1, 1).data;
-  const rgb = [d[0], d[1], d[2]];
-  if (papers.size > 200) papers.clear();
-  papers.set(background, rgb);
-  return rgb;
-}
-
-// The side view: the whole window in the colour of the picture on show
-// (its art boxes are see-through there, see stage.css), and the code's
-// palette picked for that colour. Other modes: as before.
+// The side view: the whole window in the colour of the picture on show, and
+// the code's palette picked for that colour (flat.js). Other modes: as before.
 function paintSide() {
-  const on = mode === "side";
-  el.flat.classList.toggle("side", on);
-  if (on) {
-    const rgb = paperOf(flat.background);
-    el.flat.style.backgroundColor = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
-    el.flat.style.setProperty("--ground", el.flat.style.backgroundColor); // the fade toward the code
-    beside.setPalette(paletteOn(rgb));
-  } else {
-    el.flat.style.backgroundColor = "";
-  }
-  beside.show(on);
-  flat.layout(); // the art's boxes changed: the grain's specks and a mirrored picture follow
+  flat.side(mode === "side", beside);
 }
 
 // ---- playing the Reel here ----------------------------------------------------

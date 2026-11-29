@@ -247,7 +247,7 @@
         show heart.colored(:crimson)
     - code: |
         show heart(size: 60).colored(:hotpink)
-  see: [star, drop]
+  see: [star]
 
 - word: petal
   group: shapes
@@ -269,48 +269,6 @@
         show petal(length: 40, width: 16).repeat(8).in_fan.colored(:crimson, :navy)
       caption: { en: "A flower.", ja: "花になります。" }
   see: [in_fan, repeat]
-
-- word: moon
-  group: shapes
-  signature: "moon(size: 20)"
-  summary: { en: "A crescent moon, opening to the right.", ja: "右に開いた三日月。" }
-  details:
-    en: "`size` is the height of the moon. Use `mirror` to open it to the left."
-    ja: "`size` は月の高さです。左向きにしたいときは `mirror` を使います。"
-  examples:
-    - code: |
-        show moon.colored(:gold)
-    - code: |
-        show moon(size: 60).mirror.colored(:ivory), on: :midnightblue
-  see: [star, mirror]
-
-- word: drop
-  group: shapes
-  signature: "drop(size: 20)"
-  summary: { en: "A water drop, with its point up.", ja: "しずく。先が上を向きます。" }
-  details:
-    en: "`size` is the height of the drop."
-    ja: "`size` はしずくの高さです。"
-  examples:
-    - code: |
-        show drop.colored(:deepskyblue)
-    - code: |
-        show drop(size: 50).colored(:steelblue).flip
-  see: [heart, circle]
-
-- word: cloud
-  group: shapes
-  signature: "cloud(size: 30)"
-  summary: { en: "A soft cloud with a flat bottom.", ja: "底が平らな、やわらかい雲。" }
-  details:
-    en: "`size` is the width of the cloud."
-    ja: "`size` は雲の幅です。"
-  examples:
-    - code: |
-        show cloud.colored(:lightsteelblue)
-    - code: |
-        show cloud(size: 80).colored(:white), on: :skyblue
-  see: [drop, circle]
 
 - word: space
   group: shapes
@@ -359,23 +317,40 @@
         dots = circle(8).repeat(12).change_each { |dot, t| dot.colored(hsl(t * 360, 80, 55)) }
         show dots.in_ring
       caption: { en: "t goes from 0 up to 1, so the hue goes once round.", ja: "t は 0 から 1 まで進むので、色相がちょうど一周します。" }
-  see: [gray, colored, change_each]
+  see: [colored, change_each, noise]
 
-- word: gray
+- word: noise
   group: shapes
-  signature: "gray(lightness = 50)"
-  summary: { en: "A gray: 0 is black and 100 is white.", ja: "灰色。0 が黒、100 が白。" }
+  signature: "noise(x = 0, y = 0, z = 0, loop: nil, radius: 1, seed: nil)"
+  summary: { en: "A number from 0 to 1 that changes smoothly: randomness without jumps.", ja: "0 から 1 の、なめらかに変わる数。跳ばない乱数。" }
   details:
-    en: "Use it anywhere a colour is expected."
-    ja: "色を書くところなら、どこにでも使えます。"
+    en: |-
+      Places close together give numbers close together, and places 1 or more apart give unrelated ones. So `noise(i * 0.15)` changes a little from one picture to the next, like a line of hills, where a plain random number would jump. Give one, two or three numbers: a place on a line, on a page, or in a block.
+
+      For a motion, give `loop: t`, with the `t` of `animate` (0 up to 1). The number goes round and comes back exactly where it started when `t` reaches 1, so the motion loops with no seam. A bigger `radius:` changes more in one loop.
+
+      Without `seed:` the pattern belongs to the run, as with `scattered`: it stays put while you edit and save, and is new each time you start. Write `seed: 3` (any whole number) to get the same pattern every time, on every machine.
+
+      `noise` answers a number, not a picture. Use it wherever a number goes: a size, a place, an angle, a colour.
+    ja: |-
+      近い場所どうしは近い数に、1 以上離れた場所どうしは関係のない数になります。だから `noise(i * 0.15)` は、丘が連なるように隣の絵へ少しずつ変わります。ふつうの乱数のように跳びません。数は1つ、2つ、3つ渡せます(線の上、紙の上、箱の中の場所)。
+
+      動きに使うときは `loop: t` を渡します。`t` は `animate` の `t`(0 から 1 の手前まで)です。`t` が 1 になると数はぐるりと回ってぴったり最初に戻るので、継ぎ目なくループします。`radius:` を大きくすると、1周の中で大きく変わります。
+
+      `seed:` を書かなければ、模様はその回の実行のものです(`scattered` と同じ)。書き換えて保存しても変わらず、起動し直すたびに新しくなります。`seed: 3`(好きな整数)と書くと、いつ、どのパソコンでも同じ模様です。
+
+      `noise` が返すのは絵ではなく数です。大きさ、場所、角度、色など、数を書くところならどこでも使えます。
   examples:
     - code: |
-        show circle(30).colored(gray(30))
+        hills = rect(4, 60).repeat(48).change_each { |bar, t, i| bar.scale(height: noise(i * 0.12, seed: 4)) }
+        show hills.in_row(gap: 2, align: :bottom).colored(from: :gold, to: :teal)
+      caption: { en: "Bar by bar, the heights change only a little: a landscape.", ja: "棒ごとに高さが少しずつ変わり、景色になります。" }
     - code: |
-        squares = square(24).repeat(5).change_each { |s, t| s.colored(gray(t * 100)) }
-        show squares.in_row.stroke(:black)
-      caption: { en: "Five grays from black towards white.", ja: "黒から白へ向かう5つの灰色。" }
-  see: [hsl, colored]
+        dots = circle(3).repeat(24).in_row(gap: 5)
+        swell = dots.animate(4) { |row, t| row.change_each { |dot, u, i| dot.move(up: 40 * noise(i * 0.2, loop: t, seed: 2)) } }
+        show swell.colored(:deeppink), on: :black
+      caption: { en: "With loop: t, the end of the loop meets its start: no jump.", ja: "loop: t なら、ループの終わりが始まりにつながり、跳びません。" }
+  see: [animate, scattered, hsl]
 
 # --------------------------------------------------------------- combine
 
@@ -434,16 +409,24 @@
       The copies are all in the same place, so you cannot see the difference yet. Arrange them with `in_row`, `in_ring`, `in_fan` and the other arranging words.
 
       The result is a group of pictures (a `Many`): one picture that is also a list. `a * 12` is the same as `a.repeat(12)`.
+
+      Because it is a list, you can pick some of it: `take(4)`, `drop(4)`, `first(3)`, `last(3)`, `dots[2..5]`, and `select { }` or `reject { }`. The answer is again a group, with each picture where it was and the colours given to the whole group, so it is still a picture: `dots.take(4).colored(:gold)` paints the first four, and `dots[2..5].pulse` sets them in motion. One picture alone, `dots[0]`, `first` or `last`, is just that picture.
     ja: |-
       増えた絵はみんな同じ場所に重なっているので、そのままでは違いが見えません。`in_row`、`in_ring`、`in_fan` などの並べる言葉で並べます。
 
       できあがりは「絵の集まり」(`Many`)です。1枚の絵でもあり、リストでもあります。`a * 12` は `a.repeat(12)` と同じです。
+
+      リストなので、一部を選び出せます。`take(4)`、`drop(4)`、`first(3)`、`last(3)`、`dots[2..5]`、それに `select { }` と `reject { }`。答えもまた絵の集まりで、絵はそれぞれ元の場所のまま、集まり全体に付けた色もそのままです。だからそのまま絵として使えます。`dots.take(4).colored(:gold)` は最初の4つを金色にし、`dots[2..5].pulse` はその4つを動かします。1つだけ選ぶ `dots[0]`、`first`、`last` は、その1枚の絵です。
   examples:
     - code: |
         show circle.repeat(5).in_row
       caption: { en: "Five circles in a row.", ja: "丸を5つ、横に並べます。" }
     - code: |
         show star.repeat(times: 7).in_ring(radius: 40)
+    - code: |
+        dots = circle(6).repeat(12).in_ring(48).colored(:navy)
+        show dots + dots.select.with_index { |_, i| i % 3 == 0 }.colored(:gold)
+      caption: { en: "Every third dot, picked with select and painted gold: each one is still in its place on the ring.", ja: "select で3つおきに選んで金色に。どれも輪の上の元の場所にいます。" }
   see: ["*", in_row, in_ring]
 
 - word: "*"
@@ -461,30 +444,49 @@
 
 - word: beside
   group: combine
-  signature: "a.beside(b, gap: 0)"
+  signature: "a.beside(b, gap: 0, align: :center)"
   summary: { en: "Put b to the right of a.", ja: "a の右に b を並べる。" }
   details:
-    en: "The result is one picture, centred as a whole. `gap` is the space between them."
-    ja: "できあがりは1枚の絵で、全体が中心にそろいます。`gap` は2つの間のすき間です。"
+    en: |-
+      The result is one picture, centred as a whole. `gap` is the space between them.
+
+      The two meet at their middles. `align: :top` lines up their top edges instead, and `align: :bottom` their bottom edges, as in `in_row`.
+    ja: |-
+      できあがりは1枚の絵で、全体が中心にそろいます。`gap` は2つの間のすき間です。
+
+      ふつうは2つの真ん中がそろいます。`align: :top` なら上の辺が、`align: :bottom` なら下の辺がそろいます(`in_row` と同じ)。
   examples:
     - code: |
         show circle.beside(square)
     - code: |
         show circle.colored(:crimson).beside(square.colored(:navy), gap: 8).beside(star)
+    - code: |
+        show rect(20, 50).colored(:teal).beside(square(20).colored(:gold), gap: 4, align: :bottom)
+      caption: { en: "align: :bottom: both stand on one line.", ja: "align: :bottom で、2つが同じ線の上に立ちます。" }
   see: [above, in_row, space]
 
 - word: above
   group: combine
-  signature: "a.above(b, gap: 0)"
+  signature: "a.above(b, gap: 0, align: :center)"
   summary: { en: "Put b under a, so that a is on top.", ja: "a の下に b を並べる(a が上)。" }
   details:
-    en: "The result is one picture, centred as a whole. `gap` is the space between them."
-    ja: "できあがりは1枚の絵で、全体が中心にそろいます。`gap` は2つの間のすき間です。"
+    en: |-
+      The result is one picture, centred as a whole. `gap` is the space between them.
+
+      The two are centred on one line. `align: :left` lines up their left edges instead, and `align: :right` their right edges, as in `in_column`.
+    ja: |-
+      できあがりは1枚の絵で、全体が中心にそろいます。`gap` は2つの間のすき間です。
+
+      ふつうは2つの真ん中がそろいます。`align: :left` なら左の辺が、`align: :right` なら右の辺がそろいます(`in_column` と同じ)。
   examples:
     - code: |
         show circle.above(square)
     - code: |
         show text("asobi", size: 24).above(wave(60, 6, 3), gap: 6)
+    - code: |
+        flag = rect(40, 24).colored(:crimson)
+        show flag.above(rect(3, 70).colored(:navy), align: :left)
+      caption: { en: "align: :left: the flag starts at the left edge of its pole.", ja: "align: :left で、旗が竿の左の辺から始まります。" }
   see: [beside, in_column]
 
 # ---------------------------------------------------------------- change
@@ -511,73 +513,57 @@
 
 - word: rotate
   group: change
-  signature: "rotate(degrees = 45)"
+  signature: "rotate(degrees = 45, around: :origin)"
   summary: { en: "Turn a picture clockwise.", ja: "時計回りに回す。" }
   details:
     en: |-
-      Angles are degrees. `rotate(90)` is a quarter turn. To write a turn, use `0.25.turn`, which is 90.0.
+      Angles are degrees. `rotate(90)` is a quarter turn. A full turn is 360.
 
       Turning happens around the centre of the picture, the point where a fresh shape sits. So if you move a shape off the centre first and then rotate it, it swings around the centre. That is how `petal` and `in_fan` make a flower.
+
+      To turn around another point, name it with `around:`. The names are points of the picture's own box: `:center`, `:top`, `:bottom`, `:left`, `:right`, `:top_left`, `:top_right`, `:bottom_left` and `:bottom_right`. `around: :center` turns a picture where it stands, and `needle.rotate(30, around: :bottom)` turns a needle around its foot. `[x, y]` is any point you like.
     ja: |-
-      角度は度です。`rotate(90)` で4分の1回転。回転数で書きたいときは `0.25.turn` が使えます(90.0 になります)。
+      角度は度です。`rotate(90)` で4分の1回転。1周は 360 です。
 
       回るのは絵の中心のまわりです(作ったばかりの形が置かれる場所)。形を中心から外して動かしてから回すと、中心のまわりをぐるっと回ります。`petal` と `in_fan` で花ができるのは、このおかげです。
+
+      ほかの点のまわりで回したいときは、`around:` でその点を書きます。名前は、その絵を囲む四角の点です。`:center`、`:top`、`:bottom`、`:left`、`:right`、`:top_left`、`:top_right`、`:bottom_left`、`:bottom_right`。`around: :center` はその場で回し、`needle.rotate(30, around: :bottom)` は針を根元のまわりで回します。`[x, y]` と書けば、好きな点のまわりです。
   examples:
     - code: |
         show rect(50, 10).rotate(30)
     - code: |
         stick = rect(50, 8).repeat(6).change_each { |r, t| r.rotate(t * 180) }
         show stick.colored(:teal).opacity(0.6)
-  see: [move, in_fan, turn]
+    - code: |
+        grass = rect(3, 50).repeat(9).in_row(gap: 10).change_each { |blade, t| blade.rotate(-40 + t * 90, around: :bottom) }
+        show grass.colored(:seagreen)
+      caption: { en: "around: :bottom: each blade leans around its own foot, which stays on the ground.", ja: "around: :bottom で、どの葉も自分の根元のまわりで傾きます。根元は地面に残ったままです。" }
+  see: [move, scale, in_fan]
 
 - word: scale
   group: change
-  signature: "scale(factor = 2, width: factor, height: factor)"
+  signature: "scale(factor = 2, width: factor, height: factor, from: :origin)"
   summary: { en: "Make a picture bigger or smaller.", ja: "拡大・縮小する。" }
   details:
     en: |-
       `scale(2)` makes it twice as big, `scale(0.5)` half as big. To stretch one way only, name the direction: `scale(width: 2, height: 1)`. A negative number flips the picture over.
 
-      `grow` and `shrink` say the same thing in words.
+      The picture grows and shrinks around the centre, the point where a fresh shape sits. `from:` names another point that stays put, a point of the picture's own box, as in `rotate`: `:center`, `:top`, `:bottom`, `:left`, `:right`, `:top_left` and the other corners, or `[x, y]`. `bar.scale(height: 2, from: :bottom)` grows a bar upwards while its foot stays on the ground.
     ja: |-
       `scale(2)` で2倍、`scale(0.5)` で半分です。片方向だけ伸ばしたいときは方向を書きます。`scale(width: 2, height: 1)`。マイナスの数を渡すと反転します。
 
-      `grow` と `shrink` は、同じことを読みやすい言葉にしたものです。
+      大きさは中心(作ったばかりの形が置かれる場所)を基準に変わります。`from:` で、動かずに残る点を選べます。`rotate` と同じく、その絵を囲む四角の点です。`:center`、`:top`、`:bottom`、`:left`、`:right`、`:top_left` やほかの角、または `[x, y]`。`bar.scale(height: 2, from: :bottom)` は、根元を地面に残したまま棒を上へ伸ばします。
   examples:
     - code: |
         show circle.scale
       caption: { en: "No number: twice as big.", ja: "数字なしなら2倍です。" }
     - code: |
         show circle(20).scale(width: 2, height: 0.5).colored(:orange)
-  see: [grow, shrink, mirror]
-
-- word: grow
-  group: change
-  signature: "grow(to: 2)"
-  summary: { en: "Make a picture bigger. A readable form of scale.", ja: "大きくする(scale の読みやすい形)。" }
-  details:
-    en: "`grow(to: 3)` makes it three times as big. `grow(3)` works too."
-    ja: "`grow(to: 3)` で3倍になります。`grow(3)` とも書けます。"
-  examples:
     - code: |
-        show star.grow
-    - code: |
-        show star.grow(to: 3).colored(:gold)
-  see: [shrink, scale]
-
-- word: shrink
-  group: change
-  signature: "shrink(to: 0.5)"
-  summary: { en: "Make a picture smaller. A readable form of scale.", ja: "小さくする(scale の読みやすい形)。" }
-  details:
-    en: "`shrink(to: 0.25)` makes it a quarter of the size. `shrink(0.25)` works too."
-    ja: "`shrink(to: 0.25)` で4分の1になります。`shrink(0.25)` とも書けます。"
-  examples:
-    - code: |
-        show circle(30) + circle(30).shrink.colored(:crimson)
-    - code: |
-        show circle(30) + circle(30).shrink(to: 0.2).colored(:crimson)
-  see: [grow, scale]
+        bar = rect(12, 20).colored(:teal)
+        show bar.move(left: 16) + bar.scale(height: 2, from: :bottom) + bar.scale(height: 3, from: :bottom).move(right: 16)
+      caption: { en: "from: :bottom: the bars grow upwards from the same line.", ja: "from: :bottom で、棒が同じ線から上へ伸びます。" }
+  see: [mirror, rotate, in_row]
 
 - word: mirror
   group: change
@@ -612,7 +598,7 @@
   summary: { en: "Paint a picture, with one colour, several, or a gradient.", ja: "色を塗る(1色でも、複数色でも、グラデーションでも)。" }
   details:
     en: |-
-      A colour is a CSS colour name as a symbol (`:crimson`, `:navy`, `:skyblue`), a string such as `"#ff0066"`, or the result of `hsl` or `gray`. With no colour at all you get `:crimson`.
+      A colour is a CSS colour name as a symbol (`:crimson`, `:navy`, `:skyblue`), a string such as `"#ff0066"`, or the result of `hsl`. With no colour at all you get `:crimson`.
 
       Give a group of pictures several colours and they are used in turn, round and round: `petal.repeat(8).in_fan.colored(:crimson, :navy)`. A single picture takes the first colour.
 
@@ -623,8 +609,10 @@
       For a gradient, name where it starts and where it ends: `colored(from: :gold, to: :crimson)`. It runs from the top to the bottom. `angle:` turns the direction, in degrees clockwise: `angle: 90` runs from the right to the left. `around: true` runs from the centre outwards. If you leave out `from`, it starts at crimson; if you leave out `to`, it ends at navy.
 
       On a group, the gradient flows once across the whole group, not once per picture. The colours inside the group give way to it. The gradient belongs to the picture: move it, turn it or resize it, and the gradient goes along.
+
+      The colours in the middle are mixed the way eyes see colour (in the Oklab colour space), so a gradient between two bright colours stays bright all the way: blue to yellow passes through turquoise, and cyan to hot pink through light violet, never a muddy grey. `shift_color` mixes the same way.
     ja: |-
-      色は、CSS の色名のシンボル(`:crimson`、`:navy`、`:skyblue`)、`"#ff0066"` のような文字列、または `hsl` や `gray` の結果で書きます。何も書かなければ `:crimson` です。
+      色は、CSS の色名のシンボル(`:crimson`、`:navy`、`:skyblue`)、`"#ff0066"` のような文字列、または `hsl` の結果で書きます。何も書かなければ `:crimson` です。
 
       絵の集まりに色を複数渡すと、順番にぐるぐる使われます。`petal.repeat(8).in_fan.colored(:crimson, :navy)`。1枚の絵なら、最初の色が使われます。
 
@@ -635,6 +623,8 @@
       グラデーションにするときは、始まりの色と終わりの色を書きます。`colored(from: :gold, to: :crimson)`。上から下へ色が変わります。`angle:` で向きを変えられます(度、時計回り)。`angle: 90` は右から左へ向かいます。`around: true` にすると、中心から外へ向かいます。`from` を省くと crimson から、`to` を省くと navy までです。
 
       絵の集まりに使うと、グラデーションは1枚ごとではなく、集まり全体にまたがって1回流れます。中の絵の色は、グラデーションに道をゆずります。グラデーションは絵についてくるので、動かしても、回しても、大きさを変えても、いっしょに動きます。
+
+      途中の色は、目に見えるとおりに混ぜます(Oklab という色空間)。だから鮮やかな2色の間は最後まで鮮やかです。青から黄は青緑を通り、シアンからホットピンクは薄い紫を通ります。灰色に濁りません。`shift_color` も同じ混ぜ方です。
   examples:
     - code: |
         show heart.colored
@@ -647,6 +637,9 @@
     - code: |
         show circle(40).colored(from: :white, to: :navy, around: true)
       caption: { en: "around: true goes from the centre outwards.", ja: "around: true は中心から外へ向かいます。" }
+    - code: |
+        show rect(40, 120).colored(from: :blue, to: :yellow)
+      caption: { en: "Blue to yellow: the middle is a clear turquoise, not grey.", ja: "青から黄。真ん中は灰色ではなく、澄んだ青緑です。" }
     - code: |
         dots = circle(8).repeat(12).in_row(gap: 4)
         show dots.colored(from: :gold, to: :crimson, angle: 90)
@@ -820,42 +813,92 @@
         show stripes.clipped_by(heart(60))
     - code: |
         show wave(120, 20, 4).outlined(:white, width: 8).clipped_by(circle(40)), on: :navy
-  see: [colored, shadowed, circle]
+  see: [colored, shadowed, circle, kaleidoscope]
+
+- word: kaleidoscope
+  group: effect
+  signature: "kaleidoscope(slices = 6, mirror: true)"
+  summary: { en: "Cut a slice of the picture and lay copies of it round the centre, like a kaleidoscope.", ja: "絵を1切れ切り取って、中心のまわりに並べる(万華鏡)。" }
+  details:
+    en: |-
+      The slice is cut like a piece of pie, with its point on the centre. With `mirror: true` (the default) each slice lies next to its mirror image, as between the two mirrors of a real kaleidoscope, so the picture flows across every seam: `slices` pairs go round, for any number. With `mirror: false` the slices are only turned, `slices` of them.
+
+      What you see is the part of the picture just to the right of straight up from the centre (with `mirror: false`, the part around straight up). Move the picture first to choose what shows.
+
+      A motion stays a motion: `star.orbit(30).kaleidoscope(8)` moves in every slice at once. The answer is a group of slices, so it can be painted, turned or spun like any picture: `flower.kaleidoscope(6).spin(every: 8)`. asobi writes the picture only once per frame and every slice reuses it, so a moving kaleidoscope stays light to save and to send; the browser still paints it in every slice, so a very busy picture with many slices can play slowly.
+    ja: |-
+      切り取るのは、中心に先を置いたパイの1切れの形です。`mirror: true`(省いたときの値)では、本物の万華鏡の2枚の鏡のように、1切れの隣にその鏡像が並びます。だから絵が継ぎ目を越えてつながります。`slices` 組が一周し、どんな数でもきれいに閉じます。`mirror: false` では、切れを回して `slices` 枚並べるだけです。
+
+      見えるのは、中心から真上のすぐ右にある部分です(`mirror: false` なら真上をはさむ部分)。先に絵を `move` しておくと、見せる部分を選べます。
+
+      動きは動きのままです。`star.orbit(30).kaleidoscope(8)` は、すべての切れの中で同時に動きます。答えは切れの集まりなので、ほかの絵と同じように塗ったり、回したりできます。`flower.kaleidoscope(6).spin(every: 8)`。絵は1コマに1回だけ書いて、どの切れもそれを使い回すので、動く万華鏡も保存や送るときは軽いままです。ただしブラウザは切れの数だけ描くので、とても込み入った絵を切れの多い万華鏡にすると、再生が重くなることがあります。
+  examples:
+    - code: |
+        thread = wave(80, 14, 3).outlined(:cyan, width: 1.5).rotate(80).move(up: 50)
+        show thread.beside(thread.kaleidoscope, gap: 40), on: :black
+      caption: { en: "Left, one wavy line. Right, its kaleidoscope: the part just right of straight up, in six mirrored pairs.", ja: "左は波の線1本。右はその万華鏡で、真上のすぐ右の部分が、鏡で映し合う6組になります。" }
+    - code: |
+        word = text("asobi", size: 18).colored(:crimson).move(up: 30)
+        show word.kaleidoscope(5, mirror: false)
+      caption: { en: "mirror: false: five turned slices, no mirror images.", ja: "mirror: false:回しただけの5切れ。鏡像はありません。" }
+    - code: |
+        spark = circle(3).colored(:cyan).move(up: 30, right: 6).orbit(12, every: 3)
+        show spark.kaleidoscope(8).glowing, on: :black
+      caption: { en: "A motion inside: one dot circles, and every slice follows.", ja: "中で動かすと、1つの丸が回るのに合わせて、すべての切れが動きます。" }
+  see: [clipped_by, mirror, spin, noise]
 
 # --------------------------------------------------------------- arrange
 
 - word: in_row
   group: arrange
-  signature: "in_row(gap: 0)"
+  signature: "in_row(gap: 0, align: :center)"
   summary: { en: "Put a group in a row, left to right.", ja: "横一列に並べる。" }
   details:
     en: |-
       `gap` is the space between neighbours. The whole row is centred.
 
-      Arranging words work on a group of pictures, which you get from `repeat` or from an array's `to_art`. They also work on one picture alone.
+      The pictures meet at their middles. `align: :bottom` stands them all on one line instead, like the bars of a chart, and `align: :top` hangs them from one.
+
+      Arranging words work on a group of pictures, which you get from `repeat` or from an array's `to_art`. They also work on one picture alone. To arrange only some of a group, pick them first: `dots.take(5)`, `dots.last(3)` (see `repeat`).
     ja: |-
       `gap` は隣どうしの間のすき間です。全体は中心にそろいます。
 
-      並べる言葉は、`repeat` や配列の `to_art` で作った「絵の集まり」に使います。1枚の絵にも使えます。
+      ふつうは絵の真ん中がそろいます。`align: :bottom` にすると、グラフの棒のように全部が1本の線の上に立ちます。`align: :top` なら1本の線からぶら下がります。
+
+      並べる言葉は、`repeat` や配列の `to_art` で作った「絵の集まり」に使います。1枚の絵にも使えます。集まりの一部だけを並べたいときは、先に選び出します。`dots.take(5)`、`dots.last(3)`(`repeat` を見てください)。
   examples:
     - code: |
         show circle.repeat(5).in_row
     - code: |
         show star.repeat(5).in_row(gap: 6).colored(:gold)
+    - code: |
+        bars = [3, 7, 4, 9, 6, 2, 8].map { |n| rect(10, n * 8) }.to_art
+        show bars.in_row(gap: 4, align: :bottom).colored(:teal, :navy)
+      caption: { en: "align: :bottom: a bar chart in one line.", ja: "align: :bottom で、1行の棒グラフ。" }
   see: [in_column, in_grid, beside]
 
 - word: in_column
   group: arrange
-  signature: "in_column(gap: 0)"
+  signature: "in_column(gap: 0, align: :center)"
   summary: { en: "Put a group in a column, top to bottom.", ja: "縦一列に並べる。" }
   details:
-    en: "`gap` is the space between neighbours. The whole column is centred."
-    ja: "`gap` は隣どうしの間のすき間です。全体は中心にそろいます。"
+    en: |-
+      `gap` is the space between neighbours. The whole column is centred.
+
+      The pictures are centred on one line. `align: :left` lines up their left edges instead, like lines of text, and `align: :right` their right edges.
+    ja: |-
+      `gap` は隣どうしの間のすき間です。全体は中心にそろいます。
+
+      ふつうは絵の真ん中が1本の線にそろいます。`align: :left` にすると、文章の行のように左の辺がそろいます。`align: :right` なら右の辺です。
   examples:
     - code: |
         show circle.repeat(4).in_column
     - code: |
         show rect(40, 8).repeat(4).in_column(gap: 6).colored(:teal)
+    - code: |
+        bars = [50, 80, 30, 65].map { |n| rect(n, 10) }.to_art
+        show bars.in_column(gap: 4, align: :left).colored(:navy, :crimson)
+      caption: { en: "align: :left: every bar starts at the same line.", ja: "align: :left で、どの棒も同じ線から始まります。" }
   see: [in_row, in_grid, above]
 
 - word: in_grid
@@ -974,7 +1017,7 @@
       絵はその場所に残るので、`change_each` は並べる言葉の前でも後でも使えます。ひとつだけ注意:動かす・回す・拡大するは、全体の中心を基準に行われます。1つ1つがその場で回ったり大きくなったりしてほしいときは、例のように、並べる前に変えてください。
   examples:
     - code: |
-        dots = circle(6).repeat(10).change_each { |dot, t| dot.grow(to: 1 + t * 2) }
+        dots = circle(6).repeat(10).change_each { |dot, t| dot.scale(1 + t * 2) }
         show dots.in_row(gap: 4)
     - code: |
         tiles = square(18).repeat(25).change_each { |s, t, i| s.rotate(t * 90).colored(i.even? ? :tomato : :navy) }
@@ -997,9 +1040,15 @@
 
       With `as:` you hand over the shape, and the number says how big it should be (half of its larger side). `8.to_art(as: star)` is a star of radius 8.
 
-      An array or a range turns each item into a picture and puts them in a row, with a small gap. `as:` goes to every item. An array of arrays is a table: each inner array is a row. A string or a symbol is its letters, like `text`. A hash makes one row per pair: the key's picture beside the value's picture. `nil` is nothing.
+      An array or a range turns each item into a picture and puts them in a row, with a small gap. `as:` goes to every item. A string or a symbol is its letters, like `text`. `nil` is nothing.
+
+      An array of arrays is a table: each inner array is a row, and each thing in it a cell. Every column is as wide as its widest cell and every row as tall as its tallest, so the columns line up, and each cell sits in the middle of its place. Colours given to a table go row by row.
+
+      A hash is a table of two columns, one row per pair: the keys on the left, flush right against their values, and the values on the right, flush left.
 
       An array that holds something in motion becomes a motion.
+
+      What `to_art` makes of an array is a group (a `Many`), so you can pick from it and still have a picture: `[3, 1, 4, 1, 5].to_art.take(3)` is the first three circles, where they were.
 
       You do not need to call `to_art` yourself to show things: `show` and the words `on`, `under`, `beside` and `above` ask for it for you.
 
@@ -1013,9 +1062,15 @@
 
       `as:` で形を渡すと、数字がその大きさ(大きいほうの辺の半分)になります。`8.to_art(as: star)` は半径 8 の星です。
 
-      配列と範囲は、中身をそれぞれ絵にして、小さなすき間をあけて横に並べます。`as:` は中身すべてに伝わります。配列の配列は表になり、内側の配列が1行になります。文字列とシンボルは、`text` と同じ文字の絵です。ハッシュは1組ごとに1行で、キーの絵の隣に値の絵が並びます。`nil` は何もない絵です。
+      配列と範囲は、中身をそれぞれ絵にして、小さなすき間をあけて横に並べます。`as:` は中身すべてに伝わります。文字列とシンボルは、`text` と同じ文字の絵です。`nil` は何もない絵です。
+
+      配列の配列は表になります。内側の配列が1行で、その中身が1つずつのマスです。列の幅はその列でいちばん広いマスに、行の高さはその行でいちばん高いマスに合わせるので、列がまっすぐそろい、どのマスも自分の場所の真ん中に置かれます。表に付けた色は1行ずつ塗り分けられます。
+
+      ハッシュは2列の表で、1組が1行です。左の列がキーで、値に向けて右に寄せます。右の列が値で、左に寄せます。
 
       動きを含む配列は、全体が動きになります。
+
+      配列の `to_art` は絵の集まり(`Many`)なので、一部を選び出しても絵のままです。`[3, 1, 4, 1, 5].to_art.take(3)` は最初の3つの丸で、元の場所にあります。
 
       絵を出すだけなら、自分で `to_art` を呼ぶ必要はありません。`show` や `on`、`under`、`beside`、`above` が、代わりに頼んでくれます。
 
@@ -1036,13 +1091,13 @@
       caption: { en: "A range works like an array.", ja: "範囲も配列と同じです。" }
     - code: |
         show [[1, 2, 3], [4, 5, 6], [7, 8, 9]].to_art(as: square).colored(:teal, :navy)
-      caption: { en: "An array of arrays: a table.", ja: "配列の配列:表になります。" }
+      caption: { en: "An array of arrays: a table. The columns line up, and the colours go row by row.", ja: "配列の配列:表になります。列がそろい、色は1行ずつ塗り分けられます。" }
     - code: |
         show "asobi".chars.to_art.colored(:crimson, :navy)
       caption: { en: "A string: its letters. Here, split into one picture per letter.", ja: "文字列:文字の絵。ここでは1文字ずつの絵に分けています。" }
     - code: |
-        show({ 3 => 12, 5 => 6 }.to_art.colored(:teal))
-      caption: { en: "A hash: one row for each key and value.", ja: "ハッシュ:キーと値で1行ずつ。" }
+        show({ sun: 14, earth: 6, mars: 4 }.to_art.colored(:teal))
+      caption: { en: "A hash: a column of keys and a column of values, one row per pair. Each key leans against its value.", ja: "ハッシュ:キーの列と値の列で、1組が1行。キーは自分の値に寄せて並びます。" }
     - code: |
         class Planet
           def initialize(size, color)
@@ -1079,17 +1134,21 @@
 
 - word: spin
   group: motion
-  signature: "spin(every: 4, clockwise: true)"
+  signature: "spin(every: 4, beats: nil, clockwise: true)"
   summary: { en: "Turn round and round.", ja: "回り続ける。" }
   details:
     en: |-
       `every` is the seconds for one full turn. With `clockwise: false` it turns the other way.
+
+      Every motion word can count in beats instead of seconds: set the tempo with `bpm 128`, then `spin(beats: 8)` turns once every eight beats. Give `every:` or `beats:`, not both.
 
       A motion is a function from time to a picture. It has no frame counter and no memory, so the same moment is always the same picture. Motion words can follow each other: `flower.spin(every: 8).pulse(every: 1)`. All the picture words work on a motion too: `flower.spin.colored(:crimson)`.
 
       The loop length of a combination is the least common multiple of the parts (or the longest part, if that would be more than a minute).
     ja: |-
       `every` は1回転にかかる秒数です。`clockwise: false` にすると逆向きに回ります。
+
+      動きの言葉はどれも、秒の代わりに拍で長さを書けます。`bpm 128` でテンポを決めてから `spin(beats: 8)` と書くと、8拍で1回転します。`every:` と `beats:` は、どちらか一方だけ書きます。
 
       動きは「時刻から絵を返す関数」です。フレーム番号も記憶も持たないので、同じ時刻なら必ず同じ絵になります。動きの言葉は続けて書けます。`flower.spin(every: 8).pulse(every: 1)`。絵の言葉は、動きにもそのまま使えます。`flower.spin.colored(:crimson)`。
 
@@ -1103,15 +1162,15 @@
         flower = petal(40, 16).repeat(8).in_fan.colored(:crimson, :navy)
         show flower.spin(every: 8).pulse(every: 1)
       caption: { en: "Two motion words, one after the other.", ja: "動きの言葉を2つ続けます。" }
-  see: [pulse, sway, orbit, one_by_one, trail]
+  see: [pulse, sway, orbit, one_by_one, trail, bpm]
 
 - word: pulse
   group: motion
-  signature: "pulse(every: 1, to: 1.2)"
+  signature: "pulse(every: 1, beats: nil, to: 1.2)"
   summary: { en: "Swell up and come back.", ja: "膨らんで戻る。" }
   details:
-    en: "`to` is how big it gets, as a multiple (`to: 2` is twice as big). `every` is the seconds for one pulse. You can write `every` without its name: `pulse(2)`."
-    ja: "`to` は何倍まで膨らむかです(`to: 2` なら2倍)。`every` は1回の脈にかかる秒数で、名前なしでも書けます。`pulse(2)`。"
+    en: "`to` is how big it gets, as a multiple (`to: 2` is twice as big). `every` is the seconds for one pulse. You can write `every` without its name: `pulse(2)`. To pulse on every beat of the tempo, write `pulse(beats: 1)` (see `bpm`)."
+    ja: "`to` は何倍まで膨らむかです(`to: 2` なら2倍)。`every` は1回の脈にかかる秒数で、名前なしでも書けます。`pulse(2)`。テンポの1拍ごとに脈打たせるなら `pulse(beats: 1)` です(`bpm` を見てください)。"
   examples:
     - code: |
         show heart.colored(:crimson).pulse
@@ -1121,15 +1180,15 @@
 
 - word: sway
   group: motion
-  signature: "sway(every: 2, by: 10)"
+  signature: "sway(every: 2, beats: nil, by: 10)"
   summary: { en: "Rock to one side and the other.", ja: "左右に揺れる。" }
   details:
     en: |-
-      `by` is how many degrees it rocks each way. `every` is the seconds for one swing there and back.
+      `by` is how many degrees it rocks each way. `every` is the seconds for one swing there and back (or `beats:`, in beats of the tempo).
 
       It rocks around the centre of the picture. To make something hang from a point, put that point at the centre: `petal.flip.sway` swings like a bell.
     ja: |-
-      `by` は左右に何度ずつ揺れるか、`every` は行って戻るまでの秒数です。
+      `by` は左右に何度ずつ揺れるか、`every` は行って戻るまでの秒数です(`beats:` ならテンポの拍の数)。
 
       揺れるのは絵の中心のまわりです。ある点からぶら下がっているように見せたいなら、その点を中心に置きます。`petal.flip.sway` は鐘のように揺れます。
   examples:
@@ -1141,17 +1200,17 @@
 
 - word: orbit
   group: motion
-  signature: "orbit(radius: nil, every: 4)"
+  signature: "orbit(radius: nil, every: 4, beats: nil)"
   summary: { en: "Go round a circle.", ja: "円周を回る。" }
   details:
     en: |-
       The picture itself does not turn. It travels round a circle of `radius`, clockwise, starting from the top. Without `radius`, the circle is as big as the picture's larger side.
 
-      You can write the radius without its name: `orbit(40)`.
+      You can write the radius without its name: `orbit(40)`. `every` is the seconds for one round, or write `beats:` to count in beats of the tempo.
     ja: |-
       絵そのものは回らず、`radius` の円周の上を時計回りに、真上から進みます。`radius` を省くと、絵の大きいほうの辺の長さの円になります。
 
-      半径は名前なしでも書けます。`orbit(40)`。
+      半径は名前なしでも書けます。`orbit(40)`。`every` は1周の秒数です。`beats:` と書けば、テンポの拍の数で数えます。
   examples:
     - code: |
         show circle(5).colored(:crimson).orbit
@@ -1161,11 +1220,11 @@
 
 - word: fade
   group: motion
-  signature: "fade(every: 2, from: nil, to: 0.2)"
+  signature: "fade(every: 2, beats: nil, from: nil, to: 0.2)"
   summary: { en: "Fade out and come back.", ja: "薄くなって戻る。" }
   details:
-    en: "`to` is how faint it gets: `0` is invisible and `1` does nothing. Pass `from:` to fade from `from` to `to` (default `1`) and back, replacing any opacity already on the picture—handy for `fade(from: 0, to: 1).by(:mic)`."
-    ja: "`to` はどこまで薄くなるかです。`0` で見えなくなり、`1` では何も起きません。`from:` を書くと、元の透明度を置き換えて `from` から `to`（省くと `1`）へ往復します。`fade(from: 0, to: 1).by(:mic)` のように見えない状態から現れる動きに便利です。"
+    en: "`to` is how faint it gets: `0` is invisible and `1` does nothing. Pass `from:` to fade from `from` to `to` (default `1`) and back, replacing any opacity already on the picture—handy for `fade(from: 0, to: 1).by(:mic)`. `every` is the seconds there and back, or write `beats:` to count in beats of the tempo."
+    ja: "`to` はどこまで薄くなるかです。`0` で見えなくなり、`1` では何も起きません。`from:` を書くと、元の透明度を置き換えて `from` から `to`（省くと `1`）へ往復します。`fade(from: 0, to: 1).by(:mic)` のように見えない状態から現れる動きに便利です。`every` は往復の秒数で、`beats:` と書けばテンポの拍の数で数えます。"
   examples:
     - code: |
         show circle(20).colored(:navy).fade
@@ -1178,17 +1237,17 @@
 
 - word: flash
   group: motion
-  signature: "flash(every: 0.5, from: 0, to: 1)"
+  signature: "flash(every: 0.5, beats: nil, from: 0, to: 1)"
   summary: { en: "Stay hidden at rest, flash bright on start, and fade out.", ja: "待機時は見えず、始まるとパッと光って消える。" }
   details:
     en: |-
       At rest (the start of the loop) the picture sits at `from` (`0`, invisible, by default). As soon as it plays it jumps up to `to` (`1`) and fades smoothly back down to `from`.
 
-      Built for beats, clicks and keys (`on_beat`, `when_clicked`, `when_pressed`), and blinks on the clock too. Pass `from: 0.15` to keep a faint glow at rest.
+      Built for beats, clicks and keys (`on_beat`, `when_clicked`, `when_pressed`), and blinks on the clock too. Pass `from: 0.15` to keep a faint glow at rest. On the clock, `flash(beats: 1)` blinks once on every beat of the tempo (see `bpm`).
     ja: |-
       待機中（ループの最初）は `from`（既定は `0` で見えない状態）に留まり、始まった瞬間に `to`（既定は `1`）までパッと明るくなって `from` へ減衰します。
 
-      拍・クリック・キーでの発火（`on_beat`、`when_clicked`、`when_pressed`）に向いています。時計のまま動かすと点滅します。`from: 0.15` のように書くと、待機中もうっすら見えたままにできます。
+      拍・クリック・キーでの発火（`on_beat`、`when_clicked`、`when_pressed`）に向いています。時計のまま動かすと点滅します。`from: 0.15` のように書くと、待機中もうっすら見えたままにできます。時計のまま `flash(beats: 1)` と書くと、テンポの1拍ごとに光ります(`bpm` を見てください)。
   examples:
     - code: |
         show star(radius: 24).colored(:gold).flash(every: 0.8), on: :black
@@ -1202,11 +1261,11 @@
 
 - word: bounce
   group: motion
-  signature: "bounce(height: 20, every: 1)"
+  signature: "bounce(height: 20, every: 1, beats: nil)"
   summary: { en: "Jump up and fall back, like a ball.", ja: "ボールのように弾む。" }
   details:
-    en: "`height` is how high it jumps. It is slow at the top and fast near the ground. You can write the height without its name: `bounce(40)`."
-    ja: "`height` は跳ぶ高さです。頂点でゆっくり、地面の近くで速くなります。高さは名前なしでも書けます。`bounce(40)`。"
+    en: "`height` is how high it jumps. It is slow at the top and fast near the ground. You can write the height without its name: `bounce(40)`. `every` is the seconds for one jump, or write `beats:` to count in beats of the tempo."
+    ja: "`height` は跳ぶ高さです。頂点でゆっくり、地面の近くで速くなります。高さは名前なしでも書けます。`bounce(40)`。`every` は1回の弾みの秒数で、`beats:` と書けばテンポの拍の数で数えます。"
   examples:
     - code: |
         show circle(8).colored(:tomato).bounce
@@ -1216,11 +1275,11 @@
 
 - word: drift
   group: motion
-  signature: "drift(right: nil, left: nil, up: nil, down: nil, every: 4)"
+  signature: "drift(right: nil, left: nil, up: nil, down: nil, every: 4, beats: nil)"
   summary: { en: "Go somewhere and come back, smoothly.", ja: "なめらかに行って戻る。" }
   details:
-    en: "Name the way, like `move`: `drift(right: 40)`. With nothing named, it drifts to the right by the width of the picture."
-    ja: "`move` と同じように行き先を書きます。`drift(right: 40)`。何も書かなければ、絵の幅だけ右へ行って戻ります。"
+    en: "Name the way, like `move`: `drift(right: 40)`. With nothing named, it drifts to the right by the width of the picture. `every` is the seconds there and back, or write `beats:` to count in beats of the tempo."
+    ja: "`move` と同じように行き先を書きます。`drift(right: 40)`。何も書かなければ、絵の幅だけ右へ行って戻ります。`every` は往復の秒数で、`beats:` と書けばテンポの拍の数で数えます。"
   examples:
     - code: |
         show circle.colored(:orange).drift
@@ -1230,19 +1289,23 @@
 
 - word: shift_color
   group: motion
-  signature: "shift_color(from: nil, to: :crimson, every: 4, all: false)"
+  signature: "shift_color(from: nil, to: :crimson, every: 4, beats: nil, all: false)"
   summary: { en: "Slowly change colour and come back.", ja: "色がゆっくり移り変わって戻る。" }
   details:
     en: |-
       Give it two colours, `shift_color(:navy, :gold)`, to go from the first to the second and back. Give it one colour, `shift_color(:gold)`, to go from black to that colour. With nothing, it goes from black to crimson.
 
-      You can also name them: `shift_color(from: :navy, to: :gold, every: 6)`.
+      You can also name them: `shift_color(from: :navy, to: :gold, every: 6)`, or count in beats of the tempo: `shift_color(:navy, :gold, beats: 8)`.
+
+      The colours on the way are mixed the way eyes see colour, as in a gradient (see `colored`): between two bright colours it stays bright. Cyan to hot pink passes through light violet, not grey.
 
       On a group, pictures inside that have a colour of their own keep it. Add `all: true` to shift them too, as with `colored`.
     ja: |-
       色を2つ渡すと、1つ目から2つ目へ移って戻ります。`shift_color(:navy, :gold)`。1つなら、黒からその色へ。何も渡さなければ、黒から crimson へ移ります。
 
-      名前を付けて書くこともできます。`shift_color(from: :navy, to: :gold, every: 6)`。
+      名前を付けて書くこともできます。`shift_color(from: :navy, to: :gold, every: 6)`。テンポの拍で数えるなら `shift_color(:navy, :gold, beats: 8)` です。
+
+      途中の色は、グラデーションと同じく目に見えるとおりに混ぜます(`colored` を見てください)。だから鮮やかな2色の間は鮮やかなままです。シアンからホットピンクへは、灰色ではなく薄い紫を通ります。
 
       集まりに使うと、中で個別に色を付けた絵はその色のままです。それも変えたいときは、`colored` と同じように `all: true` を付けます。
   examples:
@@ -1250,6 +1313,10 @@
         show circle(20).shift_color
     - code: |
         show heart(40).shift_color(:navy, :hotpink, every: 3)
+    - code: |
+        rings = ring(48, 1).repeat(8).change_each { |r, t| r.scale(1 - t * 0.85) }
+        show rings.shift_color(:cyan, :hotpink, all: true).one_by_one.glowing, on: :black
+      caption: { en: "Cyan to hot pink, ring by ring: the colours between stay bright.", ja: "シアンからホットピンクへ、輪ごとにずらして。間の色も鮮やかなままです。" }
   see: [colored, hsl, one_by_one]
 
 - word: one_by_one
@@ -1260,13 +1327,13 @@
     en: |-
       Write it right after a motion word (`spin`, `pulse`, `bounce` and so on) on a group of pictures. Each picture does the motion a little after the one before. By default, the loop is shared out evenly, and that makes a wave.
 
-      `gap` is the seconds between one picture and the next. Each picture does the motion around its own centre, so a ring of dots that pulses one by one stays a ring.
+      `gap` is the seconds between one picture and the next (`gap: beats(0.25)` counts in beats of the tempo). Each picture does the motion around its own centre, so a ring of dots that pulses one by one stays a ring.
 
       `one_by_one` belongs right after the motion word it staggers. If you stagger two motions, write it after each of them, as in the hearts example below: one for the colour, one for the bounce.
     ja: |-
       並んだ絵(絵の集まり)に付けた動きの言葉(`spin`、`pulse`、`bounce` など)の、すぐあとに書きます。1つ前の絵から少し遅れて、同じ動きをします。何も書かなければ、1周をちょうど等分した時間差になり、波のように見えます。
 
-      `gap` は、隣の絵との時間差(秒)です。それぞれの絵は、自分の中心で動きます。だから、丸が並んだ輪を1つずつ脈打たせても、輪の形はそのままです。
+      `gap` は、隣の絵との時間差(秒)です(`gap: beats(0.25)` と書けばテンポの拍で数えます)。それぞれの絵は、自分の中心で動きます。だから、丸が並んだ輪を1つずつ脈打たせても、輪の形はそのままです。
 
       `one_by_one` は、ずらしたい動きの言葉のすぐあとに書きます。2つの動きをずらしたいときは、それぞれのあとに書きます。下のハートの例では、色の動きのあとと、弾みのあとに1回ずつ書いています。
   examples:
@@ -1286,11 +1353,11 @@
   summary: { en: "Leave fading copies of earlier moments behind a moving picture.", ja: "動く絵のうしろに、少し前の姿を薄く残す(残像)。" }
   details:
     en: |-
-      The copies come from `gap` seconds earlier, then twice that, and so on, each fainter than the last, drawn underneath. Without `gap` it is a short moment, which looks good. `count` is how many copies. You can write it without its name: `trail(10)`.
+      The copies come from `gap` seconds earlier, then twice that, and so on, each fainter than the last, drawn underneath. Without `gap` it is a short moment, which looks good. `count` is how many copies. You can write it without its name: `trail(10)`. `gap: beats(0.125)` sets the gap in beats of the tempo.
 
       On a still picture it does nothing: there is no earlier moment. Each copy is a whole picture, so a big picture with a long trail makes a heavy animation.
     ja: |-
-      `gap` 秒前の姿、その2倍前の姿、と続けて、だんだん薄くして下に重ねます。`gap` を省くと、見た目のよい短い間隔になります。`count` はコピーの数で、名前なしでも書けます。`trail(10)`。
+      `gap` 秒前の姿、その2倍前の姿、と続けて、だんだん薄くして下に重ねます。`gap` を省くと、見た目のよい短い間隔になります。`count` はコピーの数で、名前なしでも書けます。`trail(10)`。`gap: beats(0.125)` と書けば、間隔をテンポの拍で決められます。
 
       止まった絵に付けても何も変わりません(少し前、というものがないからです)。コピーはそれぞれ1枚の絵なので、大きな絵に長い残像を付けると、重いアニメーションになります。
   examples:
@@ -1303,25 +1370,25 @@
 
 - word: animate
   group: motion
-  signature: "animate(seconds = 4) { |picture, t| ... }"
+  signature: "animate(seconds = 4, beats: nil) { |picture, t| ... }"
   summary: { en: "Make your own motion.", ja: "自分で動きを作る。" }
   details:
     en: |-
-      The block gets the picture and `t`, which runs from 0.0 up to (not including) 1.0 and then starts again, once every `seconds` seconds. It answers the picture for that moment.
+      The block gets the picture and `t`, which runs from 0.0 up to (not including) 1.0 and then starts again, once every `seconds` seconds (or every `beats:` beats of the tempo). It answers the picture for that moment.
 
-      Use the other words inside the block. Anything they can do, your motion can do.
+      Use the other words inside the block. Anything they can do, your motion can do. For movement that wanders but still loops, give `t` to `noise`: `noise(i * 0.2, loop: t)` comes back to where it started when the loop does.
     ja: |-
-      ブロックには、絵と `t` が渡されます。`t` は `seconds` 秒ごとに、0.0 から(1.0 未満まで)進んでは最初に戻ります。その瞬間の絵を返してください。
+      ブロックには、絵と `t` が渡されます。`t` は `seconds` 秒ごとに(`beats:` ならテンポのその拍の数ごとに)、0.0 から(1.0 未満まで)進んでは最初に戻ります。その瞬間の絵を返してください。
 
-      ブロックの中では、ほかの言葉がそのまま使えます。言葉でできることは、すべて自作の動きにも使えます。
+      ブロックの中では、ほかの言葉がそのまま使えます。言葉でできることは、すべて自作の動きにも使えます。気ままに動いて、それでもループする動きには、`t` を `noise` に渡します。`noise(i * 0.2, loop: t)` は、ループが一周すると元の数に戻ります。
   examples:
     - code: |
-        show star.animate(4) { |picture, t| picture.rotate(t * 360).grow(to: 1 + t) }
+        show star.animate(4) { |picture, t| picture.rotate(t * 360).scale(1 + t) }
     - code: |
         dots = circle(5).repeat(8).in_ring(30)
         show dots.animate(3) { |ring, t| ring.change_each { |dot, u| dot.colored(hsl((t + u) * 360)) } }
       caption: { en: "Colours run round the ring.", ja: "色が輪の上を走ります。" }
-  see: [spin, at, hsl]
+  see: [spin, at, hsl, noise]
 
 - word: at
   group: motion
@@ -1349,6 +1416,66 @@
         show trail.reduce(:+)
       caption: { en: "Every frame on top of each other draws the path.", ja: "全部のコマを重ねると、通り道が描けます。" }
   see: [animate, spin]
+
+- word: bpm
+  group: motion
+  signature: "bpm(tempo = nil)"
+  summary: { en: "Set the tempo, in beats per minute, so that motions can keep time with a song.", ja: "テンポ(1分あたりの拍の数)を決める。曲に合わせて動かすために。" }
+  details:
+    en: |-
+      Write it on a line of its own near the top, like `play`: `bpm 128`. Then count in beats instead of seconds. Every motion word takes `beats:`, so `flower.spin(beats: 16)` turns once in sixteen beats, and `beats(4)` is how many seconds four beats take.
+
+      With no number, `bpm` answers the tempo. It is 120 until you set one, and every run of a sketch starts again at 120, so one sketch's tempo never leaks into the next.
+
+      Beats become seconds when a word is called, so write `bpm` before the motion words. Changing the one number then changes every motion in the sketch.
+    ja: |-
+      `play` と同じように、上のほうに1行で書きます。`bpm 128`。そのあとは秒の代わりに拍で数えます。動きの言葉はどれも `beats:` を受け取るので、`flower.spin(beats: 16)` は16拍で1回転し、`beats(4)` は4拍が何秒かを返します。
+
+      数を書かない `bpm` は、いまのテンポを返します。決めるまでは 120 で、スケッチを実行するたびに 120 に戻ります。だから、あるスケッチのテンポが次のスケッチに残ることはありません。
+
+      拍は言葉を呼んだときに秒になるので、`bpm` は動きの言葉より前に書きます。そうすれば、この1つの数を変えるだけで、スケッチの動きが全部ついてきます。
+  examples:
+    - code: |
+        bpm 128
+        flower = petal(40, 16).repeat(8).in_fan.colored(:crimson, :navy)
+        show flower.spin(beats: 16).pulse(beats: 1)
+      caption: { en: "One turn in 16 beats, and a pulse on every beat.", ja: "16拍で1回転、1拍ごとにひと脈。" }
+    - code: |
+        bpm 90
+        dots = circle(5).repeat(12).in_row(gap: 5).colored(:teal)
+        show dots.bounce(beats: 2).one_by_one(gap: beats(0.25))
+      caption: { en: "Try bpm 140: the bounces and the gaps between the dots follow.", ja: "bpm 140 にしてみてください。弾みも、ドットどうしの時間差もついてきます。" }
+  see: [beats, spin, play]
+
+- word: beats
+  group: motion
+  signature: "beats(count = 1)"
+  summary: { en: "How many seconds some beats take, at the tempo set with bpm. Also: beat.", ja: "拍の数を秒にする(bpm で決めたテンポで)。別名 beat。" }
+  details:
+    en: |-
+      `beats(4)` is the seconds that four beats take: 2.0 at 120 bpm, 1.875 at 128. `beat` is the same word, and reads better for one: `beat` is one beat.
+
+      Use it anywhere seconds go: `every: beats(4)`, `animate(beats(2))`, `one_by_one(gap: beats(0.25))`, `trail(gap: beats(0.125))`.
+
+      The motion words also take `beats:` directly: `spin(beats: 8)` is the same as `spin(every: beats(8))`.
+    ja: |-
+      `beats(4)` は4拍にかかる秒数です。120 bpm なら 2.0、128 なら 1.875。`beat` は同じ言葉で、1拍のときに読みやすい書き方です。`beat` は1拍です。
+
+      秒を書くところならどこでも使えます。`every: beats(4)`、`animate(beats(2))`、`one_by_one(gap: beats(0.25))`、`trail(gap: beats(0.125))`。
+
+      動きの言葉は `beats:` で直接も受け取ります。`spin(beats: 8)` は `spin(every: beats(8))` と同じです。
+  examples:
+    - code: |
+        bpm 128
+        dots = circle(5).repeat(12).in_ring(40).colored(:gold)
+        show dots.pulse(beats: 2, to: 1.8).one_by_one(gap: beats(0.25)), on: :black
+      caption: { en: "A pulse of two beats, each dot a quarter beat after the one before.", ja: "2拍の脈を、ドットごとに4分の1拍ずつずらします。" }
+    - code: |
+        bpm 128
+        comet = circle(4).colored(:hotpink).orbit(30, beats: 4).trail(8, gap: beats(0.125))
+        show comet.glowing, on: :black
+      caption: { en: "A trail whose copies are an eighth of a beat apart.", ja: "残像の間隔も、8分の1拍で書けます。" }
+  see: [bpm, one_by_one, trail, animate]
 
 # ----------------------------------------------------------------- react
 
@@ -1537,11 +1664,11 @@
 
       If you call `show` several times, the last one is what appears.
 
-      Run a sketch with `ruby flower.rb` or `asobi flower.rb` and a browser opens. Save the file, and the picture changes. Press Ctrl-C to stop. A mistake in your code does not close anything: the last good picture stays, and the error is written below it, with a hint.
+      Run a sketch with `ruby flower.rb` or `asobi flower.rb` and a browser opens. Save the file, and the picture changes. A motion keeps playing while the new one is made, and the new one takes over the moment it is ready. Press Ctrl-C to stop. A mistake in your code does not close anything: the last good picture stays, and the error is written below it, with a hint.
 
-      Move the mouse and small controls appear at the edge for a few seconds. Press `c` to lay the code over the picture, and `r` to start and stop recording a video (the browser saves the file). A recording has asobi's own sound in it too (`play` and `sounding`), but never the microphone.
+      In that live view, press `0` for the picture alone, filling the window, and `1` or `3` to put the code beside it: the code on the left, the picture on the right. `c` shows or hides the code; over the picture it runs like subtitles, and the line you just changed lights up. Move the mouse and a small bar at the top offers the same choices for a few seconds, and a Stage window button. That opens a clean second window for a projector, with the same picture and code but no buttons and no sound: the sound plays only in your own window.
 
-      Press `f` for full screen, and `m` to mute asobi's sound. Muting quiets only the speakers: the pictures still follow the sound, and a recording still has it.
+      Press `r` to start and stop recording a video (the browser saves the file). A recording has asobi's own sound in it too (`play` and `sounding`), but never the microphone. Press `f` for full screen, and `m` to mute asobi's sound. Muting quiets only the speakers: the pictures still follow the sound, and a recording still has it. In a saved `.html` page, `c` lays the code over the picture.
 
       `controls: false` keeps the controls hidden, even when the mouse moves. It suits a picture on a big screen. The keys still work.
     ja: |-
@@ -1553,11 +1680,11 @@
 
       `show` を何度か呼んだら、最後のものが出ます。
 
-      `ruby flower.rb` か `asobi flower.rb` で実行するとブラウザが開きます。ファイルを保存するたびに、絵が変わります。止めるときは Ctrl-C です。書き間違いがあっても閉じたりしません。最後に出せた絵を残したまま、画面の下にエラーとヒントが出ます。
+      `ruby flower.rb` か `asobi flower.rb` で実行するとブラウザが開きます。ファイルを保存するたびに、絵が変わります。新しい動きを作っている間も前の動きは止まらず、できた瞬間に入れ替わります。止めるときは Ctrl-C です。書き間違いがあっても閉じたりしません。最後に出せた絵を残したまま、画面の下にエラーとヒントが出ます。
 
-      マウスを動かすと、数秒だけ端に小さな操作が出ます。`c` キーでコードが絵の上に重なり、`r` キーで動画の録画を始めたり止めたりします(ファイルはブラウザが保存します)。録画には asobi 自身の音(`play` と `sounding`)も入ります。マイクの音は入りません。
+      このライブ表示では、`0` キーで絵だけをウィンドウいっぱいに、`1` か `3` キーでコードと並べて出します(左にコード、右に絵)。`c` キーでコードを出したり消したりします。絵の上では字幕のように流れ、いま書き換えた行が光ります。マウスを動かすと、数秒だけ上に小さなバーが出て、同じことと「別ウィンドウ」を選べます。別ウィンドウはプロジェクター用のきれいな画面で、同じ絵とコードを映しますが、ボタンも音も出しません。音は自分のウィンドウだけで鳴ります。
 
-      `f` キーで全画面、`m` キーで asobi の音を消します。消えるのはスピーカーだけで、絵は音についていき続け、録画にも音が入ります。
+      `r` キーで動画の録画を始めたり止めたりします(ファイルはブラウザが保存します)。録画には asobi 自身の音(`play` と `sounding`)も入ります。マイクの音は入りません。`f` キーで全画面、`m` キーで asobi の音を消します。消えるのはスピーカーだけで、絵は音についていき続け、録画にも音が入ります。保存した `.html` のページでは、`c` キーでコードが絵の上に重なります。
 
       `controls: false` にすると、マウスを動かしても操作が出ません。大きな画面に映すときに向いています。キーはそのまま使えます。
   examples:
@@ -1631,14 +1758,3 @@
         show text("#{shape.width.round(1)} x #{shape.height.round(1)}", size: 12)
   see: [show, save]
 
-- word: turn
-  group: show
-  signature: "turn"
-  summary: { en: "An angle written as a number of turns.", ja: "回転数で書いた角度。" }
-  details:
-    en: "Angles in asobi are degrees, clockwise. `0.25.turn` is 90.0, so `rotate(0.25.turn)` is a quarter turn. `turns` means the same: `2.turns` is 720.0."
-    ja: "asobi の角度は度で、時計回りです。`0.25.turn` は 90.0 なので、`rotate(0.25.turn)` は4分の1回転です。`turns` も同じ意味です。`2.turns` は 720.0 です。"
-  examples:
-    - code: |
-        show rect(50, 10).colored(:navy).on(rect(50, 10).colored(:crimson).rotate(0.25.turn))
-  see: [rotate, spin]

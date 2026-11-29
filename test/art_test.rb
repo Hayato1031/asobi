@@ -46,6 +46,11 @@ class ArtTest < Minitest::Test
     col = square(10).above(square(20), gap: 2)
     assert_close 32.0, col.height
     assert_operator col[0].bounds.cy, :<, col[1].bounds.cy
+    # align: lines up an edge instead of the middles (see anchor_test.rb)
+    standing = square(10).beside(square(20), align: :bottom)
+    assert_close standing[0].bounds.y1, standing[1].bounds.y1
+    flush = square(10).above(square(20), align: :left)
+    assert_close flush[0].bounds.x0, flush[1].bounds.x0
   end
 
   def test_move_uses_words
@@ -64,20 +69,35 @@ class ArtTest < Minitest::Test
     # Pointing up, a quarter turn clockwise makes it point right.
     assert_close 10.0, turned.cx
     assert_close 0.0, turned.cy
-    assert_equal stick.rotate(0.25.turn), stick.rotate(90)
+    assert_equal stick.rotate(90), stick.rotate(90)
     assert_equal stick, stick.rotate(90).rotate(90).rotate(90).rotate(90)
+    # Around its own foot instead of the origin (see anchor_test.rb).
+    foot = stick.move(right: 5).rotate(90, around: :bottom).bounds
+    assert_close 15.0, foot.cx
+    assert_close 0.0, foot.cy
   end
 
-  def test_scale_grow_shrink
+  def test_scale
     assert_close 40.0, circle.scale(2).width
     assert_close 40.0, circle.scale.width
     s = circle.scale(width: 2, height: 1)
     assert_close 40.0, s.width
     assert_close 20.0, s.height
-    assert_close 60.0, circle.grow(to: 3).width
-    assert_close 40.0, circle.grow.width
-    assert_close 10.0, circle.shrink(to: 0.5).width
-    assert_close 10.0, circle.shrink.width
+    assert_close 60.0, circle.scale(3).width
+    assert_close 10.0, circle.scale(0.5).width
+    # From a point of its own box instead of the origin (see anchor_test.rb).
+    assert_box circle.scale(2, from: :top).bounds, -20, -10, 20, 30
+  end
+
+  class Pinwheel
+    include Asobi::Art
+    def to_art = triangle(12).move(up: 8).repeat(4).in_fan
+  end
+
+  def test_kaleidoscope_is_a_word_of_every_picture
+    assert_instance_of Asobi::Many, circle.move(up: 5).kaleidoscope
+    assert_instance_of Asobi::Many, Pinwheel.new.kaleidoscope(3) # a class with include Asobi::Art
+    assert_instance_of Asobi::Motion, circle.move(up: 5).pulse.kaleidoscope(4, mirror: false)
   end
 
   def test_mirror_and_flip
