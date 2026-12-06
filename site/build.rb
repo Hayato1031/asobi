@@ -201,17 +201,17 @@ module AsobiSite
       groups_jump: "Groups",
       next_steps: "Keep exploring",
       seo_titles: {
-        "index" => "asobi — Object to Art. Art to Object. | Ruby Creative Coding Gem",
+        "index" => "asobi — Object to Art. Art to Object. | Ruby Creative Coding",
         "guide" => "Getting started — Object to Art in %d chapters | asobi",
         "reference" => "Reference (%d words) — asobi Ruby Creative Coding API",
-        "examples" => "Examples (%d sketches) — Ruby Creative Coding Gallery | asobi",
+        "examples" => "Examples (%d sketches) — Ruby Creative Coding | asobi",
         "playground" => "Playground (ruby.wasm) — Live Ruby Art Editor | asobi"
       },
       seo_descriptions: {
-        "index" => "asobi is a zero-dependency Ruby creative coding gem. Turn numbers, arrays, and your own classes into SVG art and loops with to_art, then compose them as immutable Ruby objects.",
-        "guide" => "Learn Ruby creative coding with asobi in %d chapters: install and live reload, shapes, layouts, colour, to_art object conversion, looping motion, clicks and sound, glow effects, and custom classes.",
-        "reference" => "Complete %d-word API reference for asobi across %d groups with live SVG examples: shapes, combine, change, colour, effects, arrange, to_art, motion, react and sound, and show.",
-        "examples" => "Browse %d interactive Ruby creative coding examples built with asobi—including custom classes with to_art, solar orbits, Fibonacci stars, aurora, and paper cut-outs.",
+        "index" => "A zero-dependency Ruby creative coding gem. Turn numbers, arrays and your own classes into SVG art and loops with to_art, and compose them as immutable objects.",
+        "guide" => "Learn Ruby creative coding with asobi in %d chapters: live reload, shapes, layout, colour, to_art, looping motion, clicks and sound, glow, and custom classes.",
+        "reference" => "The full asobi API: %d words in %d groups with live SVG examples — shapes, combine, change, colour, effects, arrange, to_art, motion, react and sound, show.",
+        "examples" => "%d interactive Ruby creative coding examples built with asobi: custom classes with to_art, solar orbits, Fibonacci stars, aurora and paper cut-outs.",
         "playground" => "Write and run asobi Ruby sketches directly in your browser using ruby.wasm. Convert objects with to_art, animate SVG loops, and share creations via URL."
       }
     },
@@ -301,7 +301,7 @@ module AsobiSite
       groups_jump: "グループ一覧",
       next_steps: "さらに学ぶ",
       seo_titles: {
-        "index" => "asobi — Object to Art. Art to Object. | Ruby クリエイティブコーディング gem",
+        "index" => "asobi — Object to Art. Art to Object. | Ruby クリエイティブコーディング",
         "guide" => "はじめかた — 全%d章で学ぶ Object to Art | asobi",
         "reference" => "リファレンス（全%d語）— asobi Ruby API ドキュメント",
         "examples" => "見本集（全%d作品）— Ruby クリエイティブコーディング作例 | asobi",
