@@ -36,6 +36,15 @@ gallery: [planets, tiles, paper_cutouts]
 # `first: true` says what asobi is, so it also stands alone above them.
 # To add a film: put its two files in site/assets and add an entry at the top.
 films:
+  - id: in-time
+    title: In Time
+    version: "0.3"
+    seconds: 60
+    size: [1280, 720]
+    date: "2026-12-08T18:00:00+09:00"
+    description:
+      en: "An empty live view and a blinking caret. bpm 128 is typed, and a ring pulses on every kick. A flower spins in beats and bursts into a kaleidoscope on the drop, a noise lace breathes in vivid colour, an array becomes a bar chart that plays the bass, and the Stage window takes it all to the projector."
+      ja: "何もないライブ画面に、点滅するカーソルだけ。bpm 128 と打つと、輪がキックのたびに脈打ちます。花は拍に合わせて回り、ドロップで万華鏡に弾け、noise のレースが鮮やかな色で揺れ、配列は棒グラフになってベースを鳴らし、別ウィンドウでプロジェクターへ映ります。"
   - id: play
     title: Play
     version: "0.2"
