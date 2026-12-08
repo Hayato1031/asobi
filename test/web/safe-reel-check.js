@@ -1,20 +1,28 @@
 // Checks the playground's checker for what an engine sends
 // (site/assets/safe-reel.js), in plain Node.
 //
-//   node test/web/safe-reel-check.js _site/assets/safe-reel.js _site/reels
+//   node test/web/safe-reel-check.js _site/assets/safe-reel.js _site/reels [nested.json]
 //
 // Every Reel the site built from its own examples must pass, with the same
-// frames and parts; a list of attacks must not. Prints a JSON object with
-// the answers (test/site_test.rb checks them); exits 1 with a message when
-// the script itself cannot run.
+// frames and parts, and so must every Reel in nested.json ([{ name, reel }],
+// reacting parts inside reacting parts, made by asobi); a list of attacks
+// must not. Prints a JSON object with the answers (test/site_test.rb checks
+// them); exits 1 with a message when the script itself cannot run.
 "use strict";
 const fs = require("fs");
 const path = require("path");
 
-const [safeJs, reelsDir] = process.argv.slice(2);
+const [safeJs, reelsDir, nestedJson] = process.argv.slice(2);
 const Safe = require(path.resolve(safeJs));
 
 const result = {};
+
+// The same frames and parts, nothing left out?
+const sameReel = (value, safe) => {
+  const partsIn = Object.keys(value.parts || {}), partsOut = Object.keys(safe.parts || {});
+  return safe.frames.length === value.frames.length && partsIn.length === partsOut.length &&
+    partsIn.every((id) => safe.parts[id] && safe.parts[id].frames.length === value.parts[id].frames.length);
+};
 
 // (a) the site's own Reels
 result.reels = { count: 0, rejected: [], changed: [] };
@@ -30,10 +38,18 @@ for (const file of fs.readdirSync(reelsDir).filter((f) => f.endsWith(".js")).sor
     result.reels.rejected.push({ file, frame: bad === undefined ? null : String(bad).slice(0, 300) });
     continue;
   }
-  const partsIn = Object.keys(value.parts || {}), partsOut = Object.keys(safe.parts || {});
-  const same = safe.frames.length === value.frames.length && partsIn.length === partsOut.length &&
-    partsIn.every((id) => safe.parts[id] && safe.parts[id].frames.length === value.parts[id].frames.length);
-  if (!same) result.reels.changed.push(file);
+  if (!sameReel(value, safe)) result.reels.changed.push(file);
+}
+
+// (a2) reacting parts inside reacting parts, made by asobi (test/site_test.rb)
+if (nestedJson) {
+  result.nested = { count: 0, rejected: [], changed: [] };
+  for (const { name, reel } of JSON.parse(fs.readFileSync(nestedJson, "utf8"))) {
+    const safe = Safe.reel(reel);
+    result.nested.count++;
+    if (!safe) result.nested.rejected.push(name);
+    else if (!sameReel(reel, safe)) result.nested.changed.push(name);
+  }
 }
 
 // (b) markup that is not asobi's own
@@ -124,6 +140,38 @@ const attacks = [
     for (let k = 1; k <= 20; k++) defs.push(`<g id="asobi-d${k}"><use href="#asobi-d${k - 1}"/><use href="#asobi-d${k - 1}"/></g>`);
     return "<defs>" + defs.join("") + "</defs>";
   })(),
+  // a definition written inside another: a copy of the outer one holds the inner one's copies
+  (() => {
+    const defs = ['<g id="asobi-e0"><circle r="1"/></g>'];
+    for (let k = 1; k <= 20; k++) defs.push(`<g id="asobi-e${k}"><g id="asobi-f${k}"><use href="#asobi-e${k - 1}"/><use href="#asobi-e${k - 1}"/></g></g>`);
+    return "<defs>" + defs.join("") + '</defs><use href="#asobi-e20"/>';
+  })(),
+  // definitions drawn where they stand (outside <defs>): the <use>s in them count too
+  (() => {
+    const defs = ['<g id="asobi-g0"><circle r="1"/></g>'];
+    for (let k = 1; k <= 12; k++) defs.push(`<g id="asobi-g${k}"><use href="#asobi-g${k - 1}"/><use href="#asobi-g${k - 1}"/></g>`);
+    let drawn = "";
+    for (let i = 0; i < 100; i++) drawn += `<g id="asobi-h${i}"><use href="#asobi-g12"/></g>`;
+    return "<defs>" + defs.join("") + "</defs>" + drawn;
+  })(),
+  // a definition's id on another element: a <use> takes the first one, which was not measured
+  (() => {
+    const defs = ['<g id="asobi-c0"><circle r="1"/></g>'];
+    for (let k = 1; k <= 10; k++) defs.push(`<g id="asobi-c${k}"><use href="#asobi-c${k - 1}"/><use href="#asobi-c${k - 1}"/></g>`);
+    return '<text id="asobi-y">' + '<use href="#asobi-c10"/>'.repeat(50) + "</text><defs>" + defs.join("") +
+      '<g id="asobi-y"><circle r="1"/></g></defs>' + '<use href="#asobi-y"/>'.repeat(1000);
+  })(),
+  '<defs><mask id="asobi-a"><circle r="1"/></mask><g id="asobi-a"><circle r="1"/></g></defs><use href="#asobi-a"/>',
+  '<g id="asobi-a"/><defs><g id="asobi-a"><circle r="1"/></g></defs><use href="#asobi-a"/>',
+  // few elements, much text: 65,536 copies of a path of 120 KB
+  (() => {
+    const defs = [`<g id="asobi-l0"><path d="M 0 0${" L 1 1".repeat(20000)}"/></g>`];
+    for (let k = 1; k <= 16; k++) defs.push(`<g id="asobi-l${k}"><use href="#asobi-l${k - 1}"/><use href="#asobi-l${k - 1}"/></g>`);
+    return "<defs>" + defs.join("") + '</defs><use href="#asobi-l16"/>';
+  })(),
+  // a part marker inside a definition: a <use> would copy the part
+  '<defs><g id="asobi-a"><circle r="1"/><!--asobi:p1--></g></defs><use href="#asobi-a"/>',
+  '<defs><g id="asobi-a"><g><!--asobi:p1--></g></g></defs>',
   '<g shape-rendering="geometricPrecision"><path d="M 0 0 L 1 1"/></g>',
   '<g shape-rendering="crispEdges;fill:url(https://example.com/x)">',
   // a kaleidoscope's windows: clip-path="url(#asobi-...)" and nothing else
@@ -213,6 +261,56 @@ result.reelRejects = {
 };
 const proto = Object.prototype.frames;
 result.prototypeClean = proto === undefined && ({}).p1 === undefined;
+
+// (c2) reacting parts: the player draws a marker as a copy of its part's
+// frame, and copies inside copies multiply. A Reel whose copies could add
+// more than 200,000 elements or 20,000,000 characters to a frame is refused.
+const reelWith = (frames, parts) => Safe.reel(withBad({ frames, parts }));
+const marks = (id, n) => `<!--asobi:${id}-->`.repeat(n);
+const part = (frames) => ({ frames, turn: "click" });
+result.partRejects = {
+  // depth 20, two markers a level: a million copies from a few hundred bytes
+  doubling: (() => {
+    const parts = { p0: part(['<circle r="1"/>']) };
+    for (let k = 1; k <= 20; k++) parts["p" + k] = part([marks("p" + (k - 1), 2)]);
+    return reelWith([marks("p20", 1)], parts) === null;
+  })(),
+  // three levels of 100 markers: a million circles
+  wide: reelWith([marks("p3", 100)], { p1: part(['<circle r="1"/>'.repeat(100)]), p2: part([marks("p1", 100)]), p3: part([marks("p2", 100)]) }) === null,
+  // a part counts with its frame that adds the most (here its second)
+  worstFrame: reelWith([marks("p1", 1000)], { p1: part(['<circle r="1"/>', '<circle r="1"/>'.repeat(300)]) }) === null,
+  // a part that holds itself never ends (the player would double it 32 levels deep)
+  holdsItself: reelWith([marks("p1", 1)], { p1: part([marks("p1", 2)]) }) === null,
+  holdsItselfThroughAnother: reelWith([marks("p1", 1)], { p1: part([marks("p2", 1)]), p2: part(['<circle r="1"/>', marks("p1", 1)]) }) === null,
+  shownNowhere: reelWith(['<circle r="1"/>'], { p1: part([marks("p1", 1)]) }) === null,
+  // few elements, much text: 100 copies of a path of 600 KB
+  longText: reelWith([marks("p1", 100)], { p1: part([`<path d="M 0 0${" L 1 1".repeat(100000)}"/>`]) }) === null,
+  // what a part's own <use>s add counts in every copy of it
+  copiesInAPart: (() => {
+    const defs = ['<g id="asobi-k0"><circle r="1"/></g>'];
+    for (let k = 1; k <= 12; k++) defs.push(`<g id="asobi-k${k}"><use href="#asobi-k${k - 1}"/><use href="#asobi-k${k - 1}"/></g>`);
+    return reelWith([marks("p1", 20)], { p1: part(["<defs>" + defs.join("") + '</defs><use href="#asobi-k12"/>']) }) === null;
+  })(),
+  // a part must not bring another element with a definition's id
+  definitionIdInAPart: reelWith(['<defs><g id="asobi-x"><circle r="1"/></g></defs><use href="#asobi-x"/>' + marks("p1", 1)],
+    { p1: part(['<defs><mask id="asobi-x"><circle r="1"/></mask></defs>']) }) === null
+};
+// Right at the limits a Reel passes; one copy more and it does not. One copy
+// of a part adds its <g>, the elements and markers its frame spells out, and
+// the frame's text: a circle adds 2 elements, a path of 1,000,000 characters
+// adds 1,000,000 characters.
+const longPath = `<path d="${"M 0 0".padEnd(999988, " ")}"/>`;
+// n parts, each holding the next: the player goes 32 parts deep
+const chain = (n) => {
+  const parts = {};
+  for (let k = 1; k <= n; k++) parts["p" + k] = part([k < n ? marks("p" + (k + 1), 1) : '<circle r="1"/>']);
+  return reelWith([marks("p1", 1)], parts);
+};
+result.partEdges = {
+  elements: [100000, 100001].map((n) => reelWith([marks("p1", n)], { p1: part(['<circle r="1"/>']) }) !== null),
+  text: [20, 21].map((n) => reelWith([marks("p1", n)], { p1: part([longPath]) }) !== null),
+  depth: [32, 33].map((n) => chain(n) !== null)
+};
 
 // (d) songs: only the site's own
 const foreign = Safe.reel(withBad({ song: { id: "x", src: "https://example.com/a.mp3" } }));

@@ -497,6 +497,65 @@ class SiteTest < Minitest::Test
     assert_equal({ "error" => "boom", "code" => "show x" }, result["errorReel"])
     assert_equal %w[background code controls error fps frames parts view], result["partsCopy"]["keys"]
     assert_equal({ "frames" => ["<g/>"], "turn" => "click", "fps" => 30, "sound" => "pop" }, result["partsCopy"]["p1"])
+
+    # Copies of parts inside copies of parts: what they could add to a frame is
+    # counted, and a Reel past 200,000 elements or 20,000,000 characters is refused.
+    assert_operator result["partRejects"].size, :>=, 9
+    result["partRejects"].each { |name, ok| assert ok, "part copies refused: #{name}" }
+    assert_equal [true, false], result["partEdges"]["elements"], "100,000 copies of a circle pass, one more does not"
+    assert_equal [true, false], result["partEdges"]["text"], "20 copies of a path of 1,000,000 characters pass, 21 do not"
+    assert_equal [true, false], result["partEdges"]["depth"], "parts 32 deep pass, 33 deep do not (the player stops at 32)"
+  end
+
+  # Reacting parts inside reacting parts, made by asobi itself, made once for
+  # the tests that use them: the twelve clickable dots of
+  # dot.pulse.when_clicked.repeat(12) inside a picture that spins while
+  # hovered, values inside a click, a reacting dot in every slice of a
+  # kaleidoscope, and kaleidoscopes that react.
+  def self.nested_reels
+    @nested_reels ||= begin
+      dot = Asobi.circle(radius: 3)
+      flower = Asobi.petal.repeat(8).in_fan
+      {
+        "dots inside a hovered picture" => dot.pulse.when_clicked.repeat(12).in_ring(radius: 20).spin(every: 2).while_hovered.repeat(3).in_row,
+        "values inside a click" => dot.pulse.by(:mouse_x).repeat(8).in_ring(radius: 20).spin(every: 1).when_clicked.repeat(4).in_row,
+        "a reacting dot in every slice" => [flower.colored(:crimson, :navy).spin(every: 2).kaleidoscope(6),
+                                            Asobi.circle(3).pulse.when_clicked.move(up: 9).kaleidoscope(4)].to_art,
+        "reacting kaleidoscopes" => flower.spin(every: 2).kaleidoscope(6).pulse.when_clicked.repeat(3).in_row
+      }.map { |name, thing| { "name" => name, "reel" => Asobi::Reel.of(thing, fps: 10) } }
+    end
+  end
+
+  def nested_reels = self.class.nested_reels
+
+  # They pass the playground's checker as they are, and the player draws
+  # every copy in them, whatever frame each copy shows (the stage too, see
+  # test_stage_parts_at_rest_stop_where_the_players_copies_do).
+  def test_reacting_parts_inside_reacting_parts_pass_and_are_drawn_whole
+    nested = nested_reels
+    assert nested.all? { _1["reel"]["parts"]&.any? }
+    assert nested.any? { |r| r["reel"]["parts"].values.any? { |p| p["frames"].any? { _1.include?("<!--asobi:") } } }, "a part holds another"
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, "nested.json")
+      File.write(file, JSON.generate(nested))
+      checked = node_check("safe-reel-check.js", File.join(@out, "assets", "safe-reel.js"), File.join(@out, "reels"), file)["nested"]
+      assert_equal({ "count" => nested.size, "rejected" => [], "changed" => [] }, checked)
+      drawn = node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__), file)["nested"]
+      assert_equal({ "count" => nested.size, "cut" => [] }, drawn)
+    end
+  end
+
+  # The checker refuses exactly what the player and the stage would cut short:
+  # all three stop copies at the same numbers.
+  def test_the_checker_the_player_and_the_stage_stop_copies_at_the_same_numbers
+    files = { "safe-reel.js" => File.join(@out, "assets", "safe-reel.js"),
+              "player.js" => File.expand_path("../lib/asobi/web/player.js", __dir__),
+              "svgframe.js" => File.join(@out, "assets", "stage", "svgframe.js") }
+    limits = files.transform_values do |path|
+      text = File.read(path, encoding: "UTF-8")
+      [text[/\bCOPY_LIMIT = (\d+);/, 1], text[/\bCOPY_TEXT = (\d+);/, 1]]
+    end
+    limits.each { |file, numbers| assert_equal %w[200000 20000000], numbers, file }
   end
 
   # A kaleidoscope's frames: a window (clipPath) for every slice, the slices
@@ -884,6 +943,17 @@ class SiteTest < Minitest::Test
     assert_nil compose["noParts"], "a Reel without parts takes the plain path"
     assert compose["sameShape"]
     assert_equal 32, compose["cycle"], "a cycle stops at the depth limit"
+
+    budget = result["budget"]
+    %w[doubling wide longText].each do |name|
+      assert_operator budget[name]["left"], :>, 0, "#{name}: copies stop, the rest of the markers are left"
+      assert_operator budget[name]["elements"], :<=, 200_000, name
+      assert budget[name]["textOk"], "#{name}: the copies add at most 20,000,000 characters"
+    end
+    assert_equal [0, 1], budget["elements"], "100,000 copies of a circle are drawn, one more is left"
+    assert_equal [0, 1], budget["text"], "20 copies of a path of 1,000,000 characters are drawn, the 21st is left"
+    assert_equal [0, 336], budget["shown"], "the frame a copy shows now is what counts"
+    assert_equal [0, 1], budget["depth"], "parts 32 deep are drawn, the 33rd is left"
 
     assert_equal [0, 0, 1, 1, 2, 4, 4, 4, 0], result["valueIndex"]
     assert_equal [0, 0, 1, 2, -1, -1], result["onceIndex"]
@@ -1639,12 +1709,31 @@ class SiteTest < Minitest::Test
     assert_equal({ "withRect" => true, "withoutRect" => true, "contentKept" => true }, result["background"])
   end
 
+  # The stage draws reacting parts at rest (restFrame) and stops where the
+  # player's copies stop: a Reel of asobi's own is drawn whole, a bomb only
+  # up to 200,000 elements and 20,000,000 characters of copies.
+  def test_stage_parts_at_rest_stop_where_the_players_copies_do
+    skip "node is not installed" unless node
+    result = stage_check
+    assert_equal [], result["nestedCut"], "reacting parts inside reacting parts, drawn whole"
+    budget = result["restBudget"]
+    %w[doubling wide longText].each do |name|
+      assert_operator budget[name]["left"], :>, 0, name
+      assert_operator budget[name]["elements"], :<=, 200_000, name
+      assert_operator budget[name]["chars"], :<=, 20_010_000, name
+    end
+    assert_equal [0, 1], budget["elements"]
+    assert_equal [0, 1], budget["text"]
+    assert_equal 100_000, result["probeElements"], "12 frames laid in one probe share one frame's room"
+  end
+
   # The flat and side views lay the grain over the whole window instead: it
   # comes out of a Reel (as a copy) and of a mirrored picture, found from the
   # end of the frame, where SVG.grain puts it.
   def test_stage_flat_views_take_the_grain_from_the_end_of_a_frame
     skip "node is not installed" unless node
-    tail = stage_check["tail"]
+    result = stage_check
+    tail = result["tail"]
     assert_in_delta 0.12, tail["strength"], 1e-6
     assert tail["sameAsStrip"], "the copy's frames differ from stripGrain's"
     assert tail["copied"], "the checked Reel was changed"
@@ -1653,6 +1742,13 @@ class SiteTest < Minitest::Test
     assert tail["mirrored"]["closed"]
     assert tail["notAtEnd"], "a fragment that is not at the end was taken"
     assert_equal 0, tail["none"]
+
+    # A frame of 1 MB full of <feTurbulence/> is read in a moment (it once
+    # took over a minute): no grain without the rect, the whole fragment with it.
+    speed = result["grainSpeed"]
+    assert_equal [0, 0, nil], speed["none"]
+    assert speed["whole"]
+    assert_operator speed["ms"], :<, 1000
   end
 
   # The side view's code on the picture's own background: light backgrounds
@@ -1712,7 +1808,8 @@ class SiteTest < Minitest::Test
     Dir.mktmpdir do |dir|
       data = File.join(dir, "frames.json")
       File.write(data, JSON.generate("grain" => grain["frames"][0], "plain" => plain["frames"][0],
-                                     "parts" => { "frame" => reacting["frames"][0], "parts" => reacting["parts"] }))
+                                     "parts" => { "frame" => reacting["frames"][0], "parts" => reacting["parts"] },
+                                     "nested" => nested_reels))
       out, err, status = Open3.capture3(node, File.expand_path("web/stage-check.mjs", __dir__), File.join(@out, "assets", "stage", "svgframe.js"), data)
       assert status.success?, err
       JSON.parse(out)
