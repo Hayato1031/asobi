@@ -3,32 +3,174 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Ccircle cx=%278%27 cy=%278%27 r=%276%27 fill=%27%23e0457b%27/%3E%3C/svg%3E">
 <title>asobi</title>
+<link rel="stylesheet" href="/web/flat.css">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
-  #stage { position: fixed; inset: 0; }
-  #offline { position: fixed; left: 10px; bottom: 10px; display: none; font: 12px system-ui, sans-serif;
-             color: #fff; background: rgba(20,20,24,.7); padding: 5px 9px; border-radius: 6px; }
+  #offline { position: fixed; left: 10px; bottom: 10px; display: none; font: 12px system-ui, sans-serif; color: #fff;
+    background: rgba(20,20,24,.7); padding: 5px 9px; border-radius: 6px; }
+  #bar { position: fixed; left: 50%; top: 12px; transform: translate(-50%, -6px); display: flex; gap: 2px; padding: 4px;
+    border-radius: 99px; background: rgba(20,20,24,.6); box-shadow: 0 0 0 1px rgba(255,255,255,.14); opacity: 0;
+    pointer-events: none; transition: opacity .35s, transform .35s; font: 500 11px/1 ui-monospace, Menlo, monospace; }
+  #bar.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  #bar button { font: inherit; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; color: #c9c9d2;
+    background: none; border: 0; border-radius: 99px; padding: 7px 11px; cursor: pointer; }
+  #bar button:hover, #bar .now { color: #fff; }
+  #bar .now { box-shadow: inset 0 -2px 0 var(--signal); }
+  #bar b { margin-right: 6px; color: #fff; }
+  .idle, .idle * { cursor: none !important; }
+  .stage .asobi-wait { display: none !important; } /* the projector shows no hints */
 </style>
 </head>
 <body>
-<div id="stage"></div>
+<div id="flat" class="flat">
+  <div class="art"><div class="live"></div></div>
+  <div class="fade"></div>
+  <div class="grain" hidden></div>
+  <div id="subs" class="subs off" aria-hidden="true"><div class="lines"></div><div class="err" hidden></div></div>
+  <div id="beside" class="beside" aria-hidden="true"><div class="lines"></div><div class="err" hidden></div></div>
+</div>
+<div id="bar"></div>
 <div id="offline"></div>
 <script>/*ASOBI_PLAYER_JS*/</script>
-<script>
-  (function () {
-    var ja = /^ja/i.test(navigator.language || "");
-    var offline = document.getElementById("offline");
-    offline.textContent = ja ? "接続が切れました。再接続を待っています…" : "Disconnected. Waiting to reconnect...";
-    var player = AsobiPlayer.mount(document.getElementById("stage"));
-    var source = new EventSource("/events");
-    source.onopen = function () { offline.style.display = "none"; };
-    source.onerror = function () { offline.style.display = "block"; }; // EventSource retries by itself
-    source.onmessage = function (event) {
-      offline.style.display = "none";
-      try { player.update(JSON.parse(event.data)); } catch (e) { console.error(e); }
+<script src="/web/tint.js"></script>
+<script type="module">
+  // The live view (/) and its stage window (/stage), see lib/asobi/live.rb:
+  // the picture flat (0) or beside its code (1, 3); C shows or hides the code.
+  // The stage has no buttons, hints or sound; its reacting parts show the live
+  // view's frames (BroadcastChannel) while that window is open and seen.
+  import { Flat } from "/web/flat.js";
+  import { Subtitles } from "/web/subtitles.js";
+  import { SideCode } from "/web/side.js";
+
+  const stage = location.pathname === "/stage", ja = /^ja/i.test(navigator.language || "");
+  const T = ja ? ["平面", "並べる", "コード", "全画面", "別ウィンドウ", "接続が切れました。再接続を待っています…"]
+               : ["Flat", "Side", "Code", "Full screen", "Stage window", "Disconnected. Waiting to reconnect..."];
+  const $ = (id) => document.getElementById(id), root = $("flat"), bar = $("bar"), offline = $("offline");
+  const flat = new Flat(root, stage ? undefined : { code: false, screen: document.documentElement });
+  const subs = new Subtitles($("subs")), beside = new SideCode($("beside"));
+  const codeOn = { flat: false, side: true }; // C, per mode
+  let mode = location.hash === "#side" ? "side" : "flat", fresh = true, bare = false, idle = 0;
+  document.documentElement.lang = ja ? "ja" : "en";
+  if (stage) { document.title = "asobi stage"; document.body.classList.add("stage"); }
+  else root.querySelector(".live").style.pointerEvents = "auto"; // its parts react here
+  offline.textContent = T[5];
+  flat.onBackground = () => flat.side(mode === "side", beside);
+  fetch("/words").then((r) => r.json()).then((w) => { subs.setWords(w); beside.setWords(w); }, () => {});
+
+  const source = new EventSource("/events"); // it reconnects by itself
+  source.onopen = () => { offline.style.display = "none"; };
+  source.onerror = () => { if (!stage) offline.style.display = "block"; };
+  source.onmessage = (e) => {
+    offline.style.display = "none";
+    const r = JSON.parse(e.data), error = r.error || null;
+    if (typeof r.code === "string") { subs.setCode(r.code, fresh); beside.setCode(r.code, fresh); fresh = false; }
+    if (stage) { // the error under the code, the picture going on, silent
+      subs.setError(error); beside.setError(error);
+      if (error) return;
+      delete r.song;
+    }
+    flat.play(r, ja ? "ja" : "en");
+    bare = !!flat.reel && flat.reel.controls === false;
+    if (bare) bar.classList.remove("on");
+  };
+
+  function setMode(next) {
+    mode = next;
+    history.replaceState(null, "", location.pathname + (mode === "side" ? "#side" : ""));
+    root.classList.add("still"); // laid out at once, no glide
+    render();
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("still")));
+  }
+  function toggleCode() { codeOn[mode] = !codeOn[mode]; render(); }
+  function full() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen().catch(() => {});
+  }
+  function render() {
+    $("subs").classList.toggle("off", !codeOn.flat);
+    root.classList.toggle("nocode", !codeOn.side); // the art glides to the middle
+    flat.side(mode === "side", beside);
+    if (stage) return;
+    const item = (key, label, now, act) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      if (now) b.className = "now";
+      if (key) b.append(Object.assign(document.createElement("b"), { textContent: key }));
+      b.append(label);
+      b.onclick = act;
+      return b;
     };
-  })();
+    bar.replaceChildren(item("0", T[0], mode === "flat", () => setMode("flat")), item("1", T[1], mode === "side", () => setMode("side")),
+      item("C", T[2], codeOn[mode], toggleCode), item("F", T[3], false, full),
+      item("", T[4], false, () => open("/stage" + location.hash, "_blank", "popup,noopener,width=1280,height=720")));
+  }
+  // Caught first. A key a reacting part names stays the part's; the stage's
+  // player gets no keys at all.
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (stage) e.stopPropagation();
+    if (e.repeat || (!stage && flat.player && flat.player.takes(e.key))) return;
+    const k = e.key.toLowerCase();
+    if (k === "0") setMode("flat");
+    else if (k === "1" || k === "3") setMode("side");
+    else if (k === "c") toggleCode();
+    else if (k === "f" && stage) full(); // in the live view, the player's own f
+    else return;
+    e.preventDefault();
+  }, true);
+  addEventListener("pointermove", () => { // the bar shows only while the mouse moves
+    if (!stage && !bare) bar.classList.add("on");
+    document.body.classList.remove("idle");
+    clearTimeout(idle);
+    idle = setTimeout(function hide() {
+      if (bar.matches(":hover")) { idle = setTimeout(hide, 2500); return; }
+      bar.classList.remove("on");
+      if (stage) document.body.classList.add("idle");
+    }, 2500);
+  });
+
+  // The stage says hello every 2 s; the live view answers and, while it shows
+  // reacting parts, sends its frame whenever it changes.
+  let channel = null;
+  try { channel = new BroadcastChannel("asobi-live"); } catch { /* none: the stage plays the parts at rest */ }
+  const say = (m) => { try { channel.postMessage(m); } catch { /* closed */ } };
+  if (channel && stage) {
+    let mainUntil = 0, mainHidden = true;
+    const mirroring = () => performance.now() < mainUntil && !mainHidden && !!(flat.reel && flat.reel.parts);
+    const letGo = () => { if (!mirroring() && flat.player) flat.player.hold(null); };
+    channel.onmessage = ({ data: m }) => {
+      if (m.type === "main") { mainUntil = performance.now() + 5000; mainHidden = m.hidden; }
+      else if (m.type === "bye") mainUntil = 0;
+      else if (m.type === "picture" && mirroring() && String(m.view) === String(flat.reel.view)) flat.player.hold(m.markup);
+      letGo();
+    };
+    say({ type: "hello" });
+    setInterval(() => { say({ type: "hello" }); letGo(); }, 2000);
+  } else if (channel) {
+    let stageUntil = 0, queued = false, watched = null;
+    const content = () => root.querySelector(".live svg.asobi-svg > g");
+    const watcher = new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(picture); } });
+    function picture() { // at most once per animation frame
+      queued = false;
+      if (performance.now() > stageUntil) { watcher.disconnect(); watched = null; return; }
+      const g = content();
+      if (g && flat.reel && flat.reel.parts) say({ type: "picture", markup: g.innerHTML, view: flat.reel.view });
+    }
+    const tell = () => say({ type: "main", hidden: document.hidden });
+    channel.onmessage = ({ data: m }) => {
+      if (m.type !== "hello") return;
+      stageUntil = performance.now() + 5000;
+      tell();
+      const g = content();
+      if (g && g !== watched) { watcher.disconnect(); watcher.observe(g, { subtree: true, childList: true, characterData: true }); watched = g; }
+      picture();
+    };
+    document.addEventListener("visibilitychange", () => { if (performance.now() < stageUntil) tell(); });
+    addEventListener("pagehide", () => say({ type: "bye" }));
+  }
+  render();
 </script>
 </body>
 </html>

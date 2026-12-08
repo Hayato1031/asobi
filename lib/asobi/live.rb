@@ -29,6 +29,14 @@ module Asobi
   # Events). It also serves the song a sketch plays (play "song.mp3") at
   # /song/ID, in pieces when the browser asks for them (Range), as media
   # players do. This is the only file that uses sockets and threads.
+  #
+  #   GET /            the live view (lib/asobi/web/live.html, the player inside)
+  #   GET /stage       the same page as a stage window for a projector: no
+  #                    buttons, never a sound (the page tells the two apart)
+  #   GET /events      the Reels, as Server-Sent Events
+  #   GET /song/ID     the song a sketch named in play
+  #   GET /words       asobi's words (JSON), for tinting the code
+  #   GET /web/NAME    the page's own modules: only the files in WEB_FILES
   module Live
     HOST = "127.0.0.1"
     DEFAULT_PORT = 4567
@@ -41,6 +49,13 @@ module Asobi
     FINISH_TIMEOUT = 60 # seconds one slice of a whole-Reel build may take (no limit for the whole), as in the playground
     PAGE = File.join(__dir__, "web", "live.html")
     PLACEHOLDER = "/*ASOBI_PLAYER_JS*/"
+    # The browser files the page loads (the flat and side views, shared with
+    # the site's stage window), by the address it asks for. Only these are
+    # ever served: the address is a key here, never part of a path.
+    WEB_FILES = %w[flat.js flat.css grain.js code.js subtitles.js side.js tint.js].to_h do |name|
+      type = name.end_with?(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8"
+      ["/web/#{name}", [File.join(__dir__, "web", name), type].freeze]
+    end.freeze
 
     # Raised by Timeout inside Live so a sketch's own `rescue` cannot swallow it.
     class TimedOut < Exception; end # rubocop:disable Lint/InheritException
@@ -58,7 +73,7 @@ module Asobi
     # slice of the whole Reel may take.
     def run(path, port: DEFAULT_PORT, open: true, initial: nil, out: $stdout,
             timeout: EVAL_TIMEOUT, finish_timeout: FINISH_TIMEOUT)
-      path = File.expand_path(path.to_s)
+      path = Sketch.expand_path(path)
       server = Server.new(port:)
       main_stamp = stamp(path)
       first = server.push(initial || evaluate(path, timeout:))
@@ -158,12 +173,12 @@ module Asobi
     # Ruby's own library), unless that place is the sketch's folder or holds
     # it (ruby -I. play.rb).
     def local_requires(path)
-      expanded = File.expand_path(path)
+      expanded = Sketch.expand_path(path)
       roots = folders(File.dirname(expanded))
       own = [expanded, File.expand_path("../asobi.rb", __dir__)].flat_map { spellings(_1) }
       libraries = library_dirs.map { folders(_1) }.reject { |lib| roots.any? { _1.start_with?(*lib) } }
       skip = [*folders(__dir__), *libraries.flatten]
-      $LOADED_FEATURES.select do |file|
+      $LOADED_FEATURES.map { Sketch.utf8_path(_1) }.select do |file|
         file.end_with?(".rb") && file.start_with?(*roots) && !file.start_with?(*skip) && !own.include?(file)
       end
     end
@@ -177,7 +192,7 @@ module Asobi
 
     # A path as written and with its links followed (on macOS /tmp is /private/tmp).
     def spellings(path)
-      path = File.expand_path(path)
+      path = Sketch.expand_path(path)
       [path, (File.realpath(path) rescue path)].uniq
     end
 
@@ -192,9 +207,9 @@ module Asobi
       files = paths.flat_map { spellings(_1) }
       Object.constants(false).each do |name|
         file, = Object.const_source_location(name)
-        Object.send(:remove_const, name) if files.include?(file)
+        Object.send(:remove_const, name) if file && files.include?(Sketch.utf8_path(file))
       end
-      paths.each { $LOADED_FEATURES.delete(_1) }
+      $LOADED_FEATURES.delete_if { paths.include?(Sketch.utf8_path(_1)) }
     end
 
     def stamps(paths)
@@ -279,6 +294,30 @@ module Asobi
     def page
       @page ||= File.read(PAGE, encoding: "UTF-8").sub(PLACEHOLDER) { Reel.player_js }
     end
+
+    # asobi's words, for tinting the code in the page (tint.js marks them as
+    # the site's reference does). Read from the library as it is loaded, so a
+    # new word shows up by itself: the shape words, every word a picture
+    # answers (changing, colouring, arranging, moving, reacting, saving: Art),
+    # the sketch words (show, play) and to_art. Nothing internal: helpers are
+    # not public in these modules.
+    def words
+      sketch = [ShowWord, PlayWord].flat_map { _1.private_instance_methods(false) }
+      to_art = defined?(CoreExt::ToArt) ? CoreExt::ToArt.public_instance_methods(false) : []
+      motion = MOTION_WORDS.select { Motion.method_defined?(_1) }
+      names = Shapes.public_instance_methods(false) + Art.public_instance_methods(false) + sketch + to_art + motion
+      names -= NOT_WORDS
+      names.map(&:to_s).grep(/\A[a-z_][a-z0-9_]*[?!]?\z/).uniq.sort
+    end
+
+    # Words a sketch writes on a motion (the site lists them with the motion
+    # words); the rest of Motion's methods are the library's own.
+    MOTION_WORDS = %i[at].freeze
+
+    # Public on a picture, but not words to play with: Ruby's own picking names
+    # (Array and Many have them too) and measuring/saving helpers the site's
+    # reference leaves out.
+    NOT_WORDS = (Node::PICKING + %i[width height svg]).freeze
 
     # The piece of a file of +size+ bytes that a Range header asks for:
     #
@@ -396,9 +435,12 @@ module Asobi
         return forbidden(socket) unless request.to_s.end_with?("\n") && local_host?(headers["host"])
 
         case request
-        when %r{\AGET / }, %r{\AGET /\?\S* } then respond(socket, "200 OK", "text/html; charset=utf-8", Live.page)
+        when %r{\AGET / }, %r{\AGET /\?\S* }, %r{\AGET /stage[ ?]}
+          respond(socket, "200 OK", "text/html; charset=utf-8", Live.page)
         when %r{\AGET /events[ ?]} then stream(socket)
         when %r{\AGET /song/([0-9a-f]{12})[ ?]} then song(socket, Regexp.last_match(1), headers["range"])
+        when %r{\AGET /words[ ?]} then respond(socket, "200 OK", "application/json; charset=utf-8", JSON.generate(Live.words))
+        when %r{\AGET (/web/[^ ?]*)[ ?]} then web_file(socket, Regexp.last_match(1))
         else not_found(socket)
         end
       rescue IOError, SystemCallError
@@ -452,6 +494,17 @@ module Asobi
       def forbidden(socket) = respond(socket, "403 Forbidden", "text/plain; charset=utf-8", "forbidden\n")
 
       def not_found(socket) = respond(socket, "404 Not Found", "text/plain; charset=utf-8", "not found\n")
+
+      # One of the page's own files (WEB_FILES), or 404: the address only
+      # picks an entry there, never a path.
+      def web_file(socket, address)
+        path, type = WEB_FILES[address]
+        return not_found(socket) unless path
+
+        respond(socket, "200 OK", type, File.binread(path))
+      rescue SystemCallError
+        not_found(socket)
+      end
 
       # The song with this id, if a sketch named it in play (Song.find);
       # never a path taken from the URL. All of it, or the piece a Range

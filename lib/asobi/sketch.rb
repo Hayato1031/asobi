@@ -21,6 +21,97 @@ module Asobi
   Messages.add(:sketch_unreadable,
                en: "asobi can't read %{file}. Check that the file exists, like:  asobi flower.rb",
                ja: "%{file} を読めません。ファイルがあるか確かめてください。例：asobi flower.rb")
+  Messages.add(:retired_scale,
+               en: "%{word} was retired in asobi 0.3.0. Use scale instead (more than 1 is bigger, less than 1 is smaller), like %{example}",
+               ja: "%{word} は asobi 0.3.0 でなくなりました。かわりに scale を使ってください（1 より大きいと大きく、小さいと小さくなります）。例：%{example}")
+  Messages.add(:retired_turn,
+               en: "%{word} was retired in asobi 0.3.0. Angles are plain degrees now: %{value}.%{word} is %{degrees} degrees, like rotate(%{degrees})",
+               ja: "%{word} は asobi 0.3.0 でなくなりました。角度はそのまま度で書きます（%{value}.%{word} は %{degrees} 度）。例：rotate(%{degrees})")
+  Messages.add(:retired_gray,
+               en: "gray was retired in asobi 0.3.0. Use the colour :gray, or hsl for any shade of gray, like colored(:gray) or colored(%{example})",
+               ja: "gray は asobi 0.3.0 でなくなりました。色の :gray か、好きな明るさの灰色なら hsl を使ってください。例：colored(:gray)、colored(%{example})")
+  Messages.add(:retired_shape,
+               en: "%{word} was retired in asobi 0.3.0. Make it from simpler shapes, like %{example}",
+               ja: "%{word} は asobi 0.3.0 でなくなりました。かんたんな形を組み合わせて作れます。例：%{example}")
+  Messages.add(:retired_moon,
+               en: "moon was retired in asobi 0.3.0. Make one from circles: a full moon is circle(20).colored(:ivory).glowing(8), and a crescent is a circle with one in the colour of the paper on it, like %{example}",
+               ja: "moon は asobi 0.3.0 でなくなりました。丸で作れます。満月は circle(20).colored(:ivory).glowing(8)、三日月は丸に紙の色の丸を重ねます。例：%{example}")
+
+  # The words asobi 0.3.0 retired: cloud, drop, moon, gray (the helper;
+  # the colour :gray stays), Numeric#turn and turns, grow and shrink. They
+  # are not methods any more and nothing answers to them, but an old sketch
+  # that still says one is told what to write now, not only Ruby's bare
+  # "undefined method". The sketch runner (live view, web playground) puts
+  # the hint in its error, and NameError#detailed_message (what Ruby
+  # prints for plain `ruby sketch.rb` and irb) adds it under Ruby's own.
+  module Retired
+    SHAPES = {
+      moon: "circle(20).colored(:gold) + circle(17).move(right: 8, up: 4).colored(:white)",
+      drop: "petal(30, 20)",
+      cloud: "circle(12).repeat(3).in_row(gap: -8)"
+    }.freeze
+
+    module_function
+
+    # The teaching text for +error+, or nil when it is not about a retired
+    # word. Asked narrowly, so other libraries' errors stay as they are:
+    # grow and shrink of something that has scale, turn of a number, and
+    # the others only when called on their own (or as Asobi.moon).
+    def hint(error)
+      return nil unless error.is_a?(NameError)
+
+      name = error.name
+      receiver = begin
+        error.receiver
+      rescue ArgumentError
+        nil
+      end
+      case name
+      when :grow, :shrink
+        return nil unless receiver.respond_to?(:scale)
+
+        Messages.text(:retired_scale, word: name, example: "scale(#{amount(error, name == :grow ? 2 : 0.5)})")
+      when :turn, :turns
+        return nil unless receiver.is_a?(Numeric) && receiver.real?
+
+        degrees = receiver * 360
+        degrees = degrees.round if degrees == degrees.round
+        Messages.text(:retired_turn, word: name, value: receiver.inspect, degrees:)
+      when :gray
+        Messages.text(:retired_gray, example: "hsl(0, 0, #{amount(error, 50)})") if alone?(error, receiver)
+      when *SHAPES.keys
+        return nil unless alone?(error, receiver)
+
+        Messages.text(name == :moon ? :retired_moon : :retired_shape, word: name, example: SHAPES[name])
+      end
+    rescue StandardError
+      nil
+    end
+
+    # Called with no receiver (or on Asobi itself), as the shape words were.
+    def alone?(error, receiver)
+      return true if receiver.equal?(Asobi)
+
+      !error.is_a?(NoMethodError) || error.private_call?
+    end
+
+    # The number the old call gave (grow(3), grow(to: 3), gray(30)), or +usual+.
+    def amount(error, usual)
+      given = error.is_a?(NoMethodError) ? error.args.first : nil
+      given = given[:to] if given.is_a?(Hash)
+      Check.number?(given) ? given : usual
+    end
+
+    # What Ruby prints for an error nobody rescued (and irb shows): its own
+    # message, then the hint on the next line.
+    module Detailed
+      def detailed_message(highlight: false, **)
+        text = super
+        hint = Retired.hint(self)
+        hint ? "#{text}\n#{hint}" : text
+      end
+    end
+  end
 
   # show and play, and running a sketch file.
   #
@@ -42,7 +133,7 @@ module Asobi
     @song = nil # what the last play asked for (an Asobi::Song), or nil
     @playground = false
     @evaluating = false
-    @waiting = nil # what finish will make: { shown:, song:, code:, path: } (and steps: once finish_some began), or nil
+    @waiting = nil # what finish will make: { shown:, song:, code:, path:, bpm: } (and steps: once finish_some began), or nil
     @exit_hook = false
     @server = nil
 
@@ -61,10 +152,13 @@ module Asobi
       # your computer. true means no songs at all. false everywhere else.
       attr_accessor :playground
 
+      # Drop what the last sketch showed and played, the whole Reel still
+      # waiting to be made, and its tempo (back to 120 bpm).
       def forget
         @shown = nil
         @song = nil
         @waiting = nil
+        Tempo.reset!
       end
 
       def evaluating? = @evaluating
@@ -105,6 +199,21 @@ module Asobi
         nil
       end
 
+      # A path as UTF-8 text. With no locale (LANG and LC_ALL unset) Ruby tags
+      # file names it hands us as US-ASCII or binary, and meeting a UTF-8
+      # string they fail with Encoding::CompatibilityError. File names are
+      # UTF-8 on macOS and nearly everywhere else, so say so when the bytes fit.
+      def utf8_path(path)
+        text = path.to_s
+        return text if text.encoding == Encoding::UTF_8
+
+        fixed = text.dup.force_encoding(Encoding::UTF_8)
+        fixed.valid_encoding? ? fixed : text
+      end
+
+      # File.expand_path that survives the same (the folder it starts from too).
+      def expand_path(path) = File.expand_path(utf8_path(path), utf8_path(Dir.pwd))
+
       # The script being run by plain `ruby x.rb`, or nil (irb, ruby -e ...).
       def script_file
         return nil if defined?(::IRB) || defined?(::Pry)
@@ -112,13 +221,13 @@ module Asobi
         name = $PROGRAM_NAME.to_s
         return nil if name.empty? || name == "-e" || name == "-" || !File.file?(name)
 
-        File.expand_path(name)
+        expand_path(name)
       end
 
       # Run a sketch file and answer its Reel. Never raises for mistakes in
       # the sketch: they come back as an error Reel. preview: as for run.
       def evaluate(path, preview: false)
-        path = File.expand_path(path.to_s)
+        path = expand_path(path)
         begin
           code = File.read(path, encoding: "UTF-8")
         rescue SystemCallError
@@ -148,6 +257,11 @@ module Asobi
       # The whole Reel of the motion whose preview run (or evaluate) just
       # answered, or nil when nothing is waiting. Never raises for mistakes
       # in the sketch: they come back as an error Reel.
+      #
+      # The frames are made now, after the sketch ran, and a block in them
+      # can ask for the tempo (animate { ... beats(1) ... }): they are made
+      # at the tempo the sketch ended with, whatever it is now, and the
+      # tempo is put back afterwards. So is finish_some.
       def finish
         @mutex.synchronize do
           waiting = @waiting
@@ -155,8 +269,10 @@ module Asobi
           next nil unless waiting
 
           shown = waiting[:shown]
-          guarded(waiting[:path], waiting[:code]) do
-            Reel.of(shown.thing, **shown.options, code: waiting[:code], song: waiting[:song])
+          Tempo.during(waiting[:bpm]) do
+            guarded(waiting[:path], waiting[:code]) do
+              Reel.of(shown.thing, **shown.options, code: waiting[:code], song: waiting[:song])
+            end
           end
         end
       end
@@ -174,9 +290,11 @@ module Asobi
           next nil unless waiting
 
           shown = waiting[:shown]
-          whole = guarded(waiting[:path], waiting[:code]) do
-            waiting[:steps] ||= Reel.steps(shown.thing, **shown.options, code: waiting[:code], song: waiting[:song])
-            waiting[:steps].step(seconds)
+          whole = Tempo.during(waiting[:bpm]) do
+            guarded(waiting[:path], waiting[:code]) do
+              waiting[:steps] ||= Reel.steps(shown.thing, **shown.options, code: waiting[:code], song: waiting[:song])
+              waiting[:steps].step(seconds)
+            end
           end
           @waiting = nil if whole
           whole
@@ -191,8 +309,13 @@ module Asobi
 
       private
 
+      # Every run starts afresh: the random call counter at 0, the tempo at
+      # 120, nothing shown or played. (The tempo the sketch sets then stays,
+      # like what it showed, until the next run or forget: the Reel is made
+      # at that tempo, also later by finish.)
       def run_now(code, path, preview: false)
         Random.reset_calls!
+        Tempo.reset!
         @waiting = nil
         @shown = nil
         @song = nil
@@ -230,7 +353,7 @@ module Asobi
         first = guarded(path, code) do
           Reel.preview(shown.thing, **shown.options, code:, song:)
         end
-        @waiting = { shown:, song:, code:, path: } unless first["error"]
+        @waiting = { shown:, song:, code:, path:, bpm: Tempo.bpm } unless first["error"]
         first
       end
 
@@ -255,9 +378,10 @@ module Asobi
         end
 
         line = line_in(error, path)
-        head = message.lines.first.to_s.strip
+        retired = Retired.hint(error)
+        head = retired || message.lines.first.to_s.strip
         text = line ? "#{name}:#{line}  #{head}" : head
-        text + suggestion(error)
+        retired ? text : text + suggestion(error)
       end
 
       def line_in(error, path)
@@ -309,7 +433,7 @@ module Asobi
       def folder_of_caller
         spot = caller_locations.find { !(_1.absolute_path || _1.path).to_s.start_with?("#{__dir__}/") }
         file = spot && (spot.absolute_path || spot.path)
-        file && File.file?(file) ? File.dirname(File.expand_path(file)) : Dir.pwd
+        file && File.file?(file) ? File.dirname(expand_path(file)) : utf8_path(Dir.pwd)
       end
     end
   end
@@ -346,3 +470,4 @@ end
 
 Object.include(Asobi::ShowWord)
 Object.include(Asobi::PlayWord)
+NameError.prepend(Asobi::Retired::Detailed)

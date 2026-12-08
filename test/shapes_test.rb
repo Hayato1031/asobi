@@ -112,10 +112,9 @@ class ShapesTest < Minitest::Test
     assert_empty nothing.to_a
   end
 
-  def test_hsl_and_gray
+  def test_hsl
     assert_equal "hsl(200, 70%, 50%)", hsl(200)
     assert_equal "hsl(20, 30%, 40%)", hsl(380, 30, 40)
-    assert_equal "hsl(0, 0%, 80%)", gray(80)
   end
 
   def test_bad_numbers_teach
@@ -205,35 +204,8 @@ class ShapesTest < Minitest::Test
     assert_close 30.0, petal(30).height
   end
 
-  def test_moon_height_and_shape
-    m = moon
-    assert_close 20.0, m.height
-    assert_close 0.0, m.bounds.cy
-    assert m.width < m.height
-    assert_close 0.0, m.bounds.cx
-    assert_close 50.0, moon(50).height
-    assert_equal moon(size: 9), moon(9)
-    assert_equal :nonzero, m.fill_rule
-    assert_equal 1, m.commands.count { _1.first == :close }
-  end
-
-  def test_drop_and_cloud
-    d = drop
-    assert_close 20.0, d.height
-    assert_close 0.0, d.bounds.cy
-    assert d.width < d.height
-    assert_equal drop(size: 4), drop(4)
-    c = cloud
-    assert_close 30.0, c.width
-    assert_close 0.0, c.bounds.cx
-    assert c.height < c.width
-    assert_close 80.0, cloud(80).width
-    assert_equal cloud(size: 9), cloud(9)
-    assert_equal 1, c.commands.count { _1.first == :move }
-  end
-
   def test_new_shapes_are_equal_values_and_take_styling
-    [arc, wave, ring, heart, petal, moon, drop, cloud].each do |shape|
+    [arc, wave, ring, heart, petal].each do |shape|
       assert_equal shape.class, shape.class
       refute_empty shape.svg
       assert_includes shape.colored(:red).svg, "red"
@@ -243,29 +215,26 @@ class ShapesTest < Minitest::Test
       assert_in_delta shape.bounds.cx + 5, shape.move(right: 5).bounds.cx, 1e-6
     end
     assert_equal heart, heart
-    assert_equal cloud(12), cloud(12)
-    assert_equal moon.colored(:gold), moon.colored(:gold)
   end
 
   def test_new_shapes_compose
     assert_equal 8, petal.repeat(8).in_fan.to_a.size
     assert_operator heart.repeat(6).in_ring.width, :>, heart.width
-    assert_operator moon.beside(star).width, :>, moon.width
+    assert_operator ring.beside(star).width, :>, ring.width
   end
 
   def test_bad_numbers_teach_for_new_words
     e = assert_raises(TypeError) { heart("big") }
     assert_includes e.message, "heart(size: 20)"
-    assert_raises(ArgumentError) { moon(-1) }
-    assert_raises(ArgumentError) { cloud(-1) }
+    assert_raises(ArgumentError) { heart(-1) }
     assert_raises(TypeError) { arc(from: "up") }
     assert_raises(TypeError) { wave(waves: nil) }
     assert_raises(ArgumentError) { petal(width: -2) }
     e = assert_raises(ArgumentError) { ring(thickness: -1) }
     assert_includes e.message, "ring(radius: 20, thickness: 4)"
     in_language(:ja) do
-      e = assert_raises(TypeError) { drop("x") }
-      assert_includes e.message, "drop(size: 20)"
+      e = assert_raises(TypeError) { heart("x") }
+      assert_includes e.message, "heart(size: 20)"
       refute_match(/\bmust\b/i, e.message)
     end
   end

@@ -10,11 +10,11 @@
 
 - id: night_sky
   title: { en: "Night sky", ja: "夜空" }
-  text: { en: "Stars are scattered at random, glow, and twinkle one after another. Each run is different.", ja: "星をばらまいて光らせ、1つずつ順にまたたかせます。実行するたびに違う空になります。" }
+  text: { en: "Stars are scattered at random, glow, and twinkle one after another. A glowing full moon hangs in the corner. Each run is different.", ja: "星をばらまいて光らせ、1つずつ順にまたたかせます。光る満月も浮かびます。実行するたびに違う空になります。" }
   code: |
-    stars = star(radius: 4).repeat(40).change_each { |s, t| s.grow(to: 0.6 + t) }
+    stars = star(radius: 4).repeat(40).change_each { |s, t| s.scale(0.6 + t) }
     sky = stars.colored(:gold).scattered(over: [320, 180]).glowing.fade(every: 3, to: 0.4).one_by_one
-    show sky + moon(size: 40).colored(:ivory).glowing(8).move(right: 110, up: 50), on: :midnightblue
+    show sky + circle(20).colored(:ivory).glowing(8).move(right: 110, up: 50), on: :midnightblue
 
 - id: dot_wave
   title: { en: "Wave of dots", ja: "ドットの波" }
@@ -48,14 +48,14 @@
   title: { en: "Letters", ja: "文字" }
   text: { en: "A word split into letters. Each letter is bigger than the last.", ja: "言葉を1文字ずつに分けて、後ろへいくほど大きくします。" }
   code: |
-    letters = "asobi".chars.to_art.change_each { |c, t| c.grow(to: 1 + t * 2) }
+    letters = "asobi".chars.to_art.change_each { |c, t| c.scale(1 + t * 2) }
     show letters.in_row(gap: 4).colored(:crimson, :navy)
 
 - id: tiles
   title: { en: "Tiles", ja: "タイル" }
   text: { en: "A grid of squares. Each one is turned and shrunk a little more.", ja: "正方形の格子。1つごとに少しずつ回して、小さくします。" }
   code: |
-    tiles = square(18).repeat(36).change_each { |s, t| s.rotate(t * 90).grow(to: 1 - t * 0.5) }
+    tiles = square(18).repeat(36).change_each { |s, t| s.rotate(t * 90).scale(1 - t * 0.5) }
     show tiles.in_grid(6, gap: 4).colored(:tomato, :navy)
 
 - id: hearts
@@ -88,7 +88,7 @@
   title: { en: "Sunflower spiral", ja: "ひまわりの渦" }
   text: { en: "300 seeds at the golden angle, growing and changing colour as they go out.", ja: "黄金角で並べた300粒の種。外へ行くほど大きく、色が変わります。" }
   code: |
-    seeds = circle(3).repeat(300).change_each { |d, t| d.grow(to: 0.4 + t).colored(hsl(20 + t * 40)) }
+    seeds = circle(3).repeat(300).change_each { |d, t| d.scale(0.4 + t).colored(hsl(20 + t * 40)) }
     show seeds.in_spiral(5)
 
 - id: neon_flower
@@ -98,6 +98,34 @@
     petals = petal(50, 18).repeat(8).in_fan.colored(:deeppink, :cyan)
     spinning = petals.spin(every: 4)
     show spinning.trail(4).glowing.blended(:screen), on: :black, grain: true
+
+- id: kaleidoscope_lace
+  title: { en: "Kaleidoscope lace", ja: "万華鏡のレース" }
+  text: { en: "Three wavy threads wander with noise in one slice, and the kaleidoscope's mirrors turn them into lace that pulses at 128 bpm and loops every two bars without a seam.", ja: "1切れの中で波の糸3本が noise でさまよい、万華鏡の鏡がそれをレースに変えます。128 bpm で脈打ち、2小節ごとに継ぎ目なくループします。" }
+  code: |
+    bpm 128
+    lace = wave.repeat(3).animate(beats: 8) do |threads, t|
+      threads.change_each do |_, _, i|
+        height = 6 + 24 * noise(i, loop: t, radius: 0.35, seed: 2)
+        angle = -6 + 42 * noise(i, 4, loop: t, radius: 0.35, seed: 2)
+        wave(80, height, 3).outlined(:white, width: 0.4).rotate(90).move(up: 40 + i * 10).rotate(angle)
+      end
+    end
+    show lace.kaleidoscope(6).colored(from: :cyan, to: :hotpink, around: true).glowing(2).pulse(beats: 1, to: 1.04), on: :black
+
+- id: wormhole
+  title: { en: "Wormhole", ja: "ワームホール" }
+  text: { en: "Sixteen thin rings bend into a tunnel with noise, and waves of colour run through them in beats of 120 bpm. Cyan to hot pink passes light violet, never grey.", ja: "細い輪16本が noise で曲がってトンネルになり、120 bpm の拍に合わせて色の波が流れます。シアンからホットピンクへは、灰色ではなく薄紫を通ります。" }
+  code: |
+    bpm 120
+    tunnel = ring.repeat(16).animate(beats: 8) do |all, t|
+      all.change_each do |_, u, i|
+        x = 40 * (noise(i * 0.15, loop: t, seed: 3) - 0.5)
+        y = 40 * (noise(i * 0.15, 9, loop: t, seed: 3) - 0.5)
+        ring(6 + 74 * u, 0.6).move(right: x * (1 - u), down: y * (1 - u))
+      end
+    end
+    show tunnel.shift_color(:cyan, :hotpink, beats: 4, all: true).one_by_one.glowing(2), on: :black
 
 - id: aurora
   title: { en: "Aurora", ja: "オーロラ" }

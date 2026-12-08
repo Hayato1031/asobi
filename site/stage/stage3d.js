@@ -26,7 +26,7 @@ import { UnrealBloomPass } from "./vendor/three/addons/postprocessing/UnrealBloo
 import { ShaderPass } from "./vendor/three/addons/postprocessing/ShaderPass.js";
 import { Pieces } from "./pieces.js";
 import { FrameCache, BUDGET } from "./frames.js";
-import { CodeCanvas } from "./code.js";
+import { CodeCanvas } from "./code-canvas.js";
 import { measureExtent, plainExtent } from "./extent.js";
 import { far } from "./far-raster.js";
 import { Uyuni } from "./uyuni.js";

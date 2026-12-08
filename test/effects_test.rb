@@ -126,7 +126,7 @@ class EffectsTest < Minitest::Test
   def test_effects_survive_changes_and_arranging
     g = circle(3).glowing
     [g.move(right: 4), g.rotate(30), g.scale(2), g.repeat(3).in_ring, g.repeat(4).in_grid,
-     g.repeat(3).change_each { |one, t| one.grow(to: 1 + t) }, g.repeat(5).scattered(seed: 1)].each do |pic|
+     g.repeat(3).change_each { |one, t| one.scale(1 + t) }, g.repeat(5).scattered(seed: 1)].each do |pic|
       assert_includes pic.svg, "<filter"
     end
     many = circle(3).repeat(4).in_row.glowing
@@ -172,7 +172,10 @@ class EffectsTest < Minitest::Test
     assert_equal Asobi::Gradient.new("gold", "crimson", 0.0, false), g.style[:fill]
     svg = g.svg
     assert_includes svg, %(x1="0" y1="-10" x2="0" y2="10") # top to bottom
-    assert_includes svg, %(stop-color="gold")
+    # gold, the Oklab middle (a bright orange, not sRGB's #ee761e), crimson
+    middle = Asobi::Color.mix(:gold, :crimson, 0.5)
+    assert_includes svg, %(<stop offset="0" stop-color="gold"/><stop offset="0.5" stop-color="#{middle}"/>) +
+                         %(<stop offset="1" stop-color="crimson"/>)
     assert_includes svg, 'fill="url(#'
     assert_includes circle.colored(from: :gold, to: :crimson, angle: 90).svg, %(x1="10" y1="0" x2="-10" y2="0")
     assert_includes circle.colored(from: :white, to: :navy, around: true).svg, %(<radialGradient)

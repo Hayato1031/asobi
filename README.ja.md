@@ -148,7 +148,7 @@ show flower.spin(every: 8)
 
 ```ruby
 require "asobi"
-tiles = square(18).repeat(36).change_each { |s, t| s.rotate(t * 90).grow(to: 1 - t * 0.5) }
+tiles = square(18).repeat(36).change_each { |s, t| s.rotate(t * 90).scale(1 - t * 0.5) }
 show tiles.in_grid(6, gap: 4).colored(:tomato, :navy)
 ```
 
@@ -180,7 +180,7 @@ function draw() {
 }
 ```
 
-asobi では、`in_grid` が並べ方を、`change_each` が少しずつの変化を、`colored(:tomato, :navy)` が2色の交互の塗り分けを受け持ちます。[遊び場で asobi 版を開き](https://asobi.myura.me/ja/playground#code=cmVxdWlyZSAiYXNvYmkiCnRpbGVzID0gc3F1YXJlKDE4KS5yZXBlYXQoMzYpLmNoYW5nZV9lYWNoIHsgfHMsIHR8IHMucm90YXRlKHQgKiA5MCkuZ3Jvdyh0bzogMSAtIHQgKiAwLjUpIH0Kc2hvdyB0aWxlcy5pbl9ncmlkKDYsIGdhcDogNCkuY29sb3JlZCg6dG9tYXRvLCA6bmF2eSkK)、数字を書き換えて何が動くか試してみてください。
+asobi では、`in_grid` が並べ方を、`change_each` が少しずつの変化を、`colored(:tomato, :navy)` が2色の交互の塗り分けを受け持ちます。[遊び場で asobi 版を開き](https://asobi.myura.me/ja/playground#code=cmVxdWlyZSAiYXNvYmkiCnRpbGVzID0gc3F1YXJlKDE4KS5yZXBlYXQoMzYpLmNoYW5nZV9lYWNoIHsgfHMsIHR8IHMucm90YXRlKHQgKiA5MCkuc2NhbGUoMSAtIHQgKiAwLjUpIH0Kc2hvdyB0aWxlcy5pbl9ncmlkKDYsIGdhcDogNCkuY29sb3JlZCg6dG9tYXRvLCA6bmF2eSkK)、数字を書き換えて何が動くか試してみてください。
 
 ## 主な機能
 
@@ -207,9 +207,30 @@ show flower.beside(flower.scale(0.6), gap: 12)
 
 長さは絵の中での大きさを表します。表示するときは絵全体が画面に収まるように拡大・縮小されます。回転角は度で指定し、`rotate(90)` なら時計回りに4分の1回転します。
 
+### 辺でそろえる、集まりから選ぶ
+
+横や縦に並べると、絵の真ん中がそろいます。`align: :bottom` にすると全部が1本の線の上に立つので、数の配列がそのまま棒グラフになります。絵の集まりはリストでもあるので、一部を選び出せます。`chart.last(3)` は最後の3本の棒で、元の場所に立ったまま、色を塗れる絵のままです。
+
+<table>
+<tr>
+<td>
+
+```ruby
+bars = [3, 7, 4, 9, 6, 2, 8].map { |n| rect(10, n * 8) }.to_art
+chart = bars.in_row(gap: 4, align: :bottom).colored(:teal)
+show chart + chart.last(3).colored(:gold)
+```
+
+</td>
+<td align="center" width="270"><img src="docs/readme/media/align.png" alt="高さの違う7本の棒が、棒グラフのように1本の線の上に立つ。最初の4本は青緑、最後の3本は金色。" width="240"></td>
+</tr>
+</table>
+
+`in_column` は `align: :left` と `:right` を受け取り、`beside` と `above` にも `align:` を書けます。`take`、`drop`、`first(3)`、`[2..4]`、`select { }` も `last(3)` と同じように選べます。中心以外の点を基準に回したり伸ばしたりするときは、その点を名前で書きます。`needle.rotate(30, around: :bottom)` は針を根元のまわりで回し、`bar.scale(height: 2, from: :bottom)` は棒を上へ伸ばします。
+
 ### Object to Art：Ruby の値が絵になる
 
-`to_art` は Ruby のあらゆる値を絵に変換します。数値は円、文字列やシンボルはタイポグラフィ、配列や Range は要素順の横並び、ハッシュはキーと値を横に並べた表として表現されます。`as:` を渡すと各項を指定した図形の大きさにでき、この例ではフィボナッチ数列が成長する星の列になります。絵になったあとは、ほかの絵と同じように色を塗り、動かせます。
+`to_art` は Ruby のあらゆる値を絵に変換します。数値は円、文字列やシンボルはタイポグラフィ、配列や Range は要素順の横並び、配列の配列とハッシュは列のそろった表として表現されます。`as:` を渡すと各項を指定した図形の大きさにでき、この例ではフィボナッチ数列が成長する星の列になります。絵になったあとは、ほかの絵と同じように色を塗り、動かせます。
 
 <table>
 <tr>
@@ -258,7 +279,7 @@ show Flower.new(7, :coral).spin(every: 4)
 
 ### 動きは言葉で頼む
 
-動きも `spin`、`pulse`、`sway`、`orbit` のような言葉で付けます。この例では、輪に並べた点を `pulse` で2倍まで膨らませ、元の大きさに戻します。直後に `one_by_one` を付けると、それぞれの点が少しずつ遅れて膨らみ、波が輪を一周します。自分だけの動きは `animate` のブロックに書けます。
+動きも `spin`、`pulse`、`sway`、`orbit` のような言葉で付けます。この例では、輪に並べた点を `pulse` で2倍まで膨らませ、元の大きさに戻します。直後に `one_by_one` を付けると、それぞれの点が少しずつ遅れて膨らみ、波が輪を一周します。自分だけの動きは `animate` のブロックに書けます。曲に合わせるときは、先頭に `bpm 128` と書きます。どの動きの言葉も拍で数えられるようになり、`pulse(beats: 1)` なら1拍ごとに1回膨らみます。
 
 <table>
 <tr>
@@ -292,6 +313,26 @@ show glow, on: :black, grain: true
 <td align="center" width="230"><img src="docs/readme/media/effects.gif" alt="黒い背景で、ピンクと水色に光る花が残像を引きながら回る。" width="200"></td>
 </tr>
 </table>
+
+### 拍に合わせ、さまよい、映し合う
+
+VJ 用のスケッチです。`bpm 128` でテンポを決め、`animate(beats: 8)` で2小節ごとにループさせ、`pulse(beats: 1)` で拍ごとに脈打たせます。その中で `noise` が、波の糸1本ずつに、なめらかに移ろう高さと角度を与えます。`loop: t` を渡しているので、ループの終わりにはぴったり最初の値に戻り、継ぎ目ができません。`kaleidoscope(6)` は真上のすぐ右の1切れを切り取り、鏡で映し合う6組にして一周に並べます。3本の糸が、形を変え続けるレースになります。
+
+```ruby
+bpm 128
+lace = wave.repeat(3).animate(beats: 8) do |threads, t|
+  threads.change_each do |_, _, i|
+    height = 6 + 24 * noise(i, loop: t, radius: 0.35, seed: 2)
+    angle = -6 + 42 * noise(i, 4, loop: t, radius: 0.35, seed: 2)
+    wave(80, height, 3).outlined(:white, width: 0.4).rotate(90).move(up: 40 + i * 10).rotate(angle)
+  end
+end
+show lace.kaleidoscope(6).colored(from: :cyan, to: :hotpink, around: true).glowing(2).pulse(beats: 1, to: 1.04), on: :black
+```
+
+<p align="center"><img src="docs/readme/media/kaleidoscope.gif" alt="黒い背景で、3本の波の糸が6方向に映し合い、中心のシアンから薄紫、外側のホットピンクへ色の移る細いレースになる。レースは形を変え続け、拍ごとに少しふくらむ。" width="320"></p>
+
+シアンからホットピンクへのグラデーションは Oklab という色空間で混ぜるので、真ん中は灰色ではなく澄んだ薄紫になります。`shift_color` も同じ混ぜ方です。動かしたまま `bpm` や `noise` の中の数、`kaleidoscope` の `6` を書き換えてみてください。新しいレースができるまで、ライブ表示は前のレースを動かし続けます。このスケッチは [examples/kaleidoscope_lace.rb](examples/kaleidoscope_lace.rb) にあり、[サイトの作例ページ](https://asobi.myura.me/ja/examples#kaleidoscope_lace)で動きを見られます。
 
 ### クリック、マウス、音に反応する
 
@@ -337,14 +378,18 @@ show keys.to_art.in_row(gap: 16).on(beat), on: :black
 
 ### 保存するたびに、絵が変わる
 
-スケッチを実行している間、asobi はファイルを見張っています。エディタで保存すると、ページを読み込み直さなくても絵が差し替わります。アニメーションの時計は止まらないので、動きを見ながら数字を調整できます。
+スケッチを実行している間、asobi はファイルを見張っています。エディタで保存すると、ページを読み込み直さなくても絵が差し替わります。アニメーションの時計は止まらないので、動きを見ながら数字を調整できます。新しい動きを作っている間は前の動きが流れ続け、隅に小さな点が灯ります。できあがった瞬間に、曲ごと新しい動きに入れ替わります。
 
 | ライブ表示中の操作 | 結果 |
 | --- | --- |
-| **C** キーを押す | スケッチのソースコードを、絵の上に字幕のように重ねて表示します。もう一度押すと消えます。 |
+| **0** キーを押す | 絵だけをウィンドウいっぱいに出します。ライブ表示はこの状態で始まります。 |
+| **1** か **3** キーを押す | コードを絵の隣に並べます。左にコード、右に絵です（縦長のウィンドウでは上に絵）。 |
+| **C** キーを押す | コードを出したり消したりします。絵だけのときは字幕のように絵の上を流れ、いま書き換えた行が光ります。もう一度押すと消えます。 |
 | **R** キーを押し、もう一度押す | 録画を開始し、2回目で動画をダウンロードします。対応ブラウザに応じて MP4 または WebM になります。asobi が鳴らした音も入ります。 |
 | **F** キーを押す | 全画面に切り替えます。もう一度押すと戻ります。 |
 | **M** キーを押す | asobi が鳴らす音を消します。もう一度押すと戻ります。 |
+| マウスを動かす | 数秒だけ上に小さなバーが出て、同じ操作と「別ウィンドウ」のボタンが並びます。 |
+| 「別ウィンドウ」を選ぶ | プロジェクター用のきれいな2つ目のウィンドウが開きます。同じ絵とコードを映し、ボタンも音も出さないので、曲は自分のウィンドウから1回だけ流れます。反応する絵は別ウィンドウでもそのまま動きます。 |
 | エラーのあるスケッチを保存する | 直前に描けた絵が残り、その下にエラーメッセージが表示されます。メッセージには、直し方の例も書かれています。 |
 
 ## 作品ギャラリー
@@ -379,10 +424,13 @@ show keys.to_art.in_row(gap: 16).on(beat), on: :black
 
 公式サイトの作例は、ブラウザの中でそのまま書き換えられます。画像を選び、「遊び場で開く」を押してください。
 
-| 花 | ハートの窓 | 夜空 |
-| :---: | :---: | :---: |
-| [![金色の中心のまわりを、深紅と紺の花びらが回る。](docs/readme/flower.gif)](https://asobi.myura.me/ja/examples#flower) | [![ハート形の窓の向こうで、赤から金色へ変わるしま模様が回る。](docs/readme/through_a_heart.gif)](https://asobi.myura.me/ja/examples#through_a_heart) | [![光る三日月のそばで、金色の星がまたたく。](docs/readme/night_sky.gif)](https://asobi.myura.me/ja/examples#night_sky) |
-| [`in_fan`](examples/flower.rb) | [`clipped_by`](examples/through_a_heart.rb) | [`fade`](examples/night_sky.rb) |
+| 花 | ハートの窓 |
+| :---: | :---: |
+| [![金色の中心のまわりを、深紅と紺の花びらが回る。](docs/readme/flower.gif)](https://asobi.myura.me/ja/examples#flower) | [![ハート形の窓の向こうで、赤から金色へ変わるしま模様が回る。](docs/readme/through_a_heart.gif)](https://asobi.myura.me/ja/examples#through_a_heart) |
+| [`in_fan`](examples/flower.rb) | [`clipped_by`](examples/through_a_heart.rb) |
+| **夜空** | **ワームホール** |
+| [![光る満月のそばで、金色の星がまたたく。](docs/readme/night_sky.gif)](https://asobi.myura.me/ja/examples#night_sky) | [![細いネオンの輪がトンネルになってあちこちへ曲がり、その中をシアンとピンクの色の波が流れる。](docs/readme/wormhole.gif)](https://asobi.myura.me/ja/examples#wormhole) |
+| [`fade`](examples/night_sky.rb) | [`noise`](examples/wormhole.rb) |
 
 ほかの作例は [examples フォルダ](examples/README.md)と[サイトの作例ページ](https://asobi.myura.me/ja/examples)にあります。
 
@@ -393,14 +441,16 @@ show keys.to_art.in_row(gap: 16).on(beat), on: :black
 | やりたいこと | 言葉 |
 | --- | --- |
 | **形を作る** | `circle` `ellipse` `rect` `square` `triangle` `polygon` `star` `line` `text` |
-| **遊びの形** | `heart` `petal` `moon` `drop` `cloud` |
+| **遊びの形** | `heart` `petal` |
 | **線を描く** | `arc` `wave` `ring` `path` |
-| **重ねる・並べる** | `+` `on` `under` `beside` `above` `repeat`（`*`） |
-| **配置する** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each` |
-| **形を変える** | `move` `rotate` `scale` `grow` `shrink` `mirror` `flip` |
-| **色を付ける** | `colored` `outlined` `stroke` `opacity` `hsl` `gray`、グラデーションは `colored(from: :gold, to: :crimson)` |
-| **効果をかける** | `glowing` `blurred` `blended` `shadowed` `clipped_by` `trail`、ざらつきは `show` の `grain: true` |
-| **動かす** | `spin` `pulse` `sway` `orbit` `fade` `bounce` `drift` `shift_color` `animate` `one_by_one` |
+| **重ねる・並べる** | `+` `on` `under` `beside` `above` `repeat`（`*`）、辺でそろえる `align:` |
+| **配置する** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each`、棒グラフは `in_row(align: :bottom)` |
+| **集まりから選ぶ** | `take` `drop` `first(n)` `last(n)` `[1..3]` `select` `reject`（元の場所のまま、絵のまま） |
+| **形を変える** | `move` `rotate` `scale` `mirror` `flip`、基準の点を選ぶ `rotate(30, around: :bottom)` `scale(2, from: :bottom)` |
+| **色を付ける** | `colored` `outlined` `stroke` `opacity` `hsl`、グラデーションは `colored(from: :gold, to: :crimson)`（Oklab で混ぜるので途中も鮮やか） |
+| **効果をかける** | `glowing` `blurred` `blended` `shadowed` `clipped_by` `kaleidoscope` `trail`、ざらつきは `show` の `grain: true` |
+| **動かす** | `spin` `pulse` `sway` `orbit` `fade` `flash` `bounce` `drift` `shift_color` `animate` `one_by_one`、拍で数える `bpm` と `beats:`（`beats(4)`） |
+| **なめらかに変える** | 0 から 1 のなめらかな乱数 `noise(x, y)`、`animate` の中で継ぎ目なくループする `noise(x, loop: t)` |
 | **反応させる** | `when_clicked` `while_hovered` `when_pressed` `on_beat`、値に合わせる `by`（`:mouse_x` `:mouse_y` `:mic` `:music`） |
 | **音を鳴らす** | `play` で曲、`sounding` で効果音と音階 |
 | **値を絵にする** | 数値・配列・範囲・ハッシュ・文字列・シンボルの `to_art`、自作クラスに定義する `to_art` |
@@ -479,10 +529,10 @@ p5.js や Processing は `setup` / `draw` の中でミュータブルなキャ�
 ```sh
 bundle install
 bundle exec rake test
-bundle exec rake site
+bundle exec rake site:local
 ```
 
-生成された `_site/ja/index.html` をブラウザで開くと日本語版、`_site/index.html` を開くと英語版を読めます。「遊び場」でコードを編集して実行するには、CDN から ruby.wasm を読み込むためのインターネット接続が必要です。
+`rake site` は Web サーバー向けに `.html` なしのリンク（`/docs` など）で作ります。`rake site:local` はリンクに `.html` を残すので、ディスクから直接開いてもページ間を移動できます。生成された `_site/ja/index.html` をブラウザで開くと日本語版、`_site/index.html` を開くと英語版を読めます。「遊び場」でコードを編集して実行するには、CDN から ruby.wasm を読み込むためのインターネット接続が必要です。
 
 テストでは、ライブラリと CLI の動作、テスト用データからのサイト生成、ギャラリーと両言語の README に載せたスケッチを検証します。README の GIF は [docs/readme/tools](docs/readme/tools) のスクリプトで作り直せます。
 

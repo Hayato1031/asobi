@@ -8,6 +8,8 @@ require "socket"
 require "stringio"
 require "timeout"
 require "digest"
+require "open3"
+require "rbconfig"
 
 class LiveTest < Minitest::Test
   def setup
@@ -721,5 +723,226 @@ class LiveTest < Minitest::Test
     $LOAD_PATH.delete(lib)
     here = [@dir, File.realpath(@dir)].map { "#{_1}/" }
     $LOADED_FEATURES.reject! { _1.start_with?(*here) } # only what this test loaded
+  end
+
+  # --- the 2D views: modes, the stage window, the words --------------------------
+
+  WEB = File.expand_path("../lib/asobi/web", __dir__)
+
+  # Spec rule: "lib/ への追加サイズは合計 50 KB 未満". What v0.3.0 adds to
+  # lib/asobi/web (the new files in full, plus how much player.js and live.html
+  # grew) stays under 50,000 bytes. 61,374 and 1,343 are those two files' sizes
+  # in 0.2.2 (git show main:lib/asobi/web/player.js | wc -c, and live.html).
+  PLAYER_BYTES_0_2_2 = 61_374
+  LIVE_HTML_BYTES_0_2_2 = 1_343
+
+  def test_what_v030_adds_to_lib_web_stays_under_50_kb
+    size = ->(name) { File.size(File.join(WEB, name)) }
+    new_files = %w[code.js flat.css flat.js grain.js side.js subtitles.js tint.js].sum(&size)
+    total = new_files + (size["player.js"] - PLAYER_BYTES_0_2_2) + (size["live.html"] - LIVE_HTML_BYTES_0_2_2)
+    assert_operator total, :<, 50_000, "lib/ への追加サイズは合計 50 KB 未満 (spec): now #{total} bytes"
+  end
+
+  # The page: the flat and side views (flat.js, subtitles.js, side.js), the
+  # keys 0 / 1 / 3 / C, and a bar in English and Japanese.
+  def test_page_has_the_flat_and_side_views_and_the_bar_in_both_languages
+    write "show circle\n"
+    start_run
+    page = get("/").force_encoding(Encoding::UTF_8)
+    %w[/web/flat.css /web/tint.js /web/flat.js /web/subtitles.js /web/side.js].each { assert_includes page, _1 }
+    ["Stage window", "別ウィンドウ", "Side", "並べる", "Full screen", "全画面"].each { assert_includes page, _1 }
+    assert_includes page, 'new BroadcastChannel("asobi-live")'
+  end
+
+  # /stage is the same page (it tells itself apart by its address), behind
+  # the same Host check; it plays without a sound (Flat's own player options).
+  def test_the_stage_window_is_served_and_plays_without_sound
+    write "show circle\n"
+    start_run
+    reply = get("/stage")
+    assert_match(%r{\AHTTP/1.1 200}, reply)
+    assert_includes reply, "text/html"
+    assert_includes reply, "AsobiPlayer"
+    assert_includes reply, 'location.pathname === "/stage"'
+    assert_equal Asobi::Live.page, reply.split("\r\n\r\n", 2).last.force_encoding(Encoding::UTF_8)
+    assert_match(%r{\AHTTP/1.1 200}, get("/stage?x=1"))
+    assert_match(%r{\AHTTP/1.1 404}, get("/stagecraft"))
+    assert_includes File.read(File.join(WEB, "flat.js")), "{ controls: false, keys: false, sound: false }"
+  end
+
+  # Only the page's own files, each with its type, the bytes as in lib/asobi/web.
+  def test_the_pages_modules_are_served_from_a_fixed_list
+    write "show circle\n"
+    start_run
+    assert_equal %w[code.js flat.css flat.js grain.js side.js subtitles.js tint.js], Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
+    Asobi::Live::WEB_FILES.each do |address, (path, _)|
+      status, headers, body = request(address)
+      assert_equal "HTTP/1.1 200 OK", status, address
+      assert_equal(address.end_with?(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8", headers["Content-Type"])
+      assert_equal File.binread(path), body, address
+      assert_equal File.join(WEB, File.basename(address)), path
+    end
+    assert_equal "HTTP/1.1 200 OK", request("/web/flat.js?v=2").first
+  end
+
+  def test_no_other_file_is_served_from_the_web_folder
+    write "show circle\n"
+    start_run
+    ["/web/player.js", "/web/live.html", "/web/", "/web", "/web/nothing.js", "/web/flat.js.bak", "/web/FLAT.JS",
+     "/web/../live.rb", "/web/..%2flive.rb", "/web/%2e%2e/live.rb", "/web/%2e%2e%2f%2e%2e%2fversion.rb",
+     "/web//etc/passwd", "/web/../../../../etc/passwd", "/web/.%2e/sketch.rb", "/live.rb", "/lib/asobi/web/flat.js"].each do |address|
+      status, _, body = request(address)
+      assert_equal "HTTP/1.1 404 Not Found", status, address
+      assert_equal "not found\n", body, address
+    end
+  end
+
+  def test_the_new_addresses_answer_only_our_own_host_names
+    write "show circle\n"
+    start_run
+    ["/stage", "/words", "/web/flat.js", "/web/../live.rb"].each do |address|
+      reply = get_as("evil.example:#{@server.port}", address)
+      assert_match(%r{\AHTTP/1.1 403 Forbidden}, reply, address)
+      assert_equal "forbidden\n", reply.split("\r\n\r\n", 2).last
+      assert_match(%r{\AHTTP/1.1 403}, get_as(nil, address), address)
+    end
+    assert_match(%r{\AHTTP/1.1 200}, get_as("localhost:#{@server.port}", "/stage"))
+  end
+
+  # asobi's words, for tinting the code: read from the library, so the shape,
+  # picture, motion and reaction words are there, show and play too, and no
+  # helper or Ruby's own methods.
+  def test_the_words_come_from_the_library
+    write "show circle\n"
+    start_run
+    status, headers, body = request("/words")
+    assert_equal "HTTP/1.1 200 OK", status
+    assert_equal "application/json; charset=utf-8", headers["Content-Type"]
+    words = JSON.parse(body)
+    assert_equal Asobi::Live.words, words
+    assert_equal words.sort, words
+    %w[circle petal star ring repeat in_ring in_fan colored glowing spin pulse orbit trail animate when_clicked
+       while_hovered on_beat by sounding show play save to_art].each { assert_includes words, _1 }
+    %w[box items style frames every peak flashes at_end inspect to_s object_id send fit points evaluate finish_some
+       reel shown song language escape fmt].each { refute_includes words, _1 }
+    assert(words.all? { _1.match?(/\A[a-z_][a-z0-9_]*[?!]?\z/) }, words.inspect)
+  end
+
+  # The tint list and the site's reference must not drift apart. The only
+  # difference allowed: +beat+ is an alias of +beats+ (the reference lists one).
+  def test_the_live_words_match_the_sites_reference
+    require "yaml"
+    file = File.expand_path("../site/data/words.yml", __dir__)
+    listed = YAML.safe_load_file(file).map { _1["word"] }.grep(/\A[a-z_][a-z0-9_]*[?!]?\z/).uniq.sort
+    live = Asobi::Live.words
+    assert_equal %w[beat], live - listed, "live words the site's reference does not list"
+    assert_equal [], listed - live, "words the site lists but the live view does not tint"
+    assert_includes live, "at" # motion.at(1)
+  end
+
+  # The page brings its own icon (an inline data: URL), so the browser does
+  # not ask the server for /favicon.ico and log a 404.
+  def test_the_page_has_an_inline_icon
+    assert_match(/<link rel="icon" href="data:image\/svg\+xml,/, Asobi::Live.page)
+  end
+
+  # asobi's grain in the live view: the player gets the frames as they are
+  # (grain and all); on screen flat.css hides exactly SVG.grain's rect and the
+  # page lays the grain once over the whole window (grain.js); the recorder
+  # copies the svg without the page's styles, so a recording keeps the grain.
+  def test_the_grain_is_hidden_on_screen_but_kept_for_recordings
+    css = File.read(File.join(WEB, "flat.css"), encoding: "UTF-8")
+    rule = '.flat .live rect[filter][style="pointer-events:none"] { display: none; }'
+    assert_includes css, rule
+    assert_includes css, ".flat .grain {"
+    page = Asobi::Live.page
+    assert_includes page, '<div class="live"></div>'
+    assert_includes page, '<div class="grain" hidden></div>'
+    assert_includes page, '<link rel="stylesheet" href="/web/flat.css">'
+
+    # The rule takes SVG.grain's rect, at the end of every frame...
+    frame = Asobi::Reel.of(Asobi.circle(10).spin(every: 1), grain: true, on: :black)["frames"].last
+    grain = frame[/<rect [^>]*\/>\z/]
+    assert_match(/ filter="url\(#asobi-[a-z0-9]+\)"/, grain)
+    assert_includes grain, ' style="pointer-events:none"'
+    # ...and nothing else asobi draws, not even its other filters.
+    effects = Asobi::Reel.of(Asobi.circle(10).glowing(4).blurred(2).shadowed + Asobi.rect.clipped_by(Asobi.circle(8)), on: :black)
+    refute_match(/style="pointer-events:none"/, effects["frames"].join)
+
+    # The player gets the Reel as it came, and records a copy of its own svg.
+    flat = File.read(File.join(WEB, "flat.js"), encoding: "UTF-8")
+    assert_includes flat, "this.player.update(reel) !== reel"
+    refute_match(/WithoutGrain|stripGrain/, flat)
+    player = File.read(File.join(WEB, "player.js"), encoding: "UTF-8")
+    source = player[/function svgSource\(w, h\) \{.*?\n    \}/m]
+    assert source, "the recorder's svgSource"
+    assert_includes source, "svg.cloneNode(true)"
+    assert_includes source, "new XMLSerializer().serializeToString(clone)"
+    refute_includes player, "pointer-events:none\"]", "the player itself never hides the grain"
+  end
+
+  # A word added to the library shows up by itself (nothing is written down twice).
+  def test_a_new_word_shows_up_in_the_words_by_itself
+    script = <<~RUBY
+      require "asobi"
+      require "asobi/live"
+      module Asobi::Shapes
+        def sparkle_test_word(size = 10) = circle(size)
+      end
+      module Asobi::Art
+        def wobble_test_word = self
+        private def hidden_helper_test = self
+      end
+      puts JSON.generate(Asobi::Live.words)
+    RUBY
+    out, err, status = Open3.capture3({ "ASOBI_LIVE" => "0" }, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script)
+    assert status.success?, err
+    words = JSON.parse(out)
+    assert_includes words, "sparkle_test_word"
+    assert_includes words, "wobble_test_word"
+    refute_includes words, "hidden_helper_test"
+  end
+
+  # The non-stop hot reload, in plain Node (test/web/pending-check.js): a
+  # motion's first look shows at once over nothing, but over a whole Reel it
+  # is held back (the motion, its parts and its song go on; only the wait dot
+  # lights) until the whole Reel swaps in.
+  def test_a_first_look_never_stops_the_motion_on_screen
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+    out, err, status = Open3.capture3(node, File.expand_path("web/pending-check.js", __dir__), File.join(WEB, "player.js"))
+    assert status.success?, err
+    r = JSON.parse(out)
+
+    assert_equal({ "answer" => true, "shown" => "<a-0/>", "dot" => true, "error" => false }, r["first"], "over nothing: at once")
+    assert_equal "<b-0/>", r["firstAgain"]["shown"], "a newer first look replaces a first look"
+    held = r["held"]
+    assert_equal %w[<w-0/> <w-1/> <w-2/> <w-3/> <w-0/>], held["during"], "the motion goes on while the first look waits"
+    assert held["answer"], "update answers the Reel still on screen"
+    assert_equal({ "dot" => true, "error" => false }, held["lit"])
+    assert_equal "show x", held["codeWhileHeld"], "the code overlay shows the new code"
+    assert held["swapped"]
+    assert_equal %w[<n-0/> <n-1/>], held["after"], "the whole Reel swaps in at once"
+    refute held["afterState"]["dot"]
+
+    error = r["error"]
+    assert error["lit"]
+    assert_equal({ "dot" => false, "error" => true }, error["afterError"].slice("dot", "error"))
+    assert_equal "show w", error["afterError"]["kept"]
+    assert_operator error["afterError"]["moving"].size, :>=, 2, "the last good picture keeps moving under the error"
+    assert_equal({ "dot" => true, "error" => false }, error["fixed"].slice("dot", "error"), "the code works again: the error goes")
+    assert_operator error["fixed"]["moving"].size, :>=, 2
+    assert(error["fixed"]["moving"].all? { _1.start_with?("<w-") })
+
+    assert_includes r["parts"]["shown"], 'data-asobi-part="p1"', "reacting parts stay on screen"
+    assert_equal({ "playing" => "aaaaaaaaaaaa", "whileHeld" => "aaaaaaaaaaaa", "whole" => "bbbbbbbbbbbb" }, r["song"],
+                 "a new song comes with the whole Reel")
+    assert_equal({ "song" => nil, "wanting" => 0, "making" => 0, "context" => nil, "hint" => false }, r["silent"], "sound: false")
+    assert_equal [true, true, false, true, false], r["takes"]
+    refute r["codeKey"], "code: false leaves c to the page"
+    assert_equal "none", r["codeButton"].last
+    assert_equal ["<mirrored/>"], r["hold"]["heldFrames"]
+    assert_operator r["hold"]["ownAgain"].size, :>=, 2
+    assert_equal [0, 0], r["clickEarly"], "a click just after the frame's clock still plays"
   end
 end

@@ -27,7 +27,9 @@ module Asobi
   #      painter.rect(x, y, width, height)    a rectangle; x, y is its top-left
   #                                           corner (it is centred on the origin)
   #      painter.path(commands, fill_rule)    see Asobi::Path (:nonzero or :evenodd)
-  #      painter.text(string, size, font)     words, centred on the origin both ways
+  #      painter.text(string, size, font, origin, x, y)
+  #                                           words; the point +origin+ of
+  #                                           them is at x, y (see "Text")
   #      painter.nothing                      draws nothing (Space, or a picture
   #                                           clipped by a window that shows nothing)
   #      painter.transformed(matrix, part)    +part+ under an Affine (six numbers)
@@ -36,6 +38,14 @@ module Asobi
   #                                           together in a style
   #      painter.reacting(reaction)           a part whose frames something
   #                                           else turns (see "Reacting parts")
+  #      painter.shared(part)                 optional: +part+, which this frame
+  #                                           draws several times (the picture
+  #                                           in every slice of a kaleidoscope,
+  #                                           Asobi::Shared). A painter may draw
+  #                                           it once and refer to it for the
+  #                                           other copies (SVG: one definition,
+  #                                           a <use> per copy). A painter
+  #                                           without it simply gets +part+.
   #
   #    A +part+ is a picture again: the painter draws it by handing it back
   #    to Drawing.draw (or to its own memory of parts it already drew, as
@@ -47,16 +57,44 @@ module Asobi
   #    It is made by one more painter, Recorder, below:
   #
   #      { "shape" => "circle", "r" => 5.0 }
+  #      { "shape" => "text", "text" => "ruby", "size" => 16.0, "font" => "sans-serif",
+  #        "origin" => "center", "x" => 0.0, "y" => 0.0 }
   #      { "transform" => [a, b, c, d, e, f], "draw" => {...} }
   #      { "style" => {...}, "draw" => {...} }
   #      { "group" => [{...}, ...], "style" => {...} }
   #      { "reacting" => { "turn" => "click", "sound" => "pop" }, "fps" => 30, "frames" => [{...}, ...] }
+  #      { "shared" => {...} }       a part drawn several times in this frame
   #
   # == Shapes and transforms
   #
   # Every shape is drawn around the origin, x to the right and y DOWN.
   # Moving it is a transform: x' = a*x + c*y + e, y' = b*x + d*y + f
   # (the order of the six numbers in the data form: a, b, c, d, e, f).
+  #
+  # == Text
+  #
+  # Only the renderer knows how wide words really are (asobi's box of a
+  # text is an estimate), so the drawing says which point of the words goes
+  # where, and the renderer measures from there. +origin+ is :center or a
+  # side or corner (:left, :right, :top, :bottom, :top_left ... as in
+  # Asobi::Anchor), the point of the words' own box that sits at x, y:
+  #
+  #   across   :left is where the first letter starts, :right where the
+  #            last one ends, otherwise the middle of the words
+  #   along    :top is the font's top line (its ascent, above every
+  #            letter), :bottom the baseline the letters stand on (tails
+  #            such as g and y hang below it), otherwise halfway between
+  #            the font's top and bottom lines
+  #
+  # Centred words are at 0, 0. Words that line up by an edge (in a column
+  # flush left, say) have that edge on the side of their box, so the edge
+  # is exact in any font and only the far side may differ from the box.
+  # Words of any size in a row flush bottom stand on one baseline, as on
+  # ruled paper, and those flush top hang from one line.
+  # (SVG: text-anchor start / middle / end and dominant-baseline
+  # text-before-edge / central / alphabetic. A Canvas comes close with
+  # textAlign left / center / right and textBaseline top / middle /
+  # alphabetic.)
   #
   # == Style
   #
@@ -79,6 +117,13 @@ module Asobi
   #                    seen only where the group's shapes are. The shapes
   #                    give only where they are, not their colour: even a
   #                    shape with a colour of its own shows the sheet.
+  #   :tiles           only on a group of a kaleidoscope's slices, where the
+  #                    kaleidoscope put them (see Drawing.slices?): true. Its
+  #                    parts' windows meet edge to edge, so draw the parts
+  #                    added up (SVG mix-blend-mode plus-lighter, Canvas
+  #                    "lighter"), all in a layer of their own that is then
+  #                    laid over what is below as one: where a seam crosses a
+  #                    pixel, the two parts of it add up to the whole pixel.
   #
   # A group with a style is drawn in this order, each step around the last:
   #
@@ -149,16 +194,32 @@ module Asobi
         look ? painter.styled(look, node.art) : painter.nothing
       when Many
         look = style(node.style, group: true) { Box.union(node.items.map { _1.box(IDENTITY) }) }
+        look = look.merge(tiles: true) if look && slices?(node.items)
         look ? painter.group(look, node.items) : painter.nothing
       when Path then painter.path(node.commands, node.fill_rule)
       when Circle then painter.circle(node.r)
       when Ellipse then painter.ellipse(node.rx, node.ry)
       when Rect then painter.rect(-node.w / 2.0, -node.h / 2.0, node.w, node.h)
-      when Text then painter.text(node.string, node.size, node.font || FONT)
+      when Text then text(node, painter)
       when Space then painter.nothing
       when Reaction then painter.reacting(node)
+      when Tiling then draw(node.art, painter) # only a window says more (see Drawing.effect)
+      when Shared then painter.respond_to?(:shared) ? painter.shared(node.art) : draw(node.art, painter)
       else raise ArgumentError, "asobi does not know how to draw #{node.inspect}"
       end
+    end
+
+    # Words where their align says (see Asobi::Text): in the middle of their
+    # box, or with one edge exactly on a side of it. +origin+ names the
+    # point of the words that goes at x, y (see "Text" above).
+    def text(node, painter)
+      font = node.font || FONT
+      box = node.align == :center ? nil : node.box(IDENTITY)
+      return painter.text(node.string, node.size, font, :center, 0.0, 0.0) unless box
+
+      x = { left: box.x0, right: box.x1 }.fetch(node.across, 0.0)
+      y = { top: box.y0, bottom: box.y1 }.fetch(node.along, 0.0)
+      painter.text(node.string, node.size, font, node.align, x, y)
     end
 
     # A picture's style as the drawing gives it. A plain style (colours,
@@ -223,6 +284,14 @@ module Asobi
     #   { effect: "shadow", right:, down:, blur:, color:, opacity: }
     #   { effect: "clip", window: picture, window_box: }   only what shows through
     #                                                      the window's shapes
+    #   { effect: "clip", window:, window_box:, tile: true }
+    #       a window whose edges tile (Asobi::Tiling: the slices of a
+    #       kaleidoscope). Windows that meet along an edge leave no pixel
+    #       between them and cover none twice: drawn in their group, the
+    #       slices are added up (the group's :tiles, see above), so cut
+    #       what is inside as one picture, with smooth edges (a pixel the
+    #       edge crosses gets just its share of it). A plain clip never has
+    #       the tile key.
     #
     # A clip whose window shows nothing (no box) answers no entry: the
     # picture is then drawn as nothing at all (see Drawing.style).
@@ -239,13 +308,49 @@ module Asobi
         when :shadow then { effect: "shadow", **value }
         when :clip
           window_box = value.box(IDENTITY)
-          window_box && { effect: "clip", window: value, window_box: }
+          if window_box
+            clip = { effect: "clip", window: value, window_box: }
+            clip[:tile] = true if tiling?(value)
+            clip
+          end
         end
       if entry
         entry[:box] = box
         entry[:area] = after
       end
       [entry, after]
+    end
+
+    # Is +window+ one whose edges must tile (Asobi::Tiling), maybe moved as
+    # a whole (a group's clip moves along with the group)?
+    def tiling?(window)
+      window = window.art while window.is_a?(Transformed)
+      window.is_a?(Tiling)
+    end
+
+    # Are +parts+ the slices of one kaleidoscope where it put them: two or
+    # more pictures, each one shared picture (the same object) seen through
+    # a window that tiles, all moved alike? Their windows then meet edge to
+    # edge without overlapping, and the group is drawn added up (:tiles).
+    # Slices moved apart (dots.in_row) or mixed with other pictures are
+    # drawn like any group.
+    def slices?(parts)
+      return false if parts.size < 2
+
+      shared = matrix = nil
+      parts.all? do |part|
+        moved = IDENTITY
+        while part.is_a?(Transformed)
+          moved *= part.matrix
+          part = part.art
+        end
+        window = part.is_a?(Styled) && part.style[:effects]&.[](:clip)
+        next false unless window && tiling?(window)
+
+        inside = part.art
+        inside = inside.art while inside.is_a?(Transformed)
+        inside.is_a?(Shared) && (shared ||= inside).equal?(inside) && (matrix ||= moved) == moved
+      end
     end
 
     # Who turns the frames of a reacting part, and what it sounds: a named
@@ -266,18 +371,21 @@ module Asobi
     # A gradient laid over +box+ (in the coordinates of the picture it
     # paints): from one colour to the other.
     #
-    #   { gradient: "linear", x1:, y1:, x2:, y2:, colors: [from, to] }
-    #       from colour 1 at (x1, y1) to colour 2 at (x2, y2), unchanging
-    #       across the flow
-    #   { gradient: "radial", cx:, cy:, r:, colors: [from, to] }
-    #       from colour 1 at the centre to colour 2 at radius r
+    #   { gradient: "linear", x1:, y1:, x2:, y2:, colors: [from, ..., to] }
+    #       from the first colour at (x1, y1) to the last at (x2, y2),
+    #       unchanging across the flow
+    #   { gradient: "radial", cx:, cy:, r:, colors: [from, ..., to] }
+    #       from the first colour at the centre to the last at radius r
     #
+    # +colors+ are evenly spaced along the flow (2, 3 or 5 of them: see
+    # Drawing.colors); between two neighbours a renderer blends plainly.
     # Past either end, the end colour carries on.
     def gradient(g, box)
       box ||= NO_BOX
+      colors = colors(g.from, g.to)
       if g.around
         r = [[box.width, box.height].max / 2.0, 1e-3].max
-        return { gradient: "radial", cx: box.cx, cy: box.cy, r:, colors: [g.from, g.to] }
+        return { gradient: "radial", cx: box.cx, cy: box.cy, r:, colors: }
       end
 
       radians = g.angle * Math::PI / 180
@@ -290,7 +398,68 @@ module Asobi
         half = 1.0 if half < 1e-6
       end
       { gradient: "linear", x1: box.cx - dx * half, y1: box.cy - dy * half,
-        x2: box.cx + dx * half, y2: box.cy + dy * half, colors: [g.from, g.to] }
+        x2: box.cx + dx * half, y2: box.cy + dy * half, colors: }
+    end
+
+    # The colours of a gradient from +from+ to +to+, evenly spaced from the
+    # first to the last: what asobi's mix (Color.mix, in Oklab) gives there.
+    #
+    # A renderer blends two neighbours plainly (in sRGB, as SVG and Canvas
+    # do), which dulls the middle (blue to yellow through gray). So the
+    # gradient carries as many colours as that needs: just the two ends when
+    # the plain blend is already within CLOSE of the mix all the way
+    # (deeppink to crimson), else 3, else 5 (blue to yellow), the most it
+    # ever writes: each colour is written into every frame of a motion.
+    # Colours that do not mix (none, currentcolor) stay as the two ends; a
+    # see-through end always gets 5 (renderers blend see-through colours in
+    # different ways).
+    #
+    # Worked out once per pair and remembered, up to PAIRS pairs in all
+    # (a motion can shade from one colour to a new one every frame).
+    def colors(from, to)
+      found = @colors[from]&.[](to)
+      return found if found
+
+      if @pairs >= PAIRS
+        @colors = {}
+        @pairs = 0
+      end
+      @pairs += 1
+      (@colors[from] ||= {})[to] = colors_now(from, to).freeze
+    end
+
+    # How close a plain blend must stay to the mix: 0.02 in Oklab, about
+    # the smallest difference an eye can see (CSS uses the same number).
+    CLOSE = 0.02
+    SAMPLES = 16 # points along the gradient where that is checked
+    PAIRS = 4096 # pairs of colours remembered by colors
+    @colors = {}
+    @pairs = 0
+
+    def colors_now(from, to)
+      a = Color.rgba(from)
+      b = Color.rgba(to)
+      return [from, to] unless a && b
+
+      mix = ->(t) { t.zero? ? from : (t == 1 ? to : Color.mix(from, to, t)) }
+      tried = a[3] < 1 || b[3] < 1 ? [5] : [2, 3, 5]
+      tried.each do |count|
+        list = Array.new(count) { |i| mix.call(i.fdiv(count - 1)) }
+        return list if count == tried.last || plain_close?(list, mix)
+      end
+    end
+
+    # Does blending neighbours of +list+ plainly stay within CLOSE of +mix+?
+    def plain_close?(list, mix)
+      rgbs = list.map { Color.rgba(_1) }
+      (1...SAMPLES).all? do |k|
+        t = k.fdiv(SAMPLES)
+        place = t * (list.size - 1)
+        i = [place.floor, list.size - 2].min
+        u = place - i
+        blend = rgbs[i].first(3).zip(rgbs[i + 1]).map { |p, q| p + (q - p) * u }
+        Math.sqrt(Color.oklab(mix.call(t)).zip(Color.oklab_of(*blend)).sum { |p, q| (p - q)**2 }) <= CLOSE
+      end
     end
 
     # --- the page ------------------------------------------------------------
@@ -352,7 +521,9 @@ module Asobi
     # The whole page as plain data, for JSON.generate (options as for page).
     #
     #   JSON.generate(Asobi::Drawing.of(flower, on: :black))
-    def of(art, **options) = plain(page(Asobi.art(art), **options))
+    # (In one Memo.during, so a part met many times is measured and
+    # recorded once.)
+    def of(art, **options) = Memo.during { plain(page(Asobi.art(art), **options)) }
 
     # One picture's drawing as plain data. While a reel or document is being
     # built (Memo.during), a picture object already recorded is answered
@@ -386,14 +557,16 @@ module Asobi
         { "shape" => "path", "commands" => Drawing.plain(commands), "fill_rule" => fill_rule.to_s }
       end
 
-      def text(string, size, font)
-        { "shape" => "text", "text" => string, "size" => size, "font" => font, "origin" => "center" }
+      def text(string, size, font, origin, x, y)
+        { "shape" => "text", "text" => string, "size" => size, "font" => font, "origin" => origin.to_s, "x" => x, "y" => y }
       end
 
       def nothing = { "shape" => "nothing" }
       def transformed(matrix, part) = { "transform" => Drawing.plain(matrix), "draw" => Drawing.data(part) }
       def styled(style, part) = { "style" => Drawing.plain(style), "draw" => Drawing.data(part) }
       def group(style, parts) = { "group" => parts.map { Drawing.data(_1) }, "style" => Drawing.plain(style) }
+
+      def shared(part) = { "shared" => Drawing.data(part) }
 
       # Every frame drawn out, at 30 a second (the first is the rest picture).
       def reacting(reaction)

@@ -93,6 +93,14 @@ module Asobi
       DEFS = %r{<defs>(.*?)</defs>}m
       LETTERS = { move: "M", line: "L", cubic: "C", close: "Z" }.freeze
       ATTRIBUTES = { fill: "fill", stroke: "stroke", stroke_width: "stroke-width", opacity: "opacity" }.freeze
+      # A text's origin (see Asobi::Drawing, "Text") as text-anchor and
+      # dominant-baseline.
+      TEXT_ORIGINS = {
+        center: %w[middle central], left: %w[start central], right: %w[end central],
+        top: %w[middle text-before-edge], bottom: %w[middle alphabetic],
+        top_left: %w[start text-before-edge], top_right: %w[end text-before-edge],
+        bottom_left: %w[start alphabetic], bottom_right: %w[end alphabetic]
+      }.freeze
 
       module_function
 
@@ -112,9 +120,12 @@ module Asobi
         %(<path d="#{d}"#{rule}/>)
       end
 
-      # Centred both ways; spaces kept as written.
-      def text(string, size, font)
-        %(<text text-anchor="middle" dominant-baseline="central" xml:space="preserve" ) +
+      # The point +origin+ of the words at x, y (centred words write neither);
+      # spaces kept as written.
+      def text(string, size, font, origin, x, y)
+        across, along = TEXT_ORIGINS.fetch(origin)
+        at = (x.zero? ? "" : %(x="#{Asobi.fmt(x)}" )) + (y.zero? ? "" : %(y="#{Asobi.fmt(y)}" ))
+        %(<text #{at}text-anchor="#{across}" dominant-baseline="#{along}" xml:space="preserve" ) +
           %(font-family="#{Asobi.escape(font)}" font-size="#{Asobi.fmt(size)}">) +
           "#{Asobi.escape(string)}</text>"
       end
@@ -146,13 +157,52 @@ module Asobi
         id ? Parts.marker(id) : SVG.fragment(reaction.rest)
       end
 
+      # A part this frame draws several times (the picture in every slice of
+      # a kaleidoscope): a definition, <g id="asobi-...">, and a <use> of it
+      # for this copy. The <defs> inside the part go beside the definition,
+      # never inside it (DEFS stops at the nearest </defs>), and the group
+      # around gathers them all, one of each (group, render), so the picture
+      # is written once a frame however many slices show it. A part with a
+      # reacting part in it is written out in full: the player puts a frame
+      # into each copy of a part's marker (Parts.marker), and a click must
+      # land on the copy itself, not on a reference to it.
+      def shared(part)
+        inside = SVG.fragment(part)
+        return inside if inside.empty? || inside.include?("<!--asobi:")
+
+        defs, rest = split_defs(inside)
+        body = %(<g>#{rest}</g>)
+        id = SVG.id_for(body)
+        %(<defs>#{defs.join}#{SVG.with_id(body, id)}</defs><use href="##{id}"/>)
+      end
+
       # The <defs> of the pictures inside are gathered to the front, once each.
+      #
+      # The slices of a kaleidoscope (style[:tiles], see Drawing.slices?)
+      # are added up, not laid over each other: each is drawn with
+      # mix-blend-mode plus-lighter, all of them in a group of their own
+      # (isolation), which is then laid over what is below as one. Where two
+      # windows meet, a pixel the seam crosses is partly in each, and the
+      # two parts add up to the whole pixel: no seam shows, whether the
+      # picture is solid, see-through or glowing, and whatever the browser
+      # does with edges. (Laid over each other, two half-covered pixels
+      # leave a quarter of what is below showing: a thin line.)
       def group(style, parts)
-        inside = parts.map { SVG.fragment(_1) }.join
+        inside = parts.map { SVG.fragment(_1) }
+        inside = inside.map { added(_1) } if style[:tiles]
+        inside = inside.join
         return "" if inside.empty?
 
+        inside = %(<g style="isolation:isolate">#{inside}</g>) if style[:tiles]
         render(style, inside, hoist: inside.include?("<defs>"))
       end
+
+      # A slice drawn added up: the group of its window (the first
+      # clip-path in it, the slice's own: what it shows comes after) gets
+      # mix-blend-mode plus-lighter, on that very element, so what is added
+      # is the slice already cut by its window. (A window that is not one
+      # plain shape is a mask with exact edges instead, laid over as before.)
+      def added(slice) = slice.sub(/<g (?=clip-path="url\(#)/, '<g style="mix-blend-mode:plus-lighter" ')
 
       # --- styles and effects ----------------------------------------------------
 
@@ -163,10 +213,7 @@ module Asobi
         return "<g#{attributes(style)}>#{inside}</g>" if plain && !hoist
 
         defs = []
-        if hoist
-          defs.concat(inside.scan(DEFS).flatten)
-          inside = inside.gsub(DEFS, "")
-        end
+        defs, inside = split_defs(inside) if hoist
 
         urls = {}.compare_by_identity
         [style[:fill], style[:stroke]].each do |paint|
@@ -190,6 +237,11 @@ module Asobi
           defs.concat(extra) if extra
           id = SVG.id_for(body)
           defs << SVG.with_id(body, id)
+          # A tiling window cuts what is inside as one picture (isolation):
+          # some browsers (WebKit) would cut each shape inside on its own,
+          # and two overlapping shapes would then cover a pixel on the seam
+          # more than its share.
+          out = %(<g style="isolation:isolate">#{out}</g>) if attribute == "clip-path"
           out = %(<g #{attribute}="url(##{id})">#{out}</g>)
         end
         out = %(<g style="mix-blend-mode:#{style[:blend]}">#{out}</g>) if style[:blend]
@@ -220,11 +272,14 @@ module Asobi
       end
 
       # A gradient from the drawing, as <linearGradient> or
-      # <radialGradient>, without its id.
+      # <radialGradient>, without its id. Its colours are evenly spaced:
+      # one <stop> each, from offset 0 to 1.
       def gradient(paint)
-        from, to = paint[:colors]
-        stops = %(<stop offset="0" stop-color="#{Asobi.escape(from)}"/>) +
-                %(<stop offset="1" stop-color="#{Asobi.escape(to)}"/>)
+        colors = paint[:colors]
+        last = colors.size - 1
+        stops = colors.each_with_index.map do |color, i|
+          %(<stop offset="#{Asobi.fmt(i.fdiv(last))}" stop-color="#{Asobi.escape(color)}"/>)
+        end.join
         if paint[:gradient] == "radial"
           return %(<radialGradient gradientUnits="userSpaceOnUse" cx="#{Asobi.fmt(paint[:cx])}" cy="#{Asobi.fmt(paint[:cy])}" ) +
                  %(r="#{Asobi.fmt(paint[:r])}">#{stops}</radialGradient>)
@@ -258,14 +313,11 @@ module Asobi
       # [definition without id, the attribute that uses it, other <defs> it
       # needs] for one effect from the drawing.
       def definition(effect)
+        # A window object always makes the same mask (its box and whether it
+        # tiles come from it too), so inside Memo.during it is written once:
+        # a kaleidoscope's windows are the same in every frame of a reel.
         if effect[:effect] == "clip"
-          window = SVG.fragment(effect[:window])
-          inner_defs = window.scan(DEFS).flatten
-          window = window.gsub(DEFS, "")
-          b = effect[:window_box]
-          b = b.grow([b.width, b.height].max * 0.05 + 1)
-          mask = %(<mask maskUnits="userSpaceOnUse" style="mask-type:alpha" #{region(b)}>#{window}</mask>)
-          return [mask, "mask", inner_defs]
+          return Memo.recall(:mask, effect[:window]) { effect[:tile] ? tile(effect) : mask(effect) }
         end
 
         area = effect[:area]
@@ -289,6 +341,53 @@ module Asobi
         [%(<filter filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" #{region(area)}>#{primitives}</filter>), "filter"]
       end
 
+      # [what is inside each <defs> of +svg+, +svg+ without them]: what
+      # svg.scan(DEFS) and svg.gsub(DEFS, "") answer, in one pass and with
+      # no regular expression. Every group of every frame does this, and in
+      # a kaleidoscope each slice brings the shared picture's definition
+      # along (each fragment is complete by itself): this is 7 times faster.
+      def split_defs(svg)
+        return [[], svg] unless svg.include?("<defs>")
+
+        found = []
+        rest = +""
+        at = 0
+        while (open = svg.index("<defs>", at)) && (close = svg.index("</defs>", open + 6))
+          rest << svg[at...open]
+          found << svg[(open + 6)...close]
+          at = close + 7
+        end
+        [found, rest << svg[at..]]
+      end
+
+      # A window that tiles (a kaleidoscope's slice) as a <clipPath>:
+      # [definition without id, "clip-path", other <defs>]. Its edges are
+      # smooth like any other; the slices of one kaleidoscope are added up
+      # where they meet (see group), so no seam shows. (A <mask> would not
+      # do: in a page Chrome draws its edges smooth even when asked for
+      # exact ones, and WebKit cuts a glowing picture's glow short inside
+      # it.) A window that is not one plain shape (never so for a
+      # kaleidoscope) stays a mask, drawn with exact edges.
+      def tile(effect)
+        window = SVG.fragment(effect[:window])
+        return mask(effect) unless window.match?(%r{\A<(?:path|circle|ellipse|rect) [^<>]*/>\z})
+
+        [%(<clipPath>#{window}</clipPath>), "clip-path", [].freeze].freeze
+      end
+
+      # A clip as a mask: [definition without id, "mask", other <defs> its
+      # window needs]. A window that tiles but is not one plain shape (see
+      # tile) gets exact edges (crispEdges).
+      def mask(effect)
+        window = SVG.fragment(effect[:window])
+        inner_defs, window = split_defs(window)
+        inner_defs.freeze
+        window = %(<g shape-rendering="crispEdges">#{window}</g>) if effect[:tile]
+        b = effect[:window_box]
+        b = b.grow([b.width, b.height].max * 0.05 + 1)
+        [%(<mask maskUnits="userSpaceOnUse" style="mask-type:alpha" #{region(b)}>#{window}</mask>), "mask", inner_defs].freeze
+      end
+
       def region(b)
         %(x="#{Asobi.fmt(b.x0)}" y="#{Asobi.fmt(b.y0)}" width="#{Asobi.fmt([b.width, 0.001].max)}" height="#{Asobi.fmt([b.height, 0.001].max)}")
       end
@@ -296,20 +395,58 @@ module Asobi
   end
 
   module SVG
-    MASK64 = (1 << 64) - 1
-    FNV_PRIME = 0x100000001b3
     @ids = {}
+    @long = {}
+    @long_bytes = 0
+
+    # The definitions that come back again and again (gradients, filters,
+    # windows) are a few hundred bytes. A whole picture a kaleidoscope
+    # shares is kilobytes, and new in every frame of a motion: those are
+    # remembered apart, up to LONG_BYTES in all, so they never pile up to
+    # tens of megabytes over a live session.
+    LONG = 1024
+    LONG_BYTES = 4_000_000
 
     class << self
       # An id made from the definition itself (FNV-1a, 64 bits): equal
       # definitions get equal ids, different ones (practically) never do.
+      # Remembered: short ones up to 4,096 of them, long ones up to
+      # LONG_BYTES (the slices of a kaleidoscope ask for the same picture
+      # one after another, and a sketch run again draws the same frames).
       def id_for(body)
+        return long_id(body) if body.bytesize > LONG
+
         @ids.clear if @ids.size > 4096
-        @ids[body] ||= begin
-          h = 0xcbf29ce484222325
-          body.each_byte { |b| h = ((h ^ b) * FNV_PRIME) & MASK64 }
-          "asobi-#{h.to_s(36)}"
+        @ids[body] ||= fnv(body)
+      end
+
+      def long_id(body)
+        @long.fetch(body) do
+          if @long_bytes + body.bytesize > LONG_BYTES
+            @long = {}
+            @long_bytes = 0
+          end
+          @long_bytes += body.bytesize
+          @long[body] = fnv(body)
         end
+      end
+
+      # FNV-1a on 64 bits, worked out in two 32-bit halves so every number
+      # stays small (a 64-bit one is a Bignum in Ruby, made anew for every
+      # byte): the prime is 2**40 + 0x1b3, so h * prime is h * 0x1b3 +
+      # (h << 40). The same ids as byte by byte on 64 bits, about twice as
+      # fast, which counts for the picture a kaleidoscope shares, hashed
+      # every frame.
+      def fnv(body)
+        hi = 0xcbf29ce4
+        lo = 0x84222325
+        body.each_byte do |b|
+          lo ^= b
+          t = lo * 0x1b3
+          hi = (hi * 0x1b3 + (t >> 32) + (lo << 8)) & 0xffffffff
+          lo = t & 0xffffffff
+        end
+        "asobi-#{((hi << 32) | lo).to_s(36)}"
       end
 
       # The definition with its id in the opening tag.

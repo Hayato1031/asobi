@@ -43,9 +43,24 @@ module Asobi
 
   # Words, centred on the origin. The box is an estimate: about 0.6 of the
   # size per Latin letter, a full size per wide (e.g. Japanese) character.
-  Text = Picture.define(:string, :size, :font) do
-    def initialize(string:, size: 16.0, font: nil)
-      super(string: string.to_s.dup.freeze, size: size.to_f, font: font&.to_s&.freeze)
+  # Only the browser knows the real width, so the words may end a little
+  # inside or outside their box.
+  #
+  # +align+ says where the words sit in their box. :center (the usual) puts
+  # them in its middle both ways. A side (:left, :right, :top, :bottom) or
+  # a corner (:top_left ...) puts the words' own edge exactly on that side
+  # of the box, whatever the font, and leaves only the far side an
+  # estimate: the start of the first letter or the end of the last, the
+  # font's top line, or the baseline the letters stand on (see
+  # Asobi::Drawing, "Text"). Rows, columns and tables use it to line words
+  # up by an edge (see Text.flush); the box itself is the same either way.
+  Text = Picture.define(:string, :size, :font, :align) do
+    def initialize(string:, size: 16.0, font: nil, align: :center)
+      unless Asobi::Text::ALIGNS.include?(align)
+        raise ArgumentError, "a Text's align is one of #{Asobi::Text::ALIGNS.map(&:inspect).join(", ")} (got #{align.inspect})"
+      end
+
+      super(string: string.to_s.dup.freeze, size: size.to_f, font: font&.to_s&.freeze, align:)
     end
 
     def estimated_width
@@ -53,6 +68,50 @@ module Asobi
     end
 
     def box(m) = string.empty? ? nil : Asobi::Box.of_rect(estimated_width, size * 1.2, m)
+
+    # The side the words keep to across (:left, :right or nil) and along
+    # (:top, :bottom or nil).
+    def across = align.end_with?("left") ? :left : (align.end_with?("right") ? :right : nil)
+    def along = align.start_with?("top") ? :top : (align.start_with?("bottom") ? :bottom : nil)
+
+    # The same words, flush with side +x+ (:left, :center, :right) and +y+
+    # (:top, :center, :bottom) of their box; nil keeps that direction as
+    # it is. The answer is this very Text when nothing changes.
+    def flush_to(x: nil, y: nil)
+      h = x.nil? ? across : (x == :center ? nil : x)
+      v = y.nil? ? along : (y == :center ? nil : y)
+      name = [v, h].compact.join("_")
+      name = name.empty? ? :center : name.to_sym
+      name == align ? self : Asobi::Text.new(string:, size:, font:, align: name)
+    end
+
+    # +art+ with the words it is made of flush with side +x+ and +y+ (as
+    # for flush_to), when they decide its edges: a Text, a Text in colours
+    # or effects, or a Text moved or resized (not turned or mirrored, so
+    # its sides stay its sides). Anything else answers as it is: a group's
+    # edges are those of its pictures' boxes, and a group keeps its own
+    # arrangement. Arranging words (in_row, in_column, beside, above and
+    # the tables of to_art) asks for the side they line pictures up by, or
+    # :center, so arranging again starts from scratch.
+    def self.flush(art, x: nil, y: nil)
+      case art
+      when Asobi::Text then art.flush_to(x:, y:)
+      when Asobi::Styled
+        inner = flush(art.art, x:, y:)
+        inner.equal?(art.art) ? art : Asobi::Styled.new(inner, art.style)
+      when Asobi::Transformed
+        m = art.matrix
+        return art unless m.b.zero? && m.c.zero? && m.a.positive? && m.d.positive?
+
+        inner = flush(art.art, x:, y:)
+        inner.equal?(art.art) ? art : Asobi::Transformed.new(inner, m)
+      else art
+      end
+    end
+  end
+
+  class Text
+    ALIGNS = %i[center left right top bottom top_left top_right bottom_left bottom_right].freeze
   end
 
   # Invisible, but takes up room. Useful as a gap in a row.

@@ -6,7 +6,7 @@
 // they stay in the worker: Blob bytes live outside the JavaScript heap, and the
 // main thread only ever turns them into an image (a blob: URL of type
 // image/svg+xml). No DOM here: the worker and the main thread both use it.
-import { stripGrain, restFrame, frameSvg, reelWithoutGrain } from "./svgframe.js";
+import { stripGrain, restFrame, copyRoom, frameSvg, reelWithoutGrain } from "./svgframe.js";
 
 // What the main thread needs to know about a checked Reel.
 export function describe(reel) {
@@ -31,9 +31,11 @@ export function frameBlob(reel, { i, box, withBackground, w, h }) {
 }
 
 // Frames overlaid in one picture without background, for measuring (extent.js).
+// Their parts at rest share one room: the picture gets no more copies than one frame.
 export function probeBlob(reel, { indices, view, pw, ph }) {
+  const room = copyRoom();
   const body = indices.filter((i) => i >= 0 && i < reel.frames.length)
-    .map((i) => `<g>${stripGrain(restFrame(reel.frames[i], reel.parts)).markup}</g>`).join("");
+    .map((i) => `<g>${stripGrain(restFrame(reel.frames[i], reel.parts, room)).markup}</g>`).join("");
   return new Blob([frameSvg(body, reel.view, null, false, pw, ph, view)], { type: "image/svg+xml" });
 }
 

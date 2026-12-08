@@ -63,6 +63,21 @@ module AsobiSite
   ASSETS = File.join(SITE, "assets")
   STAGE = File.join(SITE, "stage")
   PLAYGROUND = File.join(SITE, "playground")
+  # The live view's browser files that the site uses too: one copy each, in
+  # lib/asobi/web, written where the site's pages load them (the stage
+  # window's modules import each other by relative paths, so the shared ones
+  # sit beside its own in assets/stage/). Never a second copy under site/.
+  WEB = File.join(LIB, "asobi", "web")
+  SHARED = {
+    "player.js" => "assets/player.js",
+    "tint.js" => "assets/tint.js",
+    "code.js" => "assets/stage/code.js",
+    "subtitles.js" => "assets/stage/subtitles.js",
+    "side.js" => "assets/stage/side.js",
+    "flat.js" => "assets/stage/flat.js",
+    "flat.css" => "assets/stage/flat.css",
+    "grain.js" => "assets/stage/grain.js"
+  }.freeze
   SITE_URL = "https://asobi.myura.me"
   RUBYGEMS_URL = "https://rubygems.org/gems/asobi"
   GITHUB_URL = "https://github.com/Hayato1031/asobi"
@@ -158,16 +173,16 @@ module AsobiSite
                 "effect" => "Effects", "arrange" => "Arrange", "to_art" => "Object to Art", "motion" => "Motion",
                 "react" => "React and sound", "show" => "Show" },
       group_summaries: {
-        "shapes" => "Built-in geometric and organic shapes plus colour helpers (`hsl`, `gray`), all centred at the origin with optional arguments.",
-        "combine" => "Layer, repeat, and align pictures side by side or stacked—everything returns a single immutable picture.",
-        "change" => "Translate, rotate, scale, and mirror pictures around the origin without mutating the original value.",
-        "color" => "Apply solid fills, rotating multi-colour palettes, linear or radial gradients, strokes, and opacity.",
-        "effect" => "Add SVG glow, Gaussian blur, blend modes, drop shadows, and shape clipping masks.",
-        "arrange" => "Distribute groups of pictures in rows, columns, grids, rings, fans, spirals, or stable random scatter.",
-        "to_art" => "Object to Art: convert numbers, strings, arrays, ranges, hashes, and your own Ruby classes into composable pictures.",
-        "motion" => "Pure-function animations (`seconds -> art`) that loop seamlessly, stagger `one_by_one`, and leave fading trails.",
+        "shapes" => "Built-in geometric and organic shapes, all centred at the origin with optional arguments, plus helpers that answer a colour (`hsl`) or a smoothly changing number (`noise`).",
+        "combine" => "Layer, repeat, pick from, and line up pictures side by side or stacked (by their middles or their edges)—everything returns a single immutable picture.",
+        "change" => "Translate, rotate, scale, and mirror pictures around the origin or a point you name (`around:`, `from:`), without mutating the original value.",
+        "color" => "Apply solid fills, rotating multi-colour palettes, linear or radial gradients mixed in Oklab so their middles stay vivid, strokes, and opacity.",
+        "effect" => "Add SVG glow, Gaussian blur, blend modes, drop shadows, shape clipping masks, and mirrored kaleidoscopes.",
+        "arrange" => "Distribute groups of pictures in rows and columns (lined up by an edge if you like), grids, rings, fans, spirals, or stable random scatter.",
+        "to_art" => "Object to Art: convert numbers, strings, arrays, ranges, hashes, and your own Ruby classes into composable pictures; nested arrays and hashes become aligned tables.",
+        "motion" => "Pure-function animations (`seconds -> art`) that loop seamlessly, count in seconds or in beats of a tempo (`bpm`), stagger `one_by_one`, and leave fading trails.",
         "react" => "Let a click, the pointer, a key, the microphone or a song turn a motion, and make notes and drum sounds as it does.",
-        "show" => "Display live-reloading sketches in the browser, export SVG or standalone HTML, and measure bounding boxes."
+        "show" => "Display live-reloading sketches in the browser (alone, beside their code, or in a stage window for a projector), export SVG or standalone HTML, and measure bounding boxes."
       },
       creative_coding: "Creative coding", chapters_count: "%02d chapters", pieces_count: "%02d pieces", groups_count: "%d groups",
       guide_lead: "From installing to Object to Art, immutable composition, and your own drawing classes—one small step at a time.",
@@ -209,7 +224,7 @@ module AsobiSite
       },
       seo_descriptions: {
         "index" => "A zero-dependency Ruby creative coding gem. Turn numbers, arrays and your own classes into SVG art and loops with to_art, and compose them as immutable objects.",
-        "guide" => "Learn Ruby creative coding with asobi in %d chapters: live reload, shapes, layout, colour, to_art, looping motion, clicks and sound, glow, and custom classes.",
+        "guide" => "Learn Ruby creative coding with asobi in %d chapters: live reload, shapes, colour, to_art, motion in beats, sound, glow, kaleidoscopes and custom classes.",
         "reference" => "The full asobi API: %d words in %d groups with live SVG examples — shapes, combine, change, colour, effects, arrange, to_art, motion, react and sound, show.",
         "examples" => "%d interactive Ruby creative coding examples built with asobi: custom classes with to_art, solar orbits, Fibonacci stars, aurora and paper cut-outs.",
         "playground" => "Write and run asobi Ruby sketches directly in your browser using ruby.wasm. Convert objects with to_art, animate SVG loops, and share creations via URL."
@@ -258,16 +273,16 @@ module AsobiSite
                 "effect" => "効果", "arrange" => "並べる", "to_art" => "Object to Art（オブジェクトを絵に）", "motion" => "動き",
                 "react" => "反応と音", "show" => "画面に出す" },
       group_summaries: {
-        "shapes" => "原点を中心にした基本図形と色のヘルパー（`hsl`・`gray`）。数字はすべて省略できます。",
-        "combine" => "絵を重ねる・横に並べる・縦に積む・増やす。組み合わせた結果も1枚の不変の絵です。",
-        "change" => "元の絵を変えずに、移動・回転・拡大縮小・左右や上下の反転をした新しい絵を返します。",
-        "color" => "単色塗り・交互配色・線形や放射グラデーション・輪郭線・透明度を指定します。",
-        "effect" => "SVG による発光（glow）、ぼかし、ブレンドモード、影、形の窓での切り抜きを足します。",
-        "arrange" => "増やした絵を一列・縦・格子・輪・扇・らせん・安定したランダム配置に並べます。",
-        "to_art" => "Object to Art：数値・文字列・配列・範囲・ハッシュや自作クラスを絵に変換します。",
-        "motion" => "時刻（秒）から絵を返す純粋関数としてループアニメーションを作り、時間差や残像を加えます。",
+        "shapes" => "原点を中心にした基本図形。数字はすべて省略できます。色を返す `hsl` と、なめらかに変わる数を返す `noise` もここにあります。",
+        "combine" => "絵を重ねる・横に並べる・縦に積む・増やす・一部を選ぶ（真ん中でも辺でもそろえられます）。組み合わせた結果も1枚の不変の絵です。",
+        "change" => "元の絵を変えずに、移動・回転・拡大縮小・左右や上下の反転をした新しい絵を返します。基準は原点か、名前で選んだ点（`around:`・`from:`）です。",
+        "color" => "単色塗り・交互配色・線形や放射グラデーション（Oklab で混ぜるので途中も鮮やか）・輪郭線・透明度を指定します。",
+        "effect" => "SVG による発光（glow）、ぼかし、ブレンドモード、影、形の窓での切り抜き、鏡で映し合う万華鏡を足します。",
+        "arrange" => "増やした絵を一列・縦（辺でそろえることもできます）・格子・輪・扇・らせん・安定したランダム配置に並べます。",
+        "to_art" => "Object to Art：数値・文字列・配列・範囲・ハッシュや自作クラスを絵に変換します。配列の配列とハッシュは、列のそろった表になります。",
+        "motion" => "時刻（秒）から絵を返す純粋関数としてループアニメーションを作り、秒でもテンポの拍（`bpm`）でも長さを書け、時間差や残像を加えます。",
         "react" => "クリック・マウスの位置・キー・マイク・曲で動きを進め、そのときに音階や太鼓の音を鳴らします。",
-        "show" => "ブラウザへのライブ表示・SVG や単体 HTML への保存・外接サイズ計測を行います。"
+        "show" => "ブラウザへのライブ表示（絵だけ、コードと並べて、プロジェクター用の別ウィンドウ）・SVG や単体 HTML への保存・外接サイズ計測を行います。"
       },
       creative_coding: "クリエイティブコーディング", chapters_count: "全%d章", pieces_count: "全%d作品", groups_count: "%dグループ",
       guide_lead: "インストールから Object to Art、不変オブジェクトの合成、自作クラスの描画まで。一歩ずつ。",
@@ -309,7 +324,7 @@ module AsobiSite
       },
       seo_descriptions: {
         "index" => "asobi（遊び）は Ruby 3.2 以上だけで動くクリエイティブコーディング用 gem。数値・配列・自作クラスを to_art で SVG の静止画やループアニメーションに変換し、不変のオブジェクトとして自在に合成できます。",
-        "guide" => "Ruby クリエイティブコーディング gem「asobi」の入門ガイド（全%d章）。インストールとライブ表示から、図形、to_art による変換、ループアニメーション、クリックや音への反応、発光エフェクト、自作クラスの描画まで学べます。",
+        "guide" => "Ruby クリエイティブコーディング gem「asobi」の入門ガイド（全%d章）。インストールとライブ表示から、図形、to_art による変換、秒や拍で書くループアニメーション、クリックや音への反応、発光や万華鏡のエフェクト、自作クラスの描画まで学べます。",
         "reference" => "asobi の全%d語（%dグループ）を実働する SVG 作例付きで網羅した API リファレンス。形・合わせる・変える・色・効果・並べる・to_art・動き・反応と音・画面に出すを収録。",
         "examples" => "asobi で作成した全%d作品のクリエイティブコーディング作例集。自作クラス Planet の to_art やフィボナッチの星、オーロラ、切り絵のコードをブラウザの遊び場で試せます。",
         "playground" => "インストール不要で ruby.wasm 上で動く asobi のブラウザ遊び場。Ruby のオブジェクトを to_art で絵やアニメーションに変え、URL で作品をそのまま共有できます。"
@@ -1018,8 +1033,8 @@ module AsobiSite
     def write_assets
       Dir.glob(File.join(ASSETS, "*")).each { FileUtils.cp(_1, File.join(@out, "assets")) }
       write_stage
+      write_shared
       %w[ruby-engine.js ruby-worker.js].each { FileUtils.cp(File.join(PLAYGROUND, _1), File.join(@out, "assets")) }
-      FileUtils.cp(Asobi::Reel::PLAYER, File.join(@out, "assets", "player.js"))
       FileUtils.cp(SONG, File.join(@out, SONG_SRC))
       Decor.write(File.join(@out, "assets"))
       ruby = Bundle.source
@@ -1047,6 +1062,26 @@ module AsobiSite
         dest = File.join(@out, "assets", "stage", rel)
         FileUtils.mkdir_p(File.dirname(dest))
         FileUtils.cp(file, dest)
+      end
+    end
+
+    # The live view's files the site shares (SHARED), copied from
+    # lib/asobi/web. A file of the same name under site/ would be a second
+    # copy that drifts from the first: the build refuses it.
+    def write_shared
+      SHARED.each do |name, rel|
+        source = File.join(WEB, name)
+        raise BuildError, "#{source} is missing (the site uses it as #{rel})" unless File.file?(source)
+
+        stage = rel.start_with?("assets/stage/")
+        twin = stage ? File.join(STAGE, rel.delete_prefix("assets/stage/")) : File.join(ASSETS, rel.delete_prefix("assets/"))
+        if File.exist?(twin)
+          raise BuildError, "#{twin.delete_prefix("#{ROOT}/")} is a second copy of lib/asobi/web/#{name}; " \
+                            "change lib/asobi/web/#{name} and delete the copy"
+        end
+
+        FileUtils.mkdir_p(File.dirname(File.join(@out, rel)))
+        FileUtils.cp(source, File.join(@out, rel))
       end
     end
 
@@ -1364,6 +1399,16 @@ module AsobiSite
         - All parameters have sensible defaults (`circle` works with zero arguments).
         - Motion durations (`spin(every: 6)`, `orbit(40, every: 6)`) must be **non-negative** (`>= 0`). To spin or orbit counter-clockwise, pass `clockwise: false` instead of a negative `every:`.
         - Do not call `array.to_art` and then `.in_fan`: `array.to_art` lays items out in a row first; build centered items (`petal(...).repeat(n).in_fan`) or arrange with `.in_ring(r)`.
+        - Removed in 0.3.0: `grow` / `shrink` (use `scale(2)`, `scale(0.5)`), `0.25.turn` (write degrees: `90`), `gray(50)` (use the colour `:gray` or `hsl(0, 0, 50)`), and the shapes `moon`, `drop`, `cloud`.
+
+        ## Tempo, Noise, Kaleidoscope & Anchors
+
+        - Count motions in beats: `bpm 128` on its own line before the motion words, then `flower.spin(beats: 16).pulse(beats: 1)`. `beats(4)` (alias `beat`) answers seconds, for `one_by_one(gap: beats(0.25))` or `trail(gap: beats(0.125))`. Give a motion word `every:` or `beats:`, never both. The tempo is 120 at the start of every run.
+        - `noise(x = 0, y = 0, z = 0, loop: nil, radius: 1, seed: nil)` answers a Float from 0 to 1 (a number, not a picture) that changes smoothly. Inside `animate { |pic, t| ... }`, `noise(i * 0.2, loop: t)` loops without a seam; a bigger `radius:` changes more per loop. Without `seed:` it follows the run's seed (stable while editing, new each start), like `scattered`.
+        - `art.kaleidoscope(6)` (or `kaleidoscope(slices, mirror: false)`) shows only the wedge just right of straight up from the origin, laid round in mirrored pairs: move the content into that wedge first (`.move(up: 40)`). It works on motions (`star.orbit(30).kaleidoscope(8)`). The picture is written once per frame and every slice reuses it (`<use>`), so a reel stays about the size of the picture plus a small window per slice; the browser still paints every slice.
+        - Anchors: `rotate(30, around: :bottom)` and `scale(height: 2, from: :bottom)` take `:center`, `:top`, `:bottom`, `:left`, `:right`, the four corners (`:top_left` ...), `:origin` (the default) or `[x, y]`. `in_row(gap: 4, align: :bottom)` / `beside(..., align:)` take `:top`, `:center`, `:bottom`; `in_column(align: :left)` / `above(..., align:)` take `:left`, `:center`, `:right`.
+        - Picking from a group keeps it a picture: `dots.take(5)`, `drop`, `first(3)`, `last(3)`, `dots[2..5]`, `select { }`, `reject { }` answer a Many with the same places and group style; `dots[0]`, `first` and `last` answer one picture.
+        - Colours between two ends (gradients, `shift_color`) are mixed in Oklab, so the middle stays vivid (blue to yellow passes turquoise). An array of arrays `to_art` is a table with aligned columns; a hash is two aligned columns.
 
         ## Reactions & Sound
 
@@ -1374,6 +1419,7 @@ module AsobiSite
         - `sounding(sound)` comes right after `when_clicked`, `while_hovered`, `when_pressed` or `on_beat`, never after `by(...)` or a plain motion. Sounds: `:pop`, `:kick`, `:snare`, `:hat`, `:clap`, `:bell`, or a note such as `:c4`, `:cs4`, `"Bb3"`.
         - Browsers start sound and the microphone only after a click or key press on the picture. A saved `.html` still reacts and carries its song (up to 20 MB); a saved `.svg` shows the picture at rest.
         - `show art, controls: false` hides the buttons for projecting; in the player, `f` is full screen and `m` mutes.
+        - The local live view (`asobi sketch.rb`): `0` shows the picture alone, `1` or `3` puts the code beside it, `c` shows or hides the code (as subtitles over the picture), `r` records. A Stage window (`/stage`, `/stage#side`) mirrors the picture and code for a projector and makes no sound. A moving sketch keeps playing while an edit is being built.
 
         ## Vocabulary (#{@content.words.size} Words in #{GROUPS.size} Groups)
 
@@ -1421,12 +1467,13 @@ module AsobiSite
         1. **Object to Art**: Ask any Ruby object for `to_art` (like `to_s` or `to_a`).
            - `Numeric`: circle of that radius (negative = outlined, `0` = nothing, or pass `as: star`).
            - `String` / `Symbol`: text picture (`"asobi".chars.to_art` for per-letter styling).
-           - `Array` / `Range`: row of pictures; nested arrays stack into a grid.
-           - `Hash`: key picture beside value picture, stacked by entry.
+           - `Array` / `Range`: row of pictures; an array of arrays is a table whose columns line up (cells centred).
+           - `Hash`: two aligned columns, one row per pair: keys flush right against their values, values flush left.
            - Custom classes: define `def to_art` (optionally `include Asobi::Art` to chain words like `spin`, `colored`, `move`).
         2. **Art to Object**: Every picture is an immutable Ruby value (`Data` / `Asobi::Art`). Calling `.colored(:crimson)` or `.rotate(45)` returns a new picture without mutating the original—never mutating a global canvas.
         3. **Pure-Function Motion**: Animations (`Asobi::Motion`) are pure functions of `seconds -> art`, allowing live browser reload without resetting motion phase and clean `.trail` afterimages.
         4. **Reactions and Sound**: A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_pressed("a")`, `on_beat`, or `by(:mouse_x)` / `by(:mic, :low)` / `by(:music)`. `play "song.mp3"` loops a song, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a synthesized drum sound or note. Editing the code does not restart the song, for live coding and VJ sets.
+        5. **Live Coding to a Tempo**: `bpm 128` sets the tempo and every motion word takes `beats:` (`spin(beats: 8)`); `noise(x, loop: t)` gives smooth numbers that loop seamlessly inside `animate`; `kaleidoscope(6)` lays mirrored slices round the centre; gradients and `shift_color` mix colours in Oklab so their middles stay vivid. The local live view shows the picture alone (`0`) or beside its code (`1`), and opens a silent Stage window for a projector.
 
         ## Quick Example
 
@@ -1809,6 +1856,7 @@ module AsobiSite
           "Pure-function looping animations (Asobi::Motion)",
           "Reactions to clicks, the pointer, keys, the microphone and music (when_clicked, on_beat, by)",
           "Songs and synthesized notes and drum sounds for live coding and VJ sets (play, sounding)",
+          "Motion in beats of a tempo (bpm, beats), seamlessly looping noise, kaleidoscopes, and Oklab colour mixing",
           "Zero runtime dependencies beyond Ruby 3.2+ standard library",
           "Live browser reload, SVG and standalone HTML export, and ruby.wasm playground"
         ]

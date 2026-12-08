@@ -27,8 +27,51 @@ module Asobi
 
     def each(&) = items.each(&)
     def size = items.size
-    def [](index) = items[index]
     def empty? = items.empty?
+
+    # --- picking -----------------------------------------------------------
+    # Some of the pictures of a Many are a Many again: the same style (a
+    # colour or an effect given to the whole group), each picture where it
+    # stands. So a part of a group is still a picture you can go on with:
+    #
+    #   dots.take(5).colored(:gold)
+    #   dots[0..3].pulse
+    #   ring.select.with_index { |_, i| i.even? }.spin
+    #
+    # One picture (many[0], first, last) is that picture. Everything else
+    # Enumerable answers (map, sort_by, each_slice, find_all ...) is as Ruby
+    # has it, as with a Hash, whose select is a Hash but find_all an Array.
+
+    # many[0] is one picture (nil when there is none); many[1..3] and
+    # many[1, 3] are a Many (an empty one when there is nothing there).
+    def [](*where)
+      found = items[*where]
+      return pick(found) if found.is_a?(Array)
+      return pick([]) if found.nil? && (where.size > 1 || !where.first.respond_to?(:to_int))
+
+      found
+    end
+    alias_method :slice, :[]
+
+    def first(*count) = count.empty? ? items.first : pick(items.first(how_many(:first, count.first)))
+    def last(*count) = count.empty? ? items.last : pick(items.last(how_many(:last, count.first)))
+    def take(count) = pick(items.take(how_many(:take, count)))
+    def drop(count) = pick(items.drop(how_many(:drop, count)))
+
+    # Without a block, an Enumerator whose answer is still a Many:
+    #   grid.select.with_index { |_, i| i.even? }
+    def select(&block)
+      return enum_for(:select) { size } unless block
+
+      pick(items.select(&block))
+    end
+    alias_method :filter, :select
+
+    def reject(&block)
+      return enum_for(:reject) { size } unless block
+
+      pick(items.reject(&block))
+    end
 
     def box(m)
       inner = Asobi::Box.union(items.map { _1.box(m) })
@@ -40,15 +83,20 @@ module Asobi
     # Each answers a new Many with the same pictures in new places.
 
     # Left to right, touching (or +gap+ apart), centred on the origin.
-    def in_row(gap_ = nil, gap: gap_ || 0)
+    # align: :top or :bottom lines their tops or bottoms up instead of
+    # their middles (bars.in_row(gap: 4, align: :bottom) is a bar chart).
+    def in_row(gap_ = nil, gap: gap_ || 0, align: :center)
       Asobi::Check.number(gap, word: :in_row, name: :gap, example: "in_row(gap: 4)")
-      line_up(gap.to_f, :x)
+      side = Asobi::Anchor.align(align, word: :in_row, along: :row, example: "in_row(gap: 4, align: :bottom)")
+      line_up(gap.to_f, :x, side)
     end
 
-    # Top to bottom.
-    def in_column(gap_ = nil, gap: gap_ || 0)
+    # Top to bottom. align: :left or :right lines up their left or right
+    # edges instead of their middles.
+    def in_column(gap_ = nil, gap: gap_ || 0, align: :center)
       Asobi::Check.number(gap, word: :in_column, name: :gap, example: "in_column(gap: 4)")
-      line_up(gap.to_f, :y)
+      side = Asobi::Anchor.align(align, word: :in_column, along: :column, example: "in_column(gap: 4, align: :left)")
+      line_up(gap.to_f, :y, side)
     end
 
     # A table, filled row by row. Every cell is as big as the biggest
@@ -134,7 +182,7 @@ module Asobi
     # Change each picture where it stands. The block gets the picture, then
     # t (0.0 for the first, approaching 1.0 for the last), then its number.
     #
-    #   dot.repeat(12).in_ring.change_each { |one, t| one.grow(to: 1 + t) }
+    #   dot.repeat(12).in_ring.change_each { |one, t| one.scale(1 + t) }
     def change_each(&block)
       unless block
         raise Asobi::Messages.error(ArgumentError, :need_block, word: :change_each,
@@ -152,17 +200,36 @@ module Asobi
       Asobi::Many.new(items.each_with_index.map { |art, i| yield art, i.fdiv(size), i }, style)
     end
 
-    def line_up(gap, axis)
+    # A count for take, drop, first, last: a whole number, 0 or more.
+    def how_many(word, count)
+      Asobi::Check.whole(count, word:, name: :count, example: "dots.#{word}(3)")
+    end
+
+    # Some of the pictures, as a Many with this one's style.
+    def pick(chosen) = Asobi::Many.new(chosen, style)
+
+    # One after another along +axis+ (:x for a row, :y for a column), the
+    # whole line centred on the origin. Across the line the pictures meet
+    # at +side+: their middles (:center), or their tops, bottoms, left or
+    # right edges, which then lie on one line through the edge of the
+    # biggest picture, so the line stays centred both ways. Words are made
+    # flush with that side of their box (see Asobi::Text.flush): their box
+    # is an estimate, but the side they keep to is exact, so lines of words
+    # really do line up.
+    def line_up(gap, axis, side = :center)
+      flushed = items.map { axis == :x ? Asobi::Text.flush(_1, y: side) : Asobi::Text.flush(_1, x: side) }
+      boxes = flushed.map { _1.box(IDENTITY) }
+      across = side == :center ? 0.0 : boxes.compact.map { axis == :x ? _1.height : _1.width }.max.to_f / 2.0
       cursor = 0.0
-      placed = items.map do |art|
-        b = art.box(IDENTITY)
+      placed = flushed.each_with_index.map do |art, i|
+        b = boxes[i]
         next [art, false] unless b
 
         moved =
           if axis == :x
-            art.move(right: cursor - b.x0, down: -b.cy)
+            art.move(right: cursor - b.x0, down: side == :center ? -b.cy : edge(b, side, across))
           else
-            art.move(right: -b.cx, down: cursor - b.y0)
+            art.move(right: side == :center ? -b.cx : edge(b, side, across), down: cursor - b.y0)
           end
         cursor += (axis == :x ? b.width : b.height) + gap
         [moved, true]
@@ -174,6 +241,17 @@ module Asobi
         axis == :x ? art.move(left: half) : art.move(up: half)
       end
       Asobi::Many.new(shifted, style)
+    end
+
+    # How far to move a picture with box +b+ across the line so that its
+    # +side+ lies +half+ away from the middle of the line.
+    def edge(b, side, half)
+      case side
+      when :top then -half - b.y0
+      when :bottom then half - b.y1
+      when :left then -half - b.x0
+      else half - b.x1 # :right
+      end
     end
 
     # Arranging starts from scratch. Each picture is first brought home, the

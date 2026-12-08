@@ -6,7 +6,7 @@
 //         a dark slab), or without it (the B key): only what the sketch drew.
 // Each world sets the look through pieces.style(...).
 import * as THREE from "./vendor/three/build/three.module.js";
-import { MAX_ROWS } from "./code.js";
+import { MAX_ROWS } from "./code-canvas.js";
 
 const VERT = /* glsl */`
   #include <fog_pars_vertex>

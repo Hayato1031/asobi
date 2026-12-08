@@ -17,6 +17,9 @@ module Asobi
   Messages.add(:cli_missing,
                en: "asobi can't find %{file}. Check the name, like:  asobi flower.rb  (or run asobi alone to start with play.rb)",
                ja: "%{file} が見つかりません。名前を確かめてください。例：asobi flower.rb（asobi だけで実行すると play.rb から始められます）")
+  Messages.add(:cli_bad_port,
+               en: "--port needs a number, like:  asobi --port 4600",
+               ja: "--port には数字が必要です。例：asobi --port 4600")
   Say.add(:cli_created,
                en: "asobi: made %{file} for you. Change anything in it and save.",
                ja: "asobi: %{file} を作りました。好きなところを書き換えて保存してください。")
@@ -77,7 +80,8 @@ module Asobi
       begin
         args = parser.parse(argv)
       rescue OptionParser::ParseError => e
-        warn Messages.text(:cli_bad_option, got: e.args.first || e.message)
+        bad_port = e.is_a?(OptionParser::MissingArgument) || e.is_a?(OptionParser::InvalidArgument)
+        warn bad_port ? Messages.text(:cli_bad_port) : Messages.text(:cli_bad_option, got: e.args.first || e.message)
         return 1
       end
 

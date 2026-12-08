@@ -116,4 +116,42 @@ class CliTest < Minitest::Test
       refute File.exist?(File.join(dir, "play.rb"))
     end
   end
+
+  def test_port_without_a_number_says_it_needs_one
+    Dir.mktmpdir do |dir|
+      ["--port", "--port abc"].each do |args|
+        _out, err, status = asobi(*args.split, dir:)
+        assert_equal 1, status.exitstatus
+        assert_includes err, "--port needs a number"
+        assert_includes err, "asobi --port 4600"
+        refute_includes err, "doesn't know"
+      end
+      _out, err, = asobi("--port", dir:, lang: "ja_JP.UTF-8")
+      assert_includes err, "数字"
+      assert_includes err, "asobi --port 4600"
+    end
+  end
+
+  # With no locale at all Ruby tags file names as US-ASCII/binary, and a
+  # non-ASCII name used to crash File.expand_path (Encoding::CompatibilityError).
+  def test_a_non_ascii_path_works_with_no_locale
+    Dir.mktmpdir do |dir|
+      folder = File.join(dir, "日本語 フォルダ")
+      Dir.mkdir(folder)
+      File.write(File.join(folder, "部品.rb"), "PART = 1\n")
+      File.write(File.join(folder, "花火 テスト.rb"), "require_relative \"部品\"\nshow circle\n")
+      script = <<~RUBY
+        require "asobi"
+        require "asobi/live"
+        Asobi::Live.run(ARGV[0], port: 5090, open: false, out: $stdout) { |server| server.stop }
+        puts "ok"
+      RUBY
+      env = { "LANG" => nil, "LC_ALL" => nil, "LC_CTYPE" => nil, "ASOBI_BROWSER" => "0" }
+      out, err, status = Open3.capture3(env, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script,
+                                        "花火 テスト.rb".b, chdir: folder)
+      assert status.success?, err
+      assert_includes out.b, "ok"
+      refute_includes err, "CompatibilityError"
+    end
+  end
 end

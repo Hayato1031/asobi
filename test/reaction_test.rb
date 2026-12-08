@@ -233,7 +233,7 @@ class ReactionTest < Minitest::Test
     seen = []
     motion = dot.animate(2) do |picture, t|
       seen << t
-      picture.grow(to: 1 + t)
+      picture.scale(1 + t)
     end
     part = motion.by(:mouse_y)
     pictures = part.pictures

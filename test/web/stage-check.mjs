@@ -1,15 +1,19 @@
 // Checks the stage window's SVG tools (site/stage/svgframe.js) on real asobi
-// output, and the side view's code palettes (code.js, beside it), in plain Node:
+// output, and the grain finding (grain.js) and the side view's code palettes
+// (code.js), both from lib/asobi/web, in plain Node, from a built site, where
+// they all sit side by side in assets/stage/:
 //
-//   node test/web/stage-check.mjs <svgframe.js> <frames.json>
+//   node test/web/stage-check.mjs <_site/assets/stage/svgframe.js> <frames.json>
 //
 // frames.json: { "grain": "<a frame with grain: true>", "plain": "<a frame without>",
-//                "parts": { "frame": "...<!--asobi:p1-->...", "parts": {...} } }
+//                "parts": { "frame": "...<!--asobi:p1-->...", "parts": {...} },
+//                "nested": [{ "name": ..., "reel": a Reel with parts inside parts }] }
 // Prints a JSON object; test/site_test.rb checks it.
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 const [lib, data] = process.argv.slice(2);
-const { stripGrain, restFrame, frameSvg, withoutBackground, grainAtEnd, withoutGrainAtEnd, reelWithoutGrain, withViewBox, withBackgroundBox } = await import(pathToFileURL(lib).href);
+const { stripGrain, restFrame, frameSvg, withoutBackground, withoutGrainAtEnd, reelWithoutGrain, withViewBox, withBackgroundBox } = await import(pathToFileURL(lib).href);
+const { grainAtEnd } = await import(new URL("./grain.js", pathToFileURL(lib)).href);
 const { paletteOn, contrast, LIGHT, DARK } = await import(new URL("./code.js", pathToFileURL(lib)).href);
 const X = await import(new URL("./extent.js", pathToFileURL(lib)).href);
 const T = await import(new URL("./reel-tools.js", pathToFileURL(lib)).href);
@@ -19,16 +23,47 @@ const p = stripGrain(f.plain);
 const rest = restFrame(f.parts.frame, f.parts.parts);
 const svg = frameSvg('<circle r="5" fill="white"/>', [-10, -10, 20, 20], "black", true, 64, 64);
 const bare = withoutBackground(svg);
+// The extent's probe lays up to 12 frames in one picture: their parts at rest
+// share one room, so the picture gets no more copies than one frame may.
+const probeElements = await (async () => {
+  const reel = { frames: Array(12).fill("<!--asobi:p1-->".repeat(100000)), view: [0, 0, 10, 10], parts: { p1: { frames: ['<circle r="1"/>'] } } };
+  const text = await T.probeBlob(reel, { indices: [...Array(12).keys()], view: [0, 0, 10, 10], pw: 8, ph: 8 }).text();
+  return (text.match(/<circle /g) || []).length;
+})();
 console.log(JSON.stringify({
   grain: { strength: g.grain, turbulenceLeft: g.markup.includes("feTurbulence"), keptRest: f.grain.startsWith(g.markup.slice(0, 40)) },
   plain: { strength: p.grain, same: p.markup === f.plain },
   rest: { markersLeft: rest.includes("<!--asobi:"), firstFrameIn: rest.includes(f.parts.parts.p1.frames[0]) },
+  restBudget: restBudget(),
+  probeElements,
+  nestedCut: (f.nested || []).filter(({ reel }) => reel.frames.some((frame) => restFrame(frame, reel.parts).includes("<!--asobi:"))).map(({ name }) => name),
   background: { withRect: svg.includes('fill="black"'), withoutRect: !bare.includes('fill="black"'), contentKept: bare.includes('<circle r="5" fill="white"/>') },
   palette: palettes(),
   tail: tailGrain(),
+  grainSpeed: grainSpeed(),
   pack: packCheck(),
   extent: extents()
 }));
+
+// Parts at rest stop where the player's copies do: at most 200,000 elements
+// and 20,000,000 characters added to a frame; the markers left stay as they are.
+function restBudget() {
+  const marks = (id, n) => `<!--asobi:${id}-->`.repeat(n);
+  const doubling = { p0: { frames: ['<circle r="1"/>'] } };
+  for (let k = 1; k <= 20; k++) doubling["p" + k] = { frames: [marks("p" + (k - 1), 2)] };
+  const longPath = `<path d="${"M 0 0".padEnd(999988, " ")}"/>`;
+  const drawn = (top, parts) => {
+    const s = restFrame(top, parts);
+    return { elements: (s.match(/<[A-Za-z]/g) || []).length, chars: s.length, left: (s.match(/<!--asobi:/g) || []).length };
+  };
+  return {
+    doubling: drawn(marks("p20", 1), doubling),
+    wide: drawn(marks("p3", 100), { p1: { frames: ['<circle r="1"/>'.repeat(100)] }, p2: { frames: [marks("p1", 100)] }, p3: { frames: [marks("p2", 100)] } }),
+    longText: drawn(marks("p1", 100), { p1: { frames: [longPath] } }),
+    elements: [100000, 100001].map((n) => drawn(marks("p1", n), { p1: { frames: ['<circle r="1"/>'] } }).left),
+    text: [20, 21].map((n) => drawn(marks("p1", n), { p1: { frames: [longPath] } }).left),
+  };
+}
 
 // The 3D art's extent (extent.js), from boxes of drawn pixels in a probe:
 // nothing past the paper (or only edge smoothing) keeps the paper; a disc
@@ -92,6 +127,18 @@ function tailGrain() {
     notAtEnd: grainAtEnd(f.grain + '<circle r="1"/>') === null,
     none: reelWithoutGrain({ frames: [f.plain] }).grain,
   };
+}
+
+// A frame full of <feTurbulence/> (the playground's checker lets it through)
+// is read in time that grows with it, not faster: about 1 MB, without the
+// grain's rect after the filter and with it (once 240 KB took 4 s).
+function grainSpeed() {
+  const filter = '<defs><filter id="asobi-a">' + "<feTurbulence/>".repeat(64000) + "</filter></defs>";
+  const withRect = filter + '<rect x="0" y="0" width="1" height="1" filter="url(#asobi-a)"/>';
+  const t0 = performance.now();
+  const none = [stripGrain(filter + "<!--asobi:p1-->").grain, withoutGrainAtEnd(filter).grain, grainAtEnd(filter)];
+  const found = grainAtEnd(withRect);
+  return { ms: Math.round(performance.now() - t0), none, whole: !!found && found.at === 0 && found.length === withRect.length };
 }
 
 // Which palette each background gets, the light set's worst contrast on

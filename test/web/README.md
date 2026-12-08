@@ -65,15 +65,36 @@ Query strings for forcing states (used for headless screenshots):
 
 `player-check.js` loads `lib/asobi/web/player.js` in plain Node and checks the parts that need no
 page (through `AsobiPlayer._internals`, a test hook): markers replaced by numbered copies (also
-nested, out-of-range frames, a cycle), value -> frame, a one-time play, the beat detector on made-up
+nested, out-of-range frames, a cycle), copies stopping at 200,000 elements or 20,000,000
+characters (bombs drawn only that far, the same edges as the playground's checker), value ->
+frame, a one-time play, the beat detector on made-up
 onset series (120 BPM kicks give 20 beats in 10 s, hats and wobbles give none, never closer than
 0.2 s), and the sound levels (silence and a quiet room are exactly 0, fast attack and slower
-release, pitch of a sweep rises from near 0 to near 1).
+release, pitch of a sweep rises from near 0 to near 1). With a second argument (the same
+`nested.json` as `safe-reel-check.js`), every copy of those Reels must be drawn.
 
-    node test/web/player-check.js lib/asobi/web/player.js
+    node test/web/player-check.js lib/asobi/web/player.js [nested.json]
 
 It also checks the plain parts of asobi's own sound: which parts sound (the six names and notes;
 never a value part, never an unknown name) and which song a Reel plays (volume absent means 1).
+
+`pending-check.js` mounts the player on a tiny pretend page (no browser) and feeds it Reels as the
+live view does while a motion is being made (`test/live_test.rb` runs it): a first look
+(`"pending": true`) shows at once over nothing or over another first look; over a whole Reel it is
+held back, so the motion, its reacting parts and its song go on and only the wait dot lights, until
+the whole Reel swaps in; an error puts the dot out and keeps the picture moving; a first look after
+an error takes the error away. It also checks what the live view's pages use: `sound: false` (no
+song, no microphone, no audio context, no hint), `code: false` (`c` does nothing), `takes(key)`,
+`hold(markup)`, and that a click a moment after the frame's clock still plays its part.
+
+    node test/web/pending-check.js lib/asobi/web/player.js
+
+`stage-check.mjs` (run by `test/site_test.rb`) loads the stage window's modules from a built site,
+where the live view's shared ones (`code.js` and the rest, from `lib/asobi/web`) sit beside them.
+Among other things, parts at rest (`restFrame`) stop where the player's copies stop, and every copy
+of the nested Reels in `frames.json` is drawn:
+
+    node test/web/stage-check.mjs _site/assets/stage/svgframe.js frames.json
 
 Headless example:
 
@@ -128,9 +149,16 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   (event handlers, `<script>`, `<foreignObject>`, `href`, `url(https://…)`, CSS escapes, entities,
   comments, odd spacing and quotes) must not pass `markup`; `reel` rejects non-objects, missing
   frames, a part named `__proto__`, a `url(…)` background and a bad view, drops a song from
-  elsewhere (keeping the picture), and keeps only `error` and `code` of an error Reel.
+  elsewhere (keeping the picture), and keeps only `error` and `code` of an error Reel. Copies of
+  copies (`<use>`, and reacting parts inside reacting parts) must not add more than 200,000
+  elements or 20,000,000 characters to a frame: bombs (depth 20 doubling, three levels of 100,
+  long text, a part that holds itself, `<use>` in definitions inside definitions or drawn where
+  they stand, a definition's id on another element) are refused, and a Reel right at the limits
+  passes while one more copy does not (parts 32 deep pass, 33 do not: the player stops at 32). With a third argument, a JSON list of `{ name, reel }`
+  (reacting parts inside reacting parts, made by asobi: `test/site_test.rb` writes it), every one
+  of those Reels must pass too.
 
-      node test/web/safe-reel-check.js _site/assets/safe-reel.js _site/reels
+      node test/web/safe-reel-check.js _site/assets/safe-reel.js _site/reels [nested.json]
 
 - `ruby-string-check.js` checks how `ruby-engine.js` hands a sketch to Ruby without the js gem
   (which needs `'unsafe-eval'`): `rubyString(text)` is `["<hex>"].pack("H*").force_encoding("UTF-8")`

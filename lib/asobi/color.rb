@@ -110,15 +110,96 @@ module Asobi
     def rgb(value) = rgba(css(value))&.first(3)
 
     # Halfway between two colours is mix(a, b, 0.5). Answers "#rrggbb", or
-    # "rgba(...)" when either colour is see-through.
+    # "rgba(...)" when the mix is see-through. t at 0 (or less) answers
+    # +from+ itself, at 1 (or more) +to+ itself, written the same way.
+    #
+    # Colours mix in Oklab, a colour space made so that equal steps look
+    # equal (Björn Ottosson, 2020; CSS calls it oklab / oklch). Mixing the
+    # sRGB numbers instead makes the middle dull: blue and yellow meet in
+    # plain gray, red and lime in dark olive.
+    #
+    # In Oklab a colour is its lightness L and a point (a, b) on a colour
+    # wheel; its distance from the centre is chroma (how colourful), its
+    # angle the hue. The mix takes L and chroma straight from one end to the
+    # other, and turns the hue the short way round, each end's hue counting
+    # as much as that end is colourful. So the middle of two vivid colours
+    # stays vivid, even of opposite ones (cyan and hotpink meet in violet,
+    # not gray: a straight line across the wheel would pass near its gray
+    # centre), and a gray end only fades the other colour in or out (white
+    # to navy stays blue all the way). Whatever falls outside the colours a
+    # screen can show is clamped into them, channel by channel.
+    #
+    # See-through colours mix the way CSS mixes them (premultiplied): a
+    # colour counts as much as it is opaque, and the opacity itself goes in
+    # a straight line. So :transparent to :red is red, fading in; it never
+    # passes through black.
     def mix(from, to, t)
       a = rgba(css(from)) || raise(Messages.error(ArgumentError, :bad_color, got: from.inspect, hint: ""))
       b = rgba(css(to)) || raise(Messages.error(ArgumentError, :bad_color, got: to.inspect, hint: ""))
-      t = t.to_f.clamp(0.0, 1.0)
-      r, g, bl, al = a.zip(b).map { |x, y| x + (y - x) * t }
-      return format("#%02x%02x%02x", r.round, g.round, bl.round) if al >= 1.0
+      t = t.to_f
+      return written(*a) if t <= 0.0
+      return written(*b) if t >= 1.0
 
-      "rgba(#{r.round}, #{g.round}, #{bl.round}, #{Asobi.fmt(al)})"
+      alpha = a[3] + (b[3] - a[3]) * t
+      wa = (1 - t) * a[3] # each end counts as much as it is opaque
+      wb = t * b[3]
+      wa, wb = 1 - t, t unless wa + wb > 0 # both fully see-through
+      la, ca, ha = lch(*oklab_of(*a))
+      lb, cb, hb = lch(*oklab_of(*b))
+      l = (wa * la + wb * lb) / (wa + wb)
+      c = (wa * ca + wb * cb) / (wa + wb)
+      turn = hb - ha # the short way round
+      turn -= 2 * Math::PI if turn > Math::PI
+      turn += 2 * Math::PI if turn <= -Math::PI
+      pull = wa * ca + wb * cb
+      h = pull.positive? ? ha + turn * wb * cb / pull : ha
+      written(*rgb_of(l, c * Math.cos(h), c * Math.sin(h)), alpha)
+    end
+
+    # A colour as [L, a, b] in Oklab: L from 0 (black) to 1 (white), a and
+    # b a point on the colour wheel (gray at 0, 0). nil for "none".
+    def oklab(value)
+      found = rgba(css(value))
+      found && oklab_of(*found)
+    end
+
+    # Oklab of r, g, b (0..255): sRGB, then linear light, then the LMS
+    # cone responses, then Oklab. (The numbers are Ottosson's.)
+    def oklab_of(r, g, b, _alpha = nil)
+      r = linear(r / 255.0)
+      g = linear(g / 255.0)
+      b = linear(b / 255.0)
+      l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+      m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+      s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+      [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+       1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+       0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s]
+    end
+
+    # The way back: [r, g, b] (0.0..255.0) of an Oklab colour, each channel
+    # clamped to what a screen shows.
+    def rgb_of(lightness, a, b)
+      l = (lightness + 0.3963377774 * a + 0.2158037573 * b)**3
+      m = (lightness - 0.1055613458 * a - 0.0638541728 * b)**3
+      s = (lightness - 0.0894841775 * a - 1.2914855480 * b)**3
+      [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+       -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+       -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s].map { encoded(_1.clamp(0.0, 1.0)) * 255 }
+    end
+
+    # [L, chroma, hue in radians] of an Oklab colour.
+    def lch(lightness, a, b) = [lightness, Math.hypot(a, b), Math.atan2(b, a)]
+
+    # sRGB's curve: from a stored value (0..1) to linear light, and back.
+    def linear(c) = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055)**2.4
+    def encoded(c) = c <= 0.0031308 ? 12.92 * c : 1.055 * c**(1 / 2.4) - 0.055
+
+    # "#rrggbb" for an opaque colour, "rgba(r, g, b, alpha)" otherwise.
+    def written(r, g, b, alpha)
+      return format("#%02x%02x%02x", r.round, g.round, b.round) if alpha >= 1.0
+
+      "rgba(#{r.round}, #{g.round}, #{b.round}, #{Asobi.fmt(alpha)})"
     end
 
     # hue in degrees (0..360), saturation and lightness in 0..100.
@@ -130,12 +211,6 @@ module Asobi
       s = Asobi.fmt(saturation.clamp(0, 100))
       l = Asobi.fmt(lightness.clamp(0, 100))
       "hsl(#{h}, #{s}%, #{l}%)"
-    end
-
-    # 0 is black, 100 is white.
-    def gray(lightness = 50)
-      Check.number(lightness, word: :gray, name: :lightness, example: "gray(80)")
-      hsl(0, 0, lightness)
     end
 
     def hsl_to_rgb(h, s, l)

@@ -1,9 +1,11 @@
 // Checks the plain parts of the player (lib/asobi/web/player.js) in plain
-// Node, without a browser: markers and copy numbers, value -> frame, the
-// sound levels and the beat detector on made-up series.
+// Node, without a browser: markers and copy numbers, where copies stop,
+// value -> frame, the sound levels and the beat detector on made-up series.
 //
-//   node test/web/player-check.js lib/asobi/web/player.js
+//   node test/web/player-check.js lib/asobi/web/player.js [nested.json]
 //
+// nested.json ([{ name, reel }]): Reels with reacting parts inside reacting
+// parts, made by asobi; every copy in them must be drawn.
 // Prints a JSON object; test/site_test.rb runs it and checks the answers.
 "use strict";
 const fs = require("fs");
@@ -40,6 +42,51 @@ out.compose = {
   // a cycle (p1 holds p1) stops at the depth limit instead of hanging
   cycle: P.compose(P.prepare({ frames: ["<!--asobi:p1-->"], parts: { p1: { frames: ["x<!--asobi:p1-->"], turn: "click" } } }), 0, () => 0).copies.length
 };
+
+// ---- where copies stop ------------------------------------------------------
+// The copies of parts add at most 200,000 elements and 20,000,000 characters
+// to a frame (the playground's checker refuses more; a saved page and the
+// live view do not check): from there on, markers are left as they are.
+function drawn(reel, pick) {
+  const c = P.compose(P.prepare(reel), 0, pick || (() => 0));
+  const html = c.pieces.join("");
+  return { copies: c.copies.length, elements: (html.match(/<[A-Za-z]/g) || []).length, left: (html.match(/<!--asobi:/g) || []).length,
+           // the text the copies add, besides each copy's own <g> (at most 60 characters)
+           textOk: html.length <= 20000000 + 60 * c.copies.length + String(reel.frames[0]).length };
+}
+const marks = (id, n) => `<!--asobi:${id}-->`.repeat(n);
+const part = (frames) => ({ frames, turn: "click" });
+const doubling = { p0: part(['<circle r="1"/>']) };
+for (let k = 1; k <= 20; k++) doubling["p" + k] = part([marks("p" + (k - 1), 2)]);
+const longPath = `<path d="${"M 0 0".padEnd(999988, " ")}"/>`;
+out.budget = {
+  doubling: drawn({ frames: [marks("p20", 1)], parts: doubling }),
+  wide: drawn({ frames: [marks("p3", 100)], parts: { p1: part(['<circle r="1"/>'.repeat(100)]), p2: part([marks("p1", 100)]), p3: part([marks("p2", 100)]) } }),
+  longText: drawn({ frames: [marks("p1", 100)], parts: { p1: part([longPath]) } }),
+  // right at the limits every copy is drawn; one copy more and that one is left
+  elements: [100000, 100001].map((n) => drawn({ frames: [marks("p1", n)], parts: { p1: part(['<circle r="1"/>']) } }).left),
+  text: [20, 21].map((n) => drawn({ frames: [marks("p1", n)], parts: { p1: part([longPath]) } }).left),
+  // the frame a copy shows now is what counts: 1,000 circles fit, 1,000 x 300 do not
+  shown: [0, 1].map((f) => drawn({ frames: [marks("p1", 1000)], parts: { p1: part(['<circle r="1"/>', '<circle r="1"/>'.repeat(300)]) } }, () => f).left),
+  // n parts, each holding the next: 32 deep are drawn, the 33rd is left
+  depth: [32, 33].map((n) => {
+    const parts = {};
+    for (let k = 1; k <= n; k++) parts["p" + k] = part([k < n ? marks("p" + (k + 1), 1) : '<circle r="1"/>']);
+    return drawn({ frames: [marks("p1", 1)], parts }).left;
+  })
+};
+
+// ---- reacting parts inside reacting parts, made by asobi: drawn whole ---------
+if (process.argv[3]) {
+  out.nested = { count: 0, cut: [] };
+  for (const { name, reel } of JSON.parse(fs.readFileSync(process.argv[3], "utf8"))) {
+    const prep = P.prepare(reel);
+    const first = () => 0, last = (id, k, d) => d.frames.length - 1;
+    const whole = reel.frames.every((_, i) => [first, last].every((pick) => !P.compose(prep, i, pick).pieces.join("").includes("<!--asobi:")));
+    out.nested.count++;
+    if (!whole) out.nested.cut.push(name);
+  }
+}
 
 // ---- numbers -> frames ------------------------------------------------------
 out.valueIndex = [-1, 0, 0.24, 0.26, 0.5, 0.99, 1, 2, NaN].map((v) => P.valueIndex(v, 5));

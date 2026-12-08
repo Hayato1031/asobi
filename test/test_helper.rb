@@ -30,6 +30,14 @@ end
 class Minitest::Test
   include AsobiTestHelper
 
+  # Every test starts at 120 bpm, even after a test that said bpm 140
+  # outside a sketch (a sketch's own run already starts at 120). Here, not
+  # in setup, so a test class with its own setup cannot skip it.
+  def before_setup
+    super
+    Asobi::Tempo.reset!
+  end
+
   def setup
     Asobi.language = :en
   end

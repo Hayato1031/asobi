@@ -12,7 +12,7 @@ With the gem installed, you can also run `asobi examples/flower.rb` or `ruby exa
 | file | what it shows |
 |---|---|
 | `flower.rb` | a petal, copied and fanned out |
-| `night_sky.rb` | glowing stars that twinkle, and a moon |
+| `night_sky.rb` | glowing stars that twinkle, and a glowing full moon |
 | `dot_wave.rb` | a wave of bouncing dots (`one_by_one`) |
 | `ring_pulse.rb` | a ring of dots that pulse one by one |
 | `rings.rb` | concentric rings |
@@ -23,6 +23,8 @@ With the gem installed, you can also run `asobi examples/flower.rb` or `ruby exa
 | `planets.rb` | your own `Planet` class, made a picture with `to_art` |
 | `spiral.rb` | a sunflower-seed spiral |
 | `neon_flower.rb` | glow, screen blending, a trail and film grain |
+| `kaleidoscope_lace.rb` | kaleidoscope lace for a VJ set: threads that drift with `noise(loop: t)`, mirrored by `kaleidoscope`, pulsing at `bpm 128` |
+| `wormhole.rb` | a neon tunnel that bends with `noise`, with waves of colour in beats (`shift_color(beats: 4)`) |
 | `aurora.rb` | blurred, screen-blended waves |
 | `paper_cutouts.rb` | paper cut-outs with soft shadows |
 | `through_a_heart.rb` | gradient stripes seen through a heart-shaped window (`clipped_by`) |

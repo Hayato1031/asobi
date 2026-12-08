@@ -31,6 +31,28 @@ class SvgTest < Minitest::Test
     end
   end
 
+  # Centred words write what they always wrote. Words flush with a side
+  # are anchored there (start or end, the font's top line or the baseline),
+  # at that side of their box; only the far side is left to the font.
+  def test_text_is_written_at_its_origin
+    assert_equal %(<text text-anchor="middle" dominant-baseline="central" xml:space="preserve" ) +
+                 %(font-family="sans-serif" font-size="16">a &lt; b</text>), text("a < b").svg
+    words = text("ruby") # 38.4 x 19.2
+    {
+      left: %(<text x="-19.2" text-anchor="start" dominant-baseline="central"),
+      right: %(<text x="19.2" text-anchor="end" dominant-baseline="central"),
+      top: %(<text y="-9.6" text-anchor="middle" dominant-baseline="text-before-edge"),
+      bottom: %(<text y="9.6" text-anchor="middle" dominant-baseline="alphabetic"),
+      top_left: %(<text x="-19.2" y="-9.6" text-anchor="start" dominant-baseline="text-before-edge"),
+      bottom_right: %(<text x="19.2" y="9.6" text-anchor="end" dominant-baseline="alphabetic")
+    }.each do |side, start|
+      flush = Asobi::Text.new(string: "ruby", align: side)
+      assert flush.svg.start_with?(start), "#{side}: #{flush.svg}"
+      assert flush.svg.end_with?(%( xml:space="preserve" font-family="sans-serif" font-size="16">ruby</text>))
+      assert_equal words.box(Asobi::IDENTITY), flush.box(Asobi::IDENTITY) # the box is the same
+    end
+  end
+
   def test_paper
     svg = circle.to_svg(paper: [800, 600])
     assert_includes svg, %(viewBox="-400 -300 800 600")
@@ -52,5 +74,78 @@ class SvgTest < Minitest::Test
   def test_transform_output
     assert_includes circle.move(right: 3).svg, %(transform="translate(3 0)")
     assert_includes circle.rotate(90).svg, %(transform="matrix(0 1 -1 0 0 0)")
+  end
+
+  # A window that tiles (a kaleidoscope's slice) is a <clipPath> of its one
+  # shape, and cuts what is inside as one picture (isolation); a plain clip
+  # is a mask as before. A window that tiles but is not one plain shape is
+  # a mask with exact edges.
+  def test_a_window_that_tiles_is_a_clip_path
+    plain = square(20).clipped_by(circle(5)).svg
+    tiled = square(20).clipped_by(Asobi::Tiling.new(Asobi.circle(5))).svg
+    assert_match %r{\A<defs><mask id="(asobi-[0-9a-z]+)" maskUnits="userSpaceOnUse" style="mask-type:alpha" [^>]*><circle r="5"/></mask></defs><g mask="url\(#\1\)"><rect [^>]*/></g>\z}, plain
+    assert_match %r{\A<defs><clipPath id="(asobi-[0-9a-z]+)"><circle r="5"/></clipPath></defs><g clip-path="url\(#\1\)"><g style="isolation:isolate"><rect [^>]*/></g></g>\z}, tiled
+    odd = square(20).clipped_by(Asobi::Tiling.new(Asobi.circle(5).colored(:red))).svg
+    assert_includes odd, %(<mask )
+    assert_includes odd, %(<g shape-rendering="crispEdges"><g fill="red"><circle r="5"/></g></g></mask>)
+    k = star.move(up: 5).kaleidoscope(3).svg
+    assert_equal 6, k.scan("<clipPath ").size # one window for each slice
+    refute_includes k, "<mask"
+  end
+
+  # A shared picture (the picture of a kaleidoscope's slices) is one
+  # definition, <g id="...">, and a <use> of it. What it needs (a filter, a
+  # mask ...) goes beside it, never inside it.
+  def test_a_shared_picture_is_written_once_and_used
+    gold = Asobi::Shared.new(circle(5).colored(:gold)).svg
+    assert_match %r{\A<defs><g id="(asobi-[0-9a-z]+)"><g fill="gold"><circle r="5"/></g></g></defs><use href="#\1"/>\z}, gold
+    glowing = Asobi::Shared.new(circle(5).glowing(2)).svg
+    assert_match %r{\A<defs><filter id="asobi-[0-9a-z]+" [^>]*>.*?</filter><g id="(asobi-[0-9a-z]+)"><g filter="url\(#asobi-[0-9a-z]+\)">}, glowing
+    assert_equal 1, glowing.scan("<defs>").size
+    assert_equal "", Asobi::Shared.new(nothing).svg
+    # a reacting part's marker is never copied: the part is written out
+    marked = Asobi::Parts.during(Asobi::Parts::Collection.new) { Asobi::SVG.fragment(Asobi::Shared.new(circle(3).pulse.when_clicked)) }
+    assert_equal "<!--asobi:p1-->", marked
+  end
+
+  # split_defs answers what scan(DEFS) and gsub(DEFS, "") would, in one pass.
+  def test_split_defs_is_scan_and_gsub_in_one
+    writer = Asobi::SVG::Writer
+    ["", "<g/>", "<defs>a</defs>b<defs>c</defs>", "<defs><defs>x</defs>y</defs>", "a<defs>b", "<defs></defs>",
+     petal.repeat(8).in_fan.kaleidoscope(5).svg, circle.glowing.clipped_by(heart).svg].each do |svg|
+      assert_equal [svg.scan(writer::DEFS).flatten, svg.gsub(writer::DEFS, "")], writer.split_defs(svg), svg[0, 40]
+    end
+  end
+
+  # Ids are the 64-bit FNV-1a of the definition, as ever (worked out in halves).
+  def test_ids_are_fnv_1a_of_the_definition
+    fnv = ->(s) { h = 0xcbf29ce484222325; s.each_byte { |b| h = ((h ^ b) * 0x100000001b3) & ((1 << 64) - 1) }; "asobi-#{h.to_s(36)}" }
+    ["", "<g/>", "あそび", circle.glowing.svg, "\xff\x00".b].each { assert_equal fnv.(_1), Asobi::SVG.id_for(_1) }
+  end
+
+  # The writer puts down the colours the drawing gives, evenly spaced, one
+  # <stop> each (the drawing chose them: see Drawing.colors).
+  def stops(svg) = svg.scan(/<stop offset="([^"]+)" stop-color="([^"]+)"\/>/)
+
+  def test_gradient_stops_are_the_drawings_colours_evenly_spaced
+    vivid = circle.colored(from: :blue, to: :yellow).svg
+    mixed = [0.25, 0.5, 0.75].map { Asobi::Color.mix(:blue, :yellow, _1) }
+    assert_equal [%w[0 blue], ["0.25", mixed[0]], ["0.5", mixed[1]], ["0.75", mixed[2]], %w[1 yellow]], stops(vivid)
+    assert_equal [%w[0 deeppink], %w[1 crimson]], stops(circle.colored(from: :deeppink, to: :crimson).svg)
+    radial = circle.colored(from: :white, to: :navy, around: true).svg
+    assert_includes radial, "<radialGradient"
+    assert_equal 5, stops(radial).size
+    # a group's one sheet gets the same stops
+    assert_equal stops(vivid), stops(circle.repeat(3).in_row.colored(from: :blue, to: :yellow).svg)
+  end
+
+  def test_gradients_still_get_ids_from_their_content
+    a = circle.colored(from: :blue, to: :yellow).svg
+    assert_equal a, circle.colored(from: :blue, to: :yellow).svg # equal pictures, equal SVG
+    id = a[/<linearGradient id="([^"]+)"/, 1]
+    assert_match(/\Aasobi-[0-9a-z]+\z/, id)
+    refute_equal id, circle.colored(from: :blue, to: :gold).svg[/<linearGradient id="([^"]+)"/, 1]
+    document = circle.colored(from: :blue, to: :yellow).on(square(40).colored(from: :blue, to: :yellow)).to_svg
+    assert_equal 1, document.scan(%(id="#{id}")).size # the same definition once on the page
   end
 end
