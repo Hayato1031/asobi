@@ -6,7 +6,7 @@ A smaller, sharper vocabulary for live coding: motions in beats of a tempo, smoo
 
 - Removed words (breaking). Each has a plain replacement:
   - `grow` and `shrink`: use `scale` (`grow(to: 2)` is `scale(2)`, `shrink(to: 0.5)` is `scale(0.5)`).
-  - `Numeric#turn` / `turns`: write degrees (`rotate(0.25.turn)` is `rotate(90)`). asobi now adds only `to_art` to Ruby's own classes.
+  - `Numeric#turn` / `turns`: write degrees (`rotate(0.25.turn)` is `rotate(90)`). asobi now adds only `to_art` to Ruby's numbers, strings, symbols, ranges, arrays, hashes and nil.
   - `gray(50)`: use the CSS colour names `:gray`, `:silver`, `:dimgray` and so on, or `hsl(0, 0, 50)`. The colour `:gray` itself stays.
   - The shapes `moon`, `drop` and `cloud`. The night sky example now has a glowing full moon (`circle(20).colored(:ivory).glowing(8)`).
   - An old sketch that still uses one of these gets a teaching error in English or Japanese that names the replacement (`circle.grow(to: 3)` says to write `scale(3)`, `0.25.turn` says `rotate(90)`, `gray(30)` says `:gray` or `hsl(0, 0, 30)`, and `moon`, `drop` and `cloud` show a few shapes to build them from), in the live view, the playground and plain `ruby sketch.rb` alike. The words still do not exist: nothing answers to them.

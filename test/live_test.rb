@@ -729,6 +729,20 @@ class LiveTest < Minitest::Test
 
   WEB = File.expand_path("../lib/asobi/web", __dir__)
 
+  # Spec rule: "lib/ への追加サイズは合計 50 KB 未満". What v0.3.0 adds to
+  # lib/asobi/web (the new files in full, plus how much player.js and live.html
+  # grew) stays under 50,000 bytes. 61,374 and 1,343 are those two files' sizes
+  # in 0.2.2 (git show main:lib/asobi/web/player.js | wc -c, and live.html).
+  PLAYER_BYTES_0_2_2 = 61_374
+  LIVE_HTML_BYTES_0_2_2 = 1_343
+
+  def test_what_v030_adds_to_lib_web_stays_under_50_kb
+    size = ->(name) { File.size(File.join(WEB, name)) }
+    new_files = %w[code.js flat.css flat.js grain.js side.js subtitles.js tint.js].sum(&size)
+    total = new_files + (size["player.js"] - PLAYER_BYTES_0_2_2) + (size["live.html"] - LIVE_HTML_BYTES_0_2_2)
+    assert_operator total, :<, 50_000, "lib/ への追加サイズは合計 50 KB 未満 (spec): now #{total} bytes"
+  end
+
   # The page: the flat and side views (flat.js, subtitles.js, side.js), the
   # keys 0 / 1 / 3 / C, and a bar in English and Japanese.
   def test_page_has_the_flat_and_side_views_and_the_bar_in_both_languages

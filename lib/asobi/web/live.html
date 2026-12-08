@@ -38,9 +38,8 @@
 <script type="module">
   // The live view (/) and its stage window (/stage), see lib/asobi/live.rb:
   // the picture flat (0) or beside its code (1, 3); C shows or hides the code.
-  // The stage has no buttons, hints or sound; a Reel with reacting parts shows
-  // there the frames of the live view's player (BroadcastChannel) while that
-  // window is open and seen, else its parts rest.
+  // The stage has no buttons, hints or sound; its reacting parts show the live
+  // view's frames (BroadcastChannel) while that window is open and seen.
   import { Flat } from "/web/flat.js";
   import { Subtitles } from "/web/subtitles.js";
   import { SideCode } from "/web/side.js";
@@ -107,8 +106,8 @@
       item("C", T[2], codeOn[mode], toggleCode), item("F", T[3], false, full),
       item("", T[4], false, () => open("/stage" + location.hash, "_blank", "popup,noopener,width=1280,height=720")));
   }
-  // Caught first. A key a reacting part names stays the part's (like c, r, f);
-  // the stage's player gets no keys at all (its parts rest).
+  // Caught first. A key a reacting part names stays the part's; the stage's
+  // player gets no keys at all.
   addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (stage) e.stopPropagation();
@@ -132,8 +131,8 @@
     }, 2500);
   });
 
-  // The stage says hello every 2 s; the live view answers, and while it shows
-  // a Reel with reacting parts, sends its frame whenever it changes.
+  // The stage says hello every 2 s; the live view answers and, while it shows
+  // reacting parts, sends its frame whenever it changes.
   let channel = null;
   try { channel = new BroadcastChannel("asobi-live"); } catch { /* none: the stage plays the parts at rest */ }
   const say = (m) => { try { channel.postMessage(m); } catch { /* closed */ } };
