@@ -83,6 +83,11 @@ press:
 # press on the home page, in its Markdown and in llms.txt. Only a link: the
 # text stays where it was published. lang is the article's language.
 articles:
+  - name: "What If Every Ruby Object Answered to_art? Building asobi, a Ruby Creative Coding Gem"
+    site: "DEV"
+    url: "https://dev.to/myura1031/what-if-every-ruby-object-answered-toart-designing-an-easy-fast-fun-creative-coding-gem-3apk"
+    date: { en: "Dec 1, 2026", ja: "2026年12月1日" }
+    lang: en
   - name: "Ruby クリエイティブコーディング gem「asobi」の設計思想：p5.js の移植を作らず不変の絵にした理由"
     site: "Qiita"
     url: "https://qiita.com/Myura/items/2b672011114817439ac5"
