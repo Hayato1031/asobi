@@ -12,7 +12,8 @@
 # in their own Ruby process, side by side, and write to tmp/golden/.
 #
 # With --determinism the current lib/ also runs a second time and must match
-# its own first run.
+# its own first run. The outputs (about 500 MB) are removed when everything
+# is identical; --keep keeps them.
 require "fileutils"
 require "yaml"
 require "optparse"
@@ -29,11 +30,12 @@ module GoldenCheck
   module_function
 
   def main(argv)
-    options = { tag: "v0.3.0", determinism: false, only: nil }
+    options = { tag: "v0.3.0", determinism: false, only: nil, keep: false }
     OptionParser.new do |o|
       o.on("--tag TAG") { options[:tag] = _1 }
       o.on("--determinism") { options[:determinism] = true }
       o.on("--only SUBSTRING") { options[:only] = _1 }
+      o.on("--keep") { options[:keep] = true }
     end.parse!(argv)
 
     started = Time.now
@@ -63,6 +65,10 @@ module GoldenCheck
       puts "determinism: current vs current again: #{d[:different].size} different of #{d[:files]} files"
       d[:different].first(10).each { |x| puts "  NONDETERMINISTIC #{x[:item]} (#{x[:name]}): #{x[:reason]}" }
       ok &&= d[:different].empty?
+    end
+    if ok && !options[:keep]
+      runs.each_key { FileUtils.rm_rf(File.join(OUT, _1)) }
+      puts "  outputs removed: all identical (--keep or KEEP=1 keeps them)"
     end
     puts format("  report: %s (%.1f s)", File.join(OUT, "report.md").delete_prefix("#{ROOT}/"), Time.now - started)
     ok ? 0 : 1

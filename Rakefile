@@ -25,6 +25,7 @@ end
 desc "Golden check: does lib/ make exactly what the released 0.3.0 made? (needs the v0.3.0 tag; add DETERMINISM=1 to run twice)"
 task :golden do
   args = ENV["DETERMINISM"] ? ["--determinism"] : []
+  args << "--keep" if ENV["KEEP"]
   ruby "tools/golden/golden.rb", *args
 end
 
