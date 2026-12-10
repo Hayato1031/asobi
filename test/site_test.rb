@@ -307,7 +307,7 @@ class SiteTest < Minitest::Test
       }))));
     JS
     cases = CODES.map { { "code" => _1, "encoded" => AsobiSite.encode_code(_1) } }
-    out, err, status = Open3.capture3(node, "-e", script, File.join(@out, "assets", "code-url.js"), stdin_data: JSON.generate(cases))
+    out, err, status = capture3_utf8(node, "-e", script, File.join(@out, "assets", "code-url.js"), stdin_data: JSON.generate(cases))
     assert status.success?, err
     JSON.parse(out.force_encoding(Encoding::UTF_8)).zip(CODES).each do |js, code|
       assert_equal code, js["decoded"]
@@ -342,7 +342,7 @@ class SiteTest < Minitest::Test
       bad = JSON.parse(Asobi::Web.run("show circel\\n", "ja"))
       puts JSON.generate([good["frames"].size, good["error"], bad["error"], defined?(Asobi::Live).inspect])
     RUBY
-    out, err, status = Open3.capture3({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
     assert status.success?, err
     frames, error, bad, live = JSON.parse(out.force_encoding(Encoding::UTF_8))
     assert_operator frames, :>, 1
@@ -365,7 +365,7 @@ class SiteTest < Minitest::Test
       puts JSON.generate([first["pending"], first["frames"].size, waiting, whole == JSON.parse(Asobi::Web.run(code, "en")),
                           still["pending"], Asobi::Web.waiting?, Asobi::Web.finish])
     RUBY
-    out, err, status = Open3.capture3({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
     assert status.success?, err
     assert_equal [true, 1, true, true, nil, false, nil], JSON.parse(out)
   end
@@ -599,7 +599,7 @@ class SiteTest < Minitest::Test
       Asobi::Web.drop
       puts JSON.generate([slices > 1, whole == Asobi::Web.run(code, "en"), half, Asobi::Web.waiting?, Asobi::Web.finish_some("0")])
     RUBY
-    out, err, status = Open3.capture3({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
     assert status.success?, err
     assert_equal [true, true, nil, false, nil], JSON.parse(out)
   end
@@ -610,7 +610,7 @@ class SiteTest < Minitest::Test
   end
 
   def node_check(script, *args)
-    out, err, status = Open3.capture3(node, File.expand_path("web/#{script}", __dir__), *args)
+    out, err, status = capture3_utf8(node, File.expand_path("web/#{script}", __dir__), *args)
     assert status.success?, err
     JSON.parse(out.force_encoding(Encoding::UTF_8))
   end
@@ -881,7 +881,7 @@ class SiteTest < Minitest::Test
       ja = JSON.parse(Asobi::Web.run(%(play "missing.mp3"\\nshow circle\\n), "ja"))["error"]
       puts JSON.generate([offered, refused, mine, beat, still, en, ja, Asobi::Sketch.playground.frozen?])
     RUBY
-    out, err, status = Open3.capture3({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
     assert status.success?, err
     offered, refused, mine, beat, still, en, ja, frozen = JSON.parse(out.force_encoding(Encoding::UTF_8))
     assert offered
@@ -1531,7 +1531,7 @@ class SiteTest < Minitest::Test
         post: await summary(await m.onRequest(context("POST", "/reference", "text/markdown")))
       }));
     JS
-    out, err, status = Open3.capture3(node, "--input-type=module", "-e", script, middleware, @out)
+    out, err, status = capture3_utf8(node, "--input-type=module", "-e", script, middleware, @out)
     assert status.success?, err
     result = JSON.parse(out.force_encoding(Encoding::UTF_8))
 
@@ -1810,7 +1810,7 @@ class SiteTest < Minitest::Test
       File.write(data, JSON.generate("grain" => grain["frames"][0], "plain" => plain["frames"][0],
                                      "parts" => { "frame" => reacting["frames"][0], "parts" => reacting["parts"] },
                                      "nested" => nested_reels))
-      out, err, status = Open3.capture3(node, File.expand_path("web/stage-check.mjs", __dir__), File.join(@out, "assets", "stage", "svgframe.js"), data)
+      out, err, status = capture3_utf8(node, File.expand_path("web/stage-check.mjs", __dir__), File.join(@out, "assets", "stage", "svgframe.js"), data)
       assert status.success?, err
       JSON.parse(out)
     end

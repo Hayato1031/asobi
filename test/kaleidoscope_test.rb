@@ -542,7 +542,7 @@ class KaleidoscopeTest < Minitest::Test
       raise "table" unless table.size == 2 && table.bounds.width == 94.0
       print "ok"
     RUBY
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+    out, err, status = capture3_utf8(RbConfig.ruby, "-I", lib, "-e", script)
     assert status.success?, err
     assert_equal "ok", out
   end

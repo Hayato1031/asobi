@@ -12,7 +12,7 @@ class CliTest < Minitest::Test
   # (ASOBI_CREATE_ONLY=1 stops it right after play.rb is made or found).
   def asobi(*args, dir:, lang: "C.UTF-8")
     env = { "ASOBI_CREATE_ONLY" => "1", "ASOBI_BROWSER" => "0", "LC_ALL" => lang, "LANG" => lang }
-    Open3.capture3(env, RbConfig.ruby, EXE, *args, chdir: dir).map { _1.is_a?(String) ? _1.force_encoding("UTF-8") : _1 }
+    capture3_utf8(env, RbConfig.ruby, EXE, *args, chdir: dir)
   end
 
   def test_executable_bit
@@ -147,7 +147,7 @@ class CliTest < Minitest::Test
         puts "ok"
       RUBY
       env = { "LANG" => nil, "LC_ALL" => nil, "LC_CTYPE" => nil, "ASOBI_BROWSER" => "0" }
-      out, err, status = Open3.capture3(env, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script,
+      out, err, status = capture3_utf8(env, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script,
                                         "花火 テスト.rb".b, chdir: folder)
       assert status.success?, err
       assert_includes out.b, "ok"

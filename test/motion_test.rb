@@ -583,7 +583,7 @@ class MotionTest < Minitest::Test
       raise "at" unless m.at(1) == Asobi.circle.rotate(90)
       print "ok"
     RUBY
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+    out, err, status = capture3_utf8(RbConfig.ruby, "-I", lib, "-e", script)
     assert status.success?, err
     assert_equal "ok", out
   end

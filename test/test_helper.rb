@@ -5,6 +5,7 @@ ENV["ASOBI_LIVE"] = "0"
 $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 require "asobi"
 require "minitest/autorun"
+require "open3"
 
 module AsobiTestHelper
   # Run a block with the message language fixed, then restore it.
@@ -13,6 +14,13 @@ module AsobiTestHelper
     yield
   ensure
     Asobi.language = :en
+  end
+
+  # Open3.capture3 with its output read as UTF-8, whatever the shell's locale
+  # (Open3 tags it with the default external encoding, US-ASCII under LANG=C).
+  def capture3_utf8(*args, **opts)
+    out, err, status = Open3.capture3(*args, **opts)
+    [out.force_encoding(Encoding::UTF_8), err.force_encoding(Encoding::UTF_8), status]
   end
 
   def assert_close(expected, actual, delta = 1e-6)

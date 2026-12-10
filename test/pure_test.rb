@@ -21,7 +21,7 @@ class PureTest < Minitest::Test
       raise "as" unless Asobi.art([3, 1, 4], as: Asobi.star).size == 3
       print "ok"
     RUBY
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+    out, err, status = capture3_utf8(RbConfig.ruby, "-I", lib, "-e", script)
     assert status.success?, err
     assert_equal "ok", out
   end

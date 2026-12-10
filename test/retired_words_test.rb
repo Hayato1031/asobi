@@ -137,11 +137,11 @@ class RetiredWordsTest < Minitest::Test
   def test_plain_ruby_prints_the_hint_in_both_languages
     lib = File.expand_path("../lib", __dir__)
     env = { "ASOBI_LIVE" => "0", "LC_ALL" => nil, "LC_MESSAGES" => nil }
-    _, err, status = Open3.capture3(env.merge("LANG" => "en_US.UTF-8"), RbConfig.ruby, "-I", lib, "-e", 'require "asobi"; show circle.grow')
+    _, err, status = capture3_utf8(env.merge("LANG" => "en_US.UTF-8"), RbConfig.ruby, "-I", lib, "-e", 'require "asobi"; show circle.grow')
     refute status.success?
     assert_includes err, "undefined method"
     assert_includes err, "grow was retired in asobi 0.3.0. Use scale instead"
-    _, err, = Open3.capture3(env.merge("LANG" => "ja_JP.UTF-8"), RbConfig.ruby, "-I", lib, "-e", 'require "asobi"; show star.rotate(0.25.turn)')
+    _, err, = capture3_utf8(env.merge("LANG" => "ja_JP.UTF-8"), RbConfig.ruby, "-I", lib, "-e", 'require "asobi"; show star.rotate(0.25.turn)')
     assert_includes err.force_encoding(Encoding::UTF_8),"turn は asobi 0.3.0 でなくなりました。角度はそのまま度で書きます（0.25.turn は 90 度）。例：rotate(90)"
   end
 
@@ -156,7 +156,7 @@ class RetiredWordsTest < Minitest::Test
       raise "gray colour" unless Asobi.circle.colored(:gray).svg.include?("gray")
       print "ok"
     RUBY
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+    out, err, status = capture3_utf8(RbConfig.ruby, "-I", lib, "-e", script)
     assert status.success?, err
     assert_equal "ok", out
   end

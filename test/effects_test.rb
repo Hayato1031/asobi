@@ -384,7 +384,7 @@ class EffectsTest < Minitest::Test
       raise "trail" unless Asobi.circle.spin.trail.at(1).size == 6
       print "ok"
     RUBY
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+    out, err, status = capture3_utf8(RbConfig.ruby, "-I", lib, "-e", script)
     assert status.success?, err
     assert_equal "ok", out
   end

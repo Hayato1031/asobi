@@ -895,7 +895,7 @@ class LiveTest < Minitest::Test
       end
       puts JSON.generate(Asobi::Live.words)
     RUBY
-    out, err, status = Open3.capture3({ "ASOBI_LIVE" => "0" }, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script)
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => "0" }, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script)
     assert status.success?, err
     words = JSON.parse(out)
     assert_includes words, "sparkle_test_word"
@@ -910,7 +910,7 @@ class LiveTest < Minitest::Test
   def test_a_first_look_never_stops_the_motion_on_screen
     node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
     skip "node is not installed" unless node
-    out, err, status = Open3.capture3(node, File.expand_path("web/pending-check.js", __dir__), File.join(WEB, "player.js"))
+    out, err, status = capture3_utf8(node, File.expand_path("web/pending-check.js", __dir__), File.join(WEB, "player.js"))
     assert status.success?, err
     r = JSON.parse(out)
 

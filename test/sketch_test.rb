@@ -446,7 +446,7 @@ class SketchTest < Minitest::Test
       puts JSON.generate([bad["error"], beat["error"], beat["song"], good["error"], good["parts"]["p1"]["note"]])
     RUBY
     runner = File.expand_path("../site/playground/runner.rb", __dir__)
-    out, err, status = Open3.capture3({ "ASOBI_LIVE" => "0" }, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__),
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => "0" }, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__),
                                       "-e", script, runner, chdir: @dir)
     assert status.success?, err
     bad, beat_error, song, good, note = JSON.parse(out)
