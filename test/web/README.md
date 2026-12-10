@@ -193,3 +193,38 @@ What to look for: the picture area says Ruby stopped and was started again; the 
 "Loading Ruby…" then "Ruby is ready". Change the code to `show circle(radius: 5).spin`: it runs.
 For a worker `error` event instead, replace the `JS.eval` line with
 `JS.eval(%q{ setTimeout(function () { throw new Error("simulated"); }, 0); })`.
+
+# Phase 0 measuring sticks (pixels and speed)
+
+Two tools for comparing renderers (SVG now, Canvas later). Node built-ins only; Chrome at the usual
+macOS place, as `google-chrome` / `chromium` on Linux, or `CHROME=/path`. Temporary output goes under
+`tmp/pixels/` and `tmp/bench/`.
+
+## Pixel comparison: `pixels.mjs`
+
+    node test/web/pixels.mjs A B [--size 512x512] [--scale 1] [--threshold 8] [--required 99.5] [--report tmp/pixels/report.html]
+
+`A` and `B` are an SVG file, or a frame of a reel JSON drawn the way the player draws it (`reel.json@40`;
+make one with `ruby docs/readme/tools/reel.rb sketch.rb reel.json`). Both are drawn into a canvas in
+headless Chrome (from a Blob made in the page, so the canvas stays readable), then compared per pixel.
+It prints JSON (`fractionWithin`, `maxDiff`, `meanDiff`, `overThreshold`, `bboxOver`) and writes an HTML
+report with A, B and a diff map (white = same, red = different, amplified). Exit code 0 when at least
+`--required` percent of the pixels differ by no more than `--threshold` (of 255, largest channel), 1 when
+not, 2 on bad input or no Chrome. A new kind of picture (a Canvas reel drawn by a new painter) is one
+entry in `LOAD` (Node: file to spec) and one in `DRAW` (page: spec into a canvas) in `pixels.mjs`.
+`test/pixels_test.rb` runs it on a tiny pair (skipped without node or Chrome).
+
+## Speed page: `bench.mjs`
+
+    node test/web/bench.mjs                 # headless Chrome, 2 s warm-up + 10 s per workload, about 2.5 min
+    node test/web/bench.mjs --visible       # a real Chrome window (headful, real GPU): the one for real numbers
+    node test/web/bench.mjs --only spin-5000,example-hanabi --seconds 5
+
+It makes the reels with `bench-reels.rb` (grids of 1,000 / 5,000 / 10,000 / 20,000 circles, still and
+spinning in a 2 s loop, plus `examples/showcase/hanabi.rb` and `examples/kaleidoscope_lace.rb`; build time
+and size go to `tmp/bench/manifest.json`; a reel over 60 s or 200 MB is dropped and said so), plays each in
+the real `lib/asobi/web/player.js` through `bench.html`, and prints a table (p50 / p95 / p99 frame interval,
+long frames over 1.5x the display interval, estimated dropped frames, time in the innerHTML set and in the
+player's whole rAF callback, JS heap after a collection). The full numbers are written to
+`tmp/bench/results-headless.json` / `results-visible.json`. For `--visible`, leave the window in front and
+the machine quiet while it runs. `--rebuild` makes the reels again; `--warm S` and `--seconds S` change the times.

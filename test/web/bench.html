@@ -1,0 +1,123 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>asobi speed page</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}#stage{position:fixed;inset:0}</style>
+<div id="stage"></div>
+<script>
+// Plays a reel in the real player (lib/asobi/web/player.js, served as /player.js) and
+// measures frame timing with requestAnimationFrame. bench.mjs drives it; to try it by
+// hand open  bench.html?reel=spin-5000  from a server bench.mjs started (--serve).
+//
+// Query: reel=NAME (/reels/NAME.json), warm=MS (default 2000), dur=MS (default 10000).
+// window.run() answers the result; window.RESULT holds it too.
+//
+// Without editing player.js, two hooks are put in before it loads:
+//  - requestAnimationFrame is wrapped, so the time one player tick (its callback) takes is known;
+//  - the innerHTML setter is wrapped, so the time spent putting a frame into the picture
+//    (parsing and building the DOM) is known. Style, layout and paint happen after the
+//    callback and show up only as longer frame intervals.
+(function () {
+  var q = new URLSearchParams(location.search);
+  var warm = +(q.get("warm") || 2000), dur = +(q.get("dur") || 10000);
+  var rawRaf = window.requestAnimationFrame.bind(window);
+  var measuring = false;
+  var ticks = [];            // ms one player callback took, in the measured window
+  var applies = [];          // ms of each innerHTML set on the picture
+  var applyChars = 0;
+
+  window.requestAnimationFrame = function (cb) {
+    return rawRaf(function (t) {
+      if (!measuring) return cb(t);
+      var s = performance.now();
+      try { cb(t); } finally { ticks.push(performance.now() - s); }
+    });
+  };
+  var desc = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
+  Object.defineProperty(Element.prototype, "innerHTML", {
+    configurable: true, enumerable: desc.enumerable, get: desc.get,
+    set: function (v) {
+      if (!measuring || this.namespaceURI !== "http://www.w3.org/2000/svg") return desc.set.call(this, v);
+      var s = performance.now();
+      desc.set.call(this, v);
+      applies.push(performance.now() - s);
+      applyChars += String(v).length;
+    }
+  });
+
+  var longTasks = 0;
+  try { new PerformanceObserver(function (l) { if (measuring) longTasks += l.getEntries().length; }).observe({ entryTypes: ["longtask"] }); } catch (e) {}
+
+  function pct(sorted, p) {
+    if (!sorted.length) return null;
+    var i = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p / 100 * sorted.length) - 1));
+    return sorted[i];
+  }
+  function stats(list) {
+    var s = list.slice().sort(function (a, b) { return a - b; });
+    var sum = list.reduce(function (a, b) { return a + b; }, 0);
+    return { n: s.length, mean: s.length ? sum / s.length : null, p50: pct(s, 50), p95: pct(s, 95), p99: pct(s, 99), max: s.length ? s[s.length - 1] : null };
+  }
+  // The intervals between rAF callbacks for ms milliseconds.
+  function sample(ms) {
+    return new Promise(function (resolve) {
+      var last = null, start = null, out = [];
+      function f(t) {
+        if (start === null) start = t;
+        if (last !== null) out.push(t - last);
+        last = t;
+        if (t - start >= ms) resolve(out); else rawRaf(f);
+      }
+      rawRaf(f);
+    });
+  }
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+  window.run = async function () {
+    var name = q.get("reel");
+    if (!name) throw new Error("reel=NAME is needed");
+    // The display's own interval, from a second of nothing but rAF.
+    if (window.gc) window.gc();
+    var base = await sample(1000);
+    var disp = stats(base.slice(5)).p50 || 16.7;
+
+    var t0 = performance.now();
+    var reel = await (await fetch("/reels/" + encodeURIComponent(name) + ".json")).json();
+    var loadMs = performance.now() - t0;
+
+    var player = AsobiPlayer.mount(document.getElementById("stage"), { controls: false, keys: false, sound: false, code: false });
+    player.update(reel);
+    await sleep(warm);
+
+    measuring = true;
+    var intervals = await sample(dur);
+    measuring = false;
+
+    var long = 0, dropped = 0;
+    intervals.forEach(function (v) {
+      if (v > 1.5 * disp) long++;
+      dropped += Math.max(0, Math.round(v / disp) - 1);
+    });
+    var elapsed = intervals.reduce(function (a, b) { return a + b; }, 0);
+    if (window.gc) { window.gc(); await sleep(50); } // heap numbers: after a collection (bench.mjs passes --expose-gc)
+    var mem = performance.memory ? { usedMB: performance.memory.usedJSHeapSize / 1e6, totalMB: performance.memory.totalJSHeapSize / 1e6 } : null;
+    var r = {
+      reel: name, frames: reel.frames.length, fps: reel.fps,
+      viewport: [innerWidth, innerHeight, devicePixelRatio],
+      displayIntervalMs: disp, baseline: stats(base.slice(5)),
+      loadMs: loadMs,
+      measuredMs: elapsed, rafFrames: intervals.length, meanFps: intervals.length / (elapsed / 1000),
+      interval: stats(intervals),
+      longFrames: long, longThresholdMs: 1.5 * disp, droppedEstimate: dropped,
+      // time inside the player's own callback, and inside its innerHTML sets (hooks, see the top)
+      tick: stats(ticks), apply: stats(applies), applyCount: applies.length, applyMeanChars: applies.length ? applyChars / applies.length : 0,
+      longTasks: longTasks,
+      domNodes: document.getElementsByTagName("*").length,
+      memory: mem,
+    };
+    player.destroy && player.destroy();
+    window.RESULT = r;
+    return r;
+  };
+})();
+</script>
+<script src="/player.js"></script>
