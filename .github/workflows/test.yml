@@ -43,3 +43,7 @@ jobs:
           node-version: 22
 
       - run: bundle exec rake test
+
+      # Does lib/ still make exactly what the released 0.3.0 made? Both sides
+      # run here, on this machine, so the comparison is exact.
+      - run: bundle exec rake golden
