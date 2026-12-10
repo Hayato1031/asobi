@@ -1,0 +1,45 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ruby ${{ matrix.ruby }} (LANG=${{ matrix.lang }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ["3.2", "3.3", "3.4"]
+        lang: ["C.UTF-8"]
+        include:
+          # The tests must not depend on the shell's locale: once with plain "C"
+          # (US-ASCII), as in a bare container or cron job.
+          - ruby: "3.4"
+            lang: "C"
+    env:
+      LANG: ${{ matrix.lang }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # keep the tags, a later step compares against v0.3.0
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+
+      # Gemfile.lock is not committed, so install plainly (the only gems are
+      # minitest and rake) instead of relying on bundler-cache.
+      - run: bundle install
+
+      # Some tests run browser code under Node and skip without it. Node 22
+      # is the current LTS; no packages are needed.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: bundle exec rake test
