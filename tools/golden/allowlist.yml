@@ -1,0 +1,10 @@
+# Differences from v0.3.0 that are expected, on purpose.
+#
+# One entry per item, with the reason. The item is the id the golden check
+# prints (see tmp/golden/report.md); all of its outputs are allowed to differ.
+# Leave the list empty ([]) while nothing is meant to change.
+#
+# Example:
+#   - item: "examples/reactions/click_and_hover.rb"
+#     reason: "0.4.0 changes reactions chained after several motion words."
+[]

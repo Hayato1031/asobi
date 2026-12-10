@@ -21,3 +21,14 @@ namespace :site do
     ruby "-Ilib", "site/build.rb", "--out", "_site", "--file-links"
   end
 end
+
+desc "Golden check: does lib/ make exactly what the released 0.3.0 made? (needs the v0.3.0 tag; add DETERMINISM=1 to run twice)"
+task :golden do
+  args = ENV["DETERMINISM"] ? ["--determinism"] : []
+  ruby "tools/golden/golden.rb", *args
+end
+
+desc "Build time and size of every example, to docs/v0.4.0/baseline.md and tmp/golden/baseline.json"
+task :baseline do
+  ruby "-Ilib", "tools/golden/baseline.rb"
+end
