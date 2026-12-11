@@ -1,0 +1,193 @@
+// Ten minutes of a moving reel drawn by the browser painter
+// (lib/asobi/web/paint.js) in Node, three ways: 1/60 second apart, at
+// random steps of 1/240 to 1/30 second (seed fixed), and 1/60 apart from
+// 10⁶ seconds on (DESIGN.md section 16, "② の確かめの細部": 飛ばない).
+//
+//   node test/web/clock-check.mjs lib/asobi/web/paint.js < input.json
+//
+// input.json: { reel, width, height, clicks: { first, every }, values:
+// { from: seconds a turn } } (test/clock_test.rb). Each react is driven
+// as the player drives it: a click starts at first and every so often and
+// rests after its length; a value goes 0 → 1 → 0 smoothly in its seconds.
+// For each frame, what the painter drew is compared with what this file
+// works out on its own from the reel by the rules (the formulas written
+// again here): every shape's matrix within 1e-6, so the frame of each
+// frames node is floor(p × count). Watched without the formulas: the most a
+// shape moves in a frame for the time it took, over the ten minutes, at
+// most 1.01 times that of the first 11 seconds; each shape inside the room
+// of every part around it (1e-3). Prints a summary of each way.
+import fs from "node:fs";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { load, Recorder } = require("./paint-check.js");
+const page = load(process.argv[2], null, () => Recorder(1, 1));
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const { reel, width, height } = input;
+
+// ---- the clock again, from DESIGN.md: the rules and formulas of the parts
+
+const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+const turn = (deg) => { const r = deg * Math.PI / 180; return [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0]; };
+const swell = (p) => (1 - Math.cos(2 * Math.PI * p)) / 2;
+const loop = (q) => { const f = q - Math.floor(q); return f < 1e-9 || f > 1 - 1e-9 ? 0 : f; };
+
+function wordMatrix(o, p) {
+  switch (o.is) {
+    case "spin": return turn((o.clockwise === false ? -360 : 360) * p);
+    case "sway": return turn(o.by * Math.sin(2 * Math.PI * p));
+    case "pulse": { const s = 1 + (o.to - 1) * swell(p); return [s, 0, 0, s, 0, 0]; }
+    case "orbit": { const r = 360 * p * Math.PI / 180; return [1, 0, 0, 1, o.radius * Math.sin(r), -o.radius * Math.cos(r)]; }
+    case "bounce": return [1, 0, 0, 1, 0, -o.height * 4 * p * (1 - p)];
+    case "drift": { const s = swell(p); return [1, 0, 0, 1, o.dx * s, o.dy * s]; }
+    default: return [1, 0, 0, 1, 0, 0]; // fade, flash, shift_color: no move
+  }
+}
+
+// The reacts numbered as DESIGN.md says: depth first, one for a shared part,
+// one for each place in a frame.
+const numbers = new Map(), parts = new Set(), tables = new Map();
+let reacts = 0;
+function number(n, frame) {
+  switch (n[0]) {
+    case "react":
+      if (!frame) numbers.set(n, reacts++);
+      else { const order = tables.get(frame.table); numbers.set(n, order[frame.at] ?? (order[frame.at] = reacts++)); frame.at++; }
+      return number(n[2], frame);
+    case "group": case "tiles": return n[1].forEach((c) => number(c, frame));
+    case "move": return number(n[3], frame);
+    case "place": case "later": case "word": return number(n[2], frame);
+    case "look": number(n[2], frame); return (n[1].effects || []).forEach((x) => Array.isArray(x[1]) && number(x[1], frame));
+    case "use": if (!parts.has(n[1])) { parts.add(n[1]); number(reel.shared[n[1]], null); } return;
+    case "frames":
+      if (!tables.has(n[1])) { tables.set(n[1], []); reel.frames[n[1]].forEach((f) => { const at = { table: n[1], at: 0 }; f.forEach((c) => number(c, at)); }); }
+      if (n[5]) number(n[5], frame);
+  }
+}
+number(reel.scene, null);
+
+// What the reel draws at t with drive, in order: { m, look, shape, rooms }
+// (rooms: [room, matrix to the canvas of where the part is put] of each part around it).
+function expected(t, drive, info) {
+  const out = [], k = Math.min(width / reel.view[2], height / reel.view[3]);
+  const fit = [k, 0, 0, k, (width - reel.view[2] * k) / 2 - reel.view[0] * k, (height - reel.view[3] * k) / 2 - reel.view[1] * k];
+  // s: { lag, react, rlag, holes, rooms }
+  const tau = (every, delay, peak, s) => {
+    const L = s.lag - s.rlag;
+    if (s.react < 0) return t - s.lag;
+    const v = drive[s.react], r = info[s.react];
+    if (r.turn === "value") return { value: v * (peak || every) - L, open: !delay && !L };
+    return (r.turn === "hover" || v <= every ? v : 0) - L;
+  };
+  const where = (o, s) => {
+    const q = tau(o.every, o.delay || 0, o.peak, s);
+    if (typeof q === "object") return q.open ? q.value / o.every : loop((q.value - (o.delay || 0)) / o.every);
+    return loop((q - (o.delay || 0)) / o.every);
+  };
+  const walk = (n, m, s) => {
+    switch (n[0]) {
+      case "draw": return out.push({ m, shape: n[1], look: n[2], rooms: s.rooms });
+      case "group": case "tiles": return n[1].forEach((c) => walk(c, m, s));
+      case "move": return walk(n[3], mul(m, [1, 0, 0, 1, n[1], n[2]]), s);
+      case "place": return walk(n[2], mul(m, n[1]), s);
+      case "look": return walk(n[2], m, s);
+      case "use": return walk(reel.shared[n[1]], m, s);
+      case "later": return walk(n[2], m, { ...s, lag: s.lag + n[1] });
+      case "react": return walk(n[2], m, { ...s, react: numbers.get(n), rlag: s.lag });
+      case "word": {
+        const p = where(n[1], s), r = n[3];
+        return walk(n[2], mul(m, wordMatrix(n[1], p)), { ...s, react: -1, rooms: [...s.rooms, [[r[0], r[1], r[0] + r[2], r[1] + r[3]], m]] });
+      }
+      case "frames": {
+        const table = reel.frames[n[1]], count = table.length, o = { every: n[2], delay: n[3] };
+        const value = s.react >= 0 && info[s.react].turn === "value";
+        let i = value ? Math.round(drive[s.react] * (count - 1)) : Math.floor(where(o, s) * count);
+        i = i > 0 ? Math.min(i, count - 1) : 0;
+        const r = n[4], holes = [{ child: n[5], s }, ...s.holes];
+        return table[i].forEach((c) => walk(c, m, { ...s, react: -1, holes, rooms: [...s.rooms, [[r[0], r[1], r[0] + r[2], r[1] + r[3]], m]] }));
+      }
+      case "hole": {
+        const [h, ...rest] = s.holes;
+        if (h && h.child) walk(h.child, m, { ...s, holes: rest });
+      }
+    }
+  };
+  walk(reel.scene, fit, { lag: 0, react: -1, rlag: 0, holes: [], rooms: [] });
+  return out;
+}
+
+// ---- drawing and watching
+
+const css = (c) => "rgba(" + c + ")";
+const styleOf = (look) => { const l = reel.looks[look]; return l.fill >= 0 ? css(reel.colors[l.fill]) : css(reel.colors[l.stroke]); };
+const size = (shape) => { const sh = reel.shapes[shape]; return sh[0] === "ellipse" ? [sh[1], sh[2]] : [sh[1], sh[1]]; };
+const invert = (m) => { const det = m[0] * m[3] - m[1] * m[2]; return [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det, (m[2] * m[5] - m[3] * m[4]) / det, (m[1] * m[4] - m[0] * m[5]) / det]; };
+
+// The random steps: a fixed seed (mulberry32).
+function steps(seed) {
+  let a = seed;
+  return () => { a |= 0; a = a + 0x6d2b79f5 | 0; let z = Math.imul(a ^ a >>> 15, 1 | a); z = z + Math.imul(z ^ z >>> 7, 61 | z) ^ z; return ((z ^ z >>> 14) >>> 0) / 4294967296; };
+}
+
+function run(name, start, next) { // next(k, t): the time of frame k, after frame k - 1 at t
+  const picture = page.AsobiPaint.prepare(reel), canvas = Recorder(width, height), ctx = canvas.getContext();
+  const info = picture.reacts, drive = new Float64Array(info.length);
+  const result = { name, frames: 0, matrix: 0, frameIndex: 0, room: 0, ratio: 0, worst: null, failures: [] };
+  const fail = (t, what) => { if (result.failures.length < 5) result.failures.push(`${name} t ${t}: ${what}`); };
+  const before = [], firstMost = [], most = [];
+  const began = performance.now();
+  for (let k = 0, t = start, last = null; t <= start + 600; k++, last = t, t = next(k, t)) {
+    const since = t - start;
+    info.forEach((r, i) => {
+      if (r.turn === "click") {
+        const at = since - input.clicks.first, k = Math.floor(at / input.clicks.every), go = at - k * input.clicks.every;
+        drive[i] = at >= 0 && go <= r.length ? go : 0;
+      } else if (r.turn === "value") drive[i] = swell(since / input.values[r.from]);
+    });
+    picture.draw(ctx, width, height, { t, drive });
+    result.frames++;
+    const drawn = canvas.shapes.slice(1), want = expected(t, drive, info);
+    if (drawn.length !== want.length) { fail(t, `${drawn.length} shapes drawn, ${want.length} expected`); continue; }
+    drawn.forEach((d, k) => {
+      const w = want[k], [rx, ry] = size(w.shape);
+      if (d.style !== styleOf(w.look)) { result.frameIndex++; fail(t, `shape ${k}: ${d.style}, expected ${styleOf(w.look)}`); }
+      // The arc of a circle only moved, sized and turned keeps its centre and radius.
+      const m = d.path === "arc" ? [Math.sqrt(Math.abs(w.m[0] * w.m[3] - w.m[1] * w.m[2])) * rx, 0, 0, Math.sqrt(Math.abs(w.m[0] * w.m[3] - w.m[1] * w.m[2])) * rx, w.m[4], w.m[5]] : w.m;
+      const diff = Math.max(...d.m.map((v, j) => Math.abs(v - m[j])));
+      result.matrix = Math.max(result.matrix, diff);
+      if (!(diff <= 1e-6)) fail(t, `shape ${k}: matrix ${d.m}, expected ${m}`);
+      const [sx, sy] = d.path === "arc" ? [1, 1] : [rx, ry];
+      for (const [room, at] of w.rooms) {
+        const q = mul(invert(at), d.m), hx = Math.hypot(q[0] * sx, q[2] * sy), hy = Math.hypot(q[1] * sx, q[3] * sy);
+        const out = Math.max(room[0] - (q[4] - hx), q[4] + hx - room[2], room[1] - (q[5] - hy), q[5] + hy - room[3]);
+        result.room = Math.max(result.room, out);
+        if (out > 1e-3) fail(t, `shape ${k} is ${out} out of its part's room ${room}`);
+      }
+      const points = [d.m[4], d.m[5], d.m[4] + d.m[0] * sx, d.m[5] + d.m[1] * sx, d.m[4] + d.m[2] * sy, d.m[5] + d.m[3] * sy];
+      if (last !== null && before[k]) {
+        let move = 0;
+        for (let j = 0; j < 6; j += 2) move = Math.max(move, Math.hypot(points[j] - before[k][j], points[j + 1] - before[k][j + 1]));
+        const speed = move / (t - last);
+        most[k] = Math.max(most[k] || 0, speed);
+        if (since <= 11) firstMost[k] = Math.max(firstMost[k] || 0, speed);
+      }
+      before[k] = points;
+    });
+  }
+  result.seconds = (performance.now() - began) / 1000;
+  most.forEach((v, k) => {
+    const r = v ? v / (firstMost[k] || 0) : 0;
+    if (r > result.ratio) { result.ratio = r; result.worst = k; }
+  });
+  result.shapes = before.length;
+  return result;
+}
+
+const random = steps(7);
+const out = [
+  run("1/60", 0, (k) => k / 60),
+  run("random", 0, (k, t) => t + 1 / 240 + random() * (1 / 30 - 1 / 240)),
+  run("from 10^6", 1e6, (k) => 1e6 + k / 60),
+];
+process.stdout.write(JSON.stringify(out));

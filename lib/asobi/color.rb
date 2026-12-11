@@ -133,12 +133,17 @@ module Asobi
     # colour counts as much as it is opaque, and the opacity itself goes in
     # a straight line. So :transparent to :red is red, fading in; it never
     # passes through black.
-    def mix(from, to, t)
+    def mix(from, to, t) = written(*mix_rgba(from, to, t))
+
+    # The mix as [r, g, b, alpha] before written rounds it (r, g, b from
+    # 0.0 to 255.0; an end as rgba gives it). Internal: the browser's
+    # painter mixes the same way, and test/formula_test.rb compares the two.
+    def mix_rgba(from, to, t)
       a = rgba(css(from)) || raise(Messages.error(ArgumentError, :bad_color, got: from.inspect, hint: ""))
       b = rgba(css(to)) || raise(Messages.error(ArgumentError, :bad_color, got: to.inspect, hint: ""))
       t = t.to_f
-      return written(*a) if t <= 0.0
-      return written(*b) if t >= 1.0
+      return a if t <= 0.0
+      return b if t >= 1.0
 
       alpha = a[3] + (b[3] - a[3]) * t
       wa = (1 - t) * a[3] # each end counts as much as it is opaque
@@ -153,7 +158,7 @@ module Asobi
       turn += 2 * Math::PI if turn <= -Math::PI
       pull = wa * ca + wb * cb
       h = pull.positive? ? ha + turn * wb * cb / pull : ha
-      written(*rgb_of(l, c * Math.cos(h), c * Math.sin(h)), alpha)
+      [*rgb_of(l, c * Math.cos(h), c * Math.sin(h)), alpha]
     end
 
     # A colour as [L, a, b] in Oklab: L from 0 (black) to 1 (white), a and

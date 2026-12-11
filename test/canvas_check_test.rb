@@ -129,12 +129,163 @@ class CanvasCheckTest < Minitest::Test
   # canvas.rb's rule for one name, as Canvas.font writes it.
   def font_name?(name) = name.match?(Asobi::Canvas::FONT_NAME) && Asobi::Canvas.length(name) <= Asobi::Canvas::MAX_FONT
 
+  # --- moving reels, by hand until canvas.rb writes them (DESIGN.md section 16,
+  # "② で足すもの"), fields in the order check.js copies them ------------------
+
+  MOVING_FUZZ = 2000
+  MOVING_SEED = CanvasFuzz::SEED + 2
+
+  # Colours crimson gold navy teal black; looks: two fills, a line,
+  # shift_color's fill, its fill and line, its line, a gradient, a fill with
+  # shift_color's line.
+  MOVING_TABLES = JSON.parse(<<~JSON)
+    {"colors": [[220, 20, 60, 1], [255, 215, 0, 1], [0, 0, 128, 1], [0, 128, 128, 1], [0, 0, 0, 1]],
+     "gradients": [["linear", -10, 0, 10, 0, [0, 1]]],
+     "looks": [{"fill": 0}, {"fill": 1}, {"stroke": 2, "width": 2}, {"fill_shift": true},
+               {"fill_shift": true, "stroke_shift": true, "width": 1}, {"stroke_shift": true, "width": 3},
+               {"fill_gradient": 0}, {"fill": 3, "stroke_shift": true, "width": 1}],
+     "shapes": [["circle", 6], ["rect", -4, -4, 8, 8], ["text", "hi", 16, 0, "center", 0, 0], ["path", [0, 0, 0, 1, 10, 0, 4], "nonzero"]],
+     "fonts": [["serif"]]}
+  JSON
+
+  # Every word with its numbers; shift looks under shift_color, in a shared
+  # part (looked at where it is used) and in a window.
+  MOVING_WORDS = JSON.parse(<<~JSON)
+    {"shared": [["group", [["draw", 0, 3], ["draw", 3, 5]]]],
+     "scene": ["group", [
+       ["word", {"is": "spin", "every": 7}, ["move", 20, 0, ["draw", 0, 0]], [-26, -26, 52, 52]],
+       ["word", {"is": "spin", "every": 4, "delay": 0.5, "clockwise": false}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]],
+       ["word", {"is": "pulse", "every": 1, "to": 1.5}, ["draw", 0, 6], [-9, -9, 18, 18]],
+       ["word", {"is": "pulse", "every": 0.46875, "to": 0}, ["draw", 2, 1], [-8, -8, 16, 16]],
+       ["word", {"is": "sway", "every": 2, "by": -10}, ["draw", 1, 2], [-5.5, -5.5, 11, 11]],
+       ["word", {"is": "orbit", "every": 4, "radius": 0}, ["draw", 0, 0], [-6, -6, 12, 12]],
+       ["word", {"is": "orbit", "every": 4, "radius": 40}, ["draw", 0, 0], [-46, -46, 92, 92]],
+       ["word", {"is": "fade", "every": 2, "to": 0.2}, ["draw", 3, 2], [-1, -1, 12, 2]],
+       ["word", {"is": "fade", "every": 2, "from": 0, "to": 1}, ["draw", 0, 1], [-6, -6, 12, 12]],
+       ["word", {"is": "flash", "every": 0.5, "from": 0.15, "to": 1}, ["draw", 0, 1], [-6, -6, 12, 12]],
+       ["word", {"is": "bounce", "every": 1, "height": -20}, ["draw", 0, 0], [-6, -6, 12, 32]],
+       ["word", {"is": "drift", "every": 4, "dx": 40, "dy": -3.5}, ["draw", 0, 0], [-6, -9.5, 52, 15.5]],
+       ["word", {"is": "shift_color", "every": 4, "from": 4, "to": 1}, ["group", [["draw", 0, 3], ["draw", 1, 4]]], [-6, -6, 12, 12]],
+       ["word", {"is": "shift_color", "every": 3, "delay": 1, "from": 2, "to": 3}, ["use", 0], [-6, -6, 16, 12]],
+       ["word", {"is": "shift_color", "every": 2, "from": 0, "to": 3},
+        ["look", {"alpha": 0.5, "effects": [["clip", ["draw", 0, 3]]], "region": [-6, -6, 12, 12]}, ["draw", 1, 7]], [-6, -6, 12, 12]],
+       ["word", {"is": "pulse", "every": 1, "to": 1.2},
+        ["word", {"is": "spin", "every": 7}, ["move", 20, 0, ["draw", 0, 0]], [-26, -26, 52, 52]], [-31.2, -31.2, 62.4, 62.4]],
+       ["word", {"is": "spin", "every": 1e-9}, ["draw", 1, 1], [0, 0, 0, 0]]]]}
+  JSON
+
+  # Every turn with what it may have, bands, and a trail (later) of a shared part.
+  MOVING_REACT = JSON.parse(<<~JSON)
+    {"shared": [["group", [["draw", 0, 0], ["draw", 1, 1]]]],
+     "scene": ["group", [
+       ["react", {"turn": "click", "sound": "pop"}, ["word", {"is": "pulse", "every": 1, "to": 1.5},
+         ["word", {"is": "spin", "every": 7}, ["move", 20, 0, ["draw", 0, 0]], [-26, -26, 52, 52]], [-39, -39, 78, 78]]],
+       ["react", {"turn": "click"}, ["word", {"is": "flash", "every": 0.5, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "hover", "note": 60}, ["word", {"is": "pulse", "every": 1, "to": 1.2}, ["draw", 1, 1], [-4.8, -4.8, 9.6, 9.6]]],
+       ["react", {"turn": "key", "key": "a", "sound": "kick"}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
+       ["react", {"turn": "key", "key": " "}, ["word", {"is": "spin", "every": 2}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "key", "key": "ArrowUp", "note": 0}, ["word", {"is": "drift", "every": 1, "dx": 0, "dy": -10}, ["draw", 0, 0], [-6, -16, 12, 22]]],
+       ["react", {"turn": "key", "note": 127}, ["word", {"is": "fade", "every": 1, "to": 0}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "key", "key": "😀"}, ["word", {"is": "sway", "every": 1, "by": 30}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "beat", "from": "mic"}, ["word", {"is": "flash", "every": 0.25, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "beat", "from": "music", "sound": "snare"}, ["word", {"is": "pulse", "every": 0.5, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["react", {"turn": "value", "from": "mouse_x"}, ["word", {"is": "spin", "every": 4, "peak": 2}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "value", "from": "mouse_y"}, ["word", {"is": "pulse", "every": 1, "peak": 0.5, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["react", {"turn": "value", "from": "mic", "what": "low"}, ["word", {"is": "pulse", "every": 1, "peak": 1, "to": 1.5}, ["draw", 0, 0], [-9, -9, 18, 18]]],
+       ["react", {"turn": "value", "from": "music", "what": "pitch"}, ["word", {"is": "orbit", "every": 4, "peak": 4, "radius": 10}, ["draw", 0, 0], [-16, -16, 32, 32]]],
+       ["react", {"turn": "value", "from": "music", "band": 7}, ["word", {"is": "fade", "every": 1, "peak": 0.5, "to": 0.1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "value", "from": "mic", "band": 0}, ["word", {"is": "bounce", "every": 1, "height": 5}, ["draw", 0, 0], [-6, -11, 12, 17]]],
+       ["react", {"turn": "click", "sound": "bell"}, ["later", 0.25, ["use", 0]]],
+       ["look", {"alpha": 0.5}, ["later", 0.5, ["use", 0]]]]],
+     "values": {"bands": 8}}
+  JSON
+
+  # The frames table: a part without holes (one frame empty), a part with
+  # holes (one under shift_color), a part with a frames node, a use and two
+  # holes in a frame, and a part a shared part uses (a trail of frames).
+  MOVING_FRAMES = JSON.parse(<<~JSON)
+    {"shared": [["group", [["draw", 0, 0], ["draw", 1, 1]]], ["frames", 3, 2, 0, [-6, -6, 12, 12]]],
+     "frames": [
+       [[["move", 0, 0, ["draw", 0, 0]]], [["move", 1, 0, ["draw", 0, 0]]], []],
+       [[["move", 0, -1, ["hole"]]], [["place", [0.5, 0, 0, 0.5, 0, 0], ["hole"]], ["draw", 1, 1]],
+        [["word", {"is": "shift_color", "every": 1, "from": 0, "to": 1}, ["hole"], [-6, -6, 12, 12]]]],
+       [[["frames", 0, 1, 0, [0, 0, 7, 6]], ["look", {"alpha": 0.5}, ["hole"]]], [["use", 0], ["hole"], ["hole"]]],
+       [[["draw", 0, 0]], [["draw", 1, 0]]]],
+     "scene": ["group", [
+       ["frames", 0, 2, 0, [-6, -6, 13, 12]],
+       ["frames", 1, 4, 0.5, [-10, -10, 20, 20], ["word", {"is": "spin", "every": 7}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["word", {"is": "shift_color", "every": 2, "from": 0, "to": 1}, ["frames", 1, 4, 1, [-10, -10, 20, 20], ["draw", 0, 3]], [-10, -10, 20, 20]],
+       ["frames", 2, 1, 0, [-8, -8, 16, 16], ["draw", 1, 0]],
+       ["later", 0.1, ["use", 1]],
+       ["react", {"turn": "click"}, ["frames", 0, 2, 0, [-6, -6, 13, 12]]]]]}
+  JSON
+
+  # One frames part as a template for frames nodes of their own delay and
+  # child (one_by_one), frames merged (led_wall), and a preview (pending).
+  MOVING_TEMPLATE = JSON.parse(<<~JSON)
+    {"frames": [
+       [[["move", 0, -1, ["hole"]]], [["move", 0, -2, ["hole"]]], [["move", 0, -3, ["hole"]]], [["move", 0, -2, ["hole"]]]],
+       [[["move", -10, 0, ["draw", 0, 0]], ["move", 0, 0, ["draw", 0, 1]], ["move", 10, 0, ["draw", 0, 0]]],
+        [["move", -10, 0, ["draw", 0, 1]], ["move", 0, 0, ["draw", 0, 0]], ["move", 10, 0, ["draw", 0, 1]]]]],
+     "scene": ["group", [
+       ["move", -20, 0, ["frames", 0, 2, 0, [-6, -9, 12, 15], ["draw", 0, 0]]],
+       ["move", -10, 0, ["frames", 0, 2, 0.5, [-4, -7, 8, 11], ["draw", 1, 1]]],
+       ["move", 0, 0, ["frames", 0, 2, 1, [-6, -9, 12, 15], ["draw", 0, 0]]],
+       ["move", 10, 0, ["frames", 0, 2, 1.5, [-7.2, -10.2, 14.4, 17.4], ["word", {"is": "pulse", "every": 1, "to": 1.2}, ["draw", 0, 0], [-7.2, -7.2, 14.4, 14.4]]]],
+       ["look", {"sheet": [0, -16, -6, 32, 12], "effects": [["glow", 1]], "region": [-20, -10, 40, 20]}, ["frames", 1, 2, 0, [-16, -6, 32, 12]]]]],
+     "pending": true}
+  JSON
+
+  # A moving reel in the order canvas.rb writes it: { name => reel }.
+  def moving_reels
+    { "words" => MOVING_WORDS, "react" => MOVING_REACT, "frames" => MOVING_FRAMES, "template" => MOVING_TEMPLATE }.transform_values do |parts|
+      reel = { "asobi" => "canvas", "v" => 1, "view" => [-40, -40, 80, 80], "background" => [255, 255, 255, 1], "fps" => 60 }
+      reel.merge!(MOVING_TABLES, "shared" => parts.fetch("shared", []))
+      reel["frames"] = parts["frames"] if parts["frames"]
+      reel["scene"] = parts["scene"]
+      reel["values"] = parts["values"] if parts["values"]
+      reel.merge!("code" => nil, "error" => nil)
+      reel["pending"] = true if parts["pending"]
+      reel
+    end
+  end
+
+  # What a change puts in a moving reel, besides CanvasFuzz's: the moving
+  # reels' words, numbers at their limits and their nodes.
+  MOVING_ODD = ["hole", "frames", "word", "react", "later", "shift_color", "spin", "click", "key", "beat", "value", "mic",
+                "music", "mouse_x", "low", "pitch", "pop", "ArrowUp", "😀", 3_600, 3_601, 64, 65, 127, 128, 1e-9, ["hole"],
+                ["later", 1, ["draw", 0, 0]], ["frames", 0, 1, 0, [0, 0, 1, 1]], { "is" => "spin", "every" => 1 },
+                { "turn" => "value", "from" => "mic", "band" => 0 }, { "bands" => 8 }].freeze
+  MOVING_KEYS = %w[fill_shift stroke_shift is every delay peak clockwise turn key from what band sound note values pending
+                   frames].freeze
+
+  # Moving reels broken at random: half by CanvasFuzz, half with one of the
+  # above put in somewhere (and now and then one of CanvasFuzz's changes).
+  def moving_cases
+    random = Random.new(MOVING_SEED)
+    bases = moving_reels
+    CanvasFuzz.cases(bases, count: MOVING_FUZZ / 2, seed: MOVING_SEED) + Array.new(MOVING_FUZZ / 2) do
+      reel = CanvasFuzz.copy(bases.values.sample(random:))
+      places = [reel]
+      places.each { |v| places.concat((v.is_a?(Hash) ? v.values : v).select { _1.is_a?(Array) || _1.is_a?(Hash) }) }
+      place = places.sample(random:)
+      odd = CanvasFuzz.copy(MOVING_ODD.sample(random:))
+      if place.is_a?(Hash) then place[random.rand(2).zero? ? MOVING_KEYS.sample(random:) : place.keys.sample(random:)] = odd
+      elsif !place.empty? then place[random.rand(place.size)] = odd
+      end
+      CanvasFuzz.change(reel, random) if random.rand(3).zero?
+      JSON.generate(reel)
+    end
+  end
+
   def write_cases(dir)
     FileUtils.mkdir_p(File.join(dir, "good"))
     good_reels(dir).each { |name, r| File.write(File.join(dir, "good", "#{name}.json"), Asobi::Reel.json(r)) }
+    moving_reels.each { |name, r| File.write(File.join(dir, "good", "moving-#{name}.json"), JSON.generate(r)) }
     File.write(File.join(dir, "base.json"), Asobi::Reel.json(base_reel))
     File.write(File.join(dir, "fonts.json"), JSON.generate(FONT_NAMES.map { [_1, font_name?(_1)] }))
     File.write(File.join(dir, "cases.jsonl"), "#{CanvasFuzz.cases(CanvasFuzz.bases).join("\n")}\n")
+    File.write(File.join(dir, "moving.jsonl"), "#{moving_cases.join("\n")}\n")
   end
 
   def run_check(node_path)
@@ -174,12 +325,16 @@ class CanvasCheckTest < Minitest::Test
     assert_equal Asobi::Canvas::MAX_NAMES, limits["MAX_NAMES"]
     biggest_song = "data:audio/mpeg;base64,".size + ((Asobi::Song::EMBED_LIMIT + 2) / 3 * 4)
     assert_operator limits["MAX_SONG"], :>=, biggest_song, "a song as big as a saved page takes fits"
+    # Frames in a part and in all, and bands: DESIGN.md section 16 until canvas.rb has them.
+    { "MAX_FRAMES" => 3_600, "MAX_ALL_FRAMES" => 7_200, "MAX_BANDS" => 64 }.each do |name, design|
+      assert_equal Asobi::Canvas.const_defined?(name) ? Asobi::Canvas.const_get(name) : design, limits[name], name
+    end
     assert answers["frozen"], "AsobiCheck cannot be changed"
   end
 
   def test_every_reel_asobi_makes_passes_as_it_is
     good = answers["good"]
-    assert_equal pictures.size + 12, good["count"]
+    assert_equal pictures.size + 12 + moving_reels.size, good["count"]
     assert_empty good["refused"]
     assert_empty good["changed"], "the copy is the same reel"
     assert_empty good["shared"], "the copy is made of fresh plain objects"
@@ -195,15 +350,36 @@ class CanvasCheckTest < Minitest::Test
     refute answers["polluted"], "Object.prototype and Array.prototype as they were"
   end
 
+  def test_broken_moving_reels_are_refused
+    moving = answers["moving"]
+    assert_operator moving["count"], :>=, 250
+    assert_empty moving["broken"], "every attack could be made from its moving reel"
+    assert_empty moving["passed"]
+    assert_empty moving["odd"], "refused with AsobiCheckError, nothing else"
+    assert_operator moving["slowest"], :<, 1000, "ms"
+  end
+
   def test_the_limits_count_as_canvas_rb_counts
     passed = ["asobi's 200,000 nodes", "asobi's 1,000 deep", "200,000 nodes with uses", "a part of 200,000 nodes",
               "1,000 deep", "a part 999 deep, used", "windows 1,000 deep", "20,000,000 to draw",
               "an unused part drawing 20,000,000", "a heavy path in 1,024 copies", "a text of 10,000", "a font name of 100",
               "32 names in a font",
-              "20,000,000 characters", "a song of 20 MB inside"]
+              "20,000,000 characters", "a song of 20 MB inside",
+              "a frames part of 3,600", "7,200 frames in all", "200,000 nodes by the biggest frame", "200,000 nodes with holes",
+              "199,999 nodes in frames used twice", "an unused frame of 200,000 nodes", "frames 1,000 deep",
+              "a hole's child 1,000 deep", "words, reacts and laters 1,000 deep", "200,000 nodes with laters",
+              "20,000,000 to draw with holes", "64 bands"]
     edges = answers["edges"]
     assert_equal passed.sort, edges.select { |_, a| a == "passed" }.keys.sort
     assert_equal ["refused"], (edges.values - ["passed"]).uniq, edges.inspect
+  end
+
+  # A frames node counts its biggest frame, each hole drawing its child:
+  # random parts and children, the most nodes passing and 1 more refused.
+  def test_frames_count_by_their_biggest_frame
+    hull = answers["hull"]
+    assert_equal 24, hull["count"]
+    assert_empty hull["wrong"]
   end
 
   def test_font_names_follow_canvas_rb_s_rule
@@ -218,6 +394,17 @@ class CanvasCheckTest < Minitest::Test
     assert_empty fuzz["odd"], "refused with AsobiCheckError, nothing else"
     assert_empty fuzz["again"], "what passes passes again, the same"
     assert_empty fuzz["wrong"], "what passes points only into its tables"
+    assert_operator fuzz["passed"], :>, 0
+    assert_operator fuzz["refused"], :>, 0
+    assert_operator fuzz["slowest"], :<, 200, "ms"
+  end
+
+  def test_moving_reels_broken_at_random_are_refused_cleanly_or_pass_whole
+    fuzz = answers["movingFuzz"]
+    assert_equal MOVING_FUZZ, fuzz["count"]
+    assert_empty fuzz["odd"], "refused with AsobiCheckError, nothing else"
+    assert_empty fuzz["again"], "what passes passes again, the same"
+    assert_empty fuzz["wrong"], "what passes draws as the painter draws it"
     assert_operator fuzz["passed"], :>, 0
     assert_operator fuzz["refused"], :>, 0
     assert_operator fuzz["slowest"], :<, 200, "ms"
