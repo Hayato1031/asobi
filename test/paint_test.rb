@@ -88,6 +88,24 @@ class PaintTest < Minitest::Test
     assert_equal 0, got["empty"]["layers"]
   end
 
+  # The screen and the recording draw a grain reel in turn, each its own picture
+  # on a canvas of its own size (as the player does): each keeps its noise tile,
+  # made once, not again at every frame.
+  def test_the_screen_and_the_recording_keep_their_grain_tiles
+    script = <<~JS
+      const { Canvas, load } = require(process.argv[1]), made = [];
+      const { AsobiPaint } = load(process.argv[2], null, () => { const c = Canvas(); made.push(c); return c; });
+      const reel = JSON.parse(require("fs").readFileSync(0, "utf8")), screen = Canvas().getContext("2d"), film = Canvas().getContext("2d");
+      const a = AsobiPaint.prepare(reel), b = AsobiPaint.prepare(reel);
+      for (let i = 0; i < 3; i++) { a.draw(screen, 400, 300, { grain: true }); b.draw(film, 1080, 810, { grain: true }); }
+      console.log(made.filter((c) => c.width === 256 && c.height === 256).length);
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT,
+                                     stdin_data: JSON.generate(reel(circle(20).colored(:crimson), grain: true)))
+    assert status.success?, err
+    assert_equal 2, out.to_i, "a tile for the screen's size and one for the recording's"
+  end
+
   # The deviation of the first effect in a reel, and what the painter blurs by
   # in canvas pixels (from ctx.filter, or from shadowBlur, twice it).
   def blur_of(r, result)
