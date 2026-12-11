@@ -31,8 +31,8 @@
 // nothing: the painter's own work, without Chrome's.
 // The reels are made by Ruby into tmp/pixels/bench/. The moving ones (the
 // 20,000 circles turning as one, and pulsing one by one) are made here from
-// them until canvas.rb writes moving pictures; each draw is 1/60 s later on
-// the page's clock. "hit" is the median time of picture.hit on the 20,000
+// the still one's nodes, so that the numbers compare with its own; each draw
+// is 1/60 s later on the page's clock. "hit" is the median time of picture.hit on the 20,000
 // circles each in a click react and all in one: where none is (a miss, between
 // circles), and on one.
 import fs from "node:fs";
