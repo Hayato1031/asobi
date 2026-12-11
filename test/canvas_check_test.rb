@@ -143,10 +143,12 @@ class CanvasCheckTest < Minitest::Test
   # canvas.rb's rule for one name, as Canvas.font writes it.
   def font_name?(name) = name.match?(Asobi::Canvas::FONT_NAME) && Asobi::Canvas.length(name) <= Asobi::Canvas::MAX_FONT
 
-  # --- moving reels by hand (DESIGN.md section 16, "② で足すもの"), with what
-  # canvas.rb does not write yet (a band, a note), fields in the order
-  # check.js copies them; test_canvas_rb_writes_the_hand_written_nodes
-  # holds the two to the same format ------------------------------------------
+  # --- moving reels by hand (DESIGN.md section 16, "② で足すもの"), fields in
+  # the order check.js copies them, with notes and bands. canvas.rb writes
+  # both now; no word makes a band before ⑤ (by(:music, bands: n)), and
+  # sounding's notes go from 23 to 108, not out to check.js's 0 and 127.
+  # test_canvas_rb_writes_the_hand_written_nodes holds the two to the same
+  # format, a note and a band too ---------------------------------------------
 
   MOVING_FUZZ = 2000
   MOVING_SEED = CanvasFuzz::SEED + 2
@@ -410,21 +412,26 @@ class CanvasCheckTest < Minitest::Test
     end
   end
 
-  # The pictures behind some of the nodes written by hand above: canvas.rb
-  # writes them node for node (no Node needed).
+  # The pictures behind some of the nodes written by hand above, and for a
+  # band the react by(:music) makes, given one: canvas.rb writes them node
+  # for node, and a band's values (no Node needed).
   def test_canvas_rb_writes_the_hand_written_nodes
     red = circle(6).colored(:crimson)
     spin = red.move(right: 20).spin(every: 7)
+    music = Asobi::Clock.of(red.fade(every: 1, to: 0.1).by(:music))
     by_hand = moving_reels
     { ["words", 0] => spin, ["words", 6] => red.orbit(radius: 40, every: 4),
       ["words", 9] => circle(6).colored(:gold).flash(every: 0.5, from: 0.15), ["words", 15] => spin.pulse(every: 1, to: 1.2),
       ["react", 0] => spin.pulse(every: 1, to: 1.5).when_clicked.sounding(:pop),
+      ["react", 2] => square(8).colored(:gold).pulse(every: 1, to: 1.2).while_hovered.sounding(:c4),
       ["react", 3] => red.bounce(every: 1, height: 20).when_pressed("a").sounding(:kick),
-      ["react", 8] => red.flash(every: 0.25).on_beat(:mic), ["react", 11] => red.pulse(every: 1, to: 2).by(:mouse_y) }
+      ["react", 8] => red.flash(every: 0.25).on_beat(:mic), ["react", 11] => red.pulse(every: 1, to: 2).by(:mouse_y),
+      ["react", 14] => music.with(fields: music.fields.merge(band: 7)) }
       .each do |(name, at), picture|
         hand = by_hand[name]
         made = JSON.parse(Asobi::Reel.json(reel(picture)))
         assert_equal resolved(hand["scene"][1][at], hand), resolved(made["scene"], made), "#{name} #{at}"
+        assert_equal hand["values"], made["values"], "#{name} #{at}" if made["scene"][1].key?("band")
       end
   end
 
