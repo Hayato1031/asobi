@@ -20,6 +20,8 @@ module Asobi
   #   :svg       the SVG written for a picture (Asobi::SVG.fragment)
   #   :drawing   the data form of its drawing (Asobi::Drawing.data)
   #   :mask      the <mask> written for a clip's window (Asobi::SVG)
+  #   :kept_box  inside Memo.apart: the build's :box shelf, looked at, not
+  #              added to
   # A renderer that wants to remember its own work uses a shelf of its own.
   #
   # The notes are keyed by the object itself (equal?), not by == : two
@@ -67,7 +69,35 @@ module Asobi
       return yield unless notes
 
       found = (notes[shelf] ||= {}.compare_by_identity)
-      found.fetch(object) { found[object] = yield }
+      found.fetch(object) do
+        kept = notes[:kept_box] if shelf == :box # inside Memo.apart
+        kept&.key?(object) ? kept[object] : (found[object] = yield)
+      end
+    end
+
+    # Run the block with a :box shelf of its own, let go when the block
+    # ends: the boxes it works out are kept only while it runs, and the
+    # boxes already on the build's shelf are used as they are. For
+    # pictures asked once and never again, such as the moments a room is
+    # measured from (Motion). Kept with the whole build's notes, the 480
+    # moments of each of 1,100 animate blocks would keep 528,000 pictures
+    # alive until the reel is done, and slow every garbage collection. The
+    # other shelves are shared as always (a trail's moments, asked again by
+    # the frames: Memo.at).
+    def apart
+      notes = Thread.current[NOTES]
+      return yield unless notes
+
+      had = notes.key?(:box)
+      boxes = notes.delete(:box)
+      kept = notes[:kept_box]
+      notes[:kept_box] = kept || boxes # the build's shelf, also inside an inner apart
+      begin
+        yield
+      ensure
+        had ? notes[:box] = boxes : notes.delete(:box)
+        kept ? notes[:kept_box] = kept : notes.delete(:kept_box)
+      end
     end
 
     # motion.at(seconds), remembered for that motion and that exact number

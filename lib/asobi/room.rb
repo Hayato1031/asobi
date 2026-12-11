@@ -1502,7 +1502,7 @@ module Asobi
           still(drawn(motion, alone: true) { Motion.node_at(plan.effect.call(item, phase), t) })
         end
         count = Clock.count_for(plan.every)
-        room = Box.union(Array.new(count) { moment.call(plan.every * _1 / count, false).box(IDENTITY) })
+        room = Memo.apart { Box.union(Array.new(count) { moment.call(plan.every * _1 / count, false).box(IDENTITY) }) }
         frames_of(motion, plan.every, room:, delay:, &moment)
       end
 

@@ -235,6 +235,40 @@ class MemoTest < Minitest::Test
     assert_equal reel_frames(m.trail(4, gap: 1 / 15.0)), reel_frames(m.trail(4))
   end
 
+  # --- boxes of pictures asked once: Memo.apart ---------------------------------
+
+  def test_apart_lets_its_boxes_go_and_uses_the_builds
+    before = circle(3)
+    fresh = circle(5)
+    motion = circle(4).move(right: 20).spin(every: 2)
+    Asobi::Memo.during do
+      box = before.box(Asobi::IDENTITY)
+      shelf = notes[:box]
+      moment = nil
+      Asobi::Memo.apart do
+        assert_same box, before.box(Asobi::IDENTITY), "a box on the build's shelf is used"
+        fresh.box(Asobi::IDENTITY)
+        refute_same shelf, notes[:box]
+        moment = Asobi::Memo.at(motion, 0.5)
+      end
+      assert_same shelf, notes[:box]
+      refute notes[:box].key?(fresh), "a box worked out inside is let go"
+      refute notes.key?(:kept_box)
+      assert_same moment, Asobi::Memo.at(motion, 0.5), "the other shelves are shared"
+    end
+    assert_nil notes
+  end
+
+  # A room is measured from 60 moments a second; each moment's picture is
+  # asked once, and its boxes are not kept until the reel is done.
+  def test_the_moments_a_room_is_measured_from_leave_no_boxes
+    dots = Asobi.motion(2) { |s| Array.new(5) { |k| circle(2).move(right: (k * 10) + s) }.to_art }
+    Asobi::Memo.during do
+      dots.room
+      assert_empty notes.fetch(:box, {}), "120 moments of 6 pictures each: none kept"
+    end
+  end
+
   private
 
   def flower_motion = petal.repeat(8).in_fan.colored(:deeppink, :cyan).spin(every: 2)
