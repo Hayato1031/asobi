@@ -25,9 +25,10 @@
 // Prints a JSON object with the answers; exits 1 when it cannot run.
 //
 // --bench times the check (DESIGN.md section 16, "確かめ方") on reels made
-// here, the 20,000 circles, 200,000 nodes and an LED wall in frames (2,040
-// lights, 120 frames): the first check in a new process and the warm ones,
-// as medians.
+// here: test/web/bench.mjs's 20,000 dots that spin, pulse or answer a hover,
+// the 20,000 circles, 200,000 nodes and an LED wall in frames (2,040 lights,
+// 120 frames): JSON.parse, the first check in a new process and the warm
+// ones, as medians.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -877,7 +878,23 @@ function bench(checkJs = path.join(__dirname, "..", "..", "lib", "asobi", "web",
     };
     return [f(0), f(8), f(4), 1];
   };
+  // test/web/bench.mjs's moving(kind, n), as it is: n small circles in a grid.
+  const moving = (kind, n) => {
+    const cols = Math.ceil(Math.sqrt(n)), gap = 3, side = cols * gap + 20, r = side * Math.SQRT1_2;
+    const dot = (i, inner) => ["move", -side / 2 + 11 + (i % cols) * gap, -side / 2 + 11 + Math.floor(i / cols) * gap, inner];
+    const pulse = (i, o) => ["word", { is: "pulse", every: 1, to: 1.5, ...o }, ["draw", 0, i % 3], [-1.5, -1.5, 3, 3]];
+    const all = (f) => Array.from({ length: n }, (_, i) => f(i));
+    const scene = kind === "spin" ? ["word", { is: "spin", every: 4 }, ["group", all((i) => dot(i, ["draw", 0, i % 3]))], [-r, -r, 2 * r, 2 * r]]
+      : kind === "pulse" ? ["group", all((i) => dot(i, pulse(i, { delay: (i % 97 + 1) / 98 })))]
+      : ["group", all((i) => dot(i, ["react", { turn: "hover" }, pulse(i)]))];
+    return { asobi: "canvas", v: 1, view: [-side / 2, -side / 2, side, side], background: [16, 16, 24, 1], fps: 60,
+             colors: [[220, 20, 60, 1], [255, 165, 0, 1], [255, 215, 0, 1]], gradients: [], looks: [{ fill: 0 }, { fill: 1 }, { fill: 2 }],
+             shapes: [["circle", 1]], fonts: [], shared: [], scene, code: null, error: null };
+  };
   const reels = {
+    "moving-spin-20000": () => moving("spin", 20000),
+    "moving-pulse-20000": () => moving("pulse", 20000),
+    "react-hover-20000": () => moving("hover", 20000),
     "20,000 circles": () => { // test/canvas_check_test.rb's twenty_thousand
       const shapes = [], index = {};
       const scene = Array.from({ length: 20000 }, (_, i) => {
