@@ -904,6 +904,55 @@ class CanvasTest < Minitest::Test
     assert_includes error.message, "more than the 20,000,000 it can send"
   end
 
+  # Frames of one length (20 dots, the sizes taking turns), counted as the
+  # block makes them.
+  def counted_dots(every, calls)
+    clock_frames(every) do |i, _n|
+      calls[0] += 1
+      group_of(*Array.new(20) { |k| circle(1 + (((k + i) % 20) / 10.0)).move(right: k) })
+    end
+  end
+
+  # A reel too long is made again at the next rate as soon as its first
+  # frames foresee it (ESTIMATE_AFTER): the frames it keeps and those 8,
+  # not most of its frames twice. A reel too long by less than the margin
+  # is made whole first, and its length, checked at the end, makes it
+  # again (the last guard).
+  def test_a_reel_foreseen_too_long_is_made_again_after_its_first_frames
+    calls = [0]
+    dots = counted_dots(1, calls)
+    full = clock_reel(dots)
+    frames = full["frames"][0].sum { json(_1).size }
+    calls = [0]
+    dots = counted_dots(1, calls)
+    half = with_limit(:MAX_CHARS, (frames / 1.25).floor) { clock_reel(dots) }
+    assert_equal [[30], 60], [half["frames"].map(&:size), half["fps"]]
+    assert_equal 30 + Asobi::Canvas::ESTIMATE_AFTER, calls[0], "8 frames at 60 a second, then 30 at 30"
+    assert_equal json(half), json(with_limit(:RATES, [30]) { clock_reel(dots) }), "the reel made at 30 at once"
+
+    calls[0] = 0
+    within = with_limit(:MAX_CHARS, json(full).size - 1) { clock_reel(dots) }
+    assert_equal [30], within["frames"].map(&:size)
+    assert_equal 60 + 30, calls[0], "too long by less than the margin: made whole, then again"
+  end
+
+  # Each picture's frames are foreseen from its own: a light picture with
+  # many frames, made after a heavy one, does not count at the heavy
+  # one's length. The reel fits, and stays at 60 a second.
+  def test_a_pictures_frames_foresee_only_its_own
+    calls = [0]
+    light = clock_frames(8) { |i, n| circle(1).move(right: i.fdiv(n)) }
+    two = group_of(counted_dots(1, calls), light)
+    whole = clock_reel(two)
+    assert_equal [60, 480], whole["frames"].map(&:size)
+    heavy = whole["frames"][0].sum { json(_1).size } / 60.0
+    assert_operator heavy * (60 + 480), :>, json(whole).size * 2, "the heavy frames' length, given to all of them"
+    calls[0] = 0
+    fits = with_limit(:MAX_CHARS, json(whole).size) { clock_reel(two) }
+    assert_equal [60, 480], fits["frames"].map(&:size)
+    assert_equal 60, calls[0]
+  end
+
   def test_a_table_of_more_than_7_200_frames_gives_every_part_the_same_share
     two = group_of(clock_frames(1) { |_i, _n| circle(1) }, clock_frames(1.5) { |_i, _n| circle(2) })
     assert_equal [60, 90], clock_reel(two)["frames"].map(&:size)
@@ -915,6 +964,16 @@ class CanvasTest < Minitest::Test
       error = with_limit(:MAX_ALL_FRAMES, 2) { assert_raises(ArgumentError) { clock_reel(three) } }
       assert_includes error.message, "自分のコマを持つ部品（animate、change_each）が 3 個あり"
     end
+  end
+
+  # The share is worked out from every part the scene uses, the first one
+  # made too, before any is made: none is made whole and then again.
+  def test_the_share_counts_every_part_before_the_first_is_made
+    calls = Hash.new(0)
+    two = group_of(clock_frames(1) { |_i, _n| calls[:one] += 1; circle(1) },
+                   clock_frames(1.5) { |_i, _n| calls[:two] += 1; circle(2) })
+    assert_equal [40, 60], with_limit(:MAX_ALL_FRAMES, 100) { clock_reel(two)["frames"].map(&:size) }
+    assert_equal({ one: 40, two: 60 }, calls)
   end
 
   # Frames parts made inside frames parts: the table is planned again,
