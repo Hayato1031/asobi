@@ -243,7 +243,7 @@ class PaintTest < Minitest::Test
                [300, 100] => [2], [100, 200] => [3], [118, 200] => [3], [200, 200] => [4], [222, 200] => [],
                [305, 205] => [5], [300, 215] => [], [276, 270] => [6], [324, 260] => [6], [274, 270] => [], [300, 260] => [6],
                [300, 283] => [], [300, 256] => [] }
-    got = paint({ "hits" => [moving(scene), {}, points.keys] })["hits"]
+    got = paint({ "hits" => [moving(scene), {}, points.keys] }, check: true)["hits"]
     assert_nil got["error"]
     assert_equal points.values, got["hits"], points.keys.zip(got["hits"]).inspect
     assert_equal %w[click hover click click click click click], got["reacts"].map { _1["turn"] }
@@ -251,16 +251,40 @@ class PaintTest < Minitest::Test
     refute got["moving"], "parts that move only when a react drives them"
   end
 
-  # The topmost shape answers with the reacts around it, innermost first;
-  # shapes of no click or hover react are not looked at.
+  # The topmost shape answers with all the reacts around it, innermost first
+  # (a key's too); a shape under no react in front of them blocks them, as in
+  # 0.3's SVG. A picture with no click or hover react answers nothing.
   def test_the_topmost_shape_answers_with_the_reacts_around_it
     scene = ["group", [click(at(100, 100, ["draw", 0, 0])), click(at(120, 100, ["draw", 0, 3])), at(90, 100, ["draw", 1, 3]),
                        click(["react", { "turn" => "hover" }, ["react", { "turn" => "key", "key" => "a" }, at(250, 100, ["draw", 1, 0])]]),
                        ["react", { "turn" => "key" }, at(250, 200, ["draw", 1, 0])]]]
     points = [[110, 100], [85, 100], [90, 100], [135, 100], [250, 100], [250, 200], [50, 50]]
-    got = paint({ "top" => [moving(scene), {}, points] })["top"]
+    keys = ["group", [["react", { "turn" => "key" }, at(100, 100, ["draw", 0, 0])], at(200, 100, ["draw", 0, 0])]]
+    got = paint({ "top" => [moving(scene), {}, points], "keys" => [moving(keys), {}, [[100, 100]]] }, check: true)
+    assert_nil got["top"]["error"]
+    assert_equal [[1], [], [], [1], [4, 3, 2], [5], []], got["top"]["hits"]
+    assert_equal [[]], got["keys"]["hits"]
+  end
+
+  # In front of a click: a plain shape blocks it, see-through too (a fill of
+  # alpha 0, a fade at 0), and words by their box; a shape's glow, blur and
+  # shadow do not. A click in front of a plain shape answers.
+  def test_the_shape_in_front_decides
+    square = ->(x, y, look = 3) { at(x, y, ["draw", 1, look]) }
+    effect = ->(x, y, fx, region) { at(x, y, ["look", { "effects" => [fx], "region" => region }, ["draw", 1, 3]]) }
+    scene = ["group", [click(at(50, 50, ["draw", 0, 0])), square[50, 50],
+                       click(at(150, 50, ["draw", 0, 0])), square[150, 50, 2],
+                       click(at(250, 50, ["draw", 0, 0])), ["word", { "is" => "fade", "every" => 2, "to" => 0 }, square[250, 50], [240, 40, 20, 20]],
+                       square[350, 50], click(at(350, 50, ["draw", 0, 0])),
+                       click(at(50, 150, ["draw", 0, 0])), effect[85, 150, ["glow", 6, 3], [-30, -30, 60, 60]],
+                       click(at(180, 150, ["draw", 0, 0])), effect[215, 150, ["blur", 6], [-30, -30, 60, 60]],
+                       click(at(310, 150, ["draw", 0, 0])), effect[345, 150, ["shadow", -25, 0, 2, 1], [-40, -15, 55, 30]],
+                       click(at(100, 250, ["draw", 0, 0])), at(100, 250, ["draw", 2, 0])]]
+    points = { [50, 50] => [], [50, 65] => [0], [150, 50] => [], [250, 50] => [], [350, 50] => [3],
+               [62, 150] => [4], [192, 150] => [5], [318, 150] => [6], [100, 250] => [], [100, 266] => [7] }
+    got = paint({ "front" => [moving(scene), { t: 1 }, points.keys] }, check: true)["front"]
     assert_nil got["error"]
-    assert_equal [[1], [0], [0], [1], [4, 3, 2], [], []], got["hits"]
+    assert_equal points.values, got["hits"], points.keys.zip(got["hits"]).inspect
   end
 
   # A react node of the scene is one copy; one in a shared part is one
