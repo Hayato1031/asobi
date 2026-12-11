@@ -4,9 +4,16 @@
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#000}#stage{position:fixed;inset:0}</style>
 <div id="stage"></div>
 <script>
-// Plays a reel in the real player (lib/asobi/web/player.js, served as /player.js) and
-// measures frame timing with requestAnimationFrame. bench.mjs drives it; to try it by
-// hand open  bench.html?reel=spin-5000  from a server bench.mjs started (--serve).
+// Plays a reel in the real player (lib/asobi/web/player.js, served as /player.js, with
+// check.js and paint.js for Canvas reels) and measures frame timing with
+// requestAnimationFrame. bench.mjs drives it; to try it by hand open
+// bench.html?reel=spin-5000  from a server bench.mjs started (--serve).
+//
+// It also measures how long a reel takes from arriving (the parsed reel handed to
+// update()) to its pixels on screen: "update" is the call itself (a Canvas reel is
+// checked and prepared there), "drawn" adds the player's next tick (a Canvas reel is
+// drawn there) and, for a Canvas reel, reading one pixel back (the drawing is done),
+// "shown" is the start of the next frame after that (the frame with the pixels).
 //
 // Query: reel=NAME (/reels/NAME.json), warm=MS (default 2000), dur=MS (default 10000).
 // window.run() answers the result; window.RESULT holds it too.
@@ -85,7 +92,17 @@
     var loadMs = performance.now() - t0;
 
     var player = AsobiPlayer.mount(document.getElementById("stage"), { controls: false, keys: false, sound: false, code: false });
+    var t1 = performance.now(), arrival = {};
     player.update(reel);
+    arrival.updateMs = performance.now() - t1;
+    await new Promise(function (resolve) { // after the player's own tick in this frame (it asked first)
+      rawRaf(function () {
+        var c = reel.asobi === "canvas" && document.querySelector("#stage canvas");
+        if (c) c.getContext("2d").getImageData(0, 0, 1, 1);
+        arrival.drawnMs = performance.now() - t1;
+        rawRaf(function () { arrival.shownMs = performance.now() - t1; resolve(); });
+      });
+    });
     await sleep(warm);
 
     measuring = true;
@@ -101,7 +118,7 @@
     if (window.gc) { window.gc(); await sleep(50); } // heap numbers: after a collection (bench.mjs passes --expose-gc)
     var mem = performance.memory ? { usedMB: performance.memory.usedJSHeapSize / 1e6, totalMB: performance.memory.totalJSHeapSize / 1e6 } : null;
     var r = {
-      reel: name, frames: reel.frames.length, fps: reel.fps,
+      reel: name, canvas: reel.asobi === "canvas", frames: reel.frames ? reel.frames.length : null, fps: reel.fps, arrival: arrival,
       viewport: [innerWidth, innerHeight, devicePixelRatio],
       displayIntervalMs: disp, baseline: stats(base.slice(5)),
       loadMs: loadMs,
@@ -120,4 +137,6 @@
   };
 })();
 </script>
+<script src="/check.js"></script>
+<script src="/paint.js"></script>
 <script src="/player.js"></script>

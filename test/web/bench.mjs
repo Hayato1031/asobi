@@ -62,7 +62,7 @@ const server = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   let file = null, type = "text/plain";
   if (u.pathname === "/bench.html") { file = path.join(here, "bench.html"); type = "text/html"; }
-  else if (u.pathname === "/player.js") { file = path.join(root, "lib/asobi/web/player.js"); type = "text/javascript"; }
+  else if (/^\/(player|check|paint)\.js$/.test(u.pathname)) { file = path.join(root, "lib/asobi/web", u.pathname.slice(1)); type = "text/javascript"; }
   else if (u.pathname.startsWith("/reels/") && /^\/reels\/[\w.-]+\.json$/.test(u.pathname)) { file = path.join(opt.dir, path.basename(u.pathname)); type = "application/json"; }
   if (!file || !fs.existsSync(file)) { res.writeHead(404); res.end("not found"); return; }
   res.writeHead(200, { "content-type": type + "; charset=utf-8", "content-length": fs.statSync(file).size, "cache-control": "no-store" });
@@ -72,7 +72,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
 // ---- run ---------------------------------------------------------------------
-const chrome = await launch({ headless: !opt.visible, width: W, height: H, emulate: !opt.visible, extraArgs: ["--js-flags=--expose-gc"] });
+const chrome = await launch({ headless: !opt.visible, width: W, height: H, emulate: !opt.visible, extraArgs: ["--js-flags=--expose-gc"], profileIn: opt.dir });
 const results = [];
 const f = (x, d = 1) => (x === null || x === undefined ? "-" : x.toFixed(d));
 try {
@@ -90,16 +90,16 @@ try {
 }
 
 // ---- table and JSON ----------------------------------------------------------
-const rows = [["workload", "shapes", "build s", "reel MB", "frames", "p50 ms", "p95 ms", "p99 ms", "long", "dropped", "apply p50", "apply p95", "tick p95", "heap MB"]];
+const rows = [["workload", "shapes", "build s", "reel MB", "frames", "shown ms", "p50 ms", "p95 ms", "p99 ms", "long", "dropped", "apply p50", "apply p95", "tick p95", "heap MB"]];
 for (const r of results) {
   const x = r.measured;
-  rows.push([r.name, String(r.shapes ?? "-"), f(r.build_s), f(r.reel_bytes / 1e6), String(r.frames ?? "-"),
-    ...(x ? [f(x.interval.p50), f(x.interval.p95), f(x.interval.p99), String(x.longFrames), String(x.droppedEstimate), f(x.apply.p50, 2), f(x.apply.p95, 2), f(x.tick.p95, 2), x.memory ? f(x.memory.usedMB, 0) : "-"] : [r.skipped || "skipped", "", "", "", "", "", "", "", ""])]);
+  rows.push([r.name, String(r.shapes ?? "-"), f(r.build_s), f(r.reel_bytes / 1e6), r.canvas ? "Canvas" : String(r.frames ?? "-"),
+    ...(x ? [f(x.arrival.shownMs), f(x.interval.p50), f(x.interval.p95), f(x.interval.p99), String(x.longFrames), String(x.droppedEstimate), f(x.apply.p50, 2), f(x.apply.p95, 2), f(x.tick.p95, 2), x.memory ? f(x.memory.usedMB, 0) : "-"] : [r.skipped || "skipped", "", "", "", "", "", "", "", "", ""])]);
 }
 const widths = rows[0].map((_, c) => Math.max(...rows.map((r) => r[c].length)));
 console.log(rows.map((r) => r.map((cell, c) => (c === 0 ? cell.padEnd(widths[c]) : cell.padStart(widths[c]))).join("  ")).join("\n"));
 const first = results.find((r) => r.measured)?.measured;
-if (first) console.log(`\n${opt.visible ? "visible" : "headless"} Chrome, window ${first.viewport[0]}x${first.viewport[1]} @${first.viewport[2]}x, display interval ${f(first.displayIntervalMs, 2)} ms; ${opt.warm} s warm-up + ${opt.seconds} s measured per workload; long = interval > 1.5 x display interval. apply = innerHTML set; tick = the player's whole rAF callback.`);
+if (first) console.log(`\n${opt.visible ? "visible" : "headless"} Chrome, window ${first.viewport[0]}x${first.viewport[1]} @${first.viewport[2]}x, display interval ${f(first.displayIntervalMs, 2)} ms; ${opt.warm} s warm-up + ${opt.seconds} s measured per workload; long = interval > 1.5 x display interval. shown = from the reel handed to the player to the next frame after it was drawn (bench.html); apply = innerHTML set; tick = the player's whole rAF callback.`);
 
 const out = opt.out || path.join(opt.dir, `results-${opt.visible ? "visible" : "headless"}.json`);
 fs.writeFileSync(out, JSON.stringify({ mode: opt.visible ? "visible" : "headless", date: new Date().toISOString(), chrome: chrome.chromePath, options: { warm: opt.warm, seconds: opt.seconds, size: opt.size }, results }, null, 2));

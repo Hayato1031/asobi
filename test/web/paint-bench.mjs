@@ -6,12 +6,14 @@
 // these also as where ctx.filter is missing (Safari), in headless Chrome, at
 // device scale 1 (1280 x 800 pixels) and 2 (2560 x 1600).
 //
-//   node test/web/paint-bench.mjs [--draws 30] [--paint PATH]
+//   node test/web/paint-bench.mjs [--draws 30] [--paint PATH] [--visible]
 //
 // For each: prepare() once, then --draws full draws. "draw" is the time in
 // draw() (the commands), "flush" the time until the pixels are there (a
 // one-pixel getImageData after the draw). Medians in milliseconds.
 // --paint draws with another copy of the painter (to compare two versions).
+// --visible draws in a real Chrome window (headful, real GPU) at its own
+// display scale: keep it in front and the machine quiet while it runs.
 // The reels are made by Ruby into tmp/pixels/bench/.
 import fs from "node:fs";
 import path from "node:path";
@@ -23,6 +25,7 @@ const OUT = path.join(ROOT, "tmp/pixels/bench");
 const args = process.argv.slice(2);
 const opt = (name, value) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : value; };
 const draws = +opt("draws", 30);
+const visible = args.includes("--visible");
 const paint = path.resolve(opt("paint", path.join(ROOT, "lib/asobi/web/paint.js")));
 
 const RUBY = String.raw`
@@ -82,10 +85,10 @@ window.READY = true;
 </script>`;
 const work = fs.mkdtempSync(path.join(OUT, "work-"));
 fs.writeFileSync(path.join(work, "page.html"), page);
-const chrome = await launch({ headless: true, width: 1280, height: 800, profileIn: OUT });
+const chrome = await launch({ headless: !visible, width: 1280, height: 800, emulate: !visible, profileIn: OUT });
 try {
   await chrome.goto("file://" + path.join(work, "page.html"));
-  console.log(`painter: ${path.relative(ROOT, paint)}; ${draws} draws each; medians in ms`);
+  console.log(`painter: ${path.relative(ROOT, paint)}; ${visible ? "visible" : "headless"} Chrome; ${draws} draws each; medians in ms`);
   console.log("reel                          scale  prepare  first   draw  flush");
   for (const f of reels) {
     const reel = JSON.parse(fs.readFileSync(path.join(OUT, f), "utf8"));
