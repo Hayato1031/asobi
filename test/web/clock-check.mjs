@@ -13,7 +13,8 @@
 // For each frame, what the painter drew is compared with what this file
 // works out on its own from the reel by the rules (the formulas written
 // again here): every shape's matrix within 1e-6, so the frame of each
-// frames node is floor(p × count). Watched without the formulas: the most a
+// frames node is floor(p × count), a millionth of a frame early (a frame's
+// own time shows that frame). Watched without the formulas: the most a
 // shape moves in a frame for the time it took, over the ten minutes, at
 // most 1.01 times that of the first 11 seconds; each shape inside the room
 // of every part around it (1e-3). Prints a summary of each way.
@@ -104,7 +105,7 @@ function expected(t, drive, info) {
       case "frames": {
         const table = reel.frames[n[1]], count = table.length, o = { every: n[2], delay: n[3] };
         const value = s.react >= 0 && info[s.react].turn === "value";
-        let i = value ? Math.round(drive[s.react] * (count - 1)) : Math.floor(where(o, s) * count);
+        let i = value ? Math.round(drive[s.react] * (count - 1)) : Math.floor(where(o, s) * count + 1e-6);
         i = i > 0 ? Math.min(i, count - 1) : 0;
         const r = n[4], holes = [{ child: n[5], s }, ...s.holes];
         return table[i].forEach((c) => walk(c, m, { ...s, react: -1, holes, rooms: [...s.rooms, [[r[0], r[1], r[0] + r[2], r[1] + r[3]], m]] }));
