@@ -398,6 +398,8 @@ module Asobi
         @seen = {}.compare_by_identity
         @queue = [] # frames parts to make, in the order they were met
         @making = nil
+        @keeping = nil # the key whose frame pictures are kept for a part still to make (see picture_of)
+        @pictures = {}.compare_by_identity # key => { [i, count] => picture }
         @planned = false
         @floor = 0
         @tables = []
@@ -632,6 +634,7 @@ module Asobi
           part.frames = []
           part.contexts = []
           @making = part
+          @keeping = (key = key_of(part)) && @queue.any? { key_of(_1).equal?(key) } ? key : nil
           make_frame
         else
           return true
@@ -991,7 +994,7 @@ module Asobi
         i = part.frames.size
         holes = @holes_made
         list = within_frame(part.context, part.hollow, part.contexts, part.inline) do
-          node = build(part.node.frame.call(i, part.count))
+          node = build(picture_of(part, i))
           if node.nil? then []
           elsif node[0] == "group" then node[1]
           else [node]
@@ -1003,6 +1006,27 @@ module Asobi
 
         @making = nil
         made(part)
+      end
+
+      # The table a part's frames are: its Clock::Frames' key (frames parts
+      # with one key have the same frames), or the node itself.
+      def key_of(part) = part.node.key || part.node
+
+      # Frame +i+ of +part+'s pictures. Clock.of makes a frame each time it
+      # is asked (it keeps none made after it answered), so each is asked
+      # for once: kept while a part still to make has the same key (the
+      # table in another look, or drawing nothing in its holes), let go
+      # when no such part is left (see made). A part split by its holes'
+      # looks asks again for its parts of their own.
+      def picture_of(part, i)
+        key = key_of(part)
+        at = [i, part.count]
+        kept = @pictures[key]
+        return kept[at] if kept&.key?(at)
+
+        picture = part.node.frame.call(i, part.count)
+        (@pictures[key] ||= {})[at] = picture if @keeping.equal?(key)
+        picture
       end
 
       # A frame with no hole and no frames node in it, of a part the scene
@@ -1047,6 +1071,8 @@ module Asobi
         waiting = part.waiting || []
         part.waiting = nil
         waiting.each { fix(_1) }
+        key = key_of(part)
+        @pictures.delete(key) unless @queue.any? { key_of(_1).equal?(key) }
       end
 
       # Look through what is new for frames parts, the first met first.

@@ -368,25 +368,35 @@ module Asobi
     # D13: nor a reaction (a click, a key, a beat or a value) that moves
     # parts each in its own loop (D12: (a.spin(every: 2) + b.pulse(every:
     # 3)).when_clicked), where the loops differ: 0.3's reel turned them as
-    # one. A value moves each part to its own farthest point (or through
-    # its loop), so for a value those must be the same.
+    # one. A value moves each part to v times its own peak (or its every),
+    # where 0.3 moved them all to v times one peak (when every part had the
+    # same every and the same peak) or the whole loop: for a value the
+    # parts must have the same every and the same peak. A hover is the same
+    # in both (the loop plays while the pointer is over it).
     def svg_reacts!(reaction)
       return if reaction.turn == "hover" || !reaction.motion.respond_to?(:plan)
 
       value = reaction.turn == "value"
-      reach = Motion.targets(reaction.motion).map { reach_of(_1.plan, value) }
-      return if reach.all? { (_1 - reach.first).abs <= 1e-9 }
+      loops = Motion.targets(reaction.motion).map { loop_of(_1.plan, value) }
+      return if loops.all? { same_loop?(_1, loops.first) }
 
       raise Messages.error(ArgumentError, :svg_reaction_periods)
     end
 
-    # How far a reaction moves a part of +plan+: its loop, or for a value
-    # the seconds to its farthest point (Clock.of's peak).
-    def reach_of(plan, value)
+    # How a reaction moves a part of +plan+: [every, peak], the peak (for a
+    # value) the seconds to its farthest point as Clock.of has it, or nil
+    # (the whole loop).
+    def loop_of(plan, value)
       every = plan.every.to_f
-      return every unless value && plan.is_a?(Motion::Plan::Word) && plan.farthest && !plan.stagger
+      far = value && plan.is_a?(Motion::Plan::Word) && plan.farthest && !plan.stagger
+      [every, far ? every * plan.farthest : nil]
+    end
 
-      every * plan.farthest
+    def same_loop?(one, other)
+      return false unless (one[0] - other[0]).abs <= 1e-9
+      return other[1].nil? if one[1].nil?
+
+      !other[1].nil? && (one[1] - other[1]).abs <= 1e-9
     end
 
     # :canvas or :svg (nil is the default renderer), or a teaching error.

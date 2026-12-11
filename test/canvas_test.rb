@@ -785,6 +785,22 @@ class CanvasTest < Minitest::Test
     assert_equal r["frames"][0], r["frames"][1]
   end
 
+  # Clock.of keeps no frame it makes after it answered: the build asks for
+  # each once, and keeps it for the other parts of the same table.
+  def test_each_frame_is_asked_for_once
+    key = Object.new
+    asked = Hash.new(0)
+    lift = lambda do |i, n|
+      asked[[i, n]] += 1
+      group_of(a_hole).move(up: i)
+    end
+    a = clock_frames(4 / 60.0, key:, child: circle(2), &lift)
+    b = clock_frames(4 / 60.0, key:, child: square(4), &lift)
+    r = clock_reel(group_of(a, in_fill(b, "gold"), clock_frames(4 / 60.0, key:, &lift)))
+    assert_equal 3, r["frames"].size, "the table in two looks, and once with holes that draw nothing"
+    assert_equal({ [0, 4] => 1, [1, 4] => 1, [2, 4] => 1, [3, 4] => 1 }, asked)
+  end
+
   def test_a_frames_node_has_a_child_exactly_when_its_frames_have_holes
     plain = clock_frames(2 / 60.0, child: circle(2)) { |i, _n| circle(5 + i) }
     hollow = clock_frames(2 / 60.0) { |i, _n| group_of(a_hole, circle(5 + i)) }
@@ -979,11 +995,18 @@ class CanvasTest < Minitest::Test
       assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(d12, renderer: :svg) }.message,
                       "renderer: :svg では、自分の周期で動く部品をまとめて反応させる形"
     end
-    # the same loops, and hover, are 0.3's reels; a value moves each part to its own farthest point
+    # the same loops, and hover, are 0.3's reels; a value moves each part to its own peak (or its every)
     assert Asobi::Reel.of((circle(3).spin(every: 2) + square(4).pulse(every: 2)).when_clicked, renderer: :svg)["parts"]
     assert Asobi::Reel.of((circle(3).spin(every: 2) + square(4).pulse(every: 3)).while_hovered, renderer: :svg)["parts"]
     assert Asobi::Reel.of((circle(3).pulse(every: 2) + square(4).pulse(every: 2, to: 3)).by(:mouse_x), renderer: :svg)["parts"]
+    assert Asobi::Reel.of((circle(3).pulse(every: 2) + square(4).bounce(every: 2)).by(:mouse_x), renderer: :svg)["parts"],
+           "the same every and the same peak (pulse and bounce are farthest half way)"
+    assert Asobi::Reel.of((circle(3).spin(every: 2) + square(4).spin(every: 2)).by(:mouse_x), renderer: :svg)["parts"]
     assert_raises(ArgumentError) { Asobi::Reel.of((circle(3).spin(every: 2) + square(4).pulse(every: 2)).by(:mouse_x), renderer: :svg) }
+    assert_raises(ArgumentError) { Asobi::Reel.of((circle(3).pulse(every: 2) + square(4).sway(every: 2)).by(:mouse_x), renderer: :svg) }
+    same_reach = (circle(3).pulse(every: 2) + square(4).spin(every: 1)).by(:mouse_x) # both reach 1 s, the loops differ
+    assert_raises(ArgumentError) { Asobi::Reel.of(same_reach, renderer: :svg) }
+    assert_equal "canvas", reel(same_reach)["asobi"]
     Asobi::Sketch.forget
     error = Asobi::Sketch.run("show heart.spin.pulse.when_clicked, renderer: :svg\n", name: "d.rb")["error"]
     assert_includes error, "renderer: :svg cannot draw a reaction word"
