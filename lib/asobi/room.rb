@@ -58,12 +58,15 @@ module Asobi
     end
 
     # How far the part's pictures get from the centre of its room (see
-    # Motion#room_reach), grown as the room is; nil when not known (an
-    # item of a group: then its room's corners are what it reaches).
+    # Motion#room_reach; one item of a group: Motion#item_reaches), grown
+    # as the room is; nil when not known.
     def room_reach
-      return nil if place.is_a?(Asobi::Box) || !part.is_a?(Asobi::Motion)
-
-      reach = part.room_reach(place)
+      reach =
+        if part.is_a?(Asobi::Room::Piece)
+          part.part.is_a?(Asobi::Motion) ? part.part.item_reaches&.[](part.index) : nil
+        elsif part.is_a?(Asobi::Motion) && !place.is_a?(Asobi::Box)
+          part.room_reach(place)
+        end
       reach && reach + widen
     end
 

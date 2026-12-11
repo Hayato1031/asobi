@@ -57,6 +57,21 @@ class RoomTest < Minitest::Test
                "the circle is round the centre of the room, wherever that goes"
   end
 
+  def test_each_picture_of_a_moving_group_turns_within_its_own_reach
+    grow = row.pulse(to: 2)
+    reaches = row.items.map { |item| 2 * Math.hypot(item.box(ID).cx, item.box(ID).cy) + 8 }
+    grow.spin.item_rooms.zip(reaches).each { |room, r| assert_box [-r, -r, r, r], room, "each circle, grown, turned" }
+    assert_equal [8.0] * 4, row.pulse(to: 2).one_by_one.item_reaches, "one by one: around each circle's own centre"
+    turn = Asobi::Affine.rotate(30)
+    pieces = Asobi::Room.make(grow, grow.at(0)).many.items
+    pieces.each_with_index do |piece, i|
+      room = grow.item_rooms[i]
+      x, y = turn.apply(room.cx, room.cy)
+      r = grow.item_reaches[i]
+      assert_box [x - r, y - r, x + r, y + r], piece.box(turn), "a piece of the group turned"
+    end
+  end
+
   def test_clock_parts_turn_within_the_same_reach
     turn = Asobi::Affine.rotate(30)
     [circle(10).pulse(to: 2), dot.pulse(to: 2).spin, star.shift_color(:red, :blue), square(20).pulse(to: 2),
