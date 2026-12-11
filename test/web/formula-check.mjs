@@ -4,7 +4,9 @@
 // keeps what is drawn, and compared with what test/formula_test.rb wrote
 // down from 0.3's at(t). Nothing in paint.js is there for this test.
 //
-//   node test/web/formula-check.mjs lib/asobi/web/paint.js < cases.json
+//   node test/web/formula-check.mjs lib/asobi/web/paint.js lib/asobi/web/check.js < cases.json
+//
+// Each reel goes through check.js first, and its copy is drawn.
 //
 // cases.json: { frames, groups: [{ word, every, delay, params, colors, times,
 // and for each time: matrix | alpha | color and raw | frame }] }. Prints
@@ -17,17 +19,18 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { load, Recorder } = require("./paint-check.js");
-const page = load(process.argv[2], null, () => Recorder(1, 1));
+const page = load(process.argv[2], process.argv[3], () => Recorder(1, 1));
 const { frames: count, groups } = JSON.parse(fs.readFileSync(0, "utf8"));
+const table = [Array.from({ length: count }, (_, i) => [["move", i, 0, ["draw", 0, 0]]])];
 
 function reel(g) {
   const scene = g.word === "frames" ? ["frames", 0, g.every, g.delay, [0, 0, count, 1]]
     : ["word", { is: g.word, every: g.every, ...(g.delay ? { delay: g.delay } : {}), ...g.params }, ["draw", 0, 0], [-1, -1, 2, 2]];
-  return {
-    asobi: "canvas", v: 1, view: [0, 0, 100, 100], background: [255, 255, 255, 1], colors: g.colors || [[0, 0, 128, 1]], gradients: [],
-    looks: [g.word === "shift_color" ? { fill_shift: true } : { fill: 0 }], shapes: [["ellipse", 1, 1]], fonts: [], shared: [], scene,
-    frames: g.word === "frames" ? [Array.from({ length: count }, (_, i) => [["move", i, 0, ["draw", 0, 0]]])] : undefined,
-  };
+  return page.AsobiCheck.reel({
+    asobi: "canvas", v: 1, view: [0, 0, 100, 100], background: [255, 255, 255, 1], fps: 60, colors: g.colors || [[0, 0, 128, 1]], gradients: [],
+    looks: [g.word === "shift_color" ? { fill_shift: true } : { fill: 0 }], shapes: [["ellipse", 1, 1]], fonts: [], shared: [],
+    ...(g.word === "frames" ? { frames: table } : {}), scene, code: null, error: null,
+  });
 }
 
 // Is v within 1e-6 of a half (k + 0.5) / scale, where rounding may go either way?

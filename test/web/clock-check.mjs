@@ -3,10 +3,11 @@
 // random steps of 1/240 to 1/30 second (seed fixed), and 1/60 apart from
 // 10⁶ seconds on (DESIGN.md section 16, "② の確かめの細部": 飛ばない).
 //
-//   node test/web/clock-check.mjs lib/asobi/web/paint.js < input.json
+//   node test/web/clock-check.mjs lib/asobi/web/paint.js lib/asobi/web/check.js < input.json
 //
 // input.json: { reel, width, height, clicks: { first, every }, values:
-// { from: seconds a turn } } (test/clock_test.rb). Each react is driven
+// { from: seconds a turn } } (test/clock_test.rb). The reel goes through
+// check.js first, and its copy is drawn, as the player draws. Each react is driven
 // as the player drives it: a click starts at first and every so often and
 // rests after its length; a value goes 0 → 1 → 0 smoothly in its seconds.
 // For each frame, what the painter drew is compared with what this file
@@ -21,9 +22,10 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { load, Recorder } = require("./paint-check.js");
-const page = load(process.argv[2], null, () => Recorder(1, 1));
+const page = load(process.argv[2], process.argv[3], () => Recorder(1, 1));
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const { reel, width, height } = input;
+const checked = page.AsobiCheck.reel(reel);
 
 // ---- the clock again, from DESIGN.md: the rules and formulas of the parts
 
@@ -131,7 +133,7 @@ function steps(seed) {
 }
 
 function run(name, start, next) { // next(k, t): the time of frame k, after frame k - 1 at t
-  const picture = page.AsobiPaint.prepare(reel), canvas = Recorder(width, height), ctx = canvas.getContext();
+  const picture = page.AsobiPaint.prepare(checked), canvas = Recorder(width, height), ctx = canvas.getContext();
   const info = picture.reacts, drive = new Float64Array(info.length);
   const result = { name, frames: 0, matrix: 0, frameIndex: 0, room: 0, ratio: 0, worst: null, failures: [] };
   const fail = (t, what) => { if (result.failures.length < 5) result.failures.push(`${name} t ${t}: ${what}`); };

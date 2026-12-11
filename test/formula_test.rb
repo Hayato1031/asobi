@@ -13,6 +13,7 @@ class FormulaTest < Minitest::Test
   include AsobiTestHelper
 
   PAINT = File.expand_path("../lib/asobi/web/paint.js", __dir__)
+  REEL_CHECK = File.expand_path("../lib/asobi/web/check.js", __dir__)
   CHECK = File.expand_path("web/formula-check.mjs", __dir__)
 
   # Each word's numbers: the defaults, negative numbers, the other way round,
@@ -106,7 +107,7 @@ class FormulaTest < Minitest::Test
   def test_the_painter_works_the_words_out_as_ruby_does
     node_path = node
     groups = cases
-    out, err, status = capture3_utf8(node_path, CHECK, PAINT, stdin_data: JSON.generate({ frames: FRAMES, groups: }))
+    out, err, status = capture3_utf8(node_path, CHECK, PAINT, REEL_CHECK, stdin_data: JSON.generate({ frames: FRAMES, groups: }))
     assert status.success?, err
     got = JSON.parse(out)
     draws = groups.sum { _1[:times].size }

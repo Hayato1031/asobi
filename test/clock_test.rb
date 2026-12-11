@@ -13,6 +13,7 @@ class ClockTest < Minitest::Test
   include AsobiTestHelper
 
   PAINT = File.expand_path("../lib/asobi/web/paint.js", __dir__)
+  REEL_CHECK = File.expand_path("../lib/asobi/web/check.js", __dir__)
   CHECK = File.expand_path("web/clock-check.mjs", __dir__)
 
   def node
@@ -80,15 +81,15 @@ class ClockTest < Minitest::Test
     f = ["move", 320, 160, ["react", { "turn" => "click" },
                             ["word", { "is" => "pulse", "every" => 7, "to" => 1.8 }, ["draw", 2, 0], room(scaled(six, 1.8))]]]
 
-    { "asobi" => "canvas", "v" => 1, "view" => [0, 0, 400, 300], "background" => [255, 255, 255, 1], "colors" => colors,
+    { "asobi" => "canvas", "v" => 1, "view" => [0, 0, 400, 300], "background" => [255, 255, 255, 1], "fps" => 60, "colors" => colors,
       "gradients" => [], "looks" => looks, "shapes" => [["circle", 3], ["ellipse", 8, 4], ["circle", 6]], "fonts" => [],
-      "shared" => shared, "frames" => frames, "scene" => ["group", [a, *b, *c, d, *e, f]] }
+      "shared" => shared, "frames" => frames, "scene" => ["group", [a, *b, *c, d, *e, f]], "code" => nil, "error" => nil }
   end
 
   def test_ten_minutes_of_the_clock_draw_without_a_jump
     node_path = node
     input = { reel:, width: 800, height: 600, clicks: { first: 1, every: 13 }, values: { mouse_x: 5, mouse_y: 3 } }
-    out, err, status = capture3_utf8(node_path, CHECK, PAINT, stdin_data: JSON.generate(input))
+    out, err, status = capture3_utf8(node_path, CHECK, PAINT, REEL_CHECK, stdin_data: JSON.generate(input))
     assert status.success?, err
     runs = JSON.parse(out)
     assert_equal ["1/60", "random", "from 10^6"], runs.map { _1["name"] }

@@ -3,20 +3,20 @@
 //
 //   node test/web/paint-safe.js lib/asobi/web/paint.js lib/asobi/web/check.js DIR [MORE_DIR...]
 //
-// DIR holds cases.jsonl (reels broken at random, test/web/canvas-fuzz.rb), and
-// good/*.json and bases/*.json (reels asobi made); each MORE_DIR holds more
-// reels, *.canvas.json. A reel that AsobiCheck.reel refuses is only counted;
-// one it accepts is drawn at 640 x 400 and 1 x 1, with and without
-// filter: false, with and without grain, once at the clock's start and once
-// at 10⁶ seconds with each react driven, then hit at a few points. Each draw
-// must throw nothing, pass only finite numbers to the context, make layers
-// (canvases other than the main one) of finite whole sizes no bigger than the
-// canvas grown by a quarter of its longer side each way (and no more of them
-// than 16 canvases' pixels can hold), and shadows and blurs at most the
-// canvas diagonal; each hit answers react numbers. DIR/moving/*.json, reels
-// made by hand (until check.js takes moving reels), are drawn the same way
-// without the check, at more times. Prints { accepted, refused, draws,
-// moving, failures: [[source, message]], ms }.
+// DIR holds cases.jsonl and moving.jsonl (reels broken at random,
+// test/web/canvas-fuzz.rb and test/canvas_check_test.rb), and good/*.json and
+// bases/*.json (reels asobi made, and moving reels by hand); each MORE_DIR
+// holds more reels, *.canvas.json. A broken reel that AsobiCheck.reel refuses
+// is only counted (any other refused is a failure); one it accepts is drawn at
+// 640 x 400 and 1 x 1, with and without filter: false, with and without
+// grain, once at the clock's start and then at 10⁶ seconds with each react
+// driven (a moving one, with reacts or on the clock, at more times), then hit
+// at a few points. Each draw must throw nothing, pass only finite numbers to
+// the context, make layers (canvases other than the main one) of finite whole
+// sizes no bigger than the canvas grown by a quarter of its longer side each
+// way (and no more of them than 16 canvases' pixels can hold), and shadows
+// and blurs at most the canvas diagonal; each hit answers react numbers.
+// Prints { accepted, refused, draws, moving, failures: [[source, message]], ms }.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -84,7 +84,8 @@ const { AsobiPaint, AsobiCheck } = sandbox;
 // Each react driven: seconds since it began, values, and numbers no player gives.
 const DRIVES = [0.5, 3, 0, 1e9, 1, -2, NaN, 1e-12];
 
-function drawAll(reel, source, out, times = [1e6 + 0.37]) {
+function drawAll(reel, source, out) {
+  let moves = false;
   for (const [w, h] of SIZES) for (const filter of [true, false]) for (const grain of [true, false]) {
     canvases = []; problem = null;
     main = Canvas(); main.layer = false; main.width = w; main.height = h;
@@ -94,6 +95,8 @@ function drawAll(reel, source, out, times = [1e6 + 0.37]) {
       const options = { grain }; if (!filter) options.filter = false;
       picture.draw(main.getContext("2d"), w, h, options);
       const drive = new Float64Array(picture.reacts.length).map((v, i) => DRIVES[i % DRIVES.length]);
+      moves = picture.moving || picture.reacts.length > 0;
+      const times = moves ? [0.37, 7, 1e6 + 1 / 60, 1e15] : [1e6 + 0.37];
       for (const t of times) picture.draw(main.getContext("2d"), w, h, { ...options, t, drive });
       for (const [x, y] of [[w / 2, h / 2], [0, 0], [w - 0.5, h - 0.5], [w / 3, h / 4]]) {
         const hit = picture.hit(x, y);
@@ -110,30 +113,28 @@ function drawAll(reel, source, out, times = [1e6 + 0.37]) {
     // 16 canvases' pixels (a layer's canvas is a multiple of 64 each way)
     if (area > 16 * (Math.ceil(box[0] / 64) * 64) * (Math.ceil(box[1] / 64) * 64) + 1e-9) bad(`layers hold ${area} pixels`);
     if (problem) out.failures.push([label, problem]);
-    if (times.length > 1) out.moving++; else out.draws++;
+    out.draws++;
   }
+  if (moves) out.moving++;
 }
 
 const out = { accepted: 0, refused: 0, draws: 0, moving: 0, failures: [] }, start = Date.now();
 const json = vm.runInContext("JSON.parse", sandbox);
-function one(text, source) {
+function one(text, source, broken) {
   let reel;
   try { reel = AsobiCheck.reel(json(text)); } catch (e) {
-    if (e && e.name === "AsobiCheckError") { out.refused++; return; }
+    if (e && e.name === "AsobiCheckError" && broken) { out.refused++; return; }
     out.failures.push([source, `check threw ${e}`]); return;
   }
   out.accepted++;
   drawAll(reel, source, out);
 }
-fs.readFileSync(path.join(dir, "cases.jsonl"), "utf8").split("\n").filter(Boolean).forEach((t, i) => one(t, `case ${i}`));
+for (const f of ["cases.jsonl", "moving.jsonl"]) {
+  const file = path.join(dir, f);
+  if (fs.existsSync(file)) fs.readFileSync(file, "utf8").split("\n").filter(Boolean).forEach((t, i) => one(t, `${f} ${i}`, true));
+}
 for (const d of [path.join(dir, "good"), path.join(dir, "bases"), ...more]) {
   if (fs.existsSync(d)) for (const f of fs.readdirSync(d).sort()) if (f.endsWith(".json")) one(fs.readFileSync(path.join(d, f), "utf8"), path.join(path.basename(d), f));
-}
-const hand = path.join(dir, "moving");
-if (fs.existsSync(hand)) {
-  for (const f of fs.readdirSync(hand).sort()) {
-    if (f.endsWith(".json")) drawAll(json(fs.readFileSync(path.join(hand, f), "utf8")), path.join("moving", f), out, [0.37, 7, 1e6 + 1 / 60, 1e15]);
-  }
 }
 out.ms = Date.now() - start;
 process.stdout.write(JSON.stringify(out));

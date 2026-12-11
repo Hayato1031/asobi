@@ -214,8 +214,8 @@ class PaintTest < Minitest::Test
     assert_equal [400, 300], got["deep"]["biggest"]
   end
 
-  # --- stage 2: the clock, reacts and hits (reels by hand, the canvas's pixels
-  # their units, until check.js and canvas.rb write moving pictures)
+  # --- stage 2: the clock, reacts and hits (reels by hand until canvas.rb
+  # writes moving pictures, each through check.js; the canvas's pixels their units)
 
   COLORS = [[220, 20, 60, 1], [0, 0, 128, 1], [0, 0, 0, 0], [255, 215, 0, 1]].freeze
   LOOKS = [{ "fill" => 0 }, { "stroke" => 1, "width" => 4 }, { "fill" => 2 }, { "fill" => 3 }, { "fill_shift" => true }].freeze
@@ -300,7 +300,7 @@ class PaintTest < Minitest::Test
       "frame 0" => [moving(framed, frames:), { t: 0.5 }, [[100, 100], [200, 100], [300, 100]]],
       "frame 1" => [moving(framed, frames:), { t: 1.5 }, [[100, 100], [200, 100], [300, 100]]]
     }
-    got = paint(cases)
+    got = paint(cases, check: true)
     got.each { |name, result| assert_nil result["error"], name }
     assert_equal [[0], [1], [2], [2]], got["copies"]["hits"]
     assert_equal [[0], [], [1]], got["frame 0"]["hits"]
@@ -314,7 +314,7 @@ class PaintTest < Minitest::Test
   def test_a_hit_follows_a_turning_shape
     scene = at(200, 150, ["word", { "is" => "spin", "every" => 4 }, click(at(50, 0, ["draw", 1, 0])), [-65, -65, 130, 130]])
     points = [[250, 150], [200, 200], [150, 150]]
-    got = paint({ "0" => [moving(scene), { t: 0 }, points], "1" => [moving(scene), { t: 1 }, points], "2" => [moving(scene), { t: 2 }, points] })
+    got = paint({ "0" => [moving(scene), { t: 0 }, points], "1" => [moving(scene), { t: 1 }, points], "2" => [moving(scene), { t: 2 }, points] }, check: true)
     assert_equal [[0], [], []], got["0"]["hits"]
     assert_equal [[], [0], []], got["1"]["hits"]
     assert_equal [[], [], [0]], got["2"]["hits"]
@@ -325,13 +325,13 @@ class PaintTest < Minitest::Test
   # or key, a beat or a hover began, or a value): a click once, then at rest;
   # a hover over and over; a value to the peak. Under it, the page's clock.
   def test_reacts_drive_their_parts
-    pulse = ->(turn, x, word = {}) { ["react", { "turn" => turn, "from" => "mouse_x" }, at(x, 100, ["word", { "is" => "pulse", "every" => 1, "to" => 2, **word }, ["draw", 0, 0], [-40, -40, 80, 80]])] }
-    scene = ["group", [pulse["click", 50], pulse["hover", 150], pulse["value", 250, { "peak" => 0.5 }],
+    pulse = ->(react, x, word = {}) { ["react", react, at(x, 100, ["word", { "is" => "pulse", "every" => 1, "to" => 2, **word }, ["draw", 0, 0], [-40, -40, 80, 80]])] }
+    scene = ["group", [pulse[{ "turn" => "click" }, 50], pulse[{ "turn" => "hover" }, 150], pulse[{ "turn" => "value", "from" => "mouse_x" }, 250, { "peak" => 0.5 }],
                        ["later", 0.5, at(350, 100, ["word", { "is" => "pulse", "every" => 1, "to" => 2 }, ["draw", 0, 0], [-40, -40, 80, 80]])]]]
     cases = { "rest" => [moving(scene), { t: 0, drive: [0, 0, 0] }],
               "going" => [moving(scene), { t: 1, drive: [0.5, 0.25, 0.5] }],
               "after" => [moving(scene), { t: 1.25, drive: [1.5, 1.5, 1] }] }
-    got = paint(cases)
+    got = paint(cases, check: true)
     radii = got.transform_values { |result| result["arcs"].map { _1[2].round(6) } }
     assert_equal [20, 20, 20, 40], radii["rest"], "at rest; the later at -0.5 s: halfway"
     assert_equal [40, 30, 30, 40], radii["going"], "a click and a value halfway, a hover a quarter"
@@ -347,7 +347,7 @@ class PaintTest < Minitest::Test
               "fade one" => [moving(fade[at(100, 100, ["draw", 0, 0])]), { t: 1 }],
               "fade two" => [moving(fade[["group", [at(100, 100, ["draw", 0, 0]), at(130, 100, ["draw", 0, 0])]]]), { t: 1 }],
               "flash at rest" => [moving(["word", { "is" => "flash", "every" => 1, "from" => 0, "to" => 1 }, at(100, 100, ["draw", 0, 0]), [80, 80, 40, 40]]), { t: 0 }] }
-    got = paint(cases)
+    got = paint(cases, check: true)
     got.each { |name, result| assert_nil result["error"], name }
     mixed = Asobi::Color.rgba(Asobi::Color.mix("rgb(0, 0, 128)", "rgb(255, 215, 0)", 0.5))
     assert_equal "rgba(#{mixed[0..2].join(",")},1)", got["shift"]["styles"].last
@@ -357,26 +357,29 @@ class PaintTest < Minitest::Test
     assert_equal 0, got["flash at rest"]["count"]["arc"].to_i, "nothing drawn at alpha 0"
   end
 
-  # Moving reels made to cost much or to break the numbers (for paint-safe.js,
-  # which draws them without the check until check.js takes moving reels).
+  # Moving reels made to cost much or to break the numbers, within check.js's
+  # rules (paint-safe.js draws them after the check, at 10⁶ seconds and more).
   def strange_moving_reels
-    word = ->(is, child, **o) { ["word", { "is" => is, "every" => 1, **o.transform_keys(&:to_s) }, child, [-1e300, -1e300, 2e300, 2e300]] }
+    everywhere = [-1e300, -1e300, 2e300, 2e300]
+    word = ->(is, child, **o) { ["word", { "is" => is, "every" => 1, **o.transform_keys(&:to_s) }, child, everywhere] }
     dot = ["draw", 0, 0]
     many = ["group", [dot, ["move", 3, 0, ["draw", 0, 1]], ["draw", 2, 0]]]
     {
       "huge" => ["group", [word["pulse", dot, to: 1e300], word["orbit", dot, radius: 1e308], word["bounce", many, height: -1e308],
                            word["drift", dot, dx: 1e308, dy: -1e308], word["sway", dot, by: 1e308], word["spin", dot, every: 1e-300],
                            word["spin", dot, every: 1e300, delay: 1e300], ["later", 1e300, word["pulse", many, to: 3]]]],
-      "faded" => ["group", [word["fade", many, to: 0.5], word["flash", ["look", { "effects" => [["glow", 1e6]] }, many], from: 0.2, to: 0.9],
+      "faded" => ["group", [word["fade", many, to: 0.5], word["flash", ["look", { "effects" => [["glow", 1e6]], "region" => everywhere }, many], from: 0.2, to: 0.9],
                             word["fade", word["fade", dot, to: 0], from: 1, to: 0.5], word["shift_color", ["draw", 0, 4], from: 2, to: 3]]],
-      "reacts" => ["group", [["react", { "turn" => "value", "from" => "mic", "what" => "low" }, word["pulse", dot, peak: 1e-300]],
-                             ["react", { "turn" => "click" }, ["react", { "turn" => "hover" }, ["frames", 0, 1e-300, 0, [0, 0, 1, 1], many]]],
-                             ["react", { "turn" => "beat", "from" => "music" }, ["later", 0.5, ["frames", 1, 1, 1e300, [0, 0, 1, 1]]]]]],
-      "holes" => ["group", [["hole"], ["frames", 1, 3, 0, [0, 0, 1, 1]], ["frames", 0, 2, 0.5, [-5, -5, 10, 10], ["frames", 0, 1, 0, [0, 0, 1, 1], ["use", 0]]]]]
+      "reacts" => ["group", [["react", { "turn" => "value", "from" => "mic", "what" => "low" }, word["pulse", dot, to: 2, peak: 1e-300]],
+                             ["react", { "turn" => "click" }, ["react", { "turn" => "hover" }, ["frames", 1, 1e-300, 0, [0, 0, 1, 1], many]]],
+                             ["react", { "turn" => "beat", "from" => "music" }, ["later", 0.5, ["frames", 0, 1, 1e300, [0, 0, 1, 1]]]]]],
+      "holes" => ["group", [["frames", 0, 3, 0, [0, 0, 1, 1]], ["use", 1],
+                            ["frames", 1, 2, 0.5, [-5, -5, 10, 10], ["frames", 1, 1, 0, [0, 0, 1, 1], ["use", 0]]]]]
     }.transform_values do |scene|
-      moving(scene, shared: [word["spin", ["group", [["use", 0], dot]]]],
-                    frames: [[[["move", 1, 0, ["hole"]], ["react", { "turn" => "key" }, ["hole"]]], [["frames", 0, 1, 0, [0, 0, 1, 1], ["hole"]]]],
-                             [[["frames", 1, 1, 0, [0, 0, 1, 1]]], [dot]]])
+      moving(scene, shared: [word["spin", many], ["group", [["use", 0], ["later", 0.25, ["use", 0]]]]],
+                    frames: [[[dot], [["move", 2, 0, ["draw", 1, 1]], dot]],
+                             [[["move", 1, 0, ["hole"]], ["react", { "turn" => "key" }, ["hole"]]],
+                              [["frames", 0, 1, 0, [0, 0, 1, 1]], word["spin", ["hole"]]]]])
     end
   end
 
@@ -386,8 +389,9 @@ class PaintTest < Minitest::Test
   EXTRA_COUNT = 5000
 
   # Every reel check.js accepts paints safely (test/web/paint-safe.js): the
-  # reels broken at random that canvas_check_test.rb uses, more of them,
-  # reels with sizes that overflow, and the reels asobi makes, each at 640 x 400
+  # reels broken at random that canvas_check_test.rb uses, more of them, its
+  # moving reels and those broken at random, reels with sizes that overflow,
+  # the strange moving reels above, and the reels asobi makes, each at 640 x 400
   # and 1 x 1, with ctx.filter and without, with grain and without: nothing
   # thrown, only finite numbers asked of the canvas, layers within the bounds.
   def test_every_reel_the_check_accepts_paints_safely
@@ -400,20 +404,28 @@ class PaintTest < Minitest::Test
       # sizes that overflow once scaled, drawn where a shape is only moved and sized
       File.write(File.join(dir, "good", "huge-circle.json"), JSON.generate(handmade(["draw", 0, 0], shapes: [["circle", 1e308]])))
       File.write(File.join(dir, "good", "huge-rect.json"), JSON.generate(handmade(["draw", 0, 0], shapes: [["rect", -1e308, -1e308, 1.7e308, 1.7e308]])))
-      FileUtils.mkdir_p(File.join(dir, "moving"))
-      strange_moving_reels.each { |name, r| File.write(File.join(dir, "moving", "#{name}.json"), JSON.generate(r, max_nesting: false)) }
+      strange_moving_reels.each { |name, r| File.write(File.join(dir, "good", "strange-#{name}.json"), JSON.generate(r)) }
+      # canvas_check_test.rb's moving reels, good and broken at random (required
+      # here, not at the top, so that this file run alone runs none of its tests)
+      require_relative "canvas_check_test"
+      check_cases = CanvasCheckTest.new("moving reels")
+      check_cases.moving_reels.each { |name, r| File.write(File.join(dir, "good", "moving-#{name}.json"), JSON.generate(r)) }
+      moving_cases = check_cases.moving_cases
+      File.write(File.join(dir, "moving.jsonl"), "#{moving_cases.join("\n")}\n")
       cases = CanvasFuzz.cases(bases) + CanvasFuzz.cases(bases, count: EXTRA_COUNT, seed: EXTRA_SEED)
       File.write(File.join(dir, "cases.jsonl"), "#{cases.join("\n")}\n")
       out, err, status = Timeout.timeout(120) { capture3_utf8(node_path, SAFE, PAINT, CHECK, dir, *MORE.select { File.directory?(_1) }) }
       assert status.success?, err
       got = JSON.parse(out)
       assert_empty got["failures"].first(5), "reels painted unsafely"
-      # The broken reels alone make 451 the check accepts (CI has no tmp/canvas);
-      # rake canvas_fixtures adds the reels asobi makes.
+      # The broken reels alone make more than 400 the check accepts (CI has no
+      # tmp/canvas); rake canvas_fixtures adds the reels asobi makes.
       assert_operator got["accepted"], :>, 400, "the fuzz makes reels the check accepts"
       assert_equal got["accepted"] * 8, got["draws"]
-      assert_equal strange_moving_reels.size * 8, got["moving"], "moving reels by hand, at 10⁶ seconds and more"
-      assert_operator got["accepted"] + got["refused"], :>=, cases.size + 2 + bases.size
+      assert_operator got["moving"], :>=, strange_moving_reels.size + check_cases.moving_reels.size, "moving reels, at 10⁶ seconds and more"
+      assert_equal cases.size + moving_cases.size + 2 + strange_moving_reels.size + check_cases.moving_reels.size + bases.size,
+                   got["accepted"] + got["refused"] - MORE.select { File.directory?(_1) }.sum { Dir.glob("#{_1}/*.json").size }
+      puts "\npaint-safe: #{got["accepted"]} accepted (#{got["moving"]} moving), #{got["refused"]} refused, #{got["draws"]} draws, #{got["ms"]} ms" if ENV["VERBOSE"]
     end
   end
 end
