@@ -205,6 +205,12 @@ module Asobi
       when Reaction then painter.reacting(node)
       when Tiling then draw(node.art, painter) # only a window says more (see Drawing.effect)
       when Shared then painter.respond_to?(:shared) ? painter.shared(node.art) : draw(node.art, painter)
+      when Room then painter.respond_to?(:room) ? painter.room(node) : draw(node.art, painter)
+      when Clock::Word then painter.word(node)
+      when Clock::Frames then painter.frames(node)
+      when Clock::React then painter.react(node)
+      when Clock::Later then painter.later(node)
+      when Clock::Hole then painter.hole
       else raise ArgumentError, "asobi does not know how to draw #{node.inspect}"
       end
     end
@@ -233,14 +239,15 @@ module Asobi
       return style if Style.plain?(style)
 
       box = yield
+      spread = style[:spread] || box # a moving picture's gradient spreads over its room
       out = {}
       style.each do |key, value|
-        next if key == :effects
+        next if key == :effects || key == :spread
 
-        out[key] = value.is_a?(Gradient) ? gradient(value, box) : value
+        out[key] = value.is_a?(Gradient) ? gradient(value, spread) : value
       end
-      if group && box && (out[:fill].is_a?(Hash) || out[:stroke].is_a?(Hash))
-        area = Style.stroked?(style) ? box.grow(Style.stroke_width(style) / 2.0) : box
+      if group && spread && (out[:fill].is_a?(Hash) || out[:stroke].is_a?(Hash))
+        area = Style.stroked?(style) ? spread.grow(Style.stroke_width(style) / 2.0) : spread
         out[:sheet] = { paint: out[:fill].is_a?(Hash) ? :fill : :stroke, box: area }
       end
       return nil if style[:effects] && !effects(out, style, box)

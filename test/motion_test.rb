@@ -269,7 +269,11 @@ class MotionTest < Minitest::Test
   def test_the_design_example
     m = flower.spin(every: 8).pulse(every: 1).colored(:crimson).repeat(6).in_ring
     assert_equal 8.0, m.every
-    expected = flower.rotate(112.5).scale(1.2).colored(:crimson).repeat(6).in_ring
+    # The ring is as big as the flowers' room needs (D11): spinning and
+    # pulsing, each takes a square of 1.2 times the flower's reach.
+    room = flower.spin(every: 8).pulse(every: 1).bounds
+    radius = 2.2 * Math.hypot(room.x1, room.y1)
+    expected = flower.rotate(112.5).scale(1.2).colored(:crimson).repeat(6).in_ring(radius:)
     assert_equal expected.svg, m.at(2.5).svg # spin 2.5/8 of a turn, pulse halfway
   end
 
@@ -306,14 +310,37 @@ class MotionTest < Minitest::Test
       above: [ring_.above(moving), ring_.above(moving.at(t)), moving.above(ring_, gap: 2),
               moving.at(t).above(ring_, gap: 2)]
     }
-    pairs.each do |name, (a, a_still, b, b_still)|
+    # on, under and + only stack: the picture at a moment is 0.3's.
+    pairs.slice(:on, :under, :plus).each do |name, (a, a_still, b, b_still)|
       assert_instance_of Asobi::Motion, a, name
       assert_instance_of Asobi::Motion, b, name
       assert_equal a_still, a.at(t), name
       assert_equal b_still, b.at(t), name
     end
+    # beside and above place the moving dot by its room (D11): a still
+    # stand-in as big as the room (space(9.6), the dot at 1.2 times) is
+    # placed just the same, and so is the ring, at every moment.
+    stand_in = Asobi.space(9.6)
+    { beside: [ring_.beside(stand_in, gap: 3), stand_in.beside(ring_)],
+      above: [ring_.above(stand_in), stand_in.above(ring_, gap: 2)] }.each do |name, stills|
+      a, _, b, = pairs.fetch(name)
+      [[a, stills[0]], [b, stills[1]]].each do |motion, still|
+        assert_instance_of Asobi::Motion, motion, name
+        [0, 0.25, t].each do |time|
+          frame = motion.at(time)
+          ring_at = frame.find { _1.bounds.width > 30 }
+          assert_equal still.find { _1.bounds.width > 30 }, ring_at, "#{name} at #{time}"
+          dot_at = (frame.items - [ring_at]).first
+          spot = (still.items - [still.find { _1.bounds.width > 30 }]).first.bounds
+          assert_in_delta spot.cx, dot_at.bounds.cx, 1e-9, "#{name} at #{time}"
+          assert_in_delta spot.cy, dot_at.bounds.cy, 1e-9, "#{name} at #{time}"
+        end
+      end
+    end
     both = circle.spin.beside(square.pulse)
-    assert_equal circle.rotate(90).beside(square), both.at(1)
+    still = circle.rotate(90).beside(Asobi.space(24)) # the square's room: 1.2 times
+    assert_equal still[0], both.at(1)[0]
+    assert_equal square.move(right: still[1].bounds.cx), both.at(1)[1]
   end
 
   def test_arrays_ranges_and_hashes_with_motions
@@ -322,23 +349,50 @@ class MotionTest < Minitest::Test
     assert_instance_of Asobi::Motion, list
     assert_equal [square, circle.rotate(90)].to_art, list.at(1)
 
+    # A table places a moving cell by its room (D11): the same as a still
+    # stand-in as big as the room, at every moment.
     nested = [[1, m], [m.pulse, 2]].to_art
     assert_instance_of Asobi::Motion, nested
-    assert_equal [[1, m.at(0.5)], [m.pulse.at(0.5), 2]].to_art, nested.at(0.5)
+    pulse_room = m.pulse.bounds
+    stand_in = Asobi.space(pulse_room.width, pulse_room.height)
+    still = [[1, m.at(0.5)], [stand_in, 2]].to_art
+    [0, 0.5].each { |time| assert_equal still_cells(still), still_cells(nested.at(time)) }
 
     table = { m => "spin", "dot" => circle.pulse }.to_art
     assert_instance_of Asobi::Motion, table
-    assert_equal({ m.at(0.5) => "spin", "dot" => circle.pulse.at(0.5) }.to_art, table.at(0.5))
+    room = circle.pulse.bounds
+    still = { m.at(0.5) => "spin", "dot" => Asobi.space(room.width, room.height) }.to_art
+    [0, 0.5].each { |time| assert_equal still_cells(still), still_cells(table.at(time)) }
 
     assert_equal 4.0, Asobi.art([1, [2, m]]).every
     assert_equal [1, 2].to_art, Asobi.art([1, 2]) # still pictures stay pictures
   end
 
+  # Where the still cells of a table sit (the numbers and words): the
+  # moving cells change, the still ones do not move at all (D11).
+  def still_cells(table)
+    leaves = ->(node) { node.is_a?(Asobi::Many) ? node.items.flat_map { leaves.(_1) } : [node] }
+    leaves.(table).filter_map do |cell|
+      inner = cell.is_a?(Asobi::Transformed) ? cell.art : cell
+      still = inner.is_a?(Asobi::Text) || (inner.is_a?(Asobi::Circle) && inner.r < 5)
+      still ? [cell.bounds.cx.round(9), cell.bounds.cy.round(9)] : nil
+    end
+  end
+
   def test_as_may_be_a_motion
     m = [1, 2].to_art(as: star.spin)
     assert_instance_of Asobi::Motion, m
-    assert_equal [1, 2].to_art(as: star.rotate(90)), m.at(1)
-    assert_equal 8.to_art(as: star.rotate(90)), 8.to_art(as: star.spin).at(1)
+    # placed by the spinning star's room (D11), drawn as it is at 1 second
+    frame = m.at(1)
+    assert_equal 2, frame.size
+    assert_equal m.at(0).map { [_1.matrix.e, _1.matrix.f] }, frame.map { [_1.matrix.e, _1.matrix.f] }
+    frame.each { assert_in_delta 0.0, _1.matrix.a, 1e-12 } # a quarter turn at 1 second
+    # A number sizes the spinning star by its room (D11): the same size all
+    # the way round, where 0.3 resized it at each moment.
+    room = star.spin.bounds
+    sized = 8.to_art(as: star.spin)
+    assert_equal star.rotate(90).scale(8 / (room.width / 2.0)), sized.at(1)
+    assert_equal star.scale(8 / (room.width / 2.0)), sized.at(0)
   end
 
   class Planet

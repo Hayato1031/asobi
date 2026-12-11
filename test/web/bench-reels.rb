@@ -8,9 +8,11 @@
 # Workloads: grids of 1,000 / 5,000 / 10,000 / 20,000 small circles, still and
 # spinning (a 2 s loop at 30 fps), plus two real examples, all SVG reels as in
 # stage 0; and the same still grids as Canvas reels (canvas-N), plus 10,000
-# circles each with a line, both see-through (canvas-10000-lines). A reel that
-# would take more than 60 s to build or pass 200 MB is dropped from the run and
-# the manifest says so ("capped").
+# circles each with a line, both see-through (canvas-10000-lines); and moving
+# Canvas reels (stage 2): the spinning grids (canvas-spin-N, one word over
+# them all) and the two examples with the LED wall (canvas-example-NAME,
+# frames parts). A reel that would take more than 60 s to build or pass
+# 200 MB is dropped from the run and the manifest says so ("capped").
 $LOAD_PATH.unshift File.expand_path("../../lib", __dir__)
 ENV["ASOBI_LIVE"] = "0"
 require "asobi"
@@ -67,6 +69,29 @@ WORKLOADS["canvas-10000-lines"] = {
     }
   }
 end
+[1000, 5000, 10_000, 20_000].each do |n|
+  WORKLOADS["canvas-spin-#{n}"] = {
+    shapes: n, make: -> { art, paper = grid(n); Reel.of(art.spin(every: 2), paper: paper, on: "#101018", renderer: :canvas) }
+  }
+end
+%w[showcase/hanabi kaleidoscope_lace showcase/led_wall].each do |name|
+  WORKLOADS["canvas-example-#{File.basename(name)}"] = {
+    shapes: nil,
+    make: -> {
+      # the sketch once, for the picture and its options; its reel as a Canvas reel
+      preview = Sketch.evaluate(File.join(ROOT, "examples", "#{name}.rb"), preview: true)
+      raise preview["error"] if preview["error"]
+      shown = Sketch.shown
+      Reel.of(shown.thing, **{ on: shown.on, paper: shown.paper }.compact, renderer: :canvas)
+    }
+  }
+end
+
+# The shapes a Canvas reel draws in its first frame, about: its draws in the
+# scene, the shared parts and the first frame of each frames part.
+def canvas_shapes(reel)
+  [reel["scene"], reel["shared"], *reel.fetch("frames", []).map(&:first)].sum { Reel.json(_1).scan('["draw",').size }
+end
 
 manifest = []
 WORKLOADS.each do |name, w|
@@ -78,7 +103,7 @@ WORKLOADS.each do |name, w|
   json = Reel.json(reel)
   entry["reel_bytes"] = json.bytesize
   entry["canvas"] = true if reel["asobi"] == "canvas"
-  entry["frames"] = reel["frames"]&.size
+  entry["frames"] = entry["canvas"] ? reel["frames"]&.sum(&:size) : reel["frames"]&.size # Canvas: its frames table
   entry["fps"] = reel["fps"] unless entry["canvas"]
   if entry["build_s"] > MAX_SECONDS || json.bytesize > MAX_BYTES
     entry["capped"] = "dropped: #{entry["build_s"]} s to build, #{json.bytesize / 1_000_000} MB (limits #{MAX_SECONDS} s, #{MAX_BYTES / 1_000_000} MB)"
@@ -86,7 +111,7 @@ WORKLOADS.each do |name, w|
     File.write(File.join(out, "#{name}.json"), json)
   end
   # Count the shapes actually drawn in the first frame (examples have no fixed number).
-  entry["shapes"] ||= reel["frames"][0].scan(/<(?:circle|ellipse|path|rect|polygon|polyline|line|use|text)\b/).size
+  entry["shapes"] ||= entry["canvas"] ? canvas_shapes(reel) : reel["frames"][0].scan(/<(?:circle|ellipse|path|rect|polygon|polyline|line|use|text)\b/).size
   manifest << entry
   warn format("%-26s %6.1f s  %8.1f MB  %10s  %s", name, entry["build_s"], json.bytesize / 1e6,
               entry["canvas"] ? "Canvas" : "#{entry["frames"]} frames", entry["capped"] || "ok")

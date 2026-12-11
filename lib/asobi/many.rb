@@ -22,8 +22,13 @@ module Asobi
       super(items: items.map { Asobi.art(_1) }.freeze, style: Asobi::Style.clean(style))
     end
 
-    # A Many as it is; any other picture as a group of one.
-    def self.of(art) = art.is_a?(Asobi::Many) ? art : new([art])
+    # A Many as it is; any other picture as a group of one. A moving part
+    # (Asobi::Room) is its group at this moment (see Room#many).
+    def self.of(art)
+      return art if art.is_a?(Asobi::Many)
+
+      art.is_a?(Asobi::Room) ? art.many : new([art])
+    end
 
     def each(&) = items.each(&)
     def size = items.size

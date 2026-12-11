@@ -76,17 +76,22 @@ class AnchorTest < Minitest::Test
     assert_equal space(0, 0).rotate(30), space(0, 0).rotate(30, around: :center)
   end
 
-  def test_a_motion_uses_the_box_of_each_moment
+  # A named point of a moving picture is on its room (D11, DESIGN.md
+  # section 16), the place it takes over its whole loop, not on its box at
+  # that moment: the point stays put while it plays.
+  def test_a_motion_uses_its_room
     bar = rect(8, 20).drift(up: 10, every: 2)
     tall = bar.scale(height: 2, from: :bottom)
     assert_instance_of Asobi::Motion, tall
+    foot = [bar.bounds.cx, bar.bounds.y1] # the bottom of the bar's room
+    assert_equal [0.0, 10.0], foot
     [0, 0.5, 1, 1.5].each do |t|
-      assert_close bar.at(t).bounds.y1, tall.at(t).bounds.y1 # the foot moves with the bar
-      assert_equal bar.at(t).scale(height: 2, from: :bottom), tall.at(t)
+      assert_equal bar.at(t).scale(height: 2, from: foot), tall.at(t)
     end
     turning = rect(2, 20).pulse.rotate(90, around: :bottom)
     assert_instance_of Asobi::Motion, turning
-    assert_equal rect(2, 20).pulse.at(0.3).rotate(90, around: :bottom), turning.at(0.3)
+    room = rect(2, 20).pulse.bounds # pulsing to 1.2: 2.4 by 24
+    assert_equal rect(2, 20).pulse.at(0.3).rotate(90, around: [room.cx, room.y1]), turning.at(0.3)
   end
 
   def test_a_reacting_part_uses_the_room_of_all_its_frames

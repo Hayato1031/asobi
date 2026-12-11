@@ -545,6 +545,33 @@ class SketchTest < Minitest::Test
     assert_nil Asobi::Sketch.finish_some(0.08)
   end
 
+  # A motion for the Canvas renderer: words only are whole at once; frames
+  # parts get a preview with their first frames, then finish makes the rest.
+
+  def test_a_canvas_motion_of_words_only_is_whole_at_once
+    source = "show circle(radius: 3).move(right: 10).spin(every: 2), renderer: :canvas\n"
+    first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
+    assert_equal "canvas", first["asobi"]
+    refute first.key?("pending")
+    refute Asobi::Sketch.waiting?
+    assert_nil Asobi::Sketch.finish
+    assert_equal Asobi::Sketch.run(source, name: "play.rb"), first
+  end
+
+  def test_a_canvas_motion_with_frames_is_previewed_then_finished
+    source = "show circle(radius: 3).animate(1) { |c, t| c.scale(1 + t) }, renderer: :canvas\n"
+    first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
+    assert_equal [true, [1]], [first["pending"], first["frames"].map(&:size)]
+    assert Asobi::Sketch.waiting?
+    whole = Asobi::Sketch.finish
+    assert_equal [60], whole["frames"].map(&:size)
+    assert_equal Asobi::Sketch.run(source, name: "play.rb"), whole
+    Asobi::Sketch.run(source, name: "play.rb", preview: true)
+    sliced, slices = finish_in_slices
+    assert_operator slices, :>, 60, "a frame a slice"
+    assert_equal JSON.generate(whole), JSON.generate(sliced)
+  end
+
   def test_a_mistake_later_in_the_loop_comes_from_finish_some
     source = "show circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }\n"
     Asobi::Sketch.run(source, name: "play.rb", preview: true)

@@ -93,18 +93,14 @@ module Asobi
       Memo.recall(:strip, self) { moments.first.map { picture_at(_1) } }
     end
 
-    # The room all of its frames (at 30 a second) take together. Under a
-    # plain move the room is simply moved; under anything else each frame
-    # is measured again, so the box stays exact.
+    # Its room (D11): where its motion can be over one loop, or, following
+    # a value, on its way from the start to the farthest point (see
+    # Motion#room). Under any transform, the room's corners are moved.
     def box(m)
-      if m.equal?(IDENTITY)
-        Asobi::Box.union(pictures.map { _1.box(IDENTITY) })
-      elsif m.translation?
-        room = box(IDENTITY)
-        room && Asobi::Box.new(room.x0 + m.e, room.y0 + m.f, room.x1 + m.e, room.y1 + m.f)
-      else
-        Asobi::Box.union(pictures.map { _1.box(m) })
-      end
+      room = motion.room(turn == "value" ? :peak : nil)
+      return room if room.nil? || m.equal?(IDENTITY)
+
+      Asobi::Clock.room_box(room, m)
     end
   end
 
@@ -225,23 +221,37 @@ module Asobi
     def list(names) = names.map { ":#{_1}" }.join(", ")
   end
 
+  # A reaction word moves only the nearest motion word (D1): the one
+  # written just before it, going through picture words (colored, rotate,
+  # glowing ...), trail and one_by_one; on pictures put together, the
+  # nearest word of each moving part (D12). Words written before it keep
+  # playing on the page clock:
+  #
+  #   flower.pulse.when_clicked        a Reaction: a still picture, as 0.3
+  #   flower.spin.pulse.when_clicked   a Motion: it spins all the time and
+  #                                    pulses when clicked
+  #
+  # The answer is a Reaction when nothing is left on the page clock, and a
+  # Motion otherwise (see Motion.react). Such a Motion is at rest where it
+  # reacts: at(t) is the picture t seconds in with the reacting words at
+  # the start of their loops.
   class Motion
     # A click (or tap) on it plays the motion once, then it rests.
     #   flower.pulse.when_clicked
-    def when_clicked = Reaction.new(motion: self, turn: "click")
+    def when_clicked = Motion.react(self, turn: "click")
 
     # It plays round and round while the pointer is over it.
     #   flower.spin.while_hovered
-    def while_hovered = Reaction.new(motion: self, turn: "hover")
+    def while_hovered = Motion.react(self, turn: "hover")
 
     # A key plays the motion once: one key, or (without one) any key.
     #   flower.spin.when_pressed("a"), flower.pulse.when_pressed
-    def when_pressed(key = nil) = Reaction.new(motion: self, turn: "key", key: Reactions.key(key))
+    def when_pressed(key = nil) = Motion.react(self, turn: "key", key: Reactions.key(key))
 
     # Each beat heard plays the motion once. :mic is the microphone;
     # :music is the sound asobi itself plays.
     #   flower.pulse.on_beat
-    def on_beat(from = :mic) = Reaction.new(motion: self, turn: "beat", from: Reactions.beat_source(from))
+    def on_beat(from = :mic) = Motion.react(self, turn: "beat", from: Reactions.beat_source(from))
 
     # A value from 0 to 1 picks the frame:
     #   flower.spin.by(:mouse_x)       the pointer, left to right
@@ -254,7 +264,19 @@ module Asobi
       raise Messages.error(ArgumentError, :flash_on_by) if flashes
 
       source = Reactions.value_source(from)
-      Reaction.new(motion: self, turn: "value", from: source, what: Reactions.sound_part(source, what))
+      Motion.react(self, turn: "value", from: source, what: Reactions.sound_part(source, what))
+    end
+
+    # Right after a reaction word that leaves parts on the page clock
+    # (flower.spin.pulse.when_clicked.sounding(:pop)), the same sound as
+    # Reaction#sounding. Anywhere else it teaches where to write it.
+    def sounding(sound = nil)
+      return super unless plan.is_a?(Plan::React)
+      raise Messages.error(ArgumentError, :sounding_on_by, from: ":#{plan.from}") if plan.turn == "value"
+
+      react = Plan::React.new(**plan.to_h, sound: Sounds.of(sound))
+      moving = react.targets.to_h { [_1, true] }.compare_by_identity
+      Motion.build(every, plan: react, seed:) { |t| react.source.moment(t, moving) }
     end
   end
 
@@ -274,6 +296,10 @@ module Asobi
   end
 
   module Reactions
+    # The reaction word of each turn.
+    WORDS = { "click" => :when_clicked, "hover" => :while_hovered, "key" => :when_pressed,
+              "beat" => :on_beat, "value" => :by }.freeze
+
     EXAMPLES = {
       when_clicked: "flower.pulse.when_clicked", while_hovered: "flower.spin.while_hovered",
       when_pressed: "flower.spin.when_pressed(\"a\")", on_beat: "flower.pulse.on_beat",

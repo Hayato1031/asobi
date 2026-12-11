@@ -135,14 +135,18 @@ class TextTest < Minitest::Test
     assert_equal ["center"], anchors(table).map { _1[1] }.uniq
   end
 
+  # Words in motion are lined up by their room (D11): "longer" never moves,
+  # and the pulsing "a" starts where it does when it is largest.
   def test_words_in_motion_line_up_at_every_moment
     column = [text("a").pulse, text("longer")].to_art.in_column(align: :left)
     assert_instance_of Asobi::Motion, column
-    [0, 0.3].each do |t|
+    left = column.at(0.5).bounds.x0.round(9)
+    [0, 0.3, 0.5].each do |t|
       frame = column.at(t)
       assert_equal ["left"], anchors(frame).map { _1[1] }.uniq
-      assert_equal [frame.bounds.x0.round(9)], anchors(frame).map { _1[2] }.uniq
+      assert_equal left, anchors(frame).last[2]
     end
+    assert_equal [left], anchors(column.at(0.5)).map { _1[2] }.uniq
   end
 
   def test_pure_words_line_up_too

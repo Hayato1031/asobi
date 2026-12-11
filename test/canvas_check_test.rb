@@ -18,7 +18,7 @@ require_relative "web/canvas-fuzz"
 class CanvasCheckTest < Minitest::Test
   SCRIPT = File.expand_path("web/canvas-check.js", __dir__)
   CHECK = File.expand_path("../lib/asobi/web/check.js", __dir__)
-  MORE = %w[corpus kinds].map { File.expand_path("../tmp/canvas/#{_1}", __dir__) } # rake canvas_fixtures, when made
+  MORE = %w[corpus kinds moving].map { File.expand_path("../tmp/canvas/#{_1}", __dir__) } # rake canvas_fixtures, when made
   ID = "0123456789ab"
   WAIT = 120 # seconds for the whole Node run: a hang fails, it does not wait forever
   CODE = "show circle\n# \"quotes\" \\ </script> 😀   tab\t end\n"
@@ -112,7 +112,21 @@ class CanvasCheckTest < Minitest::Test
       "speed-20000" => reel(twenty_thousand),
       "work-20000000" => reel(text("x" * 10_000).repeat(2_000)),
       "caps" => reel(text("😀" * 5_000, font: ["𝒜" * 50, *Array.new(31) { "f#{_1}" }].join(", ")))
-    )
+    ).merge(built_moving_reels)
+  end
+
+  # Moving and reacting pictures as canvas.rb writes them: every kind of
+  # clock part (CanvasFuzz.moving_bases), and the picture of every kind
+  # that test/clock_test.rb draws by hand.
+  def built_moving_reels
+    dot = circle(3)
+    clock_test = [ellipse(8, 4).move(right: 20).pulse(every: 11, to: 1.5).spin(every: 7),
+                  dot.animate(7) { |d, t| d.colored(hsl(360 * t, 80, 50)) },
+                  dot.animate(11) { |d, _t| [d, star.spin(every: 5).move(down: 10)] },
+                  circle(6).repeat(5).in_row.bounce(every: 7).one_by_one, circle(6).orbit(radius: 15, every: 11).trail(3),
+                  ellipse(8, 4).move(right: 15).spin(every: 7).by(:mouse_x), ellipse(8, 4).pulse(every: 11, to: 2).by(:mouse_y),
+                  circle(6).pulse(every: 7, to: 1.8).when_clicked].to_art.in_grid(3, gap: 10)
+    CanvasFuzz.moving_bases.merge("moving-clock-test" => reel(clock_test)).transform_keys { "built-#{_1}" }
   end
 
   # A reel with every kind of thing in it, for test/web/canvas-check.js to break.
@@ -129,8 +143,10 @@ class CanvasCheckTest < Minitest::Test
   # canvas.rb's rule for one name, as Canvas.font writes it.
   def font_name?(name) = name.match?(Asobi::Canvas::FONT_NAME) && Asobi::Canvas.length(name) <= Asobi::Canvas::MAX_FONT
 
-  # --- moving reels, by hand until canvas.rb writes them (DESIGN.md section 16,
-  # "② で足すもの"), fields in the order check.js copies them ------------------
+  # --- moving reels by hand (DESIGN.md section 16, "② で足すもの"), with what
+  # canvas.rb does not write yet (a band, a note), fields in the order
+  # check.js copies them; test_canvas_rb_writes_the_hand_written_nodes
+  # holds the two to the same format ------------------------------------------
 
   MOVING_FUZZ = 2000
   MOVING_SEED = CanvasFuzz::SEED + 2
@@ -263,7 +279,7 @@ class CanvasCheckTest < Minitest::Test
   # above put in somewhere (and now and then one of CanvasFuzz's changes).
   def moving_cases
     random = Random.new(MOVING_SEED)
-    bases = moving_reels
+    bases = moving_reels.merge(CanvasFuzz.moving_bases.transform_keys { "built-#{_1}" })
     CanvasFuzz.cases(bases, count: MOVING_FUZZ / 2, seed: MOVING_SEED) + Array.new(MOVING_FUZZ / 2) do
       reel = CanvasFuzz.copy(bases.values.sample(random:))
       places = [reel]
@@ -325,16 +341,15 @@ class CanvasCheckTest < Minitest::Test
     assert_equal Asobi::Canvas::MAX_NAMES, limits["MAX_NAMES"]
     biggest_song = "data:audio/mpeg;base64,".size + ((Asobi::Song::EMBED_LIMIT + 2) / 3 * 4)
     assert_operator limits["MAX_SONG"], :>=, biggest_song, "a song as big as a saved page takes fits"
-    # Frames in a part and in all, and bands: DESIGN.md section 16 until canvas.rb has them.
-    { "MAX_FRAMES" => 3_600, "MAX_ALL_FRAMES" => 7_200, "MAX_BANDS" => 64 }.each do |name, design|
-      assert_equal Asobi::Canvas.const_defined?(name) ? Asobi::Canvas.const_get(name) : design, limits[name], name
-    end
+    assert_equal Asobi::Canvas::MAX_FRAMES, limits["MAX_FRAMES"]
+    assert_equal Asobi::Canvas::MAX_ALL_FRAMES, limits["MAX_ALL_FRAMES"]
+    assert_equal Asobi::Canvas::MAX_BANDS, limits["MAX_BANDS"]
     assert answers["frozen"], "AsobiCheck cannot be changed"
   end
 
   def test_every_reel_asobi_makes_passes_as_it_is
     good = answers["good"]
-    assert_equal pictures.size + 12 + moving_reels.size, good["count"]
+    assert_equal pictures.size + 12 + built_moving_reels.size + moving_reels.size, good["count"]
     assert_empty good["refused"]
     assert_empty good["changed"], "the copy is the same reel"
     assert_empty good["shared"], "the copy is made of fresh plain objects"
@@ -380,6 +395,37 @@ class CanvasCheckTest < Minitest::Test
     hull = answers["hull"]
     assert_equal 24, hull["count"]
     assert_empty hull["wrong"]
+  end
+
+  # +node+ with what its numbers point to in +reel+'s tables (the shape and
+  # the look's colours of a draw, the part of a use), so that nodes of
+  # reels with different tables compare.
+  def resolved(node, reel)
+    case node
+    in ["draw", shape, look]
+      ["draw", reel["shapes"][shape], reel["looks"][look].to_h { |k, v| [k, %w[fill stroke].include?(k) ? reel["colors"][v] : v] }]
+    in ["use", part] then ["use", resolved(reel["shared"][part], reel)]
+    in Array then node.map { resolved(_1, reel) }
+    else node
+    end
+  end
+
+  # The pictures behind some of the nodes written by hand above: canvas.rb
+  # writes them node for node (no Node needed).
+  def test_canvas_rb_writes_the_hand_written_nodes
+    red = circle(6).colored(:crimson)
+    spin = red.move(right: 20).spin(every: 7)
+    by_hand = moving_reels
+    { ["words", 0] => spin, ["words", 6] => red.orbit(radius: 40, every: 4),
+      ["words", 9] => circle(6).colored(:gold).flash(every: 0.5, from: 0.15), ["words", 15] => spin.pulse(every: 1, to: 1.2),
+      ["react", 0] => spin.pulse(every: 1, to: 1.5).when_clicked.sounding(:pop),
+      ["react", 3] => red.bounce(every: 1, height: 20).when_pressed("a").sounding(:kick),
+      ["react", 8] => red.flash(every: 0.25).on_beat(:mic), ["react", 11] => red.pulse(every: 1, to: 2).by(:mouse_y) }
+      .each do |(name, at), picture|
+        hand = by_hand[name]
+        made = JSON.parse(Asobi::Reel.json(reel(picture)))
+        assert_equal resolved(hand["scene"][1][at], hand), resolved(made["scene"], made), "#{name} #{at}"
+      end
   end
 
   def test_font_names_follow_canvas_rb_s_rule

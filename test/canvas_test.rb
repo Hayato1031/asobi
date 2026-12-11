@@ -560,13 +560,44 @@ class CanvasTest < Minitest::Test
     with_renderer(:svg) { assert Asobi::Reel.of(circle, renderer: nil)["frames"] }
   end
 
-  def test_motions_and_reacting_pictures_stay_svg_reels
-    assert Asobi::Reel.of(circle.move(right: 3).spin, renderer: :canvas)["frames"]
-    assert Asobi::Reel.preview(circle.move(right: 3).spin, renderer: :canvas)["frames"]
-    reacting = Asobi::Reel.of([circle, square.pulse.when_clicked].to_art, renderer: :canvas)
-    assert reacting["frames"]
-    assert reacting["parts"]
-    assert_equal reacting, Asobi::Reel.of([circle, square.pulse.when_clicked].to_art, renderer: :svg)
+  # renderer: :canvas draws moving and reacting pictures from their clock
+  # parts; without renderer:, they stay SVG reels until the default
+  # renderer takes them too (Reel::CANVAS_MOVES_BY_DEFAULT, the end of
+  # stage 2).
+  def test_motions_and_reacting_pictures_are_canvas_reels_when_renderer_canvas_says_so
+    spin = circle.move(right: 3).spin
+    canvas = reel(spin)
+    assert_equal "canvas", canvas["asobi"]
+    assert_equal "word", canvas["scene"][0]
+    assert_equal canvas, Asobi::Reel.preview(spin, renderer: :canvas), "words only: the preview is the whole reel"
+    reacting = [circle, square.pulse.when_clicked].to_art
+    assert_includes json(reel(reacting)), '["react",{"turn":"click"},["word",{"is":"pulse"'
+    svg = Asobi::Reel.of(reacting, renderer: :svg)
+    assert svg["parts"]
+    if Asobi::Reel::CANVAS_MOVES_BY_DEFAULT
+      assert_equal canvas, Asobi::Reel.of(spin)
+      assert_equal reel(reacting), Asobi::Reel.of(reacting)
+    else
+      assert_equal Asobi::Reel.of(spin, renderer: :svg), Asobi::Reel.of(spin)
+      assert_equal true, Asobi::Reel.preview(spin)["pending"]
+      assert_equal svg, Asobi::Reel.of(reacting)
+    end
+  end
+
+  # Your own object with every and at(t): a motion without a plan.
+  class Slide
+    def every = 2.0
+    def at(seconds) = Asobi.circle(radius: 5).move(right: seconds * 10)
+  end
+
+  def test_your_own_motion_stays_an_svg_reel_as_in_0_3
+    slide = Slide.new
+    svg = Asobi::Reel.of(slide, renderer: :svg)
+    assert_equal 60, svg["frames"].size
+    assert_equal svg, reel(slide), "no plan to read clock parts from"
+    assert_equal svg, Asobi::Reel.of(slide)
+    assert_equal Asobi::Reel.preview(slide, renderer: :svg), Asobi::Reel.preview(slide, renderer: :canvas)
+    assert_equal svg, Asobi::Reel.steps(slide, renderer: :canvas).step
   end
 
   def test_steps_make_the_canvas_reel_in_one_piece
@@ -599,5 +630,403 @@ class CanvasTest < Minitest::Test
     page = Asobi::Reel.html(text("</script><b>"), renderer: :canvas)
     refute_includes page[page.index("update(")..], "</script><b>"
     assert_includes page, "\\u003c/script>\\u003cb>"
+  end
+
+  # --- moving and reacting pictures: clock parts (DESIGN.md section 16, ② ) ------
+
+  CLOCK = Asobi::Clock
+  ROOM = Asobi::Box.new(-10.0, -10.0, 10.0, 10.0)
+
+  # Clock parts put together by hand, as Clock.of makes them.
+  def clock_word(is, every, child, delay: 0.0, peak: nil, room: :box, **params)
+    child = Asobi.art(child)
+    room = child.box(Asobi::IDENTITY) if room == :box
+    CLOCK::Word.new(is:, every: every.to_f, delay: delay.to_f, peak:, params:, child:, room:)
+  end
+
+  def clock_frames(every, delay: 0.0, child: nil, value: false, key: nil, room: ROOM, &frame)
+    count = value ? 61 : (every * 60).round.clamp(1, 3600)
+    CLOCK::Frames.new(every: every.to_f, delay: delay.to_f, room:, child: child && Asobi.art(child), count:, frame:,
+                      value:, key:)
+  end
+
+  def a_hole = CLOCK::Hole.new
+  def group_of(*items) = Asobi::Many.new(items)
+  def in_fill(thing, fill) = Asobi::Styled.new(art: Asobi.art(thing), style: { fill: })
+  def clock_reel(picture, **options) = Asobi::Canvas.reel(picture, view: [-10, -10, 20, 20], **options)
+
+  # The colour each draw of +list+ (a frame) is filled with.
+  def fills(reel, list) = list.map { |draw| reel["colors"][reel["looks"][draw[2]]["fill"]] }
+
+  # Runs the block with Canvas's limit +name+ at +value+, to reach it with a
+  # small picture.
+  def with_limit(name, value)
+    old = Asobi::Canvas.const_get(name)
+    Asobi::Canvas.send(:remove_const, name)
+    Asobi::Canvas.const_set(name, value)
+    yield
+  ensure
+    Asobi::Canvas.send(:remove_const, name)
+    Asobi::Canvas.const_set(name, old)
+  end
+
+  # The uses and the frames nodes in +node+, not in the parts they point
+  # to: [uses, frames].
+  def pointers(node, uses = [], frames = [])
+    case node[0]
+    when "use" then uses << node[1]
+    when "frames"
+      frames << node[1]
+      pointers(node[5], uses, frames) if node.size > 5
+    when "move" then pointers(node[3], uses, frames)
+    when "place", "word", "react", "later" then pointers(node[2], uses, frames)
+    when "look"
+      Array(node[1]["effects"]).each { |e| pointers(e[1], uses, frames) if %w[clip tile].include?(e[0]) }
+      pointers(node[2], uses, frames)
+    when "group", "tiles" then node[1].each { pointers(_1, uses, frames) }
+    end
+    [uses, frames]
+  end
+
+  # The order check.js reads the tables in: a use in shared part j points
+  # before j; a frames node in frames part k points before k; when shared
+  # part j has a frames node of part k, the uses in frames parts 0 to k
+  # point before j.
+  def assert_order(reel)
+    table = reel.fetch("frames", [])
+    of_part = ->(part) { pointers(["group", part.flatten(1)]) }
+    reel["shared"].each_with_index do |node, j|
+      uses, frames = pointers(node)
+      assert(uses.all? { _1 < j }, "shared #{j} uses only shared parts before it")
+      frames.each do |k|
+        assert(table[0..k].all? { |part| of_part.(part)[0].all? { _1 < j } }, "frames 0..#{k} use only shared parts before #{j}")
+      end
+    end
+    table.each_with_index do |part, k|
+      assert(of_part.(part)[1].all? { _1 < k }, "frames part #{k} points only to parts before it")
+    end
+  end
+
+  # Every frames node of +reel+: in the scene, the shared parts and the frames.
+  def frames_nodes(reel)
+    found = []
+    look = lambda do |node|
+      return unless node.is_a?(Array)
+
+      found << node if node[0] == "frames" && node[1].is_a?(Integer)
+      node.each { look.(_1) }
+    end
+    [reel["scene"], reel["shared"], reel.fetch("frames", [])].each { look.(_1) }
+    found
+  end
+
+  def test_a_word_writes_its_name_every_delay_peak_and_own_numbers_not_rounded
+    dot = circle(2)
+    r = clock_reel(group_of(clock_word("spin", 7 / 3.0, dot, clockwise: true),
+                            clock_word("spin", 2, dot, delay: -0.5, clockwise: false),
+                            clock_word("pulse", 0.46875, dot, delay: 0.25, peak: 9.0, to: 1.23456789),
+                            clock_word("shift_color", 2, in_fill(dot, CLOCK::SHIFT), from: "crimson", to: "#ffd70080", all: true),
+                            clock_word("drift", 4, dot, dx: 40, dy: -3.5, room: nil)))
+    spin, back, pulse, shift, drift = r["scene"][1]
+    assert_equal ["word", { "is" => "spin", "every" => 7 / 3.0 }, ["draw", 0, 0], [-2, -2, 4, 4]], spin
+    assert_includes json(r), '"every":2.3333333333333335', "times are not rounded"
+    assert_equal({ "is" => "spin", "every" => 2, "delay" => 1.5, "clockwise" => false }, back[1], "a delay below 0, in the loop")
+    assert_kind_of Integer, back[1]["every"]
+    assert_equal({ "is" => "pulse", "every" => 0.46875, "delay" => 0.25, "peak" => 0.46875, "to" => 1.23456789 }, pulse[1])
+    assert_equal %w[is every from to], shift[1].keys, "all: is Ruby's, not the reel's"
+    assert_equal [[220, 20, 60, 1], [255, 215, 0, 0.502]], shift[1].values_at("from", "to").map { r["colors"][_1] }
+    assert_equal({ "fill_shift" => true }, r["looks"][shift[2][2]])
+    assert_equal [%w[is every dx dy], [0, 0, 0, 0]], [drift[1].keys, drift[3]], "no room: [0, 0, 0, 0]"
+  end
+
+  def test_a_line_in_shift_color_s_colour_keeps_its_width
+    line = Asobi::Styled.new(art: square(4), style: { fill: "none", stroke: CLOCK::SHIFT, stroke_width: 2.5 })
+    r = clock_reel(clock_word("shift_color", 2, line, from: "navy", to: "teal"))
+    assert_equal [{ "stroke_shift" => true, "width" => 2.5 }], r["looks"]
+  end
+
+  def test_a_react_writes_its_fields_in_order_and_a_band_says_how_many_bands
+    pulse = clock_word("pulse", 1, circle(2), to: 2)
+    r = clock_reel(group_of(CLOCK::React.new(turn: "key", fields: { sound: "kick", key: "a", turn: "key" }, child: pulse),
+                            CLOCK::React.new(turn: "value", fields: { "band" => 7, "from" => "music", "turn" => "value" }, child: pulse),
+                            CLOCK::React.new(turn: "beat", fields: { turn: "beat", from: :mic, note: 60 }, child: pulse)))
+    key, band, beat = r["scene"][1]
+    assert_equal ["react", { "turn" => "key", "key" => "a", "sound" => "kick" }], key.first(2)
+    assert_equal ["react", { "turn" => "value", "from" => "music", "band" => 7 }], band.first(2)
+    assert_equal ["react", { "turn" => "beat", "from" => "mic", "note" => 60 }], beat.first(2)
+    assert_equal({ "bands" => 8 }, r["values"])
+    assert_equal r.keys.index("scene") + 1, r.keys.index("values")
+    declared = CLOCK::React.new(turn: "value", fields: { turn: "value", from: "mic", band: 2, bands: 16 }, child: pulse)
+    assert_equal({ "bands" => 16 }, clock_reel(declared)["values"])
+    refute clock_reel(pulse).key?("values"), "no band, no values"
+    too_many = CLOCK::React.new(turn: "value", fields: { turn: "value", from: "mic", band: 64 }, child: pulse)
+    assert_raises(ArgumentError) { clock_reel(too_many) }
+  end
+
+  def test_a_later_is_its_child_some_seconds_ago
+    pulse = clock_word("pulse", 1, circle(2), to: 2)
+    r = clock_reel(group_of(CLOCK::Later.new(seconds: 0.25, child: pulse), CLOCK::Later.new(seconds: 0, child: pulse)))
+    word = r["scene"][1][1]
+    assert_equal [["later", 0.25, word], word], r["scene"][1], "a later of 0 seconds is its child"
+    assert_equal "word", word[0]
+  end
+
+  def test_a_frames_part_has_60_frames_a_second_at_most_3_600_and_61_for_a_value
+    sizes = ->(every, **o) { clock_reel(clock_frames(every, **o) { |i, _n| circle(1 + (i % 3)) })["frames"].map(&:size) }
+    assert_equal [60], sizes.(1)
+    assert_equal [28], sizes.(0.46875)
+    assert_equal [1], sizes.(0.001)
+    assert_equal [61], sizes.(2, value: true)
+    assert_equal [3600], sizes.(100)
+    r = clock_reel(clock_frames(0.05, delay: 0.5) { |i, n| circle(1 + i).move(right: n) })
+    assert_equal ["frames", 0, 0.05, 0.5, [-10, -10, 20, 20]], r["scene"]
+    assert_equal [[["move", 3, 0, ["draw", 0, 0]]], [["move", 3, 0, ["draw", 1, 0]]], [["move", 3, 0, ["draw", 2, 0]]]], r["frames"][0]
+    assert_equal [["circle", 1], ["circle", 2], ["circle", 3]], r["shapes"]
+    assert_equal %w[shared frames scene], r.keys[10, 3]
+  end
+
+  def test_frames_parts_with_one_key_share_one_table_each_with_its_own_delay_and_child
+    key = Object.new
+    lift = ->(i, _n) { group_of(a_hole).move(up: i) }
+    a = clock_frames(4 / 60.0, key:, child: circle(2), &lift)
+    b = clock_frames(4 / 60.0, key:, delay: 0.5, child: square(4), &lift)
+    c = clock_frames(4 / 60.0, key:, delay: 1, child: circle(2), &lift)
+    r = clock_reel(group_of(a, b, in_fill(c, "gold")))
+    first, second, third = r["scene"][1]
+    assert_equal [0, 0, 1, 2], [first[1], second[1], third[1], r["frames"].size], "in a look of its own: a part of its own"
+    assert_equal [0, 0.5, 1], [first[3], second[3], third[3]]
+    assert_equal [["circle", 2], ["rect", -2, -2, 4, 4]], [first[5], second[5]].map { r["shapes"][_1[1]] }
+    assert_equal [[255, 215, 0, 1]], fills(r, [third[5]]), "the child in the look its holes are in"
+    assert_equal [[["hole"]], [["move", 0, -1, ["hole"]]], [["move", 0, -2, ["hole"]]], [["move", 0, -3, ["hole"]]]], r["frames"][0]
+    assert_equal r["frames"][0], r["frames"][1]
+  end
+
+  # Clock.of keeps no frame it makes after it answered: the build asks for
+  # each once, and keeps it for the other parts of the same table.
+  def test_each_frame_is_asked_for_once
+    key = Object.new
+    asked = Hash.new(0)
+    lift = lambda do |i, n|
+      asked[[i, n]] += 1
+      group_of(a_hole).move(up: i)
+    end
+    a = clock_frames(4 / 60.0, key:, child: circle(2), &lift)
+    b = clock_frames(4 / 60.0, key:, child: square(4), &lift)
+    r = clock_reel(group_of(a, in_fill(b, "gold"), clock_frames(4 / 60.0, key:, &lift)))
+    assert_equal 3, r["frames"].size, "the table in two looks, and once with holes that draw nothing"
+    assert_equal({ [0, 4] => 1, [1, 4] => 1, [2, 4] => 1, [3, 4] => 1 }, asked)
+  end
+
+  def test_a_frames_node_has_a_child_exactly_when_its_frames_have_holes
+    plain = clock_frames(2 / 60.0, child: circle(2)) { |i, _n| circle(5 + i) }
+    hollow = clock_frames(2 / 60.0) { |i, _n| group_of(a_hole, circle(5 + i)) }
+    nothing = clock_frames(2 / 60.0, child: Asobi::Many.new([])) { |i, _n| group_of(a_hole, circle(5 + i)) }
+    some = clock_frames(2 / 60.0, child: square(4)) { |i, _n| i.zero? ? circle(5) : a_hole }
+    r = clock_reel(group_of(plain, hollow, nothing, some))
+    assert_equal [5, 5, 5, 6], r["scene"][1].map(&:size)
+    assert_equal [0, 1, 2, 3], r["scene"][1].map { _1[1] }
+    radii = r["frames"].first(3).map { |part| part.map { |list| list.map { r["shapes"][_1[1]] } } }
+    assert_equal [[[["circle", 5]], [["circle", 6]]]] * 3, radii, "a child that draws nothing: holes that draw nothing"
+    assert_equal [[["draw", r["shapes"].index(["circle", 5]), 0]], [["hole"]]], r["frames"][3]
+    assert_equal ["rect", -2, -2, 4, 4], r["shapes"][r["scene"][1][3][5][1]]
+  end
+
+  def test_a_hole_draws_the_child_in_the_look_it_is_in
+    crimson = clock_frames(2 / 60.0, child: circle(2)) { |_i, _n| in_fill(a_hole, "crimson") }
+    r = clock_reel(crimson)
+    assert_equal [[220, 20, 60, 1]], fills(r, [r["scene"][5]])
+    assert_equal [[["hole"]], [["hole"]]], r["frames"][0]
+    # holes in different looks cannot share one child: each frames node
+    # gets frames of its own, the child drawn in them
+    two = clock_frames(2 / 60.0, child: circle(2)) { |i, _n| in_fill(a_hole, i.zero? ? "crimson" : "gold") }
+    r = clock_reel(group_of(two, two.with(child: square(4))))
+    assert_equal [["frames", 0, 2 / 60.0, 0, [-10, -10, 20, 20]], ["frames", 1, 2 / 60.0, 0, [-10, -10, 20, 20]]], r["scene"][1]
+    assert_equal [[[220, 20, 60, 1]], [[255, 215, 0, 1]]], r["frames"][0].map { fills(r, _1) }
+    assert_equal r["frames"][0].map { fills(r, _1) }, r["frames"][1].map { fills(r, _1) }
+    assert_equal [["circle", 2], ["rect", -2, -2, 4, 4]], r["frames"].map { r["shapes"][_1[0][0][1]] }
+    refute_includes json(r), "hole"
+  end
+
+  def test_frames_inside_frames_and_shared_parts_come_after_what_they_use
+    inner = clock_frames(2 / 60.0) { |i, _n| circle(1 + i) }
+    part = Asobi::Shared.new(group_of(circle(3), inner))
+    outer = clock_frames(3 / 60.0, child: square(2)) do |i, _n|
+      i.zero? ? group_of(inner, a_hole) : group_of(part, in_fill(group_of(a_hole, a_hole), "gold"))
+    end
+    trail = Asobi::Shared.new(clock_frames(2 / 60.0) { |i, _n| square(2 + i) })
+    r = clock_reel(group_of(outer, part, in_fill(part, "teal"), CLOCK::Later.new(seconds: 0.1, child: trail), trail))
+    assert_order(r)
+    assert_equal 4, r["frames"].size
+    assert_equal 3, r["shared"].size, "the part in two looks, and the trail"
+    # a part made but not drawn is not written: the frames of a child that draws nothing
+    unused = clock_frames(2 / 60.0, child: Asobi::Many.new([])) { |_i, _n| a_hole }
+    assert_equal [[[], []]], clock_reel(unused)["frames"]
+  end
+
+  # A frames node counts its biggest frame, each hole drawing the child
+  # (DESIGN.md section 16, "数え方"); the child is one level below the
+  # deepest hole.
+  def test_frames_count_their_biggest_frame_with_the_child_at_each_hole
+    holes = ->(child) { clock_frames(1 / 60.0, child:) { |_i, _n| Asobi::Many.new(Array.new(1000) { a_hole }) } }
+    child = ->(nodes) { Asobi::Many.new(Array.new(nodes - 1) { circle(1) }) }
+    assert clock_reel(holes.(child.(198))), "1 + 1,000 + 1,000 x 198 = 199,001 nodes"
+    error = assert_raises(ArgumentError) { clock_reel(holes.(child.(199))) }
+    assert_includes error.message, "more than 200,000 shapes and groups"
+
+    deep = circle(1)
+    498.times { deep = Asobi::Many.new([deep, circle(1)]).opacity(0.9) }
+    assert_equal 997, check(reel(deep))[1]
+    one_hole = ->(inside) { clock_frames(1 / 60.0, child: inside) { |_i, _n| a_hole } }
+    assert clock_reel(one_hole.(deep)), "the frames node, the hole, the child 997 deep under it: 999"
+    deeper = Asobi::Many.new([deep, circle(1)]).opacity(0.9)
+    assert_includes assert_raises(ArgumentError) { clock_reel(one_hole.(deeper)) }.message, "more than 1,000 deep"
+
+    long = text("x" * 10_000)
+    assert clock_reel(clock_frames(1 / 60.0, child: long) { |_i, _n| Asobi::Many.new(Array.new(2_000) { a_hole }) })
+    error = assert_raises(ArgumentError) do
+      clock_reel(clock_frames(1 / 60.0, child: long) { |_i, _n| Asobi::Many.new(Array.new(2_001) { a_hole }) })
+    end
+    assert_includes error.message, "more than 20,000,000 path numbers"
+  end
+
+  def test_a_reel_too_long_is_made_again_at_half_the_frames_a_second
+    motion = clock_frames(1) { |i, n| circle(1 + i.fdiv(n)) }
+    full = clock_reel(motion)
+    half = with_limit(:MAX_CHARS, json(full).size - 1) do
+      build = Asobi::Canvas::Build.new(motion, view: [-10, -10, 20, 20])
+      build.step until build.done?
+      assert_equal 30, build.rate
+      build.reel
+    end
+    assert_equal [[30], 60], [half["frames"].map(&:size), half["fps"]], "fps: the rate frames parts are made from"
+    radii = ->(r) { r["frames"][0].map { |(draw)| r["shapes"][draw[1]][1] } }
+    assert_equal radii.(full).each_slice(2).map(&:first), radii.(half)
+    error = with_limit(:MAX_CHARS, 100) { assert_raises(ArgumentError) { clock_reel(motion) } }
+    assert_includes error.message, "more than the 20,000,000 it can send"
+  end
+
+  def test_a_table_of_more_than_7_200_frames_gives_every_part_the_same_share
+    two = group_of(clock_frames(1) { |_i, _n| circle(1) }, clock_frames(1.5) { |_i, _n| circle(2) })
+    assert_equal [60, 90], clock_reel(two)["frames"].map(&:size)
+    assert_equal [40, 60], with_limit(:MAX_ALL_FRAMES, 100) { clock_reel(two)["frames"].map(&:size) }
+    three = group_of(*Array.new(3) { |k| clock_frames(1 + k) { |_i, _n| circle(1) } })
+    error = with_limit(:MAX_ALL_FRAMES, 2) { assert_raises(ArgumentError) { clock_reel(three) } }
+    assert_includes error.message, "This picture has 3 parts that each draw their own frames"
+    in_language(:ja) do
+      error = with_limit(:MAX_ALL_FRAMES, 2) { assert_raises(ArgumentError) { clock_reel(three) } }
+      assert_includes error.message, "自分のコマを持つ部品（animate、change_each）が 3 個あり"
+    end
+  end
+
+  # Frames parts made inside frames parts: the table is planned again,
+  # every part smaller, when they push it past the limit.
+  def test_frames_inside_frames_are_planned_again_when_they_are_too_many
+    nested = clock_frames(5 / 60.0) { |i, _n| clock_frames(5 / 60.0) { |j, _m| circle(1 + i + j) } }
+    assert_equal [5] * 6, clock_reel(nested)["frames"].map(&:size)
+    assert_equal [1, 1], with_limit(:MAX_ALL_FRAMES, 10) { clock_reel(nested)["frames"].map(&:size) }
+    error = with_limit(:MAX_ALL_FRAMES, 10) { with_limit(:REPLANS, 0) { assert_raises(ArgumentError) { clock_reel(nested) } } }
+    assert_includes error.message, "make more than 7,200 frames for the Canvas renderer"
+    in_language(:ja) do
+      error = with_limit(:MAX_ALL_FRAMES, 10) { with_limit(:REPLANS, 0) { assert_raises(ArgumentError) { clock_reel(nested) } } }
+      assert_includes error.message, "動きの中の動きが多く"
+    end
+  end
+
+  def test_a_preview_holds_the_first_frame_of_each_part_and_says_pending
+    animate = [circle(4).animate(1) { |c, t| c.scale(1 + t) }, square(3).spin(every: 2)].to_art.in_row
+    whole = reel(animate)
+    preview = Asobi::Reel.preview(animate, renderer: :canvas)
+    assert_equal [true, "pending"], [preview["pending"], preview.keys.last]
+    refute whole.key?("pending")
+    assert_equal [[60], [1]], [whole["frames"].map(&:size), preview["frames"].map(&:size)]
+    assert_equal whole["frames"][0][0], preview["frames"][0][0]
+    assert_equal whole["scene"], preview["scene"]
+    assert_equal whole["view"], preview["view"], "the view is the rooms', known at once"
+  end
+
+  def test_steps_make_a_moving_canvas_reel_a_frame_at_a_time
+    animate = [circle(4).animate(1) { |c, t| c.scale(1 + t) }, square(3).spin(every: 2)].to_art.in_row
+    steps = Asobi::Reel.steps(animate, renderer: :canvas)
+    pieces = 0
+    whole = nil
+    until steps.done?
+      whole = steps.step(0)
+      pieces += 1
+    end
+    assert_operator pieces, :>, 60, "the scene, then a frame a piece"
+    assert_equal json(reel(animate)), json(whole)
+    words = Asobi::Reel.steps(circle.spin, renderer: :canvas)
+    words.step(0)
+    assert words.done?, "words only: one piece"
+  end
+
+  def test_the_view_of_a_moving_picture_holds_the_rooms_of_its_parts
+    spin = circle(3).move(right: 10).spin(every: 2)
+    view = Asobi::SVG.view(Asobi::Clock.of(spin).box(Asobi::IDENTITY)).map { Asobi::Canvas.num(_1) }
+    assert_equal view, reel(spin)["view"]
+    assert_operator view[2], :>, 26, "the whole turn"
+    assert_equal [-200, -100, 400, 200], reel(spin, paper: [400, 200])["view"]
+  end
+
+  def test_the_tables_are_in_the_order_the_check_reads_them
+    stars = star(5, 6).repeat(3).in_row.animate(1) { |s, t| s.rotate(90 * t) }.one_by_one
+    sparks = circle(2).colored(:gold).move(right: 6).spin(every: 1).trail(3).kaleidoscope(4)
+    turning = [circle(2), square(2).spin].to_art.in_row.animate(1) { |c, t| c.move(right: 5 * t) }.kaleidoscope(3)
+    r = reel([stars, sparks, turning.animate(2) { |x, t| x.scale(1 + t) }].to_art.in_row)
+    assert_order(r)
+    assert_equal [3, 3], [r["frames"].size, r["shared"].size]
+  end
+
+  # Templates and frames side by side made one (Clock.of) keep the
+  # showcase's tables small, all at 60 frames a second.
+  def test_the_showcase_s_frames_tables_stay_small
+    { "lace" => 480, "tunnel" => 240 }.each do |name, frames|
+      Asobi::Sketch.evaluate(File.expand_path("../examples/showcase/#{name}.rb", __dir__), preview: true)
+      r = reel(Asobi::Sketch.shown.thing)
+      assert_equal frames, r["frames"].sum(&:size), name
+      frames_nodes(r).each { |node| assert_equal (node[2] * 60).round, r["frames"][node[1]].size, name }
+    end
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # D13: what an SVG reel cannot draw is a teaching error, not a different motion.
+  def test_svg_reels_teach_about_reactions_they_cannot_draw
+    d1 = heart.spin.pulse.when_clicked
+    error = assert_raises(ArgumentError) { Asobi::Reel.of(d1, renderer: :svg) }
+    assert_includes error.message, "renderer: :svg cannot draw a reaction word that leaves other motion words on the clock"
+    assert_includes error.message, "renderer: :canvas"
+    assert_raises(ArgumentError) { Asobi::Reel.preview(d1, renderer: :svg) }
+    assert_raises(ArgumentError) { Asobi::Reel.steps(d1, renderer: :svg) }
+    assert_raises(ArgumentError) { Asobi::Reel.of([d1, circle].to_art, renderer: :svg) }
+    assert_equal "canvas", reel(d1)["asobi"]
+    d12 = (circle(3).spin(every: 2) + square(4).pulse(every: 3)).when_clicked
+    error = assert_raises(ArgumentError) { Asobi::Reel.of(d12, renderer: :svg) }
+    assert_includes error.message, "renderer: :svg cannot draw a reaction that moves parts each in its own loop"
+    assert_raises(ArgumentError) { Asobi::Reel.of([d12, circle.spin].to_art, renderer: :svg) }
+    assert_equal "canvas", reel(d12)["asobi"]
+    in_language(:ja) do
+      assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(d1, renderer: :svg) }.message,
+                      "renderer: :svg では、反応の言葉の前に時計で動く言葉が残る形"
+      assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(d12, renderer: :svg) }.message,
+                      "renderer: :svg では、自分の周期で動く部品をまとめて反応させる形"
+    end
+    # the same loops, and hover, are 0.3's reels; a value moves each part to its own peak (or its every)
+    assert Asobi::Reel.of((circle(3).spin(every: 2) + square(4).pulse(every: 2)).when_clicked, renderer: :svg)["parts"]
+    assert Asobi::Reel.of((circle(3).spin(every: 2) + square(4).pulse(every: 3)).while_hovered, renderer: :svg)["parts"]
+    assert Asobi::Reel.of((circle(3).pulse(every: 2) + square(4).pulse(every: 2, to: 3)).by(:mouse_x), renderer: :svg)["parts"]
+    assert Asobi::Reel.of((circle(3).pulse(every: 2) + square(4).bounce(every: 2)).by(:mouse_x), renderer: :svg)["parts"],
+           "the same every and the same peak (pulse and bounce are farthest half way)"
+    assert Asobi::Reel.of((circle(3).spin(every: 2) + square(4).spin(every: 2)).by(:mouse_x), renderer: :svg)["parts"]
+    assert_raises(ArgumentError) { Asobi::Reel.of((circle(3).spin(every: 2) + square(4).pulse(every: 2)).by(:mouse_x), renderer: :svg) }
+    assert_raises(ArgumentError) { Asobi::Reel.of((circle(3).pulse(every: 2) + square(4).sway(every: 2)).by(:mouse_x), renderer: :svg) }
+    same_reach = (circle(3).pulse(every: 2) + square(4).spin(every: 1)).by(:mouse_x) # both reach 1 s, the loops differ
+    assert_raises(ArgumentError) { Asobi::Reel.of(same_reach, renderer: :svg) }
+    assert_equal "canvas", reel(same_reach)["asobi"]
+    Asobi::Sketch.forget
+    error = Asobi::Sketch.run("show heart.spin.pulse.when_clicked, renderer: :svg\n", name: "d.rb")["error"]
+    assert_includes error, "renderer: :svg cannot draw a reaction word"
+  ensure
+    Asobi::Sketch.forget
   end
 end

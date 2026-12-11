@@ -93,7 +93,6 @@ class ReactionTest < Minitest::Test
     chains = {
       "flash" => -> { dot.flash.by(:mic) },
       "flash.colored" => -> { dot.flash.colored(:red).by(:mouse_x) },
-      "flash.spin" => -> { dot.flash.spin.by(:mic) },
       "spin.flash" => -> { dot.spin.flash.by(:mic) },
       "flash.trail" => -> { dot.flash.trail.by(:mic) },
       "flash.one_by_one" => -> { dot.flash.repeat(3).in_row.one_by_one.by(:mic) },
@@ -107,6 +106,11 @@ class ReactionTest < Minitest::Test
       e = assert_raises(ArgumentError) { dot.flash.by(:mic) }
       assert_includes e.message, "fade を使ってください"
     end
+    # D1: by moves only the nearest word. Here it is spin; the flash keeps
+    # blinking on the clock, so the answer is a motion.
+    spun = dot.flash.spin.by(:mic)
+    assert_instance_of Asobi::Motion, spun
+    assert_equal 0.5, spun.every
   end
 
   def test_flash_still_works_where_it_makes_sense
@@ -180,7 +184,8 @@ class ReactionTest < Minitest::Test
     assert_nil dot.pulse.spin.peak, "out and back with one way round: the whole loop"
     assert_nil (dot.pulse + dot.fade).peak, "different loops"
     assert_nil dot.repeat(3).in_row.pulse.one_by_one.peak, "staggered: never all at rest"
-    assert_nil dot.pulse.trail.peak
+    assert_equal 0.5, dot.pulse.trail.peak, "D1: a reaction goes through trail to the pulse"
+    assert_equal 0.5, dot.spin.pulse.peak, "D1: only the nearest word counts"
   end
 
   # --- the frames of a part ----------------------------------------------
@@ -405,7 +410,14 @@ class ReactionTest < Minitest::Test
     refute preview.key?("parts")
     refute_includes preview["frames"].first, "<!--"
     assert_includes preview["frames"].first, '<circle r="5"/>'
-    assert_equal whole["view"], preview["view"] # the parts' room is already known
+    # the parts' room is already known; the preview guesses the turning
+    # row from a few moments, so its view is never bigger than the reel's
+    px, py, pw, ph = preview["view"]
+    wx, wy, ww, wh = whole["view"]
+    assert_operator px, :>=, wx
+    assert_operator py, :>=, wy
+    assert_operator px + pw, :<=, wx + ww
+    assert_operator py + ph, :<=, wy + wh
   end
 
   # --- sounding ----------------------------------------------------------------

@@ -2,18 +2,20 @@
 
 # Canvas reels broken a little at random, for the check every reel passes
 # in the browser (lib/asobi/web/check.js) and for the painter after it. A
-# case is one of a few small reels asobi made (CanvasFuzz.bases) with one to
-# three changes: a value of another type, an item or a field taken out, put
-# in or repeated, a number far too big, below 0 or written as a word, a
-# field moved into another object, a part of the reel copied into another
-# place. The same seed gives the same cases.
+# case is one of a few small reels asobi made (CanvasFuzz.bases, and
+# CanvasFuzz.moving_bases for moving pictures) with one to three changes: a
+# value of another type, an item or a field taken out, put in or repeated,
+# a number far too big, below 0 or written as a word, a field moved into
+# another object, a part of the reel copied into another place. The same
+# seed gives the same cases.
 #
 #   ruby -Ilib test/web/canvas-fuzz.rb OUT_DIR [COUNT] [SEED]
 #
-# writes OUT_DIR/bases/NAME.json (the reels the cases come from) and
-# OUT_DIR/cases.jsonl (a case's JSON on each line). test/canvas_check_test.rb
-# runs the same cases through check.js (test/web/canvas-check.js); a test of
-# the painter can draw the ones check.js lets through.
+# writes OUT_DIR/bases/NAME.json (the reels the cases come from),
+# OUT_DIR/cases.jsonl (a case's JSON on each line) and OUT_DIR/moving.jsonl
+# (the same from the moving reels, with SEED + 1). test/canvas_check_test.rb
+# runs the same kind of cases through check.js (test/web/canvas-check.js);
+# a test of the painter can draw the ones check.js lets through.
 require "json"
 
 module CanvasFuzz
@@ -52,6 +54,41 @@ module CanvasFuzz
                           circle(3).repeat(4).in_grid(2, gap: 1).clipped_by(heart(12)).blended(:screen)].to_art)
                        .merge("song" => song.entry("data:audio/wav;base64,UklGRiQAAABXQVZF")),
       "kaleidoscope" => reel.(star(5, 8).colored(:gold).move(right: 10).kaleidoscope(3).move(right: 12).kaleidoscope(2))
+    }
+  end
+
+  # Small moving reels asobi made, with every kind of clock part: every
+  # motion word, every turn of a react, a trail (laters of a shared part),
+  # frames parts with holes and without, a template (one_by_one), frames
+  # in a shared part, under a value, and a preview: { name => reel }.
+  # Needs asobi loaded.
+  def moving_bases
+    reel = ->(art) { Asobi::Reel.of(art, renderer: :canvas) }
+    red = circle(6).colored(:crimson)
+    gold = square(8).colored(:gold)
+    frames = [circle(2).repeat(6).in_grid(3, gap: 2).animate(0.25) { |l, t| l.colored(Asobi.hsl(360 * t, 80, 50)) },
+              circle(3).repeat(4).in_row.animate(0.5) { |d, t| d.move(up: 6 * Math.sin(Math::PI * t)) }.one_by_one,
+              circle(2).repeat(4).in_row.change_each { |d, t| d.scale(1 + t) },
+              [circle(2), square(2).spin].to_art.in_row.animate(0.25) { |d, t| d.move(right: 5 * t) }.kaleidoscope(3)
+                                         .animate(0.5) { |k, t| k.scale(1 + (t / 2)) },
+              circle(4).spin(every: 3).animate(0.25) { |d, t| d.colored(t < 0.5 ? :crimson : :gold) },
+              circle(4).pulse(every: 2, to: 2).animate(0.5) { |d, t| d.move(right: 10 * t) }.by(:mouse_x)].to_art.in_grid(3, gap: 10)
+    {
+      "moving-words" => reel.([red.move(right: 20).spin(every: 7).pulse(every: 1, to: 1.2), gold.spin(every: 4, clockwise: false),
+                               red.orbit(radius: 40, every: 4), gold.outlined(:navy, width: 2).sway(every: 2, by: -10),
+                               red.bounce(every: 1, height: 20), red.drift(right: 40, up: 3.5, every: 4),
+                               text("hi").fade(every: 2, to: 0.2), gold.flash(every: 0.5, from: 0.15),
+                               [red, gold.outlined(:teal, width: 1)].to_art.in_row.shift_color(:navy, :teal, every: 3, all: true),
+                               star(5, 8).repeat(4).in_row.spin(every: 2).one_by_one].to_art.in_grid(4, gap: 8)),
+      "moving-reacts" => reel.([red.move(right: 20).spin(every: 7).pulse(every: 1, to: 1.5).when_clicked.sounding(:pop),
+                                gold.pulse(every: 1, to: 1.2).while_hovered,
+                                red.bounce(every: 1, height: 20).when_pressed("a").sounding(:kick),
+                                red.flash(every: 0.25).on_beat(:mic), gold.spin(every: 4).by(:mouse_x),
+                                red.pulse(every: 1, to: 1.5).by(:mic, :low), heart(12).spin.pulse.when_clicked,
+                                (red.spin(every: 2) + gold.pulse(every: 3)).when_clicked,
+                                [red, gold].to_art.in_row.spin(every: 2).trail(3)].to_art.in_grid(3, gap: 8)),
+      "moving-frames" => reel.(frames),
+      "moving-preview" => Asobi::Reel.preview(frames, renderer: :canvas)
     }
   end
 
@@ -125,9 +162,14 @@ if $PROGRAM_NAME == __FILE__
 
   out = File.expand_path(ARGV[0] || abort("usage: ruby -Ilib test/web/canvas-fuzz.rb OUT_DIR [COUNT] [SEED]"))
   bases = CanvasFuzz.bases
+  moving = CanvasFuzz.moving_bases
   FileUtils.mkdir_p(File.join(out, "bases"))
-  bases.each { |name, reel| File.write(File.join(out, "bases", "#{name}.json"), Asobi::Reel.json(reel)) }
-  cases = CanvasFuzz.cases(bases, count: Integer(ARGV[1] || CanvasFuzz::COUNT), seed: Integer(ARGV[2] || CanvasFuzz::SEED))
-  File.write(File.join(out, "cases.jsonl"), cases.join("\n") << "\n")
-  puts "#{cases.size} cases in #{File.join(out, "cases.jsonl")}"
+  bases.merge(moving).each { |name, reel| File.write(File.join(out, "bases", "#{name}.json"), Asobi::Reel.json(reel)) }
+  count = Integer(ARGV[1] || CanvasFuzz::COUNT)
+  seed = Integer(ARGV[2] || CanvasFuzz::SEED)
+  { "cases.jsonl" => CanvasFuzz.cases(bases, count:, seed:),
+    "moving.jsonl" => CanvasFuzz.cases(moving, count:, seed: seed + 1) }.each do |file, cases|
+    File.write(File.join(out, file), cases.join("\n") << "\n")
+    puts "#{cases.size} cases in #{File.join(out, file)}"
+  end
 end

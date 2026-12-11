@@ -346,7 +346,9 @@ module Asobi
 
       # The first Reel to show for what was shown last. A still picture is
       # already whole. A motion gets a quick preview, and is remembered
-      # (in @waiting) so that finish can make its whole Reel.
+      # (in @waiting) so that finish can make its whole Reel; a motion
+      # whose preview is whole already (a Canvas reel of words only) has
+      # nothing to wait for.
       def first_reel(code, path)
         shown = @shown
         return guarded(path, code) { reel(code:) } unless Reel.motion?(shown.thing)
@@ -355,7 +357,7 @@ module Asobi
         first = guarded(path, code) do
           Reel.preview(shown.thing, **shown.options, code:, song:)
         end
-        @waiting = { shown:, song:, code:, path:, bpm: Tempo.bpm } unless first["error"]
+        @waiting = { shown:, song:, code:, path:, bpm: Tempo.bpm } if first["pending"]
         first
       end
 
@@ -419,14 +421,15 @@ module Asobi
         end
       end
 
-      # irb: a quick preview of a motion first, then the whole Reel.
+      # irb: a quick preview of a motion first, then the whole Reel (unless
+      # the preview is whole already).
       def push_to_server
         require_relative "live"
         @server ||= Live.start(announce: true)
         shown = @shown
         first = Reel.preview(shown.thing, **shown.options, song: @song)
         @server.push(first) if first
-        @server.push(reel)
+        @server.push(reel) if first.nil? || first["pending"]
       end
 
       # The folder of the file whose code called play (the sketch), or the
