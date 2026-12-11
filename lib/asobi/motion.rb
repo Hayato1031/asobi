@@ -39,14 +39,17 @@ module Asobi
       #   stagger   nil, or one_by_one's gap: :even or seconds
       #   step      ->(source_picture, t, own) { picture }: the word at page
       #             time t with its own clock at +own+ (Ruby's formula)
-      Word = Data.define(:is, :every, :params, :farthest, :source, :stagger, :step)
+      #   effect    ->(picture, phase) { picture }: the word on one picture
+      #             at one point of its loop (no one_by_one)
+      Word = Data.define(:is, :every, :params, :farthest, :source, :stagger, :step, :effect)
 
       # A block that draws every moment:
       #   kind :animate  block(picture, t) over +every+ (t from 0.0 to 1.0);
       #                  +source+ is the picture or Motion it gets
       #   kind :motion   Asobi.motion's block(seconds); no source
-      #   step, stagger  as for Word (for :motion, step is ->(seconds) { ... })
-      Frames = Data.define(:kind, :every, :source, :stagger, :step)
+      #   step, stagger, effect  as for Word (for :motion, step is
+      #                  ->(seconds) { ... } and effect is nil)
+      Frames = Data.define(:kind, :every, :source, :stagger, :step, :effect)
 
       # Pictures put together (a picture word, an arranging word, +, to_art
       # ...): +block+ gets the parts' pictures (Rooms for the moving ones)
@@ -82,7 +85,8 @@ module Asobi
       end
 
       seconds = Motion.seconds(every, :motion, :every, "Asobi.motion(2) { |seconds| ... }")
-      setup(seconds, block, nil, Plan::Frames.new(kind: :motion, every: seconds, source: nil, stagger: nil, step: block))
+      setup(seconds, block, nil,
+            Plan::Frames.new(kind: :motion, every: seconds, source: nil, stagger: nil, step: block, effect: nil))
     end
 
     # Seconds until the motion is back where it started (a positive Float).
@@ -356,9 +360,10 @@ module Asobi
           end
           plan =
             if is
-              Plan::Word.new(is:, every: period, params: params.freeze, farthest:, source:, stagger: gap, step:)
+              Plan::Word.new(is:, every: period, params: params.freeze, farthest:, source:, stagger: gap, step:,
+                             effect:)
             else
-              Plan::Frames.new(kind: :animate, every: period, source:, stagger: gap, step:)
+              Plan::Frames.new(kind: :animate, every: period, source:, stagger: gap, step:, effect:)
             end
           build(every, stagger: gap ? nil : make, plan:) do |t|
             node = source.is_a?(Motion) ? source.at(t) : source
@@ -390,7 +395,7 @@ module Asobi
           return staggered_room(motion) if plan.stagger
 
           upto = range == :peak && plan.farthest ? plan.farthest : 1.0
-          word_room(plan, source_room(plan.source), plan.source, upto)
+          word_room(plan.is, plan.params, source_room(plan.source), plan.source, upto)
         when Plan::Frames then frames_room(motion, range == :peak)
         when Plan::Combine then combine_room(motion, range)
         when Plan::Trail then plan.source.room(range)
@@ -401,14 +406,15 @@ module Asobi
 
       def source_room(source) = source.is_a?(Motion) ? source.room : source.box(IDENTITY)
 
-      # The room of a word on a source whose room is +b+, over the phases
-      # 0 to +upto+ (1.0: the whole loop). +reach+: how far the source
-      # reaches from the origin, when already known.
-      def word_room(plan, b, source, upto = 1.0, reach: nil)
+      # The room of the word +is+ (:spin ..., or its name as a String) with
+      # +params+ on a source whose room is +b+, over the phases 0 to +upto+
+      # (1.0: the whole loop). +source+ is the picture (nil: only its room
+      # is known); +reach+: how far it reaches from the origin, when known.
+      def word_room(is, params, b, source, upto = 1.0, reach: nil)
         return nil unless b
 
-        p = plan.params
-        case plan.is
+        p = params
+        case is.to_sym
         when :spin
           r = reach || far(source)
           Box.new(-r, -r, r, r)
@@ -453,7 +459,7 @@ module Asobi
         plan = motion.plan
         source = plan.source
         return nil if source.is_a?(Motion) || !plan.is_a?(Plan::Word)
-        return [word_room(plan, source.box(IDENTITY), source)] unless source.is_a?(Many) && source.size > 1
+        return [word_room(plan.is, plan.params, source.box(IDENTITY), source)] unless source.is_a?(Many) && source.size > 1
 
         source.items.map do |item|
           box = item.box(IDENTITY)
@@ -462,7 +468,7 @@ module Asobi
           home = Affine.translate(-box.cx, -box.cy)
           local = Box.new(box.x0 - box.cx, box.y0 - box.cy, box.x1 - box.cx, box.y1 - box.cy)
           moved = Asobi.transform(item, home)
-          r = word_room(plan, local, moved)
+          r = word_room(plan.is, plan.params, local, moved)
           r && Box.new(r.x0 + box.cx, r.y0 + box.cy, r.x1 + box.cx, r.y1 + box.cy)
         end
       end
@@ -506,9 +512,9 @@ module Asobi
 
         source = plan.source
         if source.is_a?(Motion)
-          source.item_rooms&.map { |b| word_room(plan, b, nil, 1.0, reach: far_of_box(b)) }
+          source.item_rooms&.map { |b| word_room(plan.is, plan.params, b, nil, 1.0, reach: far_of_box(b)) }
         elsif source.is_a?(Many)
-          source.items.map { word_room(plan, _1.box(IDENTITY), _1) }
+          source.items.map { word_room(plan.is, plan.params, _1.box(IDENTITY), _1) }
         end
       end
 
@@ -658,26 +664,30 @@ module Asobi
     end
 
     # The picture at page time +t+, with the motions in +rest+ (a Hash of
-    # them, compare_by_identity) held at the start of their own clocks:
-    # the picture of a D1 reaction before it plays (Plan::React). Rooms
-    # are not resolved. With nothing in +rest+ it is at(t). Internal.
-    def moment(t, rest)
+    # them, compare_by_identity) held on the clock of a reaction that has
+    # not started: at +react+ seconds of it, 0 unless a trail's copy is
+    # drawn earlier (the picture of a D1 reaction before it plays,
+    # Plan::React). Rooms are not resolved. With nothing in +rest+ it is
+    # at(t). Internal.
+    def moment(t, rest, react = 0.0)
       Motion.quietly(@seed) do
         case (plan = @plan)
         when Plan::Word, Plan::Frames
-          own = rest.key?(self) ? 0.0 : t
+          own = rest.key?(self) ? react : t
           next Motion.node_at(plan.step.call(own), t) if plan.kind_of?(Plan::Frames) && plan.kind == :motion
 
-          node = plan.source.is_a?(Motion) ? Room.resolve(plan.source.moment(t, rest)) : plan.source
+          node = plan.source.is_a?(Motion) ? Room.resolve(plan.source.moment(t, rest, react)) : plan.source
           node = Room.make(plan.source, node) if plan.is_a?(Plan::Frames) && plan.source.is_a?(Motion)
           plan.step.call(node, t, own)
         when Plan::Combine
-          plan.block.call(plan.parts.map { _1.is_a?(Motion) ? _1.send(:roomy_moment, t, rest) : _1 })
+          plan.block.call(plan.parts.map { _1.is_a?(Motion) ? _1.send(:roomy_moment, t, rest, react) : _1 })
         when Plan::Trail
-          moment = ->(seconds) { Room.resolve(plan.source.moment(plan.tidy ? seconds.round(9) : seconds, rest)) }
+          moment = lambda do |seconds|
+            Room.resolve(plan.source.moment(plan.tidy ? seconds.round(9) : seconds, rest, react + seconds - t))
+          end
           Motion.trail_layers(plan.count, plan.gap, t, moment)
         when Plan::React
-          plan.source.moment(t, rest.merge(plan.targets.to_h { [_1, true] }))
+          plan.source.moment(t, rest.merge(plan.targets.to_h { [_1, true] }), react)
         end
       end
     end
@@ -706,10 +716,10 @@ module Asobi
 
     private
 
-    def roomy_moment(t, rest)
-      return moment(t, rest) if @plan.is_a?(Plan::Combine)
+    def roomy_moment(t, rest, react)
+      return moment(t, rest, react) if @plan.is_a?(Plan::Combine)
 
-      Room.make(self, Room.resolve(moment(t, rest)))
+      Room.make(self, Room.resolve(moment(t, rest, react)))
     end
 
     # The box of the picture at +t+ with its Rooms as they are (their

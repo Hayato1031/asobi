@@ -370,6 +370,7 @@ module Asobi
 
         Styled.new(node.art, edit.call(node.style))
       when Many then Many.new(node.items, edit.call(node.style))
+      when Clock::Ticking then node.restyled(&edit)
       else Styled.new(node, edit.call({}))
       end
     end
@@ -379,7 +380,7 @@ module Asobi
     # Colours inside a Many are kept; with +all+ they are painted over too
     # (see paint_all).
     def paint(node, colors, all: false)
-      return node.painted(colors, all) if node.is_a?(Room)
+      return node.painted(colors, all) if node.is_a?(Room) || node.is_a?(Clock::Ticking)
       return paint_all(node, colors) if all
 
       case node
@@ -413,6 +414,7 @@ module Asobi
       color = colors.first
       case node
       when Room then node.painted(colors, true)
+      when Clock::Ticking then node.painted(colors, true, seen)
       when Transformed
         inside = colors.map { _1.is_a?(Gradient) ? _1.through(node.matrix.inverse_linear) : _1 }
         Transformed.new(paint_all(node.art, inside, seen), node.matrix)
@@ -467,6 +469,7 @@ module Asobi
           same ? node : Many.new(items, style)
         when Reaction then clear_reaction(node, color)
         when Room then node.cleared(color, seen)
+        when Clock::Ticking then node.cleared(color, seen)
         else node
         end
     end
@@ -905,6 +908,9 @@ module Asobi
       when Styled
         window = node.style[:effects]&.[](:clip)
         reacting?(node.art) || (!window.nil? && reacting?(window))
+      when Clock::React then true
+      when Clock::Word, Clock::Later then reacting?(node.child)
+      when Clock::Frames then !node.child.nil? && reacting?(node.child)
       else false
       end
     end
