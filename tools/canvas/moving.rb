@@ -27,6 +27,8 @@ require_relative "../golden/corpus"
 ENV["ASOBI_LIVE"] = "0"
 require "asobi"
 
+Encoding.default_external = Encoding::UTF_8 # the sketches, also where LANG is not set
+
 SEED = 20_260_101 # tools/golden/run.rb's
 TIMEOUT = 300
 OUT = File.expand_path(ARGV[0] || File.join(Golden::ROOT, "tmp", "canvas"))

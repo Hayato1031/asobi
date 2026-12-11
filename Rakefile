@@ -45,3 +45,9 @@ task :pixels do
   Rake::Task[:canvas_fixtures].invoke unless File.exist?(File.join(__dir__, "tmp", "canvas", "summary.json"))
   sh "node", "test/web/pixels-corpus.mjs"
 end
+
+desc "Moving pictures: each Canvas reel of tmp/canvas/moving against Ruby's at(t), to tmp/pixels/moving/report.html (needs node and Chrome; makes the fixtures when they are missing)"
+task :pixels_moving do
+  Rake::Task[:canvas_fixtures].invoke unless File.exist?(File.join(__dir__, "tmp", "canvas", "moving.json"))
+  sh "node", "test/web/pixels-corpus.mjs", "--moving"
+end

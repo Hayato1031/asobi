@@ -51,8 +51,10 @@
 # kaleidoscope_lace change a little; the sheet no longer stretches in time.)
 
 - item: "examples/showcase/lace.rb"
-  reason: "D11: the gradients around: true spread over the room of each fold, the same at every moment (radius 257.705..258.618 -> 260.488)."
+  reason: "D11: the gradients around: true spread over the room of each fold, the same at every moment (radius 126.283..127.2 -> 127.2, the centre still; the sheets' rects and masks cover the room: 257.705..258.618 -> 260.488)."
+- item: "examples/showcase/moire.rb"
+  reason: "D11: the gradient on the rings and their moving copy is one sheet over their rooms, the same at every moment, as the Canvas reel draws it (0.3 spread it over the box of each moment: x1 y1 216.772..260.055 -425.999..-403.263 -> 272.44 -471.88; the sheet's rect and mask cover the room: 687.16 x 723.16 -> 814.715 x 814.715)."
 - item: "examples.yml: kaleidoscope_lace"
-  reason: "D11: the kaleidoscope's slices are cut from the room of the moving lace (numbers within 0.003; clip ids follow)."
+  reason: "D11: the kaleidoscope's slices are cut from the room of the moving lace (numbers within 0.003; clip ids follow), and its gradient around: true is one sheet over that room, the same at every moment, as the Canvas reel draws it (radius 98.406..102.198 -> 113.324 at rest, with the outer pulse on it; the sheet's mask covers the room: width 188.181 -> 232.181)."
 - item: "examples/kaleidoscope_lace.rb"
-  reason: "D11: the kaleidoscope's slices are cut from the room of the moving lace (numbers within 0.003; clip ids follow)."
+  reason: "D11: the kaleidoscope's slices are cut from the room of the moving lace (numbers within 0.003; clip ids follow), and its gradient around: true is one sheet over that room, the same at every moment, as the Canvas reel draws it (radius 98.406..102.198 -> 113.324 at rest, with the outer pulse on it; the sheet's mask covers the room: width 188.181 -> 232.181)."

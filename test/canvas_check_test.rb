@@ -116,8 +116,8 @@ class CanvasCheckTest < Minitest::Test
   end
 
   # Moving and reacting pictures as canvas.rb writes them: every kind of
-  # clock part (CanvasFuzz.moving_bases), and the picture of every kind
-  # that test/clock_test.rb draws by hand.
+  # clock part (CanvasFuzz.moving_bases), and a picture with every kind in
+  # it, like the one whose reel test/clock_test.rb draws.
   def built_moving_reels
     dot = circle(3)
     clock_test = [ellipse(8, 4).move(right: 20).pulse(every: 11, to: 1.5).spin(every: 7),

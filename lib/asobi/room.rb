@@ -305,14 +305,16 @@ module Asobi
           items = node.items.map { resolve(_1, seen) }
           style = resolve_style(node.style, seen)
           same = style.equal?(node.style) && items.each_with_index.all? { |item, i| item.equal?(node.items[i]) }
-          same ? node : Many.new(items, style)
+          same ? node : Many.new(items, over_rooms(style) { Box.union(node.items.map { _1.box(IDENTITY) }) })
         when Transformed
           art = resolve(node.art, seen)
           art.equal?(node.art) ? node : Transformed.new(art, node.matrix)
         when Styled
           art = resolve(node.art, seen)
           style = resolve_style(node.style, seen)
-          art.equal?(node.art) && style.equal?(node.style) ? node : Styled.new(art, style)
+          return node if art.equal?(node.art) && style.equal?(node.style)
+
+          Styled.new(art, over_rooms(style) { node.art.box(IDENTITY) })
         when Shared
           art = resolve(node.art, seen)
           art.equal?(node.art) ? node : Shared.new(art)
@@ -321,6 +323,17 @@ module Asobi
           art.equal?(node.art) ? node : Tiling.new(art)
         else node
         end
+      end
+
+      # A gradient on pictures that hold moving parts spreads over the box
+      # they take with their rooms (the block answers it), not over the box
+      # of this moment: one sheet, the same at every moment, as a canvas
+      # build draws it (DESIGN.md section 16, "ほかに場所を使う決まり").
+      def over_rooms(style)
+        return style if style.key?(:spread) || !(style[:fill].is_a?(Gradient) || style[:stroke].is_a?(Gradient))
+
+        spread = yield
+        spread ? style.merge(spread:).freeze : style
       end
 
       # A clip's window may be a moving part too.
@@ -485,7 +498,16 @@ module Asobi
     module Ticking; end
 
     MOVING = %w[spin pulse sway orbit bounce drift].freeze # move, turn or resize
+    TURNING = %w[spin sway].freeze # turn
     SEE_THROUGH = %w[fade flash].freeze # set the opacity
+    # Clock.respread?: the turns (degrees) a group with a radial gradient is
+    # tried at, and how much they may change the gradient (its radius, or
+    # where its centre is, against the radius) for it to count as round:
+    # 2 %, well within what the pixel check takes for the same picture
+    # (8/255). A fan of 10 petals turned changes it by 1.2 %, a ring of 12
+    # dots by 2.9 %.
+    ROUND_TURNS = [7.3, 19.1, 31.7, 45.0, 58.9, 73.4].freeze
+    ROUND = 0.02
 
     # Thread.current: the notes of the Clock.of at work (see Clock.note).
     NOTE = :asobi_clock_notes
@@ -546,7 +568,7 @@ module Asobi
       def flushed(x:, y:)
         inner = Text.flush(child, x:, y:)
         return self if inner.equal?(child)
-        raise Unexpressible if %w[spin sway].include?(is) # 0.3 flushed only the moments it stood straight
+        raise Unexpressible if TURNING.include?(is) # 0.3 flushed only the moments it stood straight
 
         Clock.reroom(with(child: inner))
       end
@@ -700,6 +722,15 @@ module Asobi
     # is Unexpressible, unless the part splits into one part per picture
     # (a motion word or shift_color on a group: Clock.split).
     class Live < Room
+      # 0.3 turned (or stretched) the picture of the moment inside, and a
+      # gradient on a group in it was spread again over the turned box
+      # (see Clock.respread?), which the part turned as it is cannot draw.
+      def transformed(matrix)
+        raise Unexpressible unless (matrix.b.zero? && matrix.c.zero? && matrix.a.abs == matrix.d.abs) || !Clock.respread?(art)
+
+        super
+      end
+
       def many
         return Many.new([self]) unless Clock.many?(art)
 
@@ -918,6 +949,60 @@ module Asobi
       def wraps?(child, probe, edit)
         style = target_style(child)
         style && (probe.keys & style.keys).empty? && edit.call(style) == style.merge(probe)
+      end
+
+      # Does a turn (spin, sway) of +node+ spread a gradient in it again?
+      # 0.3 turned a group by turning each picture in it, and spread the
+      # group's gradient over the box of the turned pictures (or the turned
+      # box of its room) at every moment: a sheet the turn stretches, which
+      # a word that turns its child as it is cannot draw (the word is then
+      # Unexpressible: frames of 0.3's pictures). A gradient on one picture,
+      # or inside a picture that is moved as one (moved, with effects, a
+      # reacting picture ...), turns with it, as in a word. So does a
+      # radial gradient on still round pictures (a box of the same size
+      # around the same centre at every turn, within ROUND).
+      def respread?(node)
+        case node
+        when Many then turned_sheet?(node) || node.items.any? { respread?(_1) }
+        when Word, Later then respread?(node.child)
+        when React then d1?(node) && respread?(node.child)
+        when Frames then [node.child, node.frame.call(0, node.count)].any? { _1 && respread?(_1) }
+        when HoleArt then node.children.any? { respread?(_1) }
+        when Room, Shared then respread?(node.art)
+        # a moving part's picture at a moment is turned inside, as a group
+        when Transformed, Styled then node.art.is_a?(Ticking) && respread?(node.art)
+        else false
+        end
+      end
+
+      # A gradient on +group+ that a turn spreads again: a linear one always
+      # stretches (its length goes across the turned box), a radial one
+      # unless the pictures are still and round.
+      def turned_sheet?(group)
+        gradients = group.style.values_at(:fill, :stroke).grep(Gradient)
+        return false if gradients.empty?
+        return true if gradients.any? { !_1.around } || group.style.key?(:spread) || moving?(group)
+
+        box = Box.union(group.items.map { _1.box(IDENTITY) })
+        return false unless box
+
+        size = [box.width, box.height].max
+        ROUND_TURNS.any? do |a|
+          m = Affine.rotate(a)
+          turned = Box.union(group.items.map { _1.box(m) })
+          x, y = m.apply(box.cx, box.cy)
+          ([turned.width, turned.height].max - size).abs > ROUND * size || Math.hypot(turned.cx - x, turned.cy - y) > ROUND * size / 2
+        end
+      end
+
+      # Does +node+ hold a clock part, or a moving part's stand-in?
+      def moving?(node)
+        case node
+        when Ticking, Room, Reaction then true
+        when Many then node.items.any? { moving?(_1) }
+        when Transformed, Styled, Shared, Tiling then moving?(node.art)
+        else false
+        end
       end
 
       # 0.3's Effects.strip, through clock parts.
@@ -1248,6 +1333,7 @@ module Asobi
         when :flash then child = Clock.strip_opacity(child)
         when :fade then child = Clock.strip_opacity(child) if params.key?(:from)
         end
+        raise Unexpressible if TURNING.include?(plan.is.to_s) && Clock.respread?(child) # 0.3 spread it again as it turned
         node = Word.new(is: plan.is.to_s, every: plan.every, delay: delay.to_f, peak: nil, params:, child:, room: nil)
         own(node, motion, peak: plan.farthest && !plan.stagger ? plan.every * plan.farthest : nil)
         SEE_THROUGH.include?(node.is) ? sink(node) : Clock.reroom(node)
