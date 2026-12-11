@@ -893,6 +893,11 @@ module AsobiSite
     end
 
     def build
+      # The site's pages and playground play SVG reels until stage 6 of
+      # 0.4.0 (DESIGN.md section 16), whatever asobi's default renderer is.
+      # Stage 6 removes this pin (and the one in site/playground/runner.rb).
+      renderer = Asobi::Reel.default_renderer
+      Asobi::Reel.default_renderer = :svg
       @warnings = []
       @content = Content.new(@data)
       snippets = collect
@@ -904,6 +909,8 @@ module AsobiSite
       write_search_files
       say "built #{@out} (#{@results.size} pictures, #{@results.values.count(&:moving?)} moving)"
       @out
+    ensure
+      Asobi::Reel.default_renderer = renderer if renderer
     end
 
     # Every piece of code on the site, with where it comes from.

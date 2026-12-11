@@ -35,6 +35,9 @@ FileUtils.mkdir_p(out_dir)
 
 Asobi.language = :en
 Asobi::Random.session_seed = SEED unless ENV["GOLDEN_NO_SEED"]
+# The reels are compared as SVG reels, whatever the default renderer of the
+# lib being run (0.3.0's lib has no such setting: it only makes SVG reels).
+Asobi::Reel.default_renderer = :svg if Asobi::Reel.respond_to?(:default_renderer=)
 
 def write(dir, name, text) = File.write(File.join(dir, name), text, encoding: "UTF-8")
 

@@ -25,6 +25,11 @@ module Asobi
     "beat.wav" => Song.new(path: "beat.wav", id: "3ff79180f05b", src: "assets/beat.wav")
   }.freeze
 
+  # The playground plays SVG reels until stage 6 of 0.4.0 (DESIGN.md
+  # section 16), whatever asobi's default renderer is. Stage 6 removes
+  # this pin (and the one in site/build.rb).
+  Reel.default_renderer = :svg
+
   module Web
     # In the playground, a song it does not have gets a message that says
     # which songs it has now and how to add one (the gem's own message says
