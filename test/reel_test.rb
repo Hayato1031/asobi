@@ -179,7 +179,7 @@ class ReelTest < Minitest::Test
     assert_equal '{"frames":["<circle r=\"3\"/>"],"fps":1,"view":[-5.0,-5.0,10.0,10.0],"background":"white","code":null,"error":null}',
                  JSON.generate(Asobi::Reel.of(Asobi.circle(radius: 3)))
     parts = Asobi.circle(radius: 3).pulse(every: 0.1).when_clicked
-    assert_equal '{"frames":["<!--asobi:p1-->"],"fps":1,"view":[-5.45,-5.45,10.9,10.9],"background":"white","code":null,' \
+    assert_equal '{"frames":["<!--asobi:p1-->"],"fps":1,"view":[-5.6,-5.6,11.2,11.2],"background":"white","code":null,' \
                  '"error":null,"controls":false,"parts":{"p1":{"frames":["<circle r=\"3\"/>","<g transform=\"matrix(1.15 0 0 1.15 0 0)\">' \
                  '<circle r=\"3\"/></g>","<g transform=\"matrix(1.15 0 0 1.15 0 0)\"><circle r=\"3\"/></g>"],"fps":30,"turn":"click"}}}',
                  JSON.generate(Asobi::Reel.of(parts, controls: false))

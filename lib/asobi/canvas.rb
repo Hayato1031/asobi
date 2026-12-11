@@ -5,13 +5,15 @@ require "json"
 module Asobi
   # The Canvas renderer, Ruby side: it follows a drawing (drawing.rb) and
   # writes a Canvas reel (DESIGN.md section 16, "Canvas リール v1"), which a
-  # browser draws on a Canvas 2D (lib/asobi/web/paint.js). For now only a
-  # still picture with no reacting part becomes a Canvas reel; everything
-  # else stays an SVG reel (Asobi::Reel).
+  # browser draws on a Canvas 2D (lib/asobi/web/paint.js). A still picture
+  # is drawn as it is; a picture in motion or with reacting parts is drawn
+  # from its clock parts (Asobi::Clock: words, frames, reacts, trails),
+  # which the browser turns on the page's clock.
   #
   # The reel is plain data, ready for JSON.generate: tables of colours,
-  # gradients, looks, shapes, fonts and shared parts, each written once and
-  # referred to by its number, and the scene, a tree of nodes:
+  # gradients, looks, shapes, fonts, shared parts and frames parts, each
+  # written once and referred to by its number, and the scene, a tree of
+  # nodes:
   #
   #   ["draw", shape, look]          one shape (numbers in shapes and looks)
   #   ["group", [node, ...]]         in order, the last on top
@@ -20,13 +22,18 @@ module Asobi
   #   ["look", {...}, node]          see-through, effects, blend (one layer)
   #   ["tiles", [node, ...]]         a kaleidoscope's slices, added up
   #   ["use", shared]                a part written once in "shared"
+  #   ["word", {...}, node, room]    a motion word, on the page's clock
+  #   ["frames", part, every, delay, room(, child)]   a part of the frames table
+  #   ["react", {...}, node]         what a click, a key, a beat or a value turns
+  #   ["later", seconds, node]       the node some seconds ago (a trail)
+  #   ["hole"]                       in a frame: the frames node's child
   #
   # Every rule of asobi is already applied by the drawing; colours are
   # numbers ([r, g, b, alpha]), and every shape names its own look, so the
   # browser never inherits colours nor reads a colour name.
   module Canvas
     VERSION = 1
-    FPS = 60 # what a reel's parts will be made at (stage 2); a still has none
+    FPS = 60 # the frames parts are made at this rate (fewer when there would be too many)
     MAX_NODES = 200_000 # nodes drawn in one frame, every copy of a shared part counted
     MAX_CHARS = 20_000_000 # the reel as JSON, in the characters a browser counts
     MAX_DEPTH = 1_000 # nodes inside nodes, from the scene down
@@ -36,6 +43,15 @@ module Asobi
     MAX_TEXT = 10_000 # characters in one text (as a browser counts them, see length)
     MAX_FONT = 100 # characters in one font name
     MAX_NAMES = 32 # names in one font
+    MAX_FRAMES = 3_600 # frames in one frames part: a minute at 60 a second
+    MAX_ALL_FRAMES = 7_200 # frames in the whole frames table
+    MAX_BANDS = 64 # the bands a reel may listen to (values.bands)
+    # A reel too long to send is made again with its frames parts at the
+    # next of these rates, a frames part at FPS first.
+    RATES = [60, 30, 15, 8, 4, 2, 1].freeze
+    # How many times a frames table that grew past MAX_ALL_FRAMES while it
+    # was made (frames parts inside frames) is planned again, smaller.
+    REPLANS = 4
     PATH = { move: 0, line: 1, cubic: 2, quad: 3, close: 4 }.freeze # Q (3) is never written yet
     # Font names a browser knows as kinds of font, written without quotes.
     GENERIC_FONTS = %w[serif sans-serif monospace cursive fantasy system-ui].freeze
@@ -44,38 +60,36 @@ module Asobi
     FONT_NAME = /\A[\p{L}\p{M}\p{Nd} _.\-]+\z/
     BLACK = [0, 0, 0, 1].freeze
     NOWHERE = [0, 0, 0, 0].freeze # see-through
-    REACTS = :asobi_canvas_reacts # thrown when a part reacts
+    REACTS = :asobi_canvas_reacts # thrown when a part reacts the SVG way (a Reaction, not a clock part)
     FOUR_BYTES = "\xF0-\xF4".b.freeze # the first bytes of UTF-8's four-byte characters
+    HOLE = ["hole"].freeze
+    # A word's own numbers, as the reel writes them, in this order.
+    WORD_PARAMS = { "spin" => %i[clockwise], "pulse" => %i[to], "sway" => %i[by], "orbit" => %i[radius],
+                    "fade" => %i[from to], "flash" => %i[from to], "bounce" => %i[height], "drift" => %i[dx dy],
+                    "shift_color" => %i[from to] }.freeze
+    # A react's fields, as the reel writes them, in this order.
+    REACT_FIELDS = %i[turn key from what band sound note].freeze
 
     module_function
 
-    # The Canvas reel of +art+, a still picture, or nil when a part of it
-    # reacts (a reacting part needs the SVG reel for now). +view+ is the
-    # view as Reel works it out, +background+ a CSS colour and +grain+ a
-    # strength (or nil); code, controls and song as in an SVG reel.
+    # The Canvas reel of +art+, or nil when a part of it reacts the SVG way
+    # (an Asobi::Reaction: the SVG reel draws it). +art+ is a still picture,
+    # or one whose moving and reacting parts are clock parts (Asobi::Clock).
+    # +view+ is the view as Reel works it out, +background+ a CSS colour and
+    # +grain+ a strength (or nil); code, controls and song as in an SVG reel.
+    # With +preview+, each frames part holds only its first frame and the
+    # reel says "pending" (a picture of words only is whole already, and
+    # does not).
     #
     # Raises a teaching error when a font or a text cannot go into the reel
     # (FONT_NAME, MAX_FONT, MAX_NAMES, MAX_TEXT), or when the reel would be
-    # too big for a browser (MAX_NODES, MAX_DEPTH, MAX_WORK, MAX_CHARS):
-    # those pictures can be drawn with renderer: :svg.
-    def reel(art, view:, background: "white", grain: nil, code: nil, controls: true, song: nil)
-      builder = Builder.new
-      scene = catch(REACTS) { [Memo.during { builder.scene(Asobi.art(art)) }] }
-      return nil unless scene
-
-      reel = { "asobi" => "canvas", "v" => VERSION, "view" => view.map { num(_1) },
-               "background" => rgba(background) || NOWHERE, "fps" => FPS }
-      reel.merge!(builder.tables)
-      reel["scene"] = scene.first
-      reel["grain"] = num(grain) if grain
-      reel["code"] = code
-      reel["error"] = nil
-      reel["controls"] = false unless controls
-      reel["song"] = song if song
-      length = length(Reel.json(reel))
-      raise Messages.error(ArgumentError, :canvas_too_long, length: length) if length > MAX_CHARS
-
-      reel
+    # too big for a browser (MAX_NODES, MAX_DEPTH, MAX_WORK, MAX_CHARS, and
+    # MAX_ALL_FRAMES frames parts): those pictures can be drawn with
+    # renderer: :svg.
+    def reel(art, view:, background: "white", grain: nil, code: nil, controls: true, song: nil, preview: false)
+      build = Build.new(art, view:, background:, grain:, code:, controls:, song:, preview:)
+      build.step until build.done?
+      build.reel
     end
 
     # How long a browser finds +text+ (UTF-8): JavaScript counts a character
@@ -95,6 +109,42 @@ module Asobi
 
       whole = rounded.to_i
       whole == rounded ? whole : rounded
+    end
+
+    # A clock's number (a time, a word's size) as the reel writes it: not
+    # rounded (DESIGN.md section 16, "数の送り方": a beat of 128 BPM is
+    # 0.46875 seconds), an Integer when it is whole, never "-0".
+    def exact(number)
+      value = number.to_f
+      return 0 if value.zero?
+
+      value.finite? && value.abs < 2**53 && value == value.round ? value.round : value
+    end
+
+    # A part's delay as the reel writes it: 0 or more, as it is (DESIGN.md
+    # section 16: the clock is at the fraction of (t - delay) / every). A
+    # delay below 0 is moved up by whole loops: the clock turns the same.
+    def delay(seconds, every)
+      seconds = seconds.to_f
+      seconds.negative? ? seconds % every.to_f : seconds
+    end
+
+    # The largest share of their frames each frames part keeps (the same
+    # for all, each part floor(frames * share) but at least 1) so that the
+    # whole table has at most MAX_ALL_FRAMES; nil when it needs no less.
+    # +naturals+ are the frames each part has at its full rate.
+    def share(naturals)
+      return nil if naturals.sum <= MAX_ALL_FRAMES
+      raise Messages.error(ArgumentError, :canvas_too_many_parts, count: naturals.size) if naturals.size > MAX_ALL_FRAMES
+
+      low = 0.0
+      high = 1.0
+      64.times do
+        middle = (low + high) / 2
+        total = naturals.sum { |n| [(n * middle).floor, 1].max }
+        total <= MAX_ALL_FRAMES ? low = middle : high = middle
+      end
+      low
     end
 
     # A CSS colour (Color.css) as [r, g, b, alpha]: r, g, b whole numbers
@@ -135,22 +185,178 @@ module Asobi
       end.freeze
     end
 
+    # One Canvas reel, made a piece at a time (Reel.steps makes a moving
+    # reel this way): the scene, then each frame of each frames part, then
+    # the reel. step does one piece; Canvas.reel does them all. A picture
+    # with no frames part is one piece. The pieces are always the same and
+    # in the same order, so the reel is the same however it is made.
+    #
+    #   Build.new(picture, view: [...])             a picture as it is
+    #   Build.new(motion, clock: true, paper: nil)  its clock parts
+    #                                               (Clock.of), the view
+    #                                               around their rooms
+    #
+    # When the reel comes out longer than MAX_CHARS, it is made again from
+    # the start with its frames parts at the next rate (RATES); when frames
+    # parts made inside frames parts push the table past MAX_ALL_FRAMES, it
+    # is made again with every part cut to a smaller share.
+    class Build
+      def initialize(art, view: nil, paper: nil, clock: false, background: "white", grain: nil, code: nil,
+                     controls: true, song: nil, preview: false)
+        @art = art
+        @view = view
+        @paper = paper
+        @clock = clock
+        @background = background
+        @grain = grain
+        @code = code
+        @controls = controls
+        @song = song
+        @preview = preview
+        @rates = RATES.dup
+        @share = nil
+        @replans = 0
+        @notes = {} # Memo notes kept for the whole build
+        @phase = :scene
+        @done = false
+        @reel = nil
+      end
+
+      # The reel, once done (nil when a part reacts the SVG way).
+      attr_reader :reel
+
+      def done? = @done
+
+      # The frames a second the frames parts were made at (FPS, or fewer
+      # when the reel would be too long), once done.
+      def rate = @rates.first
+
+      # Is +art+ made into clock parts first?
+      def clock? = @clock
+
+      # One piece of the work.
+      def step
+        return @reel if @done
+
+        Memo.during(@notes) do
+          case @phase
+          when :scene
+            make_scene
+            finish if @phase == :tables && !@builder.tables? # nothing more to make: one piece
+          when :tables
+            @phase = :finish if @builder.tables_step
+            again(rates: @rates.drop(1)) if @builder.floor > MAX_CHARS && @rates.size > 1
+          else finish
+          end
+        end
+        @notes = nil if @done
+        @reel
+      end
+
+      private
+
+      def make_scene
+        @tree ||= @clock ? Clock.of(@art) : Asobi.art(@art)
+        @view ||= SVG.view(@tree.box(IDENTITY), paper: @paper)
+        @builder = Builder.new(fps: @rates.first, share: @share, first_only: @preview)
+        scene = catch(REACTS) { [@builder.scene(@tree)] }
+        if scene
+          @scene = scene.first
+          @builder.tables_from(@scene)
+          @phase = :tables
+        else
+          @done = true # a part reacts the SVG way: the SVG reel draws it
+        end
+      end
+
+      def finish
+        scene = @builder.finish(@scene)
+        if (share = @builder.replan)
+          @replans += 1
+          raise Messages.error(ArgumentError, :canvas_too_many_frames) if @replans > REPLANS
+
+          return again(share:)
+        end
+
+        reel = { "asobi" => "canvas", "v" => VERSION, "view" => @view.map { Canvas.num(_1) },
+                 "background" => Canvas.rgba(@background) || NOWHERE, "fps" => FPS }
+        reel.merge!(@builder.tables)
+        reel["scene"] = scene
+        reel["values"] = { "bands" => @builder.bands } if @builder.bands
+        reel["grain"] = Canvas.num(@grain) if @grain
+        reel["code"] = @code
+        reel["error"] = nil
+        reel["controls"] = false unless @controls
+        reel["song"] = @song if @song
+        reel["pending"] = true if @preview && @builder.framed?
+        length = Canvas.length(Reel.json(reel))
+        if length > MAX_CHARS
+          return again(rates: @rates.drop(1)) if @builder.framed? && !@preview && @rates.size > 1
+
+          raise Messages.error(ArgumentError, :canvas_too_long, length:)
+        end
+
+        @reel = reel
+        @done = true
+      end
+
+      # Start again from the scene: at the next rate, or with a smaller share.
+      def again(rates: @rates, share: nil)
+        @rates = rates
+        @share = share
+        @builder = nil
+        @phase = :scene
+      end
+    end
+
     # The painter that builds one Canvas reel (see Asobi::Drawing for what
     # each method is asked to draw). Each method answers a node, or nil
     # when nothing shows, and leaves in @nodes, @depth and @work how many
     # nodes that node is, how deep, and how many path numbers and
     # characters it draws (0 for nil), counted as the limits count them:
-    # every node under it once, a use as its shared part.
+    # every node under it once, a use as its shared part. A still picture
+    # is counted exactly as it is built; a picture with clock parts is
+    # counted again, exactly, when it is finished (see finish), and the
+    # counts while it is built are only at most that.
     #
     # Colours are inherited here, not in the browser: the look around a
     # part (its fill, line and line width, as Drawing::DEFAULTS start them)
     # is the context, and every shape is drawn in the look its context
     # gives. A part met again in the same context is built once (a trail,
     # a firework's one spark): the same node is used again.
+    #
+    # The frames of a frames part are made after the scene, a frame a
+    # piece (tables_step): while the scene is built a frames node points to
+    # its Part, and finish numbers the parts.
     class Builder
       DEFAULT = ["black", "none", 1.0].freeze # Drawing::DEFAULTS: fill, stroke, stroke_width
 
-      def initialize
+      # A part of the frames table, while the reel is built:
+      #   node      the Clock::Frames whose frames it holds (the first met of
+      #             those that share them: Clock::Frames#key)
+      #   context   the look its frames are drawn in
+      #   hollow    its holes draw nothing (a frames node without a child)
+      #   inline    the picture its holes draw themselves (see fix), or nil
+      #   natural   its frames at the build's rate; count: as many as it gets
+      #   frames    the frames made so far: each a list of nodes
+      #   contexts  the looks its holes were drawn in
+      #   holes     whether its frames draw the child (once made: done)
+      #   split     its holes are in different looks: each node that points
+      #             to it gets a part of its own, inline
+      #   top       the scene points to it (its frames are in the reel)
+      #   waiting   frames nodes to finish once it is made
+      #   index     its number in the table; stats: see table_of
+      Part = Struct.new(:node, :context, :hollow, :inline, :natural, :count, :frames, :contexts, :holes, :split,
+                        :top, :done, :queued, :waiting, :index, :stats, keyword_init: true) do
+        # (in a frame measured before the parts are numbered: see measure)
+        def to_json(*) = "0"
+      end
+
+      # What a frames node was made of: its Clock::Frames and the context
+      # it was drawn in.
+      Framed = Struct.new(:clock, :context)
+
+      def initialize(fps: FPS, share: nil, first_only: false)
         @colors = []
         @color_index = {}
         @css_index = {}
@@ -173,16 +379,59 @@ module Asobi
         @nodes = 0
         @depth = 0
         @work = 0
+        # clock parts
+        @fps = fps
+        @share = share
+        @first_only = first_only
+        @clock = false # a clock part was written: finish counts the scene again
+        @parts = {}.compare_by_identity # a frames part's key => { context => [Part, hollow Part] }
+        @inline_parts = {}.compare_by_identity # Clock::Frames => { context => inline Part }
+        @framed = {}.compare_by_identity # frames node => Framed
+        @holes_made = 0
+        @hole_contexts = nil # while a frame is made: the looks its holes are drawn in
+        @hollow = false # while a frame is made whose holes draw nothing
+        @inline = nil # while a frame is made whose holes draw this picture
+        @declared = {}.compare_by_identity # react node => the bands its value listens to
+        @bands = 0
+        @banded = false
+        @walk = [] # nodes still to look through for frames parts
+        @seen = {}.compare_by_identity
+        @queue = [] # frames parts to make, in the order they were met
+        @making = nil
+        @planned = false
+        @floor = 0
+        @tables = []
+        @replan = nil
       end
 
       # How many nodes the node just built is, how deep, and how much it
       # draws (after scene: the whole scene's, as the limits count them).
       attr_reader :nodes, :depth, :work
 
+      # A smaller share for every frames part, when the table grew past
+      # MAX_ALL_FRAMES while it was made (see finish); nil otherwise.
+      attr_reader :replan
+
+      # The fewest characters the reel can have, from the frames made so
+      # far (see measure): past MAX_CHARS, the reel is too long already.
+      attr_reader :floor
+
       def tables
-        { "colors" => @colors, "gradients" => @gradients, "looks" => @looks, "shapes" => @shapes,
-          "fonts" => @fonts, "shared" => @shared }
+        out = { "colors" => @colors, "gradients" => @gradients, "looks" => @looks, "shapes" => @shapes,
+                "fonts" => @fonts, "shared" => @shared }
+        out["frames"] = @tables unless @tables.empty?
+        out
       end
+
+      # The bands the reel listens to (values.bands), or nil when no react
+      # listens to a band.
+      def bands = @banded ? @bands : nil
+
+      # Whether the reel has a frames table.
+      def framed? = !@tables.empty?
+
+      # Whether the scene met a frames part: its frames are still to make.
+      def tables? = !@parts.empty?
 
       # The scene of a whole picture: its root node (an empty group when
       # nothing shows).
@@ -264,13 +513,15 @@ module Asobi
       # A part this frame draws several times (the picture in every slice of
       # a kaleidoscope): written once in "shared" for each look around it,
       # and a use of it for each copy. A shared part refers only to shared
-      # parts written before it.
+      # parts written before it. A part with a hole in it (inside a frame)
+      # is drawn where it is instead: a shared part has no hole.
       def shared(part)
         table = (@shared_of[@context] ||= {}.compare_by_identity)
         found = table[part]
         unless found
+          made = @holes_made
           inside = build(part)
-          return inside unless inside
+          return inside if inside.nil? || @holes_made != made
 
           @shared << inside
           found = table[part] = [@shared.size - 1, @nodes, @depth, @work].freeze
@@ -278,8 +529,139 @@ module Asobi
         grown(["use", found[0]], found[1], found[2], found[3])
       end
 
-      # A reacting part needs the player's SVG reel for now.
+      # A part that reacts the SVG way (an Asobi::Reaction): the SVG reel
+      # draws it. A picture for the Canvas reel has clock parts instead.
       def reacting(_reaction) = throw(REACTS)
+
+      # --- clock parts (Asobi::Clock) ----------------------------------------------
+
+      # A motion word on the page's clock: its name and numbers, not rounded,
+      # around its child, and its room.
+      def word(node)
+        inside = build(node.child)
+        return inside unless inside
+
+        @clock = true
+        grown(["word", word_fields(node), inside, room_of(node.room)], @nodes, @depth, @work)
+      end
+
+      # A frames part: a node that points to it in the frames table (whose
+      # frames are made after the scene, see tables_step), with its child,
+      # which a hole in its frames draws, in the look the holes are in.
+      # Frames parts with the same key and look share one part of the
+      # table (each node with its own delay and child). It counts as one
+      # node until its frames are made (finish counts it whole).
+      def frames(node)
+        return nothing unless node.room
+
+        @clock = true
+        child = node.child && within_frame(@context, false, nil) { build(node.child) }
+        part = part_for(node, @context, node.child.nil?)
+        out = ["frames", part, Canvas.exact(node.every), Canvas.exact(Canvas.delay(node.delay, node.every)),
+               room_of(node.room)]
+        out << child if child
+        @framed[out] = Framed.new(node, @context)
+        grown(out, 0, 0, 0)
+      end
+
+      # What a click, a key, a beat or a value turns: the fields of
+      # Drawing.turn, around the child.
+      def react(node)
+        inside = build(node.child)
+        return inside unless inside
+
+        @clock = true
+        fields = react_fields(node.fields)
+        out = ["react", fields, inside]
+        if fields.key?("band")
+          bands = node.fields.fetch(:bands) { node.fields["bands"] }
+          @declared[out] = bands if bands
+        end
+        grown(out, @nodes, @depth, @work)
+      end
+
+      # The child some seconds earlier on all its clocks (a trail's copy).
+      def later(node)
+        inside = build(node.child)
+        return inside unless inside && node.seconds.to_f.positive?
+
+        @clock = true
+        grown(["later", Canvas.exact(node.seconds), inside], @nodes, @depth, @work)
+      end
+
+      # Inside a frame, where the frames node's child is drawn (nothing in a
+      # hollow part, whose node has no child; the child itself in an inline
+      # part).
+      def hole
+        contexts = @hole_contexts
+        raise ArgumentError, "asobi met a clock hole outside a frame (a bug in asobi)" unless contexts
+
+        @holes_made += 1 # what holds it is not kept: a hole draws what its frames node says
+        contexts << @context unless contexts.any? { _1.equal?(@context) }
+        return nothing if @hollow
+
+        inline = @inline
+        return within_frame(@context, false, nil) { build(inline) } if inline
+
+        @nodes = 1
+        @depth = 1
+        @work = 0
+        HOLE
+      end
+
+      # --- the frames table --------------------------------------------------------
+
+      # Start the frames table's work from the scene just built.
+      def tables_from(scene)
+        return if @parts.empty?
+
+        @walk << scene
+        walk
+        @queue.each { _1.top = true }
+      end
+
+      # One piece of the frames table's work: a look through what is new
+      # for frames parts, then one frame of one part. true when all is done.
+      def tables_step
+        walk
+        if @making
+          make_frame
+        elsif (part = @queue.shift)
+          plan unless @planned
+          part.count = planned(part.natural)
+          part.frames = []
+          part.contexts = []
+          @making = part
+          make_frame
+        else
+          return true
+        end
+        false
+      end
+
+      # The scene, finished: when it has clock parts, the shared parts and
+      # the frames parts it uses are numbered in the order the check reads
+      # them (each after what it uses), what it does not use is left out,
+      # and everything is counted again exactly, against the limits: the
+      # scene, each shared part and each frame (DESIGN.md section 16, "数え
+      # 方"). A still picture is as it was built.
+      def finish(scene)
+        return scene unless @clock
+
+        @stats = {}.compare_by_identity
+        @old_shared = @shared
+        @shared = []
+        @shared_now = {} # old number => [new number, counts]
+        @tables = []
+        @table_parts = []
+        nodes, depth, work, = visit(scene)
+        within_limits(nodes, depth, work)
+        if @tables.sum(&:size) > MAX_ALL_FRAMES
+          share = Canvas.share(@table_parts.map(&:natural))
+          @replan = @share ? [share, @share * 0.999].min : share
+        end
+        scene
+      end
 
       private
 
@@ -293,7 +675,8 @@ module Asobi
       end
 
       # The node of +part+ in the current context: built once, then the
-      # same node again (with its counts).
+      # same node again (with its counts). A node with a hole in it is not
+      # kept: a hole is the child of whichever frames node draws it.
       def build(part)
         memo = (@memo[@context] ||= {}.compare_by_identity)
         found = memo[part]
@@ -303,8 +686,9 @@ module Asobi
           @work = found[3]
           return found[0]
         end
+        made = @holes_made
         node = Drawing.draw(part, self)
-        memo[part] = [node, @nodes, @depth, @work].freeze
+        memo[part] = [node, @nodes, @depth, @work].freeze if @holes_made == made
         node
       end
 
@@ -495,6 +879,15 @@ module Asobi
 
       def area(box) = [num(box.x0), num(box.y0), num([box.width, 0.001].max), num([box.height, 0.001].max)]
 
+      # A part's room as the reel writes it: [x, y, width, height], rounded
+      # like SVG, width and height 0 or more; [0, 0, 0, 0] when it draws
+      # nothing.
+      def room_of(box)
+        return [0, 0, 0, 0] unless box
+
+        [num(box.x0), num(box.y0), num([box.width, 0.0].max), num([box.height, 0.0].max)]
+      end
+
       # A shape seen through a fade, as one shape: a draw in one plain
       # colour, filled or lined (not both, and not words), faded, is that
       # shape in the colour with the fade in its alpha, pixel for pixel.
@@ -512,6 +905,342 @@ module Asobi
         when "move" then (inside = fade(node[3], alpha)) && ["move", node[1], node[2], inside]
         when "place" then (inside = fade(node[2], alpha)) && ["place", node[1], inside]
         end
+      end
+
+      # --- clock parts: their fields ----------------------------------------------
+
+      # A word's fields: its name, every, delay (when there is one), peak
+      # (under a value react) and its own numbers (WORD_PARAMS), none of them
+      # rounded; shift_color's colours are numbers in the colour table.
+      def word_fields(node)
+        is = node.is.to_s
+        names = WORD_PARAMS.fetch(is) { raise ArgumentError, "asobi has no motion word #{node.is.inspect} for a canvas" }
+        every = node.every.to_f
+        fields = { "is" => is, "every" => Canvas.exact(every) }
+        delay = Canvas.delay(node.delay, every)
+        fields["delay"] = Canvas.exact(delay) if delay.positive?
+        peak = node.peak&.to_f
+        fields["peak"] = Canvas.exact([peak, every].min) if peak&.positive?
+        params = node.params || {}
+        names.each do |name|
+          value = params[name]
+          next if value.nil?
+
+          case name
+          when :clockwise then fields["clockwise"] = false if value == false
+          when :from, :to
+            fields[name.to_s] = is == "shift_color" ? color_number(rgba(value) || BLACK) : Canvas.exact(value)
+          else fields[name.to_s] = Canvas.exact(value)
+          end
+        end
+        fields
+      end
+
+      # A react's fields (REACT_FIELDS, as Drawing.turn names them).
+      def react_fields(fields)
+        out = {}
+        REACT_FIELDS.each do |name|
+          value = fields.fetch(name) { fields[name.to_s] }
+          next if value.nil?
+
+          out[name.to_s] = value.is_a?(Integer) ? value : value.to_s
+        end
+        out
+      end
+
+      # --- clock parts: the frames table -------------------------------------------
+
+      # The Part for a frames node: one for each key (Clock::Frames#key, or
+      # the node itself), look and hollowness.
+      def part_for(node, context, hollow)
+        by_context = (@parts[node.key || node] ||= {}.compare_by_identity)
+        pair = (by_context[context] ||= [nil, nil])
+        pair[hollow ? 1 : 0] ||= Part.new(node:, context:, hollow:, natural: natural(node))
+      end
+
+      # The part of its own for a frames node whose part is split (see
+      # made): its holes draw the node's child themselves, each in its look.
+      def inline_part(node, context)
+        by_context = (@inline_parts[node] ||= {}.compare_by_identity)
+        by_context[context] ||= Part.new(node:, context:, hollow: false, inline: node.child, natural: natural(node))
+      end
+
+      # The frames of a frames part at the build's rate: every * fps of
+      # them (at most MAX_FRAMES, at least 1), or fps + 1 when a value turns
+      # it (61 at 60 a second, from 0 to 1 both ends in).
+      def natural(node)
+        return @fps + 1 if node.value
+
+        (node.every.to_f * @fps).round.clamp(1, MAX_FRAMES)
+      end
+
+      # The frames a part gets: its natural frames, cut to the build's share.
+      def planned(natural) = @share ? [(natural * @share).floor, 1].max : natural
+
+      # Before the first frames part is made: the share every part gets,
+      # when the parts the scene uses would have more than MAX_ALL_FRAMES.
+      def plan
+        @planned = true
+        share = Canvas.share(@queue.map(&:natural))
+        @share = share if share && (@share.nil? || share < @share)
+      end
+
+      # Make the next frame of the part being made: a list of nodes.
+      def make_frame
+        part = @making
+        i = part.frames.size
+        holes = @holes_made
+        list = within_frame(part.context, part.hollow, part.contexts, part.inline) do
+          node = build(part.node.frame.call(i, part.count))
+          if node.nil? then []
+          elsif node[0] == "group" then node[1]
+          else [node]
+          end
+        end
+        part.frames << list
+        measure(list) if part.top && @holes_made == holes && !@first_only
+        return if part.frames.size < (@first_only ? 1 : part.count)
+
+        @making = nil
+        made(part)
+      end
+
+      # A frame with no hole and no frames node in it, of a part the scene
+      # points to, is in the reel as it is now, whatever happens to the
+      # part (split or hollow, its frames without holes stay the same):
+      # only its uses may get numbers of fewer digits. Its length counts
+      # toward the floor.
+      def measure(list)
+        json = Reel.json(list)
+        return if json.include?(%(["frames",))
+
+        uses = json.scan(%(["use",)).size
+        @floor += json.length - (uses * (@shared.size.to_s.length - 1))
+      end
+
+      # Draw in +context+, holes drawing nothing when +hollow+ (or +inline+
+      # when it is given), their looks kept in +contexts+ (nil: no hole may
+      # be met).
+      def within_frame(context, hollow, contexts, inline = nil)
+        saved = [@context, @hollow, @hole_contexts, @inline]
+        @context = context
+        @hollow = hollow
+        @hole_contexts = contexts
+        @inline = inline
+        yield
+      ensure
+        @context, @hollow, @hole_contexts, @inline = saved
+      end
+
+      # A part is made: look through its frames, and give the frames nodes
+      # that wait for it their child. The holes of a part share one child,
+      # drawn in one look; when they are in different looks (a block that
+      # colours the picture it is given one way in some frames and another
+      # way in others), the part is split: each of its frames nodes gets a
+      # part of its own whose holes draw the child themselves.
+      def made(part)
+        contexts = part.contexts
+        part.split = !part.hollow && !part.inline && contexts.size > 1
+        part.holes = !part.hollow && !part.inline && !part.split && !contexts.empty?
+        part.done = true
+        part.frames.reverse_each { |list| list.reverse_each { @walk << _1 } } unless part.split
+        waiting = part.waiting || []
+        part.waiting = nil
+        waiting.each { fix(_1) }
+      end
+
+      # Look through what is new for frames parts, the first met first.
+      def walk
+        until @walk.empty?
+          node = @walk.pop
+          next if @seen[node]
+
+          @seen[node] = true
+          case node[0]
+          when "move" then @walk << node[3]
+          when "place", "word", "react", "later" then @walk << node[2]
+          when "look"
+            node[1]["effects"]&.reverse_each { |effect| @walk << effect[1] if effect[0] == "clip" || effect[0] == "tile" }
+            @walk << node[2]
+          when "group", "tiles" then node[1].reverse_each { @walk << _1 }
+          when "use" then @walk << @shared[node[1]]
+          when "frames" then node[1].done ? fix(node) : wait_for(node, node[1])
+          end
+        end
+      end
+
+      # +node+ waits for +part+, which is made in its turn.
+      def wait_for(node, part)
+        (part.waiting ||= []) << node
+        return if part.queued
+
+        part.queued = true
+        @queue << part
+      end
+
+      # A frames node whose part is made: with the child its holes draw, in
+      # the look they are drawn in; without one when no hole draws it (and
+      # pointing to the hollow part when the child draws nothing there).
+      def fix(node)
+        part = node[1]
+        framed = @framed[node]
+        if part.split
+          node.pop while node.size > 5
+          part = node[1] = inline_part(framed.clock, framed.context)
+          return wait_for(node, part) unless part.done
+        end
+        return if part.hollow
+        unless part.holes
+          node.pop while node.size > 5
+          return
+        end
+
+        context = part.contexts.first
+        child = node[5]
+        child = within_frame(context, false, nil) { build(framed.clock.child) } unless context.equal?(framed.context)
+        if child
+          node[5] = child
+          @walk << child
+        else
+          node.pop while node.size > 5
+          part = node[1] = part_for(framed.clock, framed.context, true)
+          wait_for(node, part) unless part.done
+        end
+      end
+
+      # --- clock parts: counting at the end ----------------------------------------
+
+      # [nodes, depth, work, holes, hole depth] of a node, as check.js
+      # counts them: a use as 1 + its part, a frames node as 1 + its biggest
+      # frame (each hole drawing the child). Numbers the shared parts and
+      # the frames parts as they are met (after what they use), and gives
+      # each use and frames node its number.
+      def visit(node)
+        found = @stats[node]
+        return found if found
+
+        @stats[node] =
+          case node[0]
+          when "draw" then [1, 1, @shape_work[node[1]], 0, 0]
+          when "move" then under(visit(node[3]))
+          when "place", "word", "later" then under(visit(node[2]))
+          when "react"
+            listens(node) if node[1].key?("band")
+            under(visit(node[2]))
+          when "group", "tiles" then together(node[1])
+          when "look"
+            windows = node[1]["effects"]&.filter_map { |effect| effect[1] if effect[0] == "clip" || effect[0] == "tile" }
+            together([node[2], *windows])
+          when "use" then use_stats(node)
+          when "frames" then frames_stats(node)
+          when "hole" then [1, 1, 0, 1, 1]
+          else raise ArgumentError, "asobi wrote a canvas node it does not know: #{node[0].inspect}"
+          end
+      end
+
+      # A react on a band of the sound: the reel listens to that many bands
+      # at least (values.bands), or to as many as its value says.
+      def listens(node)
+        band = node[1]["band"]
+        bands = [@bands, band.is_a?(Integer) ? band + 1 : 0, @declared[node] || 0].max
+        unless band.is_a?(Integer) && band >= 0 && bands <= MAX_BANDS
+          raise ArgumentError, "asobi listens to at most #{MAX_BANDS} bands of a sound (band #{band.inspect} of #{bands})"
+        end
+
+        @banded = true
+        @bands = bands
+      end
+
+      def under(counts)
+        nodes, depth, work, holes, hole_depth = counts
+        [nodes + 1, depth + 1, work, holes, hole_depth.positive? ? hole_depth + 1 : 0]
+      end
+
+      # A node over +items+ (a group's, or a look's child and windows).
+      def together(items)
+        nodes = 1
+        depth = work = holes = hole_depth = 0
+        items.each do |item|
+          n, d, w, h, hd = visit(item)
+          nodes += n
+          depth = d if d > depth
+          work += w
+          holes += h
+          hole_depth = hd if hd > hole_depth
+        end
+        [nodes, depth + 1, work, holes, hole_depth.positive? ? hole_depth + 1 : 0]
+      end
+
+      def use_stats(node)
+        number, counts = (@shared_now[node[1]] ||= begin
+          root = @old_shared[node[1]]
+          counts = visit(root)
+          raise ArgumentError, "asobi put a hole in a shared part (a bug in asobi)" if counts[3].positive?
+
+          within_limits(*counts.first(3))
+          @shared << root
+          [@shared.size - 1, counts]
+        end)
+        node[1] = number
+        [counts[0] + 1, counts[1] + 1, counts[2], 0, 0]
+      end
+
+      def frames_stats(node)
+        part = node[1]
+        frames, deepest, hole_depth = table_of(part)
+        node.pop while node.size > 5 && hole_depth.zero? # no hole is left to draw the child
+        child = node.size > 5 ? visit(node[5]) : nil
+        raise ArgumentError, "asobi put a hole in a frames node's child (a bug in asobi)" if child && child[3].positive?
+        raise ArgumentError, "asobi left a frames node without its child (a bug in asobi)" if !child && hole_depth.positive?
+
+        node[1] = part.index
+        nodes = 0
+        work = 0
+        frames.each do |n, w, h|
+          if child
+            n += h * child[0]
+            w += h * child[2]
+          end
+          nodes = n if n > nodes
+          work = w if w > work
+        end
+        depth = child ? [deepest, hole_depth + child[1]].max : deepest
+        [nodes + 1, depth + 1, work, 0, 0]
+      end
+
+      # [[nodes, work, holes] of each frame, the deepest frame, the deepest
+      # hole] of a part, each frame within the limits by itself. The part
+      # gets its number in the table here, after the parts it uses.
+      def table_of(part)
+        return part.stats if part.stats
+
+        frames = []
+        deepest = hole_depth = 0
+        part.frames.each do |list|
+          nodes = depth = work = holes = deep = 0
+          list.each do |item|
+            n, d, w, h, hd = visit(item)
+            nodes += n
+            depth = d if d > depth
+            work += w
+            holes += h
+            deep = hd if hd > deep
+          end
+          within_limits(nodes, depth, work)
+          frames << [nodes, work, holes]
+          deepest = depth if depth > deepest
+          hole_depth = deep if deep > hole_depth
+        end
+        part.index = @tables.size
+        @tables << part.frames
+        @table_parts << part
+        part.stats = [frames, deepest, hole_depth]
+      end
+
+      def within_limits(nodes, depth, work)
+        raise Messages.error(ArgumentError, :canvas_too_many) if nodes > MAX_NODES
+        raise Messages.error(ArgumentError, :canvas_too_deep) if depth > MAX_DEPTH
+        raise Messages.error(ArgumentError, :canvas_too_much) if work > MAX_WORK
       end
 
       # --- looks and tables --------------------------------------------------------
@@ -558,11 +1287,14 @@ module Asobi
 
       def look_entry(look) = @look_index[look] ||= (@looks << look.freeze).size - 1
 
-      # A fill or a line: a colour, a gradient, or nothing (none, or a
-      # colour that cannot be seen).
+      # A fill or a line: a colour, a gradient, the colour of the nearest
+      # shift_color word around it (Clock::SHIFT: fill_shift, stroke_shift),
+      # or nothing (none, or a colour that cannot be seen).
       def paint(look, name, value)
         if value.is_a?(Hash)
           look["#{name}_gradient"] = gradient_number(value)
+        elsif value == Clock::SHIFT
+          look["#{name}_shift"] = true
         elsif (number = @css_index.fetch(value) { @css_index[value] = visible_color(value) })
           look[name] = number
         end
@@ -643,4 +1375,18 @@ module Asobi
                    "it can send. Use fewer or simpler shapes and words, or the SVG renderer, like show flower, renderer: :svg",
                ja: "この絵は Canvas で描くと %{length} 文字になり、送れる 2000 万文字を超えます。" \
                    "形や文字を減らすか、SVG で描いてください。例：show flower, renderer: :svg")
+  Messages.add(:canvas_too_many_parts,
+               en: "This picture has %{count} parts that each draw their own frames (animate, change_each), more than " \
+                   "the 7,200 the Canvas renderer can play. Give the parts one motion together, like " \
+                   "row.animate(2) { |r, t| ... } instead of one animate for each, or use the SVG renderer, like " \
+                   "show flower, renderer: :svg",
+               ja: "この絵には自分のコマを持つ部品（animate、change_each）が %{count} 個あり、Canvas で流せる 7,200 を超えます。" \
+                   "部品ごとに animate を書く代わりに、まとめて1つの動きにするか（例：row.animate(2) { |r, t| ... }）、" \
+                   "SVG で描いてください。例：show flower, renderer: :svg")
+  Messages.add(:canvas_too_many_frames,
+               en: "This picture's motions inside motions make more than 7,200 frames for the Canvas renderer, even " \
+                   "with fewer frames for each. Use fewer animate blocks inside each other, or the SVG renderer, like " \
+                   "show flower, renderer: :svg",
+               ja: "この絵は動きの中の動きが多く、コマを減らしても Canvas で流せる 7,200 コマを超えます。" \
+                   "animate の入れ子を減らすか、SVG で描いてください。例：show flower, renderer: :svg")
 end
