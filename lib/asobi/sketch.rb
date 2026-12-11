@@ -121,11 +121,11 @@ module Asobi
   #   3. a script run with plain `ruby x.rb`   remember; show it live after the script ends
   #   4. irb and friends                       start the live server, push on every show
   module Sketch
-    Shown = Data.define(:thing, :on, :paper, :grain, :controls) do
-      def initialize(thing:, on: :white, paper: nil, grain: nil, controls: true) = super
+    Shown = Data.define(:thing, :on, :paper, :grain, :controls, :renderer) do
+      def initialize(thing:, on: :white, paper: nil, grain: nil, controls: true, renderer: nil) = super
 
       # The options for Reel.of, Reel.steps and Reel.preview.
-      def options = { on:, paper:, grain:, controls: }
+      def options = { on:, paper:, grain:, controls:, renderer: }
     end
 
     @mutex = Mutex.new
@@ -138,7 +138,8 @@ module Asobi
     @server = nil
 
     class << self
-      # What the last show asked for (a Shown with thing, on, paper, grain, controls), or nil.
+      # What the last show asked for (a Shown with thing, on, paper, grain,
+      # controls, renderer), or nil.
       attr_reader :shown
 
       # The song the last play asked for (an Asobi::Song), or nil. Every
@@ -163,14 +164,15 @@ module Asobi
 
       def evaluating? = @evaluating
 
-      def show(picture, on: :white, paper: nil, grain: nil, controls: true)
+      def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil)
         # Fail on the line of the show, with a teaching message.
         Reel.motion?(picture) || Asobi.art(picture)
         Color.css(on)
         SVG.paper_size(paper) if paper
         SVG.grain_strength(grain)
         Reel.controls(controls)
-        @shown = Shown.new(picture, on, paper, grain, controls)
+        Reel.renderer(renderer)
+        @shown = Shown.new(picture, on, paper, grain, controls, renderer)
 
         if ENV["ASOBI_LIVE"] == "0" || @evaluating
           # only remember
@@ -444,8 +446,9 @@ module Asobi
   #   show flower, paper: [800, 800]
   #   show flower, grain: true
   #   show flower, controls: false     never show the record / code buttons
-  def self.show(picture, on: :white, paper: nil, grain: nil, controls: true)
-    Sketch.show(picture, on:, paper:, grain:, controls:)
+  #   show flower, renderer: :svg      drawn as SVG frames (see Asobi::Reel.of)
+  def self.show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil)
+    Sketch.show(picture, on:, paper:, grain:, controls:, renderer:)
   end
 
   # Play a song while the sketch shows (see Sketch.play).
@@ -455,8 +458,8 @@ module Asobi
 
   # The word itself, available everywhere like puts.
   module ShowWord
-    def show(picture, on: :white, paper: nil, grain: nil, controls: true)
-      Asobi::Sketch.show(picture, on:, paper:, grain:, controls:)
+    def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil)
+      Asobi::Sketch.show(picture, on:, paper:, grain:, controls:, renderer:)
     end
     private :show
   end

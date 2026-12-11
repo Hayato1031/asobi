@@ -12,6 +12,23 @@ module Asobi
   module Reel
     MAX_FRAMES = 900
     PLAYER = File.join(__dir__, "web", "player.js")
+    RENDERERS = %i[canvas svg].freeze
+
+    @default_renderer = :svg
+
+    class << self
+      # The renderer a reel is made for when renderer: does not say:
+      # :canvas (a Canvas reel, see Asobi::Canvas) or :svg (this module's
+      # reel of SVG frames). :svg until the player draws Canvas reels
+      # (DESIGN.md section 16).
+      attr_reader :default_renderer
+
+      def default_renderer=(value)
+        raise Messages.error(ArgumentError, :bad_renderer, got: value.inspect) unless RENDERERS.include?(value)
+
+        @default_renderer = value
+      end
+    end
 
     module_function
 
@@ -22,6 +39,13 @@ module Asobi
     #   Reel.of(flower, grain: true)            fine grain on every frame
     #   Reel.of(flower, controls: false)        the player never shows its buttons
     #   Reel.of(flower, song: song)             with a song (an Asobi::Song, made by play)
+    #   Reel.of(flower, renderer: :svg)         SVG frames, whatever the default renderer
+    #
+    # renderer: :canvas makes a still picture with no reacting part a
+    # Canvas reel (Asobi::Canvas, DESIGN.md section 16); a motion, or a
+    # picture with a reacting part, is still the reel below. renderer:
+    # :svg is always the reel below, exactly as before. Without renderer:,
+    # Reel.default_renderer.
     #
     # Grain is a small constant fragment (a noise filter and one rectangle
     # over the view) added to the end of every frame, so the player needs
@@ -71,7 +95,9 @@ module Asobi
     # at least one piece), then answers the reel, or nil if it is not
     # ready yet. step without seconds does everything.
     class Steps
-      def initialize(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil)
+      def initialize(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
+                     renderer: nil)
+        canvas = Reel.renderer(renderer) == :canvas
         @background = Color.css(on)
         @strength = SVG.grain_strength(grain)
         @paper = paper
@@ -89,6 +115,7 @@ module Asobi
           @fps = 1
           @pictures = [Asobi.art(thing)]
         end
+        @canvas = canvas && !@motion # a Canvas reel is tried first (see work_once)
         @boxes = []
         @svgs = []
         @notes = {} # Memo notes kept for the whole build
@@ -121,8 +148,16 @@ module Asobi
       def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
       # One small piece of work: one picture, one box or one SVG (of the
-      # reel, then of each reacting part found while writing them).
+      # reel, then of each reacting part found while writing them). A still
+      # picture for the Canvas renderer is first tried as a Canvas reel, in
+      # one piece: when a part of it reacts, the work goes on as an SVG
+      # reel.
       def work_once
+        if @canvas
+          @canvas = false
+          @reel = canvas_reel
+          return if @reel
+        end
         if @pictures.size < @moments.size
           @pictures << Asobi.art(@motion.at(@moments[@pictures.size]))
         elsif @boxes.size < @pictures.size
@@ -165,6 +200,12 @@ module Asobi
         out
       end
 
+      def canvas_reel
+        view = SVG.view(@pictures.first.box(IDENTITY), paper: @paper)
+        Canvas.reel(@pictures.first, view:, background: @background, grain: @strength, code: @code,
+                                     controls: @controls, song: @song)
+      end
+
       def finished_reel
         box = @motion ? Box.union(@boxes) : @boxes.first
         view = SVG.view(box, paper: @paper).map { _1.to_f.round(3) }
@@ -204,14 +245,20 @@ module Asobi
     # - The "song", when there is one, so the music can start (or go on)
     #   before the motion is ready.
     #
-    # A still picture has nothing to wait for: the answer is nil.
+    # A still picture has nothing to wait for: the answer is nil. A motion
+    # is an SVG reel for now, whatever the renderer.
     #
     # Like Reel.of, it reuses what it has already worked out while it runs
     # (see Asobi::Memo).
-    def preview(thing, **options) = motion?(thing) ? Memo.during { build_preview(thing, **options) } : nil
+    def preview(thing, **options)
+      Reel.renderer(options[:renderer])
+      motion?(thing) ? Memo.during { build_preview(thing, **options) } : nil
+    end
 
     # Reel.preview itself, without the Memo around it.
-    def build_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil)
+    def build_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
+                      renderer: nil)
+      Reel.renderer(renderer)
       background = Color.css(on)
       strength = SVG.grain_strength(grain)
       shows_controls = Reel.controls(controls)
@@ -243,6 +290,14 @@ module Asobi
       reel
     end
 
+    # :canvas or :svg (nil is the default renderer), or a teaching error.
+    def renderer(value)
+      return Reel.default_renderer if value.nil?
+      raise Messages.error(ArgumentError, :bad_renderer, got: value.inspect) unless RENDERERS.include?(value)
+
+      value
+    end
+
     # true or false (nil counts as true: the buttons show), or a teaching error.
     def controls(value)
       return true if value.nil?
@@ -268,8 +323,9 @@ module Asobi
     # the page plays it anywhere; a song over Song::EMBED_LIMIT is a
     # teaching error.
     def html(thing, title: "asobi", song: nil, **options)
+      Reel.renderer(options[:renderer])
       src = Reel.song(song) && song.data_uri # the song is checked before the work of the reel
-      reel = thing.is_a?(Hash) && thing.key?("frames") ? thing : of(thing, song:, **options)
+      reel = reel?(thing) ? thing : of(thing, song:, **options)
       reel = reel.merge("song" => song.entry(src)) if song
       page(reel, title)
     end
@@ -286,11 +342,19 @@ module Asobi
     # The song the sketch running now asked for, or nil.
     def sketch_song = defined?(Asobi::Sketch) && Asobi::Sketch.respond_to?(:song) ? Asobi::Sketch.song : nil
 
+    # Is +thing+ a reel already (an SVG reel or a Canvas reel)?
+    def reel?(thing) = thing.is_a?(Hash) && (thing.key?("frames") || thing["asobi"] == "canvas")
+
     # The player program, safe to put between <script> tags.
     def player_js = File.read(PLAYER, encoding: "UTF-8").gsub("</script", "<\\/script")
 
+    # A reel as JSON. A Canvas reel's scene can nest deeper than
+    # JSON.generate goes by itself (100 levels); Canvas.reel keeps it to
+    # Canvas::MAX_DEPTH nodes.
+    def json(reel) = JSON.generate(reel, max_nesting: false)
+
     # JSON that can sit inside a <script> tag: "<" never appears raw.
-    def script_json(data) = JSON.generate(data).gsub("<", "\\u003c")
+    def script_json(data) = json(data).gsub("<", "\\u003c")
 
     def motion?(thing) = thing.respond_to?(:at) && thing.respond_to?(:every)
 
@@ -334,6 +398,10 @@ module Asobi
       HTML
     end
   end
+
+  Messages.add(:bad_renderer,
+               en: "renderer can be :canvas or :svg, like show flower, renderer: :svg. You gave %{got}.",
+               ja: "renderer には :canvas か :svg を渡してください（いまは %{got}）。例：show flower, renderer: :svg")
 
   Messages.add(:bad_controls,
                en: "controls can be true or false, like show flower, controls: false. You gave %{got}.",

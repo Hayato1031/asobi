@@ -369,7 +369,7 @@ module Asobi
       # Show this Reel (a Hash) in every open tab, now and for new tabs.
       def push(reel)
         begin
-          json = JSON.generate(reel)
+          json = Reel.json(reel)
         rescue JSON::GeneratorError
           code = reel["code"]&.encode("UTF-8", invalid: :replace, undef: :replace)
           reel = Reel.error(Messages.text(:live_invalid_reel), code:)

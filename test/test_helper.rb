@@ -23,6 +23,18 @@ module AsobiTestHelper
     [out.force_encoding(Encoding::UTF_8), err.force_encoding(Encoding::UTF_8), status]
   end
 
+  # Run a block with Asobi::Reel.default_renderer set, then restore it.
+  # A test about the SVG reel says :svg, so it stays one whatever the
+  # default is (DESIGN.md section 16).
+  def with_renderer(renderer)
+    before = Asobi::Reel.default_renderer
+    Asobi::Reel.default_renderer = renderer
+    yield
+  ensure
+    Asobi::Reel.default_renderer = before
+  end
+  module_function :with_renderer
+
   def assert_close(expected, actual, delta = 1e-6)
     assert_in_delta expected, actual, delta
   end

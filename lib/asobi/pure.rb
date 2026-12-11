@@ -16,6 +16,7 @@ require_relative "many"
 require_relative "effects"
 require_relative "drawing"
 require_relative "svg"
+require_relative "canvas"
 require_relative "memo"
 
 # Parts that live in their own files: pictures in motion, the reel a

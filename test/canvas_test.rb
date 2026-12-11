@@ -1,0 +1,533 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "json"
+require "tmpdir"
+
+# The Canvas renderer, Ruby side (lib/asobi/canvas.rb): the Canvas reel v1
+# of DESIGN.md section 16, and the renderer: option.
+class CanvasTest < Minitest::Test
+  KEYS = %w[asobi v view background fps colors gradients looks shapes fonts shared scene].freeze
+  ORIGINS = %w[center left right top bottom top_left top_right bottom_left bottom_right].freeze
+  BLENDS = %w[screen multiply overlay lighten darken difference].freeze
+  FONT_NAME = /\A[\p{L}\p{M}\p{Nd} _.\-]+\z/
+
+  def reel(picture, **options) = Asobi::Reel.of(picture, renderer: :canvas, **options)
+  def json(reel) = Asobi::Reel.json(reel)
+
+  # --- a strict reader of the format, as a browser's check would be --------
+
+  # Checks every field of +reel+ against Canvas reel v1 and answers
+  # [nodes, depth] of its scene, counted as the limits count them.
+  def check(reel)
+    assert_equal KEYS, reel.keys.first(KEYS.size)
+    assert_empty reel.keys - KEYS - %w[grain code error controls song]
+    assert_equal ["canvas", 1, 60], [reel["asobi"], reel["v"], reel["fps"]]
+    assert_numbers reel["view"], 4
+    assert_operator reel["view"][2], :>, 0
+    assert_color reel["background"]
+    assert_kind_of Numeric, reel["grain"] if reel.key?("grain")
+    assert_equal false, reel["controls"] if reel.key?("controls")
+    reel["colors"].each { assert_color _1 }
+    colors = reel["colors"].size
+    reel["gradients"].each do |g|
+      assert_includes %w[linear radial], g[0]
+      assert_numbers g[1..-2], g[0] == "linear" ? 4 : 3
+      assert_operator g.last.size, :>=, 2
+      g.last.each { assert_index _1, colors }
+    end
+    reel["looks"].each { check_look(_1, colors, reel["gradients"].size) }
+    reel["shapes"].each { check_shape(_1, reel["fonts"].size) }
+    reel["fonts"].each do |names|
+      refute_empty names
+      names.each { assert_match FONT_NAME, _1 }
+    end
+    counts = []
+    reel["shared"].each_with_index { |node, i| counts << walk(node, reel, counts, i) }
+    walk(reel["scene"], reel, counts, counts.size)
+  end
+
+  # [nodes, depth] of one node; +counts+ of the shared parts it may use
+  # (only those before +limit+).
+  def walk(node, reel, counts, limit)
+    assert_kind_of Array, node
+    kind, *rest = node
+    case kind
+    when "draw"
+      assert_equal 2, rest.size
+      assert_index rest[0], reel["shapes"].size
+      assert_index rest[1], reel["looks"].size
+      [1, 1]
+    when "group", "tiles"
+      assert_equal 1, rest.size
+      under = rest[0].map { walk(_1, reel, counts, limit) }
+      [1 + under.sum(&:first), 1 + (under.map(&:last).max || 0)]
+    when "move"
+      assert_numbers rest[0, 2], 2
+      nodes, depth = walk(rest[2], reel, counts, limit)
+      [nodes + 1, depth + 1]
+    when "place"
+      assert_numbers rest[0], 6
+      nodes, depth = walk(rest[1], reel, counts, limit)
+      [nodes + 1, depth + 1]
+    when "use"
+      assert_equal 1, rest.size
+      assert_index rest[0], limit
+      nodes, depth = counts[rest[0]]
+      [nodes + 1, depth + 1]
+    when "look"
+      look, inside = rest
+      under = [walk(inside, reel, counts, limit)]
+      assert_empty look.keys - %w[alpha sheet effects blend region]
+      refute_empty look.keys - %w[region]
+      assert_operator look["alpha"], :<, 1 if look.key?("alpha")
+      assert_operator look["alpha"], :>, 0 if look.key?("alpha")
+      if look.key?("sheet")
+        assert_index look["sheet"][0], reel["gradients"].size
+        assert_numbers look["sheet"][1..], 4
+      end
+      assert_includes BLENDS, look["blend"] if look.key?("blend")
+      assert_equal look.key?("sheet") || look.key?("effects"), look.key?("region")
+      assert_numbers look["region"], 4 if look.key?("region")
+      Array(look["effects"]).each do |effect|
+        case effect[0]
+        when "glow"
+          assert_includes [2, 3], effect.size
+          assert_index effect[2], reel["colors"].size if effect.size == 3
+        when "blur" then assert_numbers effect[1..], 1
+        when "shadow"
+          assert_numbers effect[1, 3], 3
+          assert_index effect[4], reel["colors"].size
+        when "clip", "tile"
+          assert_equal 2, effect.size
+          under << walk(effect[1], reel, counts, limit)
+        else flunk "unknown effect #{effect.inspect}"
+        end
+      end
+      refute_empty look["effects"] if look.key?("effects")
+      [1 + under.sum(&:first), 1 + under.map(&:last).max]
+    else flunk "unknown node #{node.inspect}"
+    end
+  end
+
+  def check_look(look, colors, gradients)
+    refute_empty look
+    assert_empty look.keys - %w[fill fill_gradient stroke stroke_gradient width]
+    refute(look.key?("fill") && look.key?("fill_gradient"))
+    refute(look.key?("stroke") && look.key?("stroke_gradient"))
+    %w[fill stroke].each { assert_index look[_1], colors if look.key?(_1) }
+    %w[fill_gradient stroke_gradient].each { assert_index look[_1], gradients if look.key?(_1) }
+    lined = look.key?("stroke") || look.key?("stroke_gradient")
+    assert_equal lined, look.key?("width")
+    assert_operator look["width"], :>, 0 if lined
+  end
+
+  def check_shape(shape, fonts)
+    case shape[0]
+    when "circle" then assert_numbers shape[1..], 1, positive: true
+    when "ellipse" then assert_numbers shape[1..], 2, positive: true
+    when "rect"
+      assert_numbers shape[1..], 4
+      assert(shape[3].positive? && shape[4].positive?)
+    when "path"
+      assert_equal 3, shape.size
+      assert_includes %w[nonzero evenodd], shape[2]
+      numbers = shape[1]
+      at = 0
+      while at < numbers.size
+        size = { 0 => 2, 1 => 2, 2 => 6, 3 => 4, 4 => 0 }.fetch(numbers[at])
+        assert_numbers numbers[at + 1, size], size
+        at += 1 + size
+      end
+      assert_equal numbers.size, at
+    when "text"
+      assert_equal 7, shape.size
+      assert_kind_of String, shape[1]
+      refute_empty shape[1]
+      assert_operator shape[2], :>, 0
+      assert_index shape[3], fonts
+      assert_includes ORIGINS, shape[4]
+      assert_numbers shape[5, 2], 2
+    else flunk "unknown shape #{shape.inspect}"
+    end
+  end
+
+  def assert_numbers(list, size, positive: false)
+    assert_kind_of Array, list
+    assert_equal size, list.size, list.inspect
+    list.each do |n|
+      assert(n.is_a?(Integer) || (n.is_a?(Float) && n.finite? && n != n.round), "#{n.inspect} is not written short")
+      assert_operator n, :>, 0 if positive
+    end
+  end
+
+  def assert_color(color)
+    assert_equal 4, color.size
+    color.first(3).each { assert(_1.is_a?(Integer) && _1.between?(0, 255)) }
+    assert(color[3].is_a?(Numeric) && color[3].between?(0, 1))
+  end
+
+  def assert_index(number, size)
+    assert_kind_of Integer, number
+    assert_operator number, :>=, 0
+    assert_operator number, :<, size
+  end
+
+  # Every kind of node, look and effect (as tools/canvas/fixtures.rb draws).
+  def pictures
+    {
+      shapes: [circle(8), ellipse(12, 7), rect(16, 10), triangle(14), ring(12, 4), text("hi", font: "serif")].to_art,
+      inherit: [[circle(6), square(12).colored(:gold)].to_art.colored(:crimson), triangle(12),
+                [circle(5), circle(3)].to_art.outlined(:teal, width: 2)].to_art.colored(:navy),
+      place: [rect(20, 8).rotate(30), square(10).scale(width: 2, height: 0.5)].to_art,
+      fade: [circle(10).colored(:crimson).opacity(0.5), [circle(4), circle(4).move(right: 3)].to_art.opacity(0.5)].to_art,
+      gradients: [circle(12).colored(from: :gold, to: :crimson), circle(8).colored(from: :white, to: :navy, around: true),
+                  circle(4).repeat(4).in_row(gap: 2).colored(from: :deeppink, to: :teal)].to_art,
+      effects: [circle(6).glowing(4), circle(6).glowing(6, color: :gold).blurred(1), square(10).shadowed(3, color: :navy),
+                circle(3).repeat(9).in_grid(3, gap: 1).clipped_by(heart(20)).blended(:screen)].to_art,
+      every_look: [circle(8), square(12).move(right: 10)].to_art.colored(from: :orange, to: :purple).opacity(0.7)
+                                                         .glowing(3).shadowed(2).blended(:multiply),
+      kaleidoscope: star(5, 8).colored(:gold).move(right: 10).kaleidoscope(6).move(right: 12).kaleidoscope(4)
+    }
+  end
+
+  # --- the format -------------------------------------------------------------
+
+  def test_a_still_picture_is_a_canvas_reel
+    r = reel(circle(10))
+    assert_equal KEYS + %w[code error], r.keys
+    assert_equal({ "asobi" => "canvas", "v" => 1, "view" => [-12, -12, 24, 24], "background" => [255, 255, 255, 1],
+                   "fps" => 60, "colors" => [[0, 0, 0, 1]], "gradients" => [], "looks" => [{ "fill" => 0 }],
+                   "shapes" => [["circle", 10]], "fonts" => [], "shared" => [], "scene" => ["draw", 0, 0],
+                   "code" => nil, "error" => nil }, r)
+    assert_equal '{"asobi":"canvas","v":1,"view":[-12,-12,24,24],"background":[255,255,255,1],"fps":60,' \
+                 '"colors":[[0,0,0,1]],"gradients":[],"looks":[{"fill":0}],"shapes":[["circle",10]],"fonts":[],' \
+                 '"shared":[],"scene":["draw",0,0],"code":null,"error":null}', json(r)
+  end
+
+  def test_every_picture_reads_strictly_and_counts_as_the_builder_counts
+    pictures.each do |name, picture|
+      r = reel(picture)
+      builder = Asobi::Canvas::Builder.new
+      Asobi::Memo.during { builder.scene(picture) }
+      assert_equal [builder.nodes, builder.depth], check(r), name.to_s
+      assert_equal r, JSON.parse(json(r)), "#{name}: JSON keeps every value as it is"
+    end
+  end
+
+  def test_numbers_are_rounded_like_svg_and_whole_ones_have_no_point
+    r = reel(Asobi::Many.new([circle(1.23456), circle(2.0).move(right: 3.0004, down: -0.0001)]))
+    assert_equal [["circle", 1.235], ["circle", 2]], r["shapes"]
+    assert_equal ["move", 3, 0, ["draw", 1, 0]], r["scene"][1][1]
+    refute_match(/\d\.0[,\]]|-0[,\]]/, json(r))
+    assert_equal 0, Asobi::Canvas.num(-0.0001)
+    assert_kind_of Integer, Asobi::Canvas.num(5.0)
+  end
+
+  def test_each_colour_look_and_shape_is_written_once
+    dots = Asobi::Many.new(Array.new(50) { |i| circle(3).colored(:crimson).move(right: (i + 1) * 7) })
+    r = reel(dots)
+    assert_equal [[[220, 20, 60, 1]], [{ "fill" => 0 }], [["circle", 3]]], [r["colors"], r["looks"], r["shapes"]]
+    assert_equal 50, r["scene"][1].size
+    assert(r["scene"][1].all? { _1[3] == ["draw", 0, 0] })
+  end
+
+  def test_colours_are_given_to_every_shape_in_ruby
+    r = reel(pictures[:inherit])
+    colors = r["colors"]
+    looks = r["looks"].map { |look| look.to_h { |k, v| [k, k == "width" ? v : colors[v]] } }
+    draws = r["scene"][1].map { looks[_1[3][2]] }
+    assert_equal [{ "fill" => [220, 20, 60, 1] }, { "fill" => [255, 215, 0, 1] }, { "fill" => [0, 0, 128, 1] },
+                  { "stroke" => [0, 128, 128, 1], "width" => 2 }, { "stroke" => [0, 128, 128, 1], "width" => 2 }], draws
+    assert_equal [{ "fill" => 0 }], reel(circle)["looks"], "black, with no line, when nothing says otherwise"
+  end
+
+  def test_colours_are_red_green_blue_and_alpha
+    r = reel([circle.colored("#ff000080"), circle.colored("rgba(0, 0, 255, 0.5)"), circle.colored("hsl(120, 100%, 50%)"),
+              circle.colored(:currentcolor)].to_art)
+    assert_equal [[255, 0, 0, 0.502], [0, 0, 255, 0.5], [0, 255, 0, 1], [0, 0, 0, 1]], r["colors"]
+    assert_equal [0, 0, 0, 1], reel(circle, on: :black)["background"]
+    assert_equal [0, 0, 0, 0], reel(circle, on: nil)["background"]
+    assert_equal [0, 0, 0, 0], reel(circle, on: :transparent)["background"]
+  end
+
+  def test_what_cannot_be_seen_is_left_out
+    assert_equal ["group", []], reel(circle.colored(:none))["scene"]
+    assert_equal ["group", []], reel(circle.colored(:transparent))["scene"]
+    assert_equal ["group", []], reel(circle(0))["scene"]
+    assert_equal ["group", []], reel(Asobi::Many.new([]))["scene"]
+    hidden = reel(circle.opacity(0))
+    assert_equal ["group", []], hidden["scene"]
+    assert_empty hidden["shapes"], "what no one can see is not built at all"
+    assert_equal ["group", []], reel(circle.repeat(300_000).opacity(0))["scene"], "nor counted"
+    no_line = Asobi::Styled.new(circle, { fill: "black", stroke: "navy", stroke_width: 0 })
+    assert_equal [{ "fill" => 0 }], reel(no_line)["looks"], "a line of width 0 is no line"
+  end
+
+  def test_paths_are_numbers
+    r = reel(path([0, 0], [10, 0], [10, 10], closed: true)) # centred on the origin, as every shape
+    assert_equal [["path", [0, -5, -5, 1, 5, -5, 1, 5, 5, 4], "nonzero"]], r["shapes"]
+    ring = reel(ring(10, 2))["shapes"].first
+    assert_equal "evenodd", ring[2]
+    assert_includes ring[1], 2, "curves are C (2)"
+  end
+
+  def test_words_name_their_font_and_their_origin
+    r = reel([text("a", font: "Menlo, monospace"), text("b"), text("c", font: "  Helvetica   Neue ,Serif")].to_art.in_column(align: :left))
+    assert_equal [%w[Menlo monospace], ["sans-serif"], ["Helvetica Neue", "serif"]], r["fonts"]
+    assert_equal [["text", "a", 16, 0, "left", -4.8, 0], ["text", "b", 16, 1, "left", -4.8, 0],
+                  ["text", "c", 16, 2, "left", -4.8, 0]], r["shapes"]
+    assert_equal [["ヒラギノ角ゴシック", "ui-monospace"]], reel(text("あ", font: "ヒラギノ角ゴシック, UI-Monospace"))["fonts"]
+    assert_equal [["sans-serif"]], reel(text("a", font: ""))["fonts"]
+  end
+
+  def test_a_font_with_other_signs_is_a_teaching_error_in_both_languages
+    ["'Comic Sans MS'", "Menlo; color: red", "a\"b", "x(y)"].each do |font|
+      error = assert_raises(ArgumentError) { reel(text("a", font:)) }
+      assert_includes error.message, font.inspect
+      assert_includes error.message, "renderer: :svg"
+      assert_includes error.message, "like text"
+    end
+    in_language(:ja) do
+      error = assert_raises(ArgumentError) { reel(text("a", font: "'Comic Sans MS'")) }
+      assert_includes error.message, "文字・数字・空白・ハイフン・下線・点"
+      assert_includes error.message, "例："
+    end
+    # SVG draws any font, as before.
+    assert_includes Asobi::Reel.of(text("a", font: "'Comic Sans MS'"), renderer: :svg)["frames"][0], "Comic Sans MS"
+    assert_includes text("a", font: "'Comic Sans MS'").to_svg, "Comic Sans MS"
+  end
+
+  def test_a_transform_is_a_move_or_a_place
+    r = reel(Asobi::Many.new([circle.move(right: 5), circle.move(right: 1).rotate(90), circle.move(right: 1).scale(2)]))
+    moves = r["scene"][1]
+    assert_equal ["move", 5, 0, ["draw", 0, 0]], moves[0]
+    assert_equal ["place", [0, 1, -1, 0, 0, 1], ["draw", 0, 0]], moves[1]
+    assert_equal ["place", [2, 0, 0, 2, 2, 0], ["draw", 0, 0]], moves[2]
+    inner = Asobi::Transformed.new(Asobi::Transformed.new(circle, Asobi::Affine.translate(1, 2)), Asobi::Affine.translate(3, 4))
+    assert_equal ["move", 4, 6, ["draw", 0, 0]], reel(inner)["scene"], "transforms inside each other are one"
+  end
+
+  def test_a_plain_group_inside_a_group_is_laid_into_it
+    nested = Asobi::Many.new([Asobi::Many.new([circle(1), circle(2)]), circle(3)])
+    assert_equal ["group", [["draw", 0, 0], ["draw", 1, 0], ["draw", 2, 0]]], reel(nested)["scene"]
+    assert_equal ["draw", 0, 0], reel(Asobi::Many.new([circle(1)]))["scene"], "a group of one is that one"
+  end
+
+  # --- see-through, gradients and effects ------------------------------------------
+
+  def test_one_faded_shape_is_drawn_in_a_faded_colour
+    r = reel(circle.colored(:crimson).opacity(0.5))
+    assert_equal ["draw", 0, 1], r["scene"]
+    assert_equal [[220, 20, 60, 1], [220, 20, 60, 0.5]], r["colors"]
+    assert_equal [0, 0, 0, 0.25], reel(Asobi::Many.new([circle.opacity(0.5)]).opacity(0.5))["colors"].last
+    assert_equal ["move", 4, 0, ["draw", 0, 1]], reel(circle.move(right: 4).opacity(0.5))["scene"]
+  end
+
+  def test_a_faded_group_or_fill_and_line_is_one_layer
+    group = reel([circle(4), circle(4).move(right: 3)].to_art.opacity(0.5))["scene"]
+    assert_equal ["look", { "alpha" => 0.5 }], group.first(2)
+    both = reel(circle.colored(:gold).stroke(:navy, width: 4).opacity(0.5))["scene"]
+    assert_equal ["look", { "alpha" => 0.5 }, ["draw", 0, 0]], both
+    words = reel(text("hi").opacity(0.5))["scene"]
+    assert_equal "look", words[0], "letters may overlap: words fade as one layer"
+  end
+
+  def test_a_gradient_is_a_table_entry_in_the_shapes_own_look
+    r = reel(circle(12).colored(from: :gold, to: :crimson))
+    assert_equal [{ "fill_gradient" => 0 }], r["looks"]
+    assert_equal [["linear", 0, -12, 0, 12, [0, 1, 2]]], r["gradients"]
+    assert_equal [[255, 215, 0, 1], [255, 123, 0, 1], [220, 20, 60, 1]], r["colors"]
+    radial = reel(circle(8).colored(from: :white, to: :navy, around: true))
+    assert_equal "radial", radial["gradients"][0][0]
+    assert_equal [0, 0, 8], radial["gradients"][0][1, 3]
+  end
+
+  def test_a_gradient_on_a_group_is_one_sheet_as_svg_draws_it
+    picture = circle(4).repeat(4).in_row(gap: 2).colored(from: :deeppink, to: :teal)
+    r = reel(picture)
+    look = r["scene"][1]
+    assert_equal %w[sheet region], look.keys
+    assert_equal [{ "fill" => 0 }], r["looks"], "inside the sheet only where the shapes are counts"
+    svg = picture.svg
+    rect = svg.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" fill="url/).captures
+    assert_equal rect.map { Asobi::Canvas.num(_1.to_f) }, look["sheet"][1..]
+    assert_equal look["sheet"][1..], look["region"]
+  end
+
+  def test_effects_keep_their_order_inside_one_look
+    glow_then_clip = reel(star(5, 12).glowing(5).clipped_by(circle(10)))["scene"]
+    clip_then_glow = reel(star(5, 12).clipped_by(circle(10)).glowing(5))["scene"]
+    assert_equal [["glow", 2.5], ["clip", ["draw", 1, 0]]], glow_then_clip[1]["effects"]
+    assert_equal [["clip", ["draw", 1, 0]], ["glow", 2.5]], clip_then_glow[1]["effects"]
+    picture = square(10).glowing(6, color: :gold).blurred(1).shadowed(3, right: 1, color: :navy, opacity: 0.6)
+    r = reel(picture)
+    effects = r["scene"][1]["effects"]
+    assert_equal [["glow", 3, 1], ["blur", 1], ["shadow", 1, 3, 1.5, 2]], effects
+    assert_equal [[0, 0, 0, 1], [255, 215, 0, 1], [0, 0, 128, 0.6]], r["colors"]
+    sigmas = picture.svg.scan(/stdDeviation="([^"]+)"/).flatten.map { Asobi::Canvas.num(_1.to_f) }
+    assert_equal sigmas, [effects[0][1], effects[1][1], effects[2][3]], "each blur is SVG's standard deviation"
+  end
+
+  def test_the_region_of_an_effect_is_where_svg_lets_it_paint
+    picture = circle(6).glowing(4)
+    region = reel(picture)["scene"][1]["region"]
+    filter = picture.svg.match(/<filter [^>]*x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/).captures
+    assert_equal filter.map { Asobi::Canvas.num(_1.to_f) }, region
+  end
+
+  def test_a_window_is_drawn_in_the_default_look_and_one_showing_nothing_hides_all
+    r = reel(circle(10).colored(:gold).clipped_by(square(8).colored(:navy)))
+    assert_equal ["clip", ["draw", 1, 1]], r["scene"][1]["effects"][0]
+    assert_equal({ "fill" => 1 }, r["looks"][1])
+    assert_equal [0, 0, 128, 1], r["colors"][1], "the window's own colour (only where it covers counts)"
+    assert_equal ["group", []], reel(circle(10).clipped_by(square(8).colored(:none)))["scene"]
+  end
+
+  def test_blend_is_the_outermost_step
+    look = reel(Asobi::Many.new([circle, circle.move(right: 3)]).opacity(0.5).glowing(2).blended(:screen))["scene"][1]
+    assert_equal %w[alpha effects blend region], look.keys
+    assert_equal "screen", look["blend"]
+  end
+
+  def test_a_kaleidoscope_is_tiles_cut_by_windows_of_one_shared_picture
+    r = reel(star(5, 8).colored(:crimson).move(right: 10).kaleidoscope(6))
+    assert_equal "tiles", r["scene"][0]
+    slices = r["scene"][1]
+    assert_equal 12, slices.size
+    slices.each do |slice|
+      assert_equal "look", slice[0]
+      assert_equal "tile", slice[1]["effects"][0][0]
+      assert_includes [["use", 0]], slice[2][0] == "place" ? slice[2][2] : slice[2]
+    end
+    assert_equal 1, r["shared"].size
+    nested = reel(pictures[:kaleidoscope])
+    assert_equal 2, nested["shared"].size
+    assert_includes JSON.generate(nested["shared"][1]), '["use",0]', "a shared part uses only those before it"
+  end
+
+  def test_grain_paper_controls_code_and_song
+    r = reel(circle, grain: true, paper: [800, 600], controls: false, code: "show circle\n")
+    assert_equal 0.12, r["grain"]
+    assert_equal [-400, -300, 800, 600], r["view"]
+    assert_equal false, r["controls"]
+    assert_equal "show circle\n", r["code"]
+    assert_equal KEYS + %w[grain code error controls], r.keys
+    refute reel(circle, grain: 0).key?("grain")
+  end
+
+  def test_the_same_picture_gives_the_same_json
+    a = json(reel(pictures[:every_look]))
+    assert_equal a, json(reel(pictures[:every_look]))
+    assert_equal json(reel(pictures[:kaleidoscope])), json(reel(pictures[:kaleidoscope]))
+  end
+
+  # --- limits -------------------------------------------------------------------
+
+  def test_more_than_200_000_nodes_is_a_teaching_error
+    builder = Asobi::Canvas::Builder.new
+    builder.scene(circle.repeat(199_999))
+    assert_equal 200_000, builder.nodes, "a group and its shapes"
+    many = circle.repeat(200_000)
+    error = assert_raises(ArgumentError) { reel(many) }
+    assert_includes error.message, "200,000"
+    assert_includes error.message, "renderer: :svg"
+    in_language(:ja) do
+      assert_includes assert_raises(ArgumentError) { reel(many) }.message, "20 万"
+    end
+    assert Asobi::Reel.of(many, renderer: :svg)["frames"], "SVG draws it"
+  end
+
+  def test_more_than_1_000_deep_is_a_teaching_error
+    deep = circle
+    499.times { deep = Asobi::Many.new([deep, circle]).opacity(0.9) } # a look and a group a level
+    r = reel(deep)
+    assert_equal 999, check(r).last
+    assert_includes Asobi::Reel.json(r), '"alpha":0.9', "JSON goes deeper than 100"
+    deeper = Asobi::Many.new([deep, circle]).opacity(0.9)
+    error = assert_raises(ArgumentError) { reel(deeper) }
+    assert_includes error.message, "1,000"
+    assert_includes error.message, "renderer: :svg"
+    in_language(:ja) { assert_includes assert_raises(ArgumentError) { reel(deeper) }.message, "1,000 段" }
+  end
+
+  def test_more_than_20_000_000_characters_is_a_teaching_error
+    error = assert_raises(ArgumentError) { reel(text("x" * 20_000_000)) }
+    assert_includes error.message, "20,000,000"
+    in_language(:ja) { assert_includes assert_raises(ArgumentError) { reel(text("x" * 20_000_000)) }.message, "2000 万" }
+    assert_equal 2, Asobi::Canvas.length("😀"), "as a browser counts"
+    assert_equal 3, Asobi::Canvas.length("aあ😀".delete("a"))
+  end
+
+  # --- the renderer: option ---------------------------------------------------------
+
+  def test_renderer_is_canvas_or_svg_and_anything_else_teaches
+    [:png, "svg", 1].each do |bad|
+      error = assert_raises(ArgumentError) { Asobi::Reel.of(circle, renderer: bad) }
+      assert_includes error.message, "renderer can be :canvas or :svg"
+      assert_includes error.message, bad.inspect
+    end
+    in_language(:ja) do
+      assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(circle, renderer: :png) }.message,
+                      "renderer には :canvas か :svg を渡してください"
+    end
+    assert_raises(ArgumentError) { Asobi::Reel.preview(circle.spin, renderer: :png) }
+    assert_raises(ArgumentError) { Asobi::Reel.preview(circle, renderer: :png) }
+    assert_raises(ArgumentError) { Asobi::Reel.steps(circle, renderer: :png) }
+    assert_raises(ArgumentError) { Asobi::Reel.html(circle, renderer: :png) }
+    assert_raises(ArgumentError) { show circle, renderer: :png }
+    assert_raises(ArgumentError) { Asobi::Reel.default_renderer = :png }
+    Dir.mktmpdir { |dir| assert_raises(ArgumentError) { circle.save(File.join(dir, "x.html"), renderer: :png) } }
+  end
+
+  def test_svg_is_the_reel_as_it_always_was_and_nil_is_the_default
+    with_renderer(:canvas) do
+      assert_equal "canvas", Asobi::Reel.of(circle)["asobi"]
+      assert_equal Asobi::Reel.of(circle, renderer: :svg),
+                   { "frames" => [circle.svg], "fps" => 1, "view" => [-12.0, -12.0, 24.0, 24.0], "background" => "white",
+                     "code" => nil, "error" => nil }
+    end
+    with_renderer(:svg) { assert Asobi::Reel.of(circle, renderer: nil)["frames"] }
+  end
+
+  def test_motions_and_reacting_pictures_stay_svg_reels
+    assert Asobi::Reel.of(circle.move(right: 3).spin, renderer: :canvas)["frames"]
+    assert Asobi::Reel.preview(circle.move(right: 3).spin, renderer: :canvas)["frames"]
+    reacting = Asobi::Reel.of([circle, square.pulse.when_clicked].to_art, renderer: :canvas)
+    assert reacting["frames"]
+    assert reacting["parts"]
+    assert_equal reacting, Asobi::Reel.of([circle, square.pulse.when_clicked].to_art, renderer: :svg)
+  end
+
+  def test_steps_make_the_canvas_reel_in_one_piece
+    steps = Asobi::Reel.steps(pictures[:every_look], renderer: :canvas)
+    whole = steps.step(0.0001)
+    assert steps.done?
+    assert_equal reel(pictures[:every_look]), whole
+  end
+
+  def test_show_save_and_html_take_the_renderer
+    Asobi::Sketch.forget
+    canvas = Asobi::Sketch.run("show circle, renderer: :canvas\n", name: "c.rb")
+    assert_equal "canvas", canvas["asobi"]
+    assert_equal "show circle, renderer: :canvas\n", canvas["code"]
+    assert Asobi::Sketch.run("show circle, renderer: :svg\n", name: "s.rb")["frames"]
+    assert_match(/\Ab\.rb:1 .*renderer can be/, Asobi::Sketch.run("show circle, renderer: :png\n", name: "b.rb")["error"])
+    page = Asobi::Reel.html(circle, renderer: :canvas)
+    assert_includes page, '{"asobi":"canvas","v":1,'
+    assert_equal page, Asobi::Reel.html(reel(circle)), "a Canvas reel is put in the page as it is"
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "x.html")
+      circle.save(path, renderer: :canvas)
+      assert_includes File.read(path, encoding: "UTF-8"), '"asobi":"canvas"'
+    end
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  def test_words_with_a_script_end_are_safe_in_the_page
+    page = Asobi::Reel.html(text("</script><b>"), renderer: :canvas)
+    refute_includes page[page.index("update(")..], "</script><b>"
+    assert_includes page, "\\u003c/script>\\u003cb>"
+  end
+end
