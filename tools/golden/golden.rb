@@ -14,6 +14,12 @@
 # With --determinism the current lib/ also runs a second time and must match
 # its own first run. The outputs (about 500 MB) are removed when everything
 # is identical; --keep keeps them.
+#
+# Each difference is also sorted into a kind (DESIGN.md section 16, "② の
+# 確かめの細部"): "same shapes, numbers within 0.5" when the two files are
+# the same once every number is taken out and no number moved by more than
+# 0.5 (a place, a room, a view a little different); "same shapes, numbers
+# moved more" when only numbers differ; else "other" (the shapes differ).
 require "fileutils"
 require "yaml"
 require "optparse"
@@ -26,6 +32,11 @@ module GoldenCheck
   RUNNER = File.join(__dir__, "run.rb")
   ALLOWLIST = File.join(__dir__, "allowlist.yml")
   CONTEXT = 50
+  NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i
+  ID = /asobi-[0-9a-z]{6,}/
+  NEAR = 0.5
+  KINDS = { near: "same shapes, numbers within #{NEAR}", moved: "same shapes, numbers moved more",
+            other: "other (the shapes differ)" }.freeze
 
   module_function
 
@@ -55,6 +66,7 @@ module GoldenCheck
     puts "golden: #{result[:items]} items, #{result[:files]} files compared with #{options[:tag]}"
     puts "  identical: #{result[:same]}   different: #{result[:different].size} " \
          "(expected by allowlist: #{expected.size}, unexpected: #{unexpected.size})"
+    kinds(result[:different]).each { |kind, (files, items)| puts "    #{kind}: #{files} files of #{items} items" }
     stale.each { puts "  note: allowlist entry #{_1.inspect} no longer differs; remove it" }
     unexpected.first(10).each { |d| puts "  DIFF #{d[:item]} (#{d[:name]}): #{d[:reason]}" }
     puts "  ... and #{unexpected.size - 10} more" if unexpected.size > 10
@@ -68,7 +80,7 @@ module GoldenCheck
     end
     if ok && !options[:keep]
       runs.each_key { FileUtils.rm_rf(File.join(OUT, _1)) }
-      puts "  outputs removed: all identical (--keep or KEEP=1 keeps them)"
+      puts "  outputs removed: nothing unexpected (--keep or KEEP=1 keeps them)"
     end
     puts format("  report: %s (%.1f s)", File.join(OUT, "report.md").delete_prefix("#{ROOT}/"), Time.now - started)
     ok ? 0 : 1
@@ -123,11 +135,33 @@ module GoldenCheck
         same += 1
       else
         at = (0...[x.bytesize, y.bytesize].min).find { x.getbyte(_1) != y.getbyte(_1) } || [x.bytesize, y.bytesize].min
+        kind, most = kind_of(x, y)
         different << { item:, name: file, at:, left: excerpt(x, at), right: excerpt(y, at), sizes: [x.bytesize, y.bytesize],
-                       reason: "first difference at byte #{at} (#{x.bytesize} vs #{y.bytesize} bytes)" }
+                       kind:, most:, reason: "first difference at byte #{at} (#{x.bytesize} vs #{y.bytesize} bytes)" }
       end
     end
     { items: names.map { _1[/\A.*?-[0-9a-f]{6}/] }.uniq.size, files: names.size, same:, different: }
+  end
+
+  # [kind, the largest difference of a number]: :near when +x+ and +y+ are
+  # the same text once their numbers are taken out and no number differs by
+  # more than NEAR, :moved when only numbers differ, else [:other, nil].
+  # The ids asobi makes from the numbers of a filter, a gradient or a clip
+  # (asobi-1us73oj3uc0xx) count as one.
+  def kind_of(x, y)
+    a = x.dup.force_encoding(Encoding::UTF_8).scrub.gsub(ID, "asobi-id")
+    b = y.dup.force_encoding(Encoding::UTF_8).scrub.gsub(ID, "asobi-id")
+    return [:other, nil] unless a.gsub(NUMBER, "#") == b.gsub(NUMBER, "#")
+
+    most = a.scan(NUMBER).zip(b.scan(NUMBER)).map { |l, r| (l.to_f - r.to_f).abs }.max || 0.0
+    [most <= NEAR ? :near : :moved, most]
+  end
+
+  # { kind name => [files, items] } of the differences.
+  def kinds(different)
+    different.group_by { _1[:kind] || :other }.to_h do |kind, list|
+      [KINDS.fetch(kind), [list.size, list.map { _1[:item] }.uniq.size]]
+    end
   end
 
   def item_of(left, right, file)
@@ -152,7 +186,9 @@ module GoldenCheck
   def write_report(result, unexpected, expected, allowed, options)
     lines = ["# Golden check: current lib/ against #{options[:tag]}", "",
              "- items: #{result[:items]}, files compared: #{result[:files]}, identical: #{result[:same]}",
-             "- different: #{result[:different].size} (expected by allowlist: #{expected.size}, unexpected: #{unexpected.size})", ""]
+             "- different: #{result[:different].size} (expected by allowlist: #{expected.size}, unexpected: #{unexpected.size})"]
+    kinds(result[:different]).each { |kind, (files, items)| lines << "  - #{kind}: #{files} files of #{items} items" }
+    lines << ""
     { "Unexpected differences" => unexpected, "Expected differences (tools/golden/allowlist.yml)" => expected }.each do |title, list|
       next if list.empty?
 
@@ -161,6 +197,7 @@ module GoldenCheck
         lines << "### #{d[:item]}  `#{d[:name]}`" << ""
         lines << "Reason on the allowlist: #{allowed[d[:item]]}" << "" if allowed.key?(d[:item])
         lines << "- #{d[:reason]}"
+        lines << "- kind: #{KINDS.fetch(d[:kind] || :other)}#{d[:most] ? format(" (largest difference %.4g)", d[:most]) : ""}"
         if d[:left]
           lines << "- #{options[:tag]}:   `#{d[:left].gsub("`", "'")}`"
           lines << "- current:  `#{d[:right].gsub("`", "'")}`"

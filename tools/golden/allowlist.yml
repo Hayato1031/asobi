@@ -4,7 +4,63 @@
 # prints (see tmp/golden/report.md); all of its outputs are allowed to differ.
 # Leave the list empty ([]) while nothing is meant to change.
 #
+# The golden check also sorts every difference into a kind: "same shapes,
+# numbers within 0.5", "same shapes, numbers moved more", or "other (the
+# shapes differ)". Every difference below has the same shapes (the same SVG
+# once the numbers are taken out); the kind says how far the numbers moved.
+#
 # Example:
 #   - item: "examples/reactions/click_and_hover.rb"
 #     reason: "0.4.0 changes reactions chained after several motion words."
-[]
+
+# --- D11: a reacting part's box is its room, worked out from the formulas -----
+# (DESIGN.md section 16, "場所の出し方": Reaction#box is the room, as the
+# rooms of the moving parts; 0.3 used the boxes of its 30fps frames, which
+# miss the farthest point between two frames.) Same shapes; the views and
+# the places of the parts arranged next to them move a little.
+
+- item: "examples.yml: chimes"
+  reason: "D11: the reacting chimes and bell take their rooms from the formulas (view 190.572 -> 190.704; filter ids follow the region)."
+- item: "examples/chimes.rb"
+  reason: "D11: the reacting chimes and bell take their rooms from the formulas (view 190.572 -> 190.704; filter ids follow the region)."
+- item: "examples/reactions/click_and_hover.rb"
+  reason: "D11: the reacting blooms and stars are placed by their rooms from the formulas (numbers within 0.31)."
+- item: "examples/reactions/instrument.rb"
+  reason: "D11: the reacting bars, pads, bell and dots are placed by their rooms from the formulas (the pulse to 1.8 every 0.3 s peaks between two 30fps frames; view 348.746 -> 350.448)."
+- item: "examples/reactions/self_portrait.rb"
+  reason: "D11: the reacting rings take their rooms from the formulas (view 640.709 -> 640.722; filter ids follow the region)."
+- item: "guide.yml: react, step 2"
+  reason: "D11: the reacting parts are placed by their rooms from the formulas (numbers within 0.49)."
+- item: "guide.yml: react, step 4"
+  reason: "D11: the reacting parts are placed by their rooms from the formulas (view 243.821 -> 245.92)."
+- item: "words.yml: sounding, example 1"
+  reason: "D11: the reacting part's room comes from the formulas (view 68.9 -> 69.6)."
+- item: "words.yml: sounding, example 2"
+  reason: "D11: the reacting parts are placed by their rooms from the formulas (view 127.56 -> 128.064)."
+- item: "words.yml: when_clicked, example 1"
+  reason: "D11: the reacting part's room comes from the formulas (numbers within 0.16)."
+- item: "words.yml: while_hovered, example 1"
+  reason: "D11: the reacting parts are placed by their rooms from the formulas (view 217.19 -> 218.08)."
+
+# --- D11: a reacting part inside a word that turns it --------------------------
+# Its box under a turn is its room (a rectangle) turned, and a spin around it
+# reaches the corners of that room (DESIGN.md section 16: "動く部品はその場所の
+# 四角の角"). Same shapes; the views are larger than 0.3's.
+
+- item: "examples/reactions/follow_the_pointer.rb"
+  reason: "D11: the spin by :mouse_x turns a reacting wheel, so its room reaches the corners of the wheel's room (view 92.8 -> 131.239)."
+- item: "examples/reactions/mic_vj.rb"
+  reason: "D11: the reacting burst turned by spin(every: 8) has the turned room as its box, so at(t) views change with the turn and the reel's view covers every turn (285.36 -> 328.894)."
+- item: "examples/reactions/music_vj.rb"
+  reason: "D11: the reacting burst turned by spin(every: 8) has the turned room as its box, so at(t) views change with the turn and the reel's view covers every turn (285.36 -> 328.894)."
+
+# --- D11: a gradient on a moving part is one sheet over its room ---------------
+# (DESIGN.md section 16, "ほかに場所を使う決まり": showcase/moire, lace and
+# kaleidoscope_lace change a little; the sheet no longer stretches in time.)
+
+- item: "examples/showcase/lace.rb"
+  reason: "D11: the gradients around: true spread over the room of each fold, the same at every moment (radius 257.705..258.618 -> 260.488)."
+- item: "examples.yml: kaleidoscope_lace"
+  reason: "D11: the kaleidoscope's slices are cut from the room of the moving lace (numbers within 0.003; clip ids follow)."
+- item: "examples/kaleidoscope_lace.rb"
+  reason: "D11: the kaleidoscope's slices are cut from the room of the moving lace (numbers within 0.003; clip ids follow)."
