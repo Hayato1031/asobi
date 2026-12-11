@@ -240,7 +240,7 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   const draws = [], prepared = [];
   sandbox.AsobiCheck = { reel(r) { if (r.bad) throw new Error("not a Canvas reel"); return JSON.parse(JSON.stringify(r)); } };
   sandbox.AsobiPaint = {
-    prepare(r) { prepared.push(r.view.join(" ")); return { draw(ctx, w, h, o) { draws.push([w, h, o.grain, r.view.join(" "), !!ctx.canvas]); } }; }
+    prepare(r) { prepared.push(r.view.join(" ")); return { draw(ctx, w, h, o) { draws.push([w, h, o.grain, (o.view || r.view).join(" "), !!ctx.canvas]); } }; }
   };
   const p = mount(), paper = paperOf(p), c = canvas();
   const answer = p.player.update(c);
@@ -256,10 +256,11 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   sandbox.devicePixelRatio = 2; run(50);
   sandbox.devicePixelRatio = 3; run(50); // 2 at most: nothing new
   const ratio = draws.slice(still + resized.length);
-  // the side view: the canvas reaches past the svg's box, the view is widened to it
+  // the side view: the canvas reaches past the svg's box, the view is widened to it when drawn
+  const made = prepared.length;
   box(paper, -100, -50, 800, 600); box(p.svg, 0, 0, 200, 100);
   resize();
-  const side = { prepared: prepared[prepared.length - 1], drawn: draws[draws.length - 1] };
+  const side = { prepared: prepared.length - made, drawn: draws[draws.length - 1] };
   box(paper, 0, 0, 800, 600); box(p.svg, 0, 0, 800, 600);
   resize();
   const flat = draws[draws.length - 1];

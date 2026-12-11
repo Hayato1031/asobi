@@ -9,7 +9,8 @@
 //                       player draws it: the frame inside the reel's view box,
 //                       on the reel's background (see lib/asobi/web/player.js)
 //   X.canvas.json       a Canvas reel (DESIGN.md section 16), painted by
-//                       lib/asobi/web/paint.js as the player paints it
+//                       lib/asobi/web/paint.js as the player paints it, over
+//                       the reel's background (as a page lays it under the canvas)
 //   svg:PATH, reel:PATH[@N], canvas:PATH   the same, with the kind spelled out
 //
 // Options:
@@ -110,9 +111,14 @@ const DRAW = {
       '" preserveAspectRatio="xMidYMid meet" stroke-linejoin="round" stroke-linecap="round"><rect x="' + v[0] + '" y="' + v[1] +
       '" width="' + v[2] + '" height="' + v[3] + '" fill="' + spec.background + '"/><g>' + spec.frame + '</g></svg>', W, H);
   },
-  // A Canvas reel, painted by lib/asobi/web/paint.js (AsobiPaint) as the player paints it.
+  // A Canvas reel, painted by lib/asobi/web/paint.js (AsobiPaint) as the player paints it,
+  // then its background laid under it, as a page lays it under the player's canvas
+  // (paint.js colours only the reel's view, as svg.rb's background rect).
   canvas: async (ctx, spec, W, H, o) => {
     AsobiPaint.prepare(spec.reel).draw(ctx, W, H, { grain: o.grain !== "off", filter: o.filter !== "off" });
+    ctx.globalCompositeOperation = "destination-over";
+    ctx.fillStyle = spec.background; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "source-over";
   },
 };
 

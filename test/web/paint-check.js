@@ -86,6 +86,8 @@ for (const c of JSON.parse(fs.readFileSync(process.argv[3], "utf8"))) {
   result.ops = [...new Set(calls("=globalCompositeOperation").map((e) => e[2]))];
   result.layers = new Set(log.map((e) => e[0])).size - 1;
   result.clips = calls("clip").length;
+  // The background: the first rectangle filled on the canvas itself ([] when none).
+  result.background = (log.find((e) => e[0] === main.id && e[1] === "fillRect") || []).slice(2);
   result.pixels = calls("putImageData").length;
   // The largest layer cleared for use (from its corner): [width, height].
   result.biggest = calls("clearRect").filter((e) => e[0] !== main.id && !e[2] && !e[3]).reduce((m, e) => [Math.max(m[0], e[4]), Math.max(m[1], e[5])], [0, 0]);

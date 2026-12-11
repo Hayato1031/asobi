@@ -1034,8 +1034,8 @@ class LiveTest < Minitest::Test
     assert_equal 1, c["still"], "a still picture is not drawn again frame after frame"
     assert_equal [[400, 300, true, "-10 -10 20 20", true]], c["resized"], "a new box: drawn again, once"
     assert_equal [[800, 600, true, "-10 -10 20 20", true]], c["ratio"], "pixel ratio 2, then 3 (2 at most)"
-    assert_equal "-40 -20 160 120", c["side"]["prepared"], "the view widened to the canvas"
-    assert_equal [1600, 1200, true, "-40 -20 160 120", true], c["side"]["drawn"]
+    assert_equal 0, c["side"]["prepared"], "prepared once a reel: the view is given when drawn"
+    assert_equal [1600, 1200, true, "-40 -20 160 120", true], c["side"]["drawn"], "the view widened to the canvas"
     assert_equal [1600, 1200, true, "-10 -10 20 20", true], c["flat"]
 
     assert_equal({ "answer" => true, "dot" => true, "error" => false, "canvas" => "", "content" => "", "draws" => 0 },

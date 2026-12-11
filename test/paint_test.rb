@@ -139,6 +139,22 @@ class PaintTest < Minitest::Test
     assert_equal 1, got["one"]["count"]["setTransform"], "circles only moved need no transform of their own"
   end
 
+  # The background covers the reel's view, as svg.rb's rect does, and nothing
+  # past it: a see-through one shows once where the page lays it under the
+  # canvas. Drawn with a wider view (the side view's), the picture fits that
+  # view and asks the same of the canvas as one prepared with it.
+  def test_the_background_covers_the_view_and_no_more
+    r = reel([circle(10).colored(:crimson).glowing(3), square(8).shadowed(2).move(right: 30)].to_art, paper: [100, 50], on: "#ff000080")
+    wide = [-100, -75, 200, 150]
+    got = paint({ "paper" => [r], "wide" => [r, { view: wide }], "prepared wide" => [r.merge("view" => wide)] })
+    got.each { |name, result| assert_nil result["error"], name }
+    assert_equal [-50, -25, 100, 50], r["view"]
+    assert_equal [0, 50, 400, 200], got["paper"]["background"], "the view, fitted to 400 x 300"
+    assert_equal [100, 100, 200, 100], got["wide"]["background"], "the reel's view, where the wider view puts it"
+    assert_equal [0, 0, 400, 300], got["prepared wide"]["background"]
+    %w[count filters shadows styles].each { assert_equal got["prepared wide"][_1], got["wide"][_1], _1 }
+  end
+
   def test_words_and_font_names_stay_in_their_place
     words = "a\"b</script>"
     r = handmade(["group", [["draw", 0, 0], ["draw", 1, 0], ["draw", 2, 0]]],
@@ -166,10 +182,12 @@ class PaintTest < Minitest::Test
                          shapes: [["text", "big", 1e6, 0, "center", 0, 0], wide], fonts: [["serif"]]),
       "deep" => handmade(deep, shapes: [["circle", 1], wide])
     }
-    got = paint(cases.transform_values { [_1] }.merge("huge unfiltered" => [cases["huge"], { filter: false }]), check: true)
+    got = paint(cases.transform_values { [_1] }.merge("huge unfiltered" => [cases["huge"], { filter: false }],
+                                                      "flat view, drawn wider" => [cases["flat view"], { view: [-10, -10, 20, 20] }]), check: true)
     got.each { |name, result| assert_nil result["error"], name }
 
-    assert_equal({ "fillRect" => 1 }, got["flat view"]["count"].slice("fillRect", "arc", "fill"), "an empty view: the background only")
+    assert_equal({}, got["flat view"]["count"].slice("fillRect", "arc", "fill"), "an empty view: nothing, as in SVG")
+    assert_equal({}, got["flat view, drawn wider"]["count"].slice("fillRect", "arc", "fill"), "nor in a wider view (the side view)")
     assert_equal({ "fillRect" => 1 }, got["flat place"]["count"].slice("fillRect", "arc", "fill"), "a flat place draws nothing")
 
     diagonal = Math.hypot(400, 300)
