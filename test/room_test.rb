@@ -177,6 +177,16 @@ class RoomTest < Minitest::Test
     [0.0, 0.5, 1.25].each { |t| assert_same_drawing cells.to_art.at(t), Asobi::Clock.at(tree, t), "at #{t}" }
   end
 
+  def test_frames_asked_for_after_clock_of_are_the_same_each_time
+    cells = Array.new(3) { |i| circle(3).move(right: i * 10).animate(2) { |s, t| s.scale(1 + t) } }
+    merged = Asobi::Clock.of(cells.to_art)
+    live = Asobi::Clock.of(star.spin(every: 7).animate(4) { |s, t| s.scale(1 + t) })
+    [[merged, 7], [live, 100]].each do |frames, i|
+      first = frames.frame.call(i, frames.count)
+      assert_equal first, frames.frame.call(i, frames.count), "made again, not kept: the same picture"
+    end
+  end
+
   def test_a_step_no_rule_keeps_is_drawn_as_frames_of_the_same_pictures
     motion = row.fade.in_column # a fade on a group, then each picture of it arranged
     tree = Asobi::Clock.of(motion)

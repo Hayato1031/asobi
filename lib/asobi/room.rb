@@ -438,6 +438,8 @@ module Asobi
 
     # Thread.current: the notes of the Clock.of at work (see Clock.note).
     NOTE = :asobi_clock_notes
+    # Thread.current: true while Clock.of works (see Clock.frame_lambda).
+    BUILDING = :asobi_clock_building
 
     # ["word", {is, every, delay?, peak?, params}, child, room]
     #   is      "spin" "pulse" "sway" "orbit" "fade" "flash" "bounce" "drift"
@@ -686,10 +688,13 @@ module Asobi
       # part a clock part (see Clock).
       def of(thing)
         outer = Thread.current[NOTE]
+        building = Thread.current[BUILDING]
         Thread.current[NOTE] ||= Hash.new { |notes, kind| notes[kind] = {}.compare_by_identity }
+        Thread.current[BUILDING] = true
         Builder.new.tree(thing)
       ensure
         Thread.current[NOTE] = outer
+        Thread.current[BUILDING] = building
       end
 
       # The picture a clock part shows at page time +t+: Ruby's reading of
@@ -724,17 +729,24 @@ module Asobi
 
       def d1?(react) = note(:d1).key?(react)
 
-      # A frame function ->(i, count) that remembers its pictures and makes
-      # them with the notes of the Clock.of that made it (a canvas build
-      # asks for them after Clock.of has answered).
+      # A frame function ->(i, count) that makes its pictures with the notes
+      # of the Clock.of that made it (a canvas build asks for them after
+      # Clock.of has answered). The pictures made while Clock.of works (to
+      # measure a room, or to see that a step can be kept) are remembered,
+      # so a canvas build does not make them again; the ones asked for
+      # later are not, so a big table (1,100 animate blocks side by side:
+      # 480 frames of 1,100 pictures) is not all kept in memory.
       def frame_lambda(&make)
         notes = Thread.current[NOTE]
         made = {}
         lambda do |i, count|
-          made.fetch([i, count]) do
+          key = (count * 4096) + i
+          made.fetch(key) do
+            keep = Thread.current[BUILDING]
             outer = Thread.current[NOTE]
             Thread.current[NOTE] = notes
-            made[[i, count]] = make.call(i, count)
+            picture = make.call(i, count)
+            keep ? made[key] = picture : picture
           ensure
             Thread.current[NOTE] = outer
           end
@@ -1094,16 +1106,19 @@ module Asobi
       end
 
       # A still picture with its reacting parts (0.3's Reactions) as Reacts,
-      # and the moving parts a block was given as their clock parts.
+      # and the moving parts a block was given as their clock parts. What is
+      # changed is remembered (a reaction met again is the same React); a
+      # picture with nothing to change is not, so the pictures of frames
+      # made after Clock.of has answered are not all kept.
       def still(node)
         node = Room.resolve(node)
-        @stills.fetch(node) do
-          @stills[node] =
-            case node
-            when Reaction then react_of(node)
-            when Ticking then node
-            else Kaleidoscope.reacting?(node) ? Clock.map(node) { still(_1) } : node
-            end
+        case node
+        when Ticking then node
+        when Reaction then @stills.fetch(node) { @stills[node] = react_of(node) }
+        else
+          return node unless Kaleidoscope.reacting?(node)
+
+          @stills.fetch(node) { @stills[node] = Clock.map(node) { still(_1) } }
         end
       end
 
