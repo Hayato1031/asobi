@@ -12,8 +12,12 @@ require "open3"
 require "rbconfig"
 
 class LiveTest < Minitest::Test
+  # The live view's tests read the SVG of the frames it sends: every reel
+  # here is an SVG reel, whatever the default renderer.
   def setup
     super
+    @renderer = Asobi::Reel.default_renderer
+    Asobi::Reel.default_renderer = :svg
     ENV["ASOBI_LIVE"] = "0"
     ENV["ASOBI_BROWSER"] = "0"
     @dir = Dir.mktmpdir
@@ -26,6 +30,7 @@ class LiveTest < Minitest::Test
     @server&.stop
     @runner&.join(3)
     FileUtils.remove_entry(@dir)
+    Asobi::Reel.default_renderer = @renderer
   end
 
   def write(source)

@@ -16,7 +16,7 @@ class ReelTest < Minitest::Test
   KEYS = %w[frames fps view background code error].sort
 
   def test_still_picture_is_one_frame
-    reel = Asobi::Reel.of(Asobi.circle(radius: 10))
+    reel = Asobi::Reel.of(Asobi.circle(radius: 10), renderer: :svg)
     assert_equal 1, reel["frames"].size
     assert_equal 1, reel["fps"]
     assert_equal ['<circle r="10"/>'], reel["frames"]
@@ -81,7 +81,7 @@ class ReelTest < Minitest::Test
   end
 
   def test_background_and_paper
-    reel = Asobi::Reel.of(Asobi.circle, on: :black, paper: [800, 600])
+    reel = Asobi::Reel.of(Asobi.circle, on: :black, paper: [800, 600], renderer: :svg)
     assert_equal "black", reel["background"]
     assert_equal [-400.0, -300.0, 800, 600], reel["view"]
   end
@@ -96,7 +96,7 @@ class ReelTest < Minitest::Test
   end
 
   def test_json_round_trip_matches_the_contract
-    reel = Asobi::Reel.of(Asobi.circle, code: "show circle\n")
+    reel = Asobi::Reel.of(Asobi.circle, code: "show circle\n", renderer: :svg)
     back = JSON.parse(JSON.generate(reel))
     assert_equal KEYS, back.keys.sort
     assert_equal "show circle\n", back["code"]
@@ -110,7 +110,7 @@ class ReelTest < Minitest::Test
   end
 
   def test_html_has_player_and_reel_and_no_raw_script_end
-    html = Asobi::Reel.html(Asobi.circle(radius: 3), title: "a <b> title")
+    html = Asobi::Reel.html(Asobi.circle(radius: 3), title: "a <b> title", renderer: :svg)
     assert_includes html, "AsobiPlayer.mount"
     assert_includes html, "&lt;b&gt; title"
     assert_includes html, '\\u003ccircle r=\\"3\\"/>'
@@ -172,6 +172,10 @@ class ReelTest < Minitest::Test
   end
 
   def test_without_a_song_the_reel_is_what_it_always_was
+    with_renderer(:svg) { without_a_song_the_reel_is_what_it_always_was }
+  end
+
+  def without_a_song_the_reel_is_what_it_always_was
     assert_equal '{"frames":["<circle r=\"3\"/>"],"fps":1,"view":[-5.0,-5.0,10.0,10.0],"background":"white","code":null,"error":null}',
                  JSON.generate(Asobi::Reel.of(Asobi.circle(radius: 3)))
     parts = Asobi.circle(radius: 3).pulse(every: 0.1).when_clicked
@@ -216,7 +220,7 @@ class ReelTest < Minitest::Test
 
   def test_the_reel_carries_the_song_after_controls_and_before_parts
     with_song(volume: 0.25) do |song|
-      reel = Asobi::Reel.of(Asobi.circle, song:)
+      reel = Asobi::Reel.of(Asobi.circle, song:, renderer: :svg)
       assert_equal %w[frames fps view background code error song], reel.keys
       assert_equal({ "id" => song.id, "src" => "/song/#{song.id}", "volume" => 0.25 }, reel["song"])
       keys = Asobi::Reel.of(Asobi.circle.pulse.when_clicked.sounding(:pop), song:, controls: false).keys
@@ -404,7 +408,7 @@ class ReelTest < Minitest::Test
       [flower.spin(every: 1).trail, { fps: 12, on: :black }],
       [flower.pulse(every: 1), { paper: [200, 100], grain: true, code: "show flower\n" }],
       [Slide.new(0), {}],
-      [flower, { grain: true }]
+      [flower, { grain: true, renderer: :svg }]
     ]
     cases.each do |thing, options|
       reel, calls = all_steps(Asobi::Reel.steps(thing, **options), 0)

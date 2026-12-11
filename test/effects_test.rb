@@ -350,15 +350,15 @@ class EffectsTest < Minitest::Test
     assert_equal 1, noise.uniq.size
     refute_nil noise.first
     assert_operator noise.first.bytesize, :<, 600
-    assert_includes Asobi::Reel.html(circle, grain: 0.2), "feTurbulence"
-    still = Asobi::Reel.of(circle, grain: true)
+    assert_includes Asobi::Reel.html(circle, grain: 0.2, renderer: :svg), "feTurbulence"
+    still = Asobi::Reel.of(circle, grain: true, renderer: :svg)
     assert_includes still["frames"].first, "feTurbulence"
   end
 
   def test_show_carries_grain
     ENV["ASOBI_LIVE"] = "0"
     Asobi::Sketch.forget
-    show circle, grain: true
+    show circle, grain: true, renderer: :svg
     assert_equal true, Asobi::Sketch.shown.grain
     assert_includes Asobi::Sketch.reel["frames"].first, "feTurbulence"
     reel = Asobi::Sketch.run("show circle.spin, on: :black, grain: 0.3\n")

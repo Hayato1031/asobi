@@ -26,12 +26,14 @@ module DocsHelper
   # Runs a sketch the way the live view does and answers its Reel (a Hash).
   # The sketch runs in a scratch folder, so a save inside it leaves no mess.
   # beat.wav lies next to it, so play "beat.wav" works as on the site.
+  # An SVG reel: the site shows these as SVG reels (and slims the big ones)
+  # until stage 6 of 0.4.0 (DESIGN.md section 16).
   def run(code)
     Dir.mktmpdir("asobi-docs") do |dir|
       FileUtils.cp(SONG, dir)
       path = File.join(dir, "sketch.rb")
       File.write(path, %(require "asobi"\n#{code}), encoding: "UTF-8")
-      Dir.chdir(dir) { Asobi::Sketch.evaluate(path) }
+      AsobiTestHelper.with_renderer(:svg) { Dir.chdir(dir) { Asobi::Sketch.evaluate(path) } }
     end
   end
 

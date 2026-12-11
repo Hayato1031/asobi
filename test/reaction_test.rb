@@ -374,7 +374,7 @@ class ReactionTest < Minitest::Test
   def test_nothing_reacting_means_the_reel_of_old
     flower = Asobi.petal.repeat(6).in_fan
     [flower, flower.spin(every: 1)].each do |thing|
-      r = reel(thing, fps: 6)
+      r = reel(thing, fps: 6, renderer: :svg)
       assert_equal %w[frames fps view background code error], r.keys
       refute_includes JSON.generate(r), "asobi:p"
     end

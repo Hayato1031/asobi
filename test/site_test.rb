@@ -1802,8 +1802,8 @@ class SiteTest < Minitest::Test
   end
 
   def stage_check
-    grain = Asobi::Reel.of(Asobi.circle(10).colored(:white), on: :black, grain: true)
-    plain = Asobi::Reel.of(Asobi.circle(10).colored(:white), on: :black)
+    grain = Asobi::Reel.of(Asobi.circle(10).colored(:white), on: :black, grain: true, renderer: :svg)
+    plain = Asobi::Reel.of(Asobi.circle(10).colored(:white), on: :black, renderer: :svg)
     reacting = Asobi::Reel.of(Asobi.circle(10).pulse(every: 0.5).when_clicked)
     Dir.mktmpdir do |dir|
       data = File.join(dir, "frames.json")

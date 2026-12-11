@@ -63,7 +63,7 @@ class SketchTest < Minitest::Test
       require "asobi"
       show circle(radius: 4), on: :black
     RUBY
-    reel = Asobi::Sketch.evaluate(path)
+    reel = with_renderer(:svg) { Asobi::Sketch.evaluate(path) }
     assert_nil reel["error"]
     assert_equal ['<circle r="4"/>'], reel["frames"]
     assert_equal "black", reel["background"]
@@ -120,7 +120,7 @@ class SketchTest < Minitest::Test
       end
       show Eye.new
     RUBY
-    reel = Asobi::Sketch.evaluate(path)
+    reel = with_renderer(:svg) { Asobi::Sketch.evaluate(path) }
     assert_nil reel["error"], reel["error"].to_s
     assert_equal 1, reel["frames"].size
     refute Object.const_defined?(:Eye), "the sketch's class must not leak"
@@ -171,7 +171,7 @@ class SketchTest < Minitest::Test
     a = Asobi::Sketch.evaluate(path)
     b = Asobi::Sketch.evaluate(path)
     assert_nil a["error"], a["error"].to_s
-    assert_equal a["frames"], b["frames"]
+    assert_equal a, b
   end
 
   def test_sketch_that_calls_exit_still_shows
@@ -191,7 +191,7 @@ class SketchTest < Minitest::Test
   # Sketch.run: the same, from a String (the web playground, the site builder)
 
   def test_run_a_string
-    reel = Asobi::Sketch.run("show circle(radius: 4), on: :black\n")
+    reel = with_renderer(:svg) { Asobi::Sketch.run("show circle(radius: 4), on: :black\n") }
     assert_nil reel["error"]
     assert_equal ['<circle r="4"/>'], reel["frames"]
     assert_equal "black", reel["background"]
@@ -233,14 +233,14 @@ class SketchTest < Minitest::Test
 
   def test_run_twice_gives_the_same_scatter_and_motion_frames
     source = "show (circle(radius: 2) * 12).scattered(over: 200)\n"
-    assert_equal Asobi::Sketch.run(source)["frames"], Asobi::Sketch.run(source)["frames"]
+    assert_equal Asobi::Sketch.run(source), Asobi::Sketch.run(source)
     moving = Asobi::Sketch.run("show circle.pulse(every: 1)\n")
     assert_operator moving["frames"].size, :>, 1
   end
 
   def test_evaluate_and_run_agree
     source = "show star.colored(:gold)\n"
-    assert_equal Asobi::Sketch.run(source, name: "x.rb")["frames"], Asobi::Sketch.evaluate(sketch(source))["frames"]
+    assert_equal Asobi::Sketch.run(source, name: "x.rb"), Asobi::Sketch.evaluate(sketch(source))
   end
 
   # play "song.mp3": a song while the sketch shows
@@ -253,7 +253,7 @@ class SketchTest < Minitest::Test
   def test_play_finds_the_song_next_to_the_sketch_file
     id = song_file
     path = sketch("play \"beat.wav\"\nshow circle\n")
-    reel = Dir.chdir(Dir.tmpdir) { Asobi::Sketch.evaluate(path) } # wherever asobi was started
+    reel = with_renderer(:svg) { Dir.chdir(Dir.tmpdir) { Asobi::Sketch.evaluate(path) } } # wherever asobi was started
     assert_nil reel["error"]
     assert_equal({ "id" => id, "src" => "/song/#{id}" }, reel["song"])
     assert_equal %w[frames fps view background code error song], reel.keys

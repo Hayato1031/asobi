@@ -510,7 +510,7 @@ class KaleidoscopeTest < Minitest::Test
       picture.bounds
       picture.svg.bytesize
     end
-    reel = Asobi::Reel.of(picture)
+    reel = Asobi::Reel.of(picture, renderer: :svg) # 12 ** 5 copies: too many for a Canvas reel
     spinning = flower.spin(every: 2).kaleidoscope(6).kaleidoscope(6).kaleidoscope(6)
     Asobi::Reel.of(spinning)
     took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
