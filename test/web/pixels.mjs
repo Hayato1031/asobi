@@ -42,6 +42,7 @@ import { launch } from "./chrome-lib.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, "../..");
 const PAINT = path.join(ROOT, "lib/asobi/web/paint.js");
+const CHECK = path.join(ROOT, "lib/asobi/web/check.js");
 
 // A colour of a Canvas reel ([r, g, b, alpha]) as CSS.
 export const rgba = (c) => `rgba(${c[0]},${c[1]},${c[2]},${c[3]})`;
@@ -80,10 +81,12 @@ export function parseInput(arg) {
 }
 
 // ---- the page: draws each spec into a canvas and compares ----------------------
-// The painter is put into the page as it is (a classic script, as a saved .html does).
+// The check and the painter are put into the page as they are (classic scripts, as a saved .html does).
 export function page(paint = PAINT) {
+  const script = (file) => `<script>${fs.readFileSync(file, "utf8").replace(/<\/(script)/gi, "<\\/$1")}</script>`;
   return `<!doctype html><meta charset=utf-8><body style="margin:0">
-<script>${fs.readFileSync(paint, "utf8").replace(/<\/(script)/gi, "<\\/$1")}</script>
+${script(CHECK)}
+${script(paint)}
 <script>${PAGE_SCRIPT}</script>`;
 }
 
@@ -113,13 +116,26 @@ const DRAW = {
   },
   // A Canvas reel, painted by lib/asobi/web/paint.js (AsobiPaint) as the player paints it,
   // then its background laid under it, as a page lays it under the player's canvas
-  // (paint.js colours only the reel's view, as svg.rb's background rect).
+  // (paint.js colours only the reel's view, as svg.rb's background rect). A moving
+  // one (spec.kept: a reel passed to keep) at the page's clock o.t, its value
+  // reacts at o.value and the others at rest.
   canvas: async (ctx, spec, W, H, o) => {
-    AsobiPaint.prepare(spec.reel).draw(ctx, W, H, { grain: o.grain !== "off", filter: o.filter !== "off" });
+    const picture = spec.kept ? KEPT.get(spec.kept) : AsobiPaint.prepare(spec.reel);
+    if (!picture) throw new Error(spec.label + ": not kept");
+    const drive = picture.reacts.map((r) => (r.turn === "value" ? +o.value || 0 : 0));
+    picture.draw(ctx, W, H, { grain: o.grain !== "off", filter: o.filter !== "off", t: +o.t || 0, drive });
     ctx.globalCompositeOperation = "destination-over";
     ctx.fillStyle = spec.background; ctx.fillRect(0, 0, W, H);
     ctx.globalCompositeOperation = "source-over";
   },
+};
+
+// A Canvas reel kept prepared under a name (one at a time), as the player
+// keeps it: through AsobiCheck.reel first. Answers null, or why it was refused.
+const KEPT = new Map();
+window.keep = (name, reel) => {
+  KEPT.clear();
+  try { KEPT.set(name, AsobiPaint.prepare(AsobiCheck.reel(reel))); return null; } catch (e) { return String((e && e.message) || e); }
 };
 
 async function drawSvgText(ctx, svgText, W, H) {
