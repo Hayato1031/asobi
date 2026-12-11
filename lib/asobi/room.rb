@@ -1242,14 +1242,29 @@ module Asobi
       end
 
       # The block's picture at +t+ (its own clock) with +given+.
-      def block_at(motion, plan, given, t, at_end)
+      def block_at(motion, plan, given, t, at_end, alone: false)
         phase = at_end ? 1.0 : Motion.phase(t, plan.every)
         picture, baked = Room.watching_bakes do
-          Motion.quietly(motion.seed) { Motion.node_at(plan.effect.call(given, phase), t) }
+          drawn(motion, alone:) { Motion.node_at(plan.effect.call(given, phase), t) }
         end
         raise Unexpressible if baked
 
         still(picture)
+      end
+
+      # The block's answer at one moment, drawn from the motion's seed as
+      # at(t) draws it. +alone+: for one picture of a one_by_one group,
+      # which at(t) draws one after another from one seed, each going on
+      # from where the last stopped; a block that draws random numbers (or
+      # makes a motion, which takes a seed) there cannot be drawn picture by
+      # picture (Unexpressible: 0.3's frames of the whole group).
+      def drawn(motion, alone: false)
+        Motion.quietly(motion.seed) do
+          answer = yield
+          raise Unexpressible if alone && Asobi::Random.calls.positive?
+
+          answer
+        end
       end
 
       # one_by_one of your block on a still group: one table of frames made
@@ -1280,7 +1295,7 @@ module Asobi
       def template(motion, plan, children)
         hole = HoleArt.new(children:)
         given = HoleLive.new(part: motion, art: hole)
-        moment = ->(t, at_end) { block_at(motion, plan, given, t, at_end) }
+        moment = ->(t, at_end) { block_at(motion, plan, given, t, at_end, alone: true) }
         count = Clock.count_for(plan.every)
         frame = Clock.frame_lambda { |i, c| moment.call(plan.every * i / c, false) }
         room = Box.union(Array.new(count) { frame.call(_1, count).box(IDENTITY) })
@@ -1298,7 +1313,7 @@ module Asobi
       def own_frames(motion, plan, item, delay)
         moment = lambda do |t, at_end|
           phase = at_end ? 1.0 : Motion.phase(t, plan.every)
-          still(Motion.quietly(motion.seed) { Motion.node_at(plan.effect.call(item, phase), t) })
+          still(drawn(motion, alone: true) { Motion.node_at(plan.effect.call(item, phase), t) })
         end
         count = Clock.count_for(plan.every)
         room = Box.union(Array.new(count) { moment.call(plan.every * _1 / count, false).box(IDENTITY) })

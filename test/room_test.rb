@@ -147,6 +147,14 @@ class RoomTest < Minitest::Test
     assert_equal circle(4), parts.first.child
   end
 
+  def test_one_by_one_of_a_block_that_draws_random_numbers_is_frames_of_the_whole_group
+    dots = circle(1).repeat(3)
+    motion = row.animate(2) { |pic, t| [pic.scale(1 + t), dots.scattered(10)].to_art }.one_by_one
+    tree = Asobi::Clock.of(motion)
+    assert_instance_of Asobi::Clock::Frames, tree, "at(t) draws the pictures one after another from one seed"
+    [0.0, 0.5, 1.25].each { |t| assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "at #{t}" }
+  end
+
   def test_parts_changed_in_different_ways_stop_sharing_a_table
     motion = row.animate(2) { |pic, t| pic.scale(1 + t) }.one_by_one
     one = Asobi::Clock.of(motion.colored(:red)).items.map(&:art)
@@ -194,6 +202,7 @@ class RoomTest < Minitest::Test
       "trail of flash" => dot.flash.trail(count: 3), "animate" => star.animate(2) { |pic, t| pic.rotate(t * 360).scale(1 + t) },
       "animate moving" => star.spin(every: 7).animate(4) { |s, t| s.colored(:red).rotate(t * 90) },
       "animate looks inside" => row.spin(every: 3).animate(2) { |s, _| Asobi::Many.of(s).items.first },
+      "animate random" => star.spin(every: 7).animate(4) { |s, t| [s.rotate(t * 90), circle(1).repeat(3).scattered(9)].to_art },
       "animate one_by_one" => row.animate(2) { |pic, t| pic.colored(:red).scale(1 + t) }.one_by_one,
       "kaleidoscope" => petal.spin(every: 2).kaleidoscope(6), "shift in shift" => dot.shift_color(:red, :blue, every: 3).shift_color(:navy, :gold),
       "pieces" => row.spin.in_column, "beside" => dot.spin.beside(square(10)), "words" => words.pulse.in_column(align: :left),
