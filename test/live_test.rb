@@ -1054,4 +1054,74 @@ class LiveTest < Minitest::Test
     assert_equal({ "dot" => false, "error" => false, "draws" => 1 }, c["again"])
     assert_equal false, c["grainless"], "grain: false (the live view lays the grain over the window)"
   end
+
+  # Moving and reacting Canvas reels in the same pretend page, with asobi's
+  # own check and painter (DESIGN.md section 16, 再生画面 and 録画): drawn
+  # every frame on the page's clock while something moves, once when nothing
+  # does; each react driven by its click, hover, key, beat or value, at rest
+  # after its length, kept across new reels and first looks by its number,
+  # turn, key and from; a recording of its own at 60 frames a second.
+  def test_a_moving_canvas_reel_plays_on_the_page_clock_and_reacts
+    m = pending_check["moving"]
+    assert_equal({ "draws" => 1, "drive" => [0] * 7, "sizes" => [1, 1, 1, 1], "reacts" => true, "later" => 0 }, m["atRest"],
+                 "nothing moves: drawn once, every react in its first pose")
+
+    click = m["click"]
+    assert_in_delta 30, click["draws"], 1, "drawn every frame while it plays"
+    assert_in_delta 0.5, click["drive"], 0.02
+    assert_equal 2, click["size"], "half way: the pulse at twice the size"
+    assert_equal [0, 4], click["moved"], "the circle pressed (and mouse_x, as the pointer is on the page)"
+    assert_in_delta 0.1, click["again"], 0.02, "pressed again: from the start"
+    assert_equal({ "drive" => 0, "size" => 1 }, click["over"], "past its length: at rest")
+    assert_equal 0, click["overDraws"], "at rest: nothing more is drawn"
+    assert_equal [4], click["elsewhere"], "a press on nothing or on a key's circle starts no click"
+
+    hover = m["hover"]
+    assert_equal 0, hover["first"], "found after drawing: it starts on the next frame"
+    assert_in_delta 1.0 / 60, hover["second"], 0.002
+    assert hover["on"], "it goes on while the pointer stays"
+    assert_equal({ "drive" => 0, "size" => 1 }, hover["left"], "the pointer left: at rest")
+
+    keys = m["keys"]
+    assert_equal [true, true, false], keys["takes"], "a react's key is its own (the player's keys are off here)"
+    assert_in_delta 0.2, keys["pressed"], 0.02
+    assert_in_delta 0.3, keys["held"], 0.02, "a key held down does not start it again"
+    assert_in_delta 0.1, keys["again"], 0.02
+    assert_in_delta 0.15, keys["other"], 0.02, "another key leaves it be"
+
+    sound = m["sound"]
+    assert_in_delta 0.1, sound["beat"], 0.02, "a beat starts the beat react"
+    assert_equal 0.75, sound["band"], "band 2 of 4"
+    assert_equal 0.5, sound["volume"]
+    assert_equal 0, sound["quiet"][1] + sound["quiet"][2], "the values go back to 0; the beat plays on"
+    assert_equal [0.5, 0, 1, 0.25], m["mouse"], "mouse_x from edge to edge of the view as drawn (clamped)"
+
+    update = m["update"]
+    assert_equal [0.4, 0.4], update["kept"].map { _1.round(2) }, "the same reacts: they go on (#{update["before"]} before)"
+    assert_equal 0, update["changed"][1], "a react with another key: at rest"
+    assert_in_delta 0.5, update["changed"][0], 0.02
+    assert_equal 2, update["fewer"], "one drive for each react"
+
+    pending = m["pending"]
+    assert_equal({ "shown" => 1, "dot" => true }, pending.slice("shown", "dot"), "a first look over nothing is shown")
+    assert_equal [0.2, 0.3, 0.4, 0.5], [pending["pressed"], *pending.values_at("whole", "held", "swapped").map { _1["drive"] }].map { _1.round(2) },
+                 "its click goes on into the whole reel, through a first look held back and the reel after it"
+    assert_equal [false, true, false], pending.values_at("whole", "held", "swapped").map { _1["dot"] }
+
+    clock = m["clock"]
+    assert_in_delta 60, clock["perSecond"], 1, "a moving picture: every frame"
+    assert clock["same"] && clock["t"] && clock["after"], "one clock for the page, from its first player, never restarted"
+    assert clock["stage"], "the stage's player (no keys, no sound): its reacts rest"
+    assert_equal 1, clock["still"], "a still picture: drawn once"
+    assert_equal({ "draws" => 30, "views" => ["-160 -80 640 480"], "size" => ["800x600"] }, clock["side"],
+                 "the side view: each frame with the view widened to the canvas")
+
+    rec = m["recording"]
+    assert_equal({ "fps" => 60, "state" => "inactive", "startedAt" => 1, "same" => true, "size" => ["1080x1080"], "grain" => true,
+                   "clicked" => true, "prepared" => 1, "afterStop" => 0, "still" => 30, "reacting" => 60 },
+                 rec.except("frames", "fast", "renewed"), "its own picture and canvas, the screen's t and drive, with grain")
+    assert_in_delta 61, rec["frames"], 1, "a frame when it starts, then 60 a second"
+    assert_in_delta 60, rec["fast"], 1, "60 a second at 120 Hz too"
+    assert_equal({ "frames" => 30, "prepared" => 2 }, rec["renewed"], "a new reel while recording: its own picture again")
+  end
 end
