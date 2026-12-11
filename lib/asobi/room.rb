@@ -57,11 +57,22 @@ module Asobi
       base && widen.positive? ? base.grow(widen) : base
     end
 
+    # How far the part's pictures get from the centre of its room (see
+    # Motion#room_reach), grown as the room is; nil when not known (an
+    # item of a group: then its room's corners are what it reaches).
+    def room_reach
+      return nil if place.is_a?(Asobi::Box) || !part.is_a?(Asobi::Motion)
+
+      reach = part.room_reach(place)
+      reach && reach + widen
+    end
+
     def inspect = "#<Asobi::Room #{part.inspect}#{ops.empty? ? "" : " #{ops.map(&:first).join(" ")}"}>"
     alias_method :to_s, :inspect
 
     # The room after the words used on it, under +m+: the room's corners
-    # moved by every transform, grown by every effect.
+    # moved by every transform (where they turn, no farther out than the
+    # part reaches: see Clock.room_box), grown by every effect.
     def box(m) = outside(ops.size, m)
 
     # The room as a rectangle [x0, y0, x1, y1] (a Box), before any word.
@@ -161,9 +172,9 @@ module Asobi
     def outside(k, m)
       if k.zero?
         return nil unless room
-        return room if m.equal?(IDENTITY) || m.identity?
+        return room if m.equal?(IDENTITY)
 
-        return Asobi::Box.around(corners(room).map { m.apply(*_1) })
+        return Asobi::Clock.room_box(room, m) { room_reach }
       end
       name, a, b = ops[k - 1]
       case name
@@ -249,7 +260,9 @@ module Asobi
       # How far a picture reaches from the origin under +m+: the farthest
       # point of its shapes (circles and ellipses exactly, rectangles and
       # paths by their corners and curves), lines and effects as in its
-      # box. A moving part reaches the corners of its room. nil when empty.
+      # box. A moving part (a Room, a reacting picture, a clock part)
+      # reaches its reach around the centre of its room, moved by m, and no
+      # farther than the corners of its box. nil when empty.
       def reach(node, m = IDENTITY)
         case node
         when Circle then ellipse_reach(node.r, node.r, m)
@@ -261,10 +274,23 @@ module Asobi
         when Styled then styled_reach(reach(node.art, m), node.style, m)
         when Many then styled_reach(node.items.filter_map { reach(_1, m) }.max, node.style, m)
         when Shared, Tiling then reach(node.art, m)
+        when Room then stand_in_reach(node, m)
+        when Reaction
+          range = node.room_range
+          moving_reach(node.box(m), node.motion.room(range), node.motion.room_reach(range), m)
+        when Clock::Word, Clock::Frames then moving_reach(node.box(m), node.room, Clock.reach_of(node), m)
+        when Clock::React, Clock::Later then reach(node.child, m)
         else
           box = node.box(m)
           box && box_reach(box, IDENTITY)
         end
+      end
+
+      # The largest factor by which +m+ stretches a length (in any direction).
+      def most_stretch(m)
+        s = (m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d) / 2.0
+        det = m.a * m.d - m.b * m.c
+        Math.sqrt(s + Math.sqrt([s * s - det * det, 0.0].max))
       end
 
       private
@@ -305,6 +331,28 @@ module Asobi
 
       def box_reach(box, m)
         [[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]].map { Math.hypot(*m.apply(*_1)) }.max
+      end
+
+      # A Room: its part's reach moved by m and the words used on it (an
+      # effect spills past it: then the corners of its box).
+      def stand_in_reach(room, m)
+        box = room.box(m)
+        return box && box_reach(box, IDENTITY) if room.ops.any? { _1.first == :affect }
+
+        whole = room.ops.reverse_each.reduce(m) { |turned, (name, a)| name == :transform ? turned * a : turned }
+        moving_reach(box, room.room, room.room_reach, whole)
+      end
+
+      # A moving part whose box under m is +box+, whose room is +room+ and
+      # whose pictures get +r+ from its centre (nil: not known).
+      def moving_reach(box, room, r, m)
+        return nil unless box
+
+        corners = box_reach(box, IDENTITY)
+        return corners unless room && r
+
+        x, y = m.apply(room.cx, room.cy)
+        [corners, Math.hypot(x, y) + r * most_stretch(m)].min
       end
 
       def styled_reach(reach, style, m)
@@ -455,7 +503,7 @@ module Asobi
       include Node
       include Ticking
 
-      def box(m) = Clock.room_box(room, m)
+      def box(m) = Clock.room_box(room, m) { Clock.reach_of(self) }
       def with(**changes) = Clock.noted(super, self)
 
       # The building blocks of art.rb, as on the picture it shows at every
@@ -520,7 +568,7 @@ module Asobi
       include Node
       include Ticking
 
-      def box(m) = Clock.room_box(room, m)
+      def box(m) = Clock.room_box(room, m) { Clock.reach_of(self) }
       def with(**changes) = Clock.noted(super, self)
 
       # (+same+: how the frames change, so that parts sharing a table and
@@ -702,11 +750,45 @@ module Asobi
       # seconds since it started, or the value), or a Hash of them by React.
       def at(node, t, drives = 0.0) = Reading.new(drives).at(node, t.to_f, nil)
 
+      # The box of +room+ (a Box) under +m+: its corners moved. Where m
+      # turns it, the block may answer how far the pictures in the room get
+      # from its centre (its reach, or nil); the box is then no bigger than
+      # that circle's box (a round thing turned stays its own size, not the
+      # size its room's corners sweep).
       def room_box(room, m)
         return nil unless room
         return room if m.identity?
 
-        Box.around([[room.x0, room.y0], [room.x1, room.y0], [room.x1, room.y1], [room.x0, room.y1]].map { m.apply(*_1) })
+        corners = [[room.x0, room.y0], [room.x1, room.y0], [room.x1, room.y1], [room.x0, room.y1]]
+        turned = Box.around(corners.map { m.apply(*_1) })
+        return turned unless block_given? && !(m.b.zero? && m.c.zero?)
+
+        r = yield
+        return turned unless r
+
+        x, y = m.apply(room.cx, room.cy)
+        dx = r * Math.hypot(m.a, m.c)
+        dy = r * Math.hypot(m.b, m.d)
+        Box.new([turned.x0, x - dx].max, [turned.y0, y - dy].max, [turned.x1, x + dx].min, [turned.y1, y + dy].min)
+      end
+
+      # How far the pictures of the clock part +node+ (a Word or Frames) get
+      # from the centre of its room: for a word, the formulas of
+      # Motion.word_reach from its child, as Motion#room_reach works it out
+      # from the motion; for frames, half its room's diagonal.
+      def reach_of(node)
+        room = node.room
+        return nil unless room
+
+        Memo.recall(:reach, node) do
+          found =
+            if node.is_a?(Word)
+              b = node.child.box(IDENTITY)
+              r = b && Motion.reach_about(node.child, b)
+              r && Motion.word_reach(node.is, node.params, b, r, room, node.peak ? node.peak / node.every : 1.0)
+            end
+          Motion.capped_reach(found, room)
+        end
       end
 
       # What Clock.of notes about its nodes, by +kind+ (an identity Hash):

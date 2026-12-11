@@ -42,17 +42,9 @@
 - item: "words.yml: while_hovered, example 1"
   reason: "D11: the reacting parts are placed by their rooms from the formulas (view 217.19 -> 218.08)."
 
-# --- D11: a reacting part inside a word that turns it --------------------------
-# Its box under a turn is its room (a rectangle) turned, and a spin around it
-# reaches the corners of that room (DESIGN.md section 16: "動く部品はその場所の
-# 四角の角"). Same shapes; the views are larger than 0.3's.
-
-- item: "examples/reactions/follow_the_pointer.rb"
-  reason: "D11: the spin by :mouse_x turns a reacting wheel, so its room reaches the corners of the wheel's room (view 92.8 -> 131.239)."
-- item: "examples/reactions/mic_vj.rb"
-  reason: "D11: the reacting burst turned by spin(every: 8) has the turned room as its box, so at(t) views change with the turn and the reel's view covers every turn (285.36 -> 328.894)."
-- item: "examples/reactions/music_vj.rb"
-  reason: "D11: the reacting burst turned by spin(every: 8) has the turned room as its box, so at(t) views change with the turn and the reel's view covers every turn (285.36 -> 328.894)."
+# (A reacting part inside a word that turns it, as in follow_the_pointer,
+# mic_vj and music_vj, turns within its reach, not its room's corners: the
+# same as 0.3, so it is not listed here.)
 
 # --- D11: a gradient on a moving part is one sheet over its room ---------------
 # (DESIGN.md section 16, "ほかに場所を使う決まり": showcase/moire, lace and
