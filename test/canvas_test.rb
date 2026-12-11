@@ -584,6 +584,22 @@ class CanvasTest < Minitest::Test
     end
   end
 
+  # Your own object with every and at(t): a motion without a plan.
+  class Slide
+    def every = 2.0
+    def at(seconds) = Asobi.circle(radius: 5).move(right: seconds * 10)
+  end
+
+  def test_your_own_motion_stays_an_svg_reel_as_in_0_3
+    slide = Slide.new
+    svg = Asobi::Reel.of(slide, renderer: :svg)
+    assert_equal 60, svg["frames"].size
+    assert_equal svg, reel(slide), "no plan to read clock parts from"
+    assert_equal svg, Asobi::Reel.of(slide)
+    assert_equal Asobi::Reel.preview(slide, renderer: :svg), Asobi::Reel.preview(slide, renderer: :canvas)
+    assert_equal svg, Asobi::Reel.steps(slide, renderer: :canvas).step
+  end
+
   def test_steps_make_the_canvas_reel_in_one_piece
     steps = Asobi::Reel.steps(pictures[:every_look], renderer: :canvas)
     whole = steps.step(0.0001)

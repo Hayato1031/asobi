@@ -127,7 +127,7 @@ module Asobi
           @fps = 1
           @pictures = [Asobi.art(thing)]
         end
-        @canvas = canvas && (!@motion || @moves) # a Canvas reel is tried first (see work_once)
+        @canvas = canvas && (!@motion || (@moves && Reel.planned?(@motion))) # a Canvas reel is tried first (see work_once)
         @build = nil # the Canvas reel being made (Canvas::Build)
         Reel.svg_draws!(@motion) if @motion && !@canvas
         @boxes = []
@@ -289,7 +289,7 @@ module Asobi
     # (see Asobi::Memo).
     def preview(thing, **options)
       renderer = options[:renderer]
-      moves = Reel.renderer(renderer) == :canvas && canvas_moves?(renderer)
+      moves = Reel.renderer(renderer) == :canvas && canvas_moves?(renderer) && planned?(thing)
       return nil unless motion?(thing)
 
       Memo.during { moves ? canvas_preview(thing, **options) : build_preview(thing, **options) }
@@ -344,6 +344,12 @@ module Asobi
     # Does +renderer+ (as given: nil for the default) make moving and
     # reacting pictures Canvas reels? (See CANVAS_MOVES_BY_DEFAULT.)
     def canvas_moves?(renderer) = renderer == :canvas || (renderer.nil? && CANVAS_MOVES_BY_DEFAULT)
+
+    # Can the motion +thing+ be a Canvas reel? Every motion asobi makes can
+    # (Asobi::Clock.of reads its plan). Your own object with every and
+    # at(t) has no plan to read: it stays an SVG reel, as in 0.3, whichever
+    # renderer is asked for.
+    def planned?(thing) = thing.is_a?(Motion)
 
     # D13 (DESIGN.md section 16): the SVG reel cannot draw a reaction word
     # that leaves other motion words of +motion+ on the page clock (D1:
