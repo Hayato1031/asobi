@@ -38,12 +38,16 @@ end
 class Minitest::Test
   include AsobiTestHelper
 
-  # Every test starts at 120 bpm, even after a test that said bpm 140
-  # outside a sketch (a sketch's own run already starts at 120). Here, not
-  # in setup, so a test class with its own setup cannot skip it.
+  # Every test starts afresh: nothing shown or played, at 120 bpm. What a
+  # sketch showed and played stays until the next run (by design), so
+  # without this a test sees what an earlier one left: at 120 bpm even
+  # after a test that said bpm 140 outside a sketch, and no song from a
+  # test that played one from a folder it then deleted (a saved .html
+  # would try to put that gone song inside). Here, not in setup, so a
+  # test class with its own setup cannot skip it.
   def before_setup
     super
-    Asobi::Tempo.reset!
+    Asobi::Sketch.forget
   end
 
   def setup
