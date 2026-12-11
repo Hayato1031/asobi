@@ -204,8 +204,10 @@ macOS place, as `google-chrome` / `chromium` on Linux, or `CHROME=/path`. Tempor
 
     node test/web/pixels.mjs A B [--size 512x512] [--scale 1] [--threshold 8] [--required 99.5] [--report tmp/pixels/report.html]
 
-`A` and `B` are an SVG file, or a frame of a reel JSON drawn the way the player draws it (`reel.json@40`;
-make one with `ruby docs/readme/tools/reel.rb sketch.rb reel.json`). Both are drawn into a canvas in
+`A` and `B` are an SVG file, a frame of a reel JSON drawn the way the player draws it (`reel.json@40`;
+make one with `ruby docs/readme/tools/reel.rb sketch.rb reel.json`), or a Canvas reel (`X.canvas.json`)
+painted by `lib/asobi/web/paint.js` (`--grain on|off`, `--filter off` blurs as where `ctx.filter` is
+missing; an SVG next to a Canvas reel is drawn over the reel's background). Both are drawn into a canvas in
 headless Chrome (from a Blob made in the page, so the canvas stays readable), then compared per pixel.
 It prints JSON (`fractionWithin`, `maxDiff`, `meanDiff`, `overThreshold`, `bboxOver`) and writes an HTML
 report with A, B and a diff map (white = same, red = different, amplified). Exit code 0 when at least
@@ -213,6 +215,27 @@ report with A, B and a diff map (white = same, red = different, amplified). Exit
 not, 2 on bad input or no Chrome. A new kind of picture (a Canvas reel drawn by a new painter) is one
 entry in `LOAD` (Node: file to spec) and one in `DRAW` (page: spec into a canvas) in `pixels.mjs`.
 `test/pixels_test.rb` runs it on a tiny pair (skipped without node or Chrome).
+
+## The Canvas painter against SVG: `pixels-corpus.mjs` (`rake pixels`)
+
+    rake canvas_fixtures                    # the Canvas reels and SVGs of tmp/canvas (examples and kinds)
+    rake pixels                             # every one at device scale 1 and 2, about 10 s
+    node test/web/pixels-corpus.mjs --only kinds/glow --paint other-paint.js
+
+Each pair is compared by what it has: words 99 % of pixels within 32/255, glow, blur or shadow 99 % within
+16/255, anything else 99.5 % within 8/255; a picture with grain without it, plus the grain's mean and
+standard deviation against the SVG's. Pictures with effects are also painted as where `ctx.filter` is
+missing. Writes `tmp/pixels/summary.json` and `tmp/pixels/report.html` (worst first, with the images of the
+worst 16). `test/paint_test.rb` checks the painter in plain Node on fake canvases (`paint-check.js`).
+
+## Painter speed: `paint-bench.mjs`
+
+    node test/web/paint-bench.mjs [--draws 30] [--paint other-paint.js]
+
+Still grids of 1,000 / 5,000 / 20,000 circles, in one colour and in five, and three blurred pictures (a
+canvas shadow and two blurs, also as where `ctx.filter` is missing), drawn by the painter in headless Chrome
+at 1280 x 800 and 2560 x 1600 pixels: prepare, the first draw, then the median draw (commands only) and
+flush (until the pixels are there).
 
 ## Speed page: `bench.mjs`
 

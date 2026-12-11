@@ -14,6 +14,7 @@
 #   kinds/NAME.canvas.json    small pictures with every kind of node, look
 #   kinds/NAME.svg            and effect, one or a few of each (KINDS below)
 #   kinds/NAME.rb             the sketch of each
+#   */NAME.nograin.svg        the SVG without its grain, for a picture with grain
 #   summary.json              what was written, skipped and failed
 # Motions and pictures with a reacting part stay SVG reels for now: they
 # are counted, not written. Prints the items that failed.
@@ -55,6 +56,12 @@ KINDS = {
     show [text("asobi", size: 18), text("Menlo", size: 12, font: "Menlo, monospace"), text("serif", size: 14, font: "serif"),
           text("右へ", size: 12), [text("left"), text("flush", size: 10)].to_art.in_column(align: :left)].to_art.in_column(gap: 4)
   RUBY
+  "text_origins" => <<~RUBY,
+    aligns = %i[top_left top top_right left center right bottom_left bottom bottom_right]
+    show aligns.each_with_index.map { |a, i|
+      (Asobi.art(Asobi::Text.new(string: "Ag", size: 12, align: a)) + circle(0.8).colored(:crimson)).move(right: i % 3 * 30, down: i / 3 * 24)
+    }.reduce(:+)
+  RUBY
   "text_lined" => <<~RUBY,
     show text("Ruby", size: 28).colored(:gold).stroke(:crimson, width: 1)
   RUBY
@@ -91,6 +98,10 @@ KINDS = {
   "shadow" => <<~RUBY,
     show [circle(10).colored(:gold).shadowed(3, right: 2, blur: 4), square(16).colored(:white).shadowed(4, color: :navy, opacity: 0.6)].to_art.in_row(gap: 10)
   RUBY
+  "effects_turned" => <<~RUBY,
+    show [circle(4).colored(:gold).glowing(2).scale(3), square(6).colored(:teal).blurred(1).rotate(30).scale(2),
+          square(8).colored(:white).shadowed(3, right: 2, blur: 1, opacity: 0.8).rotate(120).scale(1.5)].to_art.in_row(gap: 12), on: :navy
+  RUBY
   "clip" => <<~RUBY,
     show circle(3).repeat(36).in_grid(6, gap: 2).colored(:crimson).clipped_by(heart(40))
   RUBY
@@ -109,6 +120,15 @@ KINDS = {
   RUBY
   "kaleidoscope_nested" => <<~RUBY,
     show star(5, 8).colored(:gold).move(right: 10).kaleidoscope(6).move(right: 12).kaleidoscope(4), on: :navy
+  RUBY
+  "dots_one_color" => <<~RUBY,
+    show circle(1.5).repeat(400).in_grid(20, gap: 1.5).colored(:crimson)
+  RUBY
+  "dots_five_colors" => <<~RUBY,
+    show circle(1.5).repeat(400).in_grid(20, gap: 1.5).colored(:crimson, :orange, :gold, :teal, :navy), on: :black
+  RUBY
+  "squares_touching" => <<~RUBY,
+    show square(4).repeat(100).in_grid(10).colored(:navy, :gold)
   RUBY
   "grain" => <<~RUBY,
     show circle(20).colored(:crimson), grain: true
@@ -154,8 +174,10 @@ end
 
 def save(dir, name, reel)
   shown = Asobi::Sketch.shown
+  options = svg_options(shown)
   write(dir, "#{name}.canvas.json", Asobi::Reel.json(reel))
-  write(dir, "#{name}.svg", Asobi.art(shown.thing).to_svg(**svg_options(shown)))
+  write(dir, "#{name}.svg", Asobi.art(shown.thing).to_svg(**options))
+  write(dir, "#{name}.nograin.svg", Asobi.art(shown.thing).to_svg(**options.except(:grain))) if reel["grain"]&.positive?
 end
 
 Asobi.language = :en

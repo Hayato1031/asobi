@@ -36,9 +36,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Launches Chrome with a throwaway profile and a DevTools port picked by Chrome
 // itself (port 0, read back from DevToolsActivePort). Answers { send, evaluate,
 // on, close }. close() kills Chrome and removes the profile; it also runs at exit.
-export async function launch({ headless = true, width = 1280, height = 800, scale = 1, emulate = true, extraArgs = [] } = {}) {
+// profileIn: the folder to make the profile in (default: the system's temp folder).
+export async function launch({ headless = true, width = 1280, height = 800, scale = 1, emulate = true, extraArgs = [], profileIn = os.tmpdir() } = {}) {
   const chromePath = needChrome();
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "asobi-chrome-"));
+  fs.mkdirSync(profileIn, { recursive: true });
+  const profile = fs.mkdtempSync(path.join(profileIn, "asobi-chrome-"));
   const args = [
     ...(headless ? ["--headless=new"] : []),
     "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--force-color-profile=srgb",
@@ -53,7 +55,7 @@ export async function launch({ headless = true, width = 1280, height = 800, scal
     closed = true;
     try { ws && ws.close(); } catch {}
     try { chrome.kill("SIGKILL"); } catch {}
-    try { fs.rmSync(profile, { recursive: true, force: true }); } catch {}
+    try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch {} // Chrome's helpers may still write
   };
   process.on("exit", close);
   for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { close(); process.exit(130); });

@@ -38,3 +38,9 @@ desc "Canvas reels and the SVG of every still example and of every kind of node,
 task :canvas_fixtures do
   ruby "-Ilib", "tools/canvas/fixtures.rb"
 end
+
+desc "Canvas painter against SVG: every reel of tmp/canvas at device scale 1 and 2 in headless Chrome, to tmp/pixels/report.html (needs node and Chrome; makes the fixtures when they are missing)"
+task :pixels do
+  Rake::Task[:canvas_fixtures].invoke unless File.exist?(File.join(__dir__, "tmp", "canvas", "summary.json"))
+  sh "node", "test/web/pixels-corpus.mjs"
+end
