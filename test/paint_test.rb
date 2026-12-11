@@ -3,6 +3,9 @@
 require "test_helper"
 require "json"
 require "tmpdir"
+require "fileutils"
+require "timeout"
+require_relative "web/canvas-fuzz"
 
 # The browser painter (lib/asobi/web/paint.js) in plain Node, on fake
 # canvases (test/web/paint-check.js): every kind of node and effect draws
@@ -190,5 +193,37 @@ class PaintTest < Minitest::Test
     assert_operator got["deep"]["layers"], :<=, 16, "at most 16 canvases' pixels in layers at once"
     assert_operator got["deep"]["layers"], :>=, 8
     assert_equal [400, 300], got["deep"]["biggest"]
+  end
+
+  SAFE = File.expand_path("web/paint-safe.js", __dir__)
+  MORE = %w[corpus kinds].map { File.expand_path("../tmp/canvas/#{_1}", __dir__) } # rake canvas_fixtures, when made
+  EXTRA_SEED = 7
+  EXTRA_COUNT = 5000
+
+  # Every reel check.js accepts paints safely (test/web/paint-safe.js): the
+  # reels broken at random that canvas_check_test.rb uses, more of them,
+  # reels with sizes that overflow, and the reels asobi makes, each at 640 x 400
+  # and 1 x 1, with ctx.filter and without, with grain and without: nothing
+  # thrown, only finite numbers asked of the canvas, layers within the bounds.
+  def test_every_reel_the_check_accepts_paints_safely
+    node_path = node
+    Dir.mktmpdir("asobi-safe") do |dir|
+      FileUtils.mkdir_p(File.join(dir, "good"))
+      FileUtils.mkdir_p(File.join(dir, "bases"))
+      bases = CanvasFuzz.bases
+      bases.each { |name, r| File.write(File.join(dir, "bases", "#{name}.json"), Asobi::Reel.json(r)) }
+      # sizes that overflow once scaled, drawn where a shape is only moved and sized
+      File.write(File.join(dir, "good", "huge-circle.json"), JSON.generate(handmade(["draw", 0, 0], shapes: [["circle", 1e308]])))
+      File.write(File.join(dir, "good", "huge-rect.json"), JSON.generate(handmade(["draw", 0, 0], shapes: [["rect", -1e308, -1e308, 1.7e308, 1.7e308]])))
+      cases = CanvasFuzz.cases(bases) + CanvasFuzz.cases(bases, count: EXTRA_COUNT, seed: EXTRA_SEED)
+      File.write(File.join(dir, "cases.jsonl"), "#{cases.join("\n")}\n")
+      out, err, status = Timeout.timeout(120) { capture3_utf8(node_path, SAFE, PAINT, CHECK, dir, *MORE.select { File.directory?(_1) }) }
+      assert status.success?, err
+      got = JSON.parse(out)
+      assert_empty got["failures"].first(5), "reels painted unsafely"
+      assert_operator got["accepted"], :>, 500, "the fuzz makes reels the check accepts"
+      assert_equal got["accepted"] * 8, got["draws"]
+      assert_operator got["accepted"] + got["refused"], :>=, cases.size + 2 + bases.size
+    end
   end
 end
