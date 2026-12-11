@@ -157,6 +157,53 @@ out.listener = {
   quietKicks: last(listen((t) => ({ volume: -95, low: -95, mid: -99, high: -Infinity, centre: 60, onset: t % 0.5 < 1 / 60 ? 28 : 0 }), 10)).beats
 };
 
+// ---- bands (DESIGN.md section 16, 値): n of them from 40 Hz to 16 kHz -------
+// bandDb on spectra of 4096 at 48 kHz (bins 11.7 Hz apart), then the listener's levels.
+{
+  const hz = 48000 / 4096;
+  const spec = (f) => Float32Array.from({ length: 2048 }, (_, i) => f(i * hz, i));
+  const db = (s, n) => {
+    const e = Array.from({ length: n + 1 }, (_, k) => 40 * Math.pow(400, k / n)), o = [];
+    P.bandDb(s, hz, e, -20, o);
+    return o.map((v) => +v.toFixed(2));
+  };
+  const pink = spec((f) => (f > 0 ? -10 * Math.log10(f) - 20 : -Infinity)); // the same power in each octave
+  const quiet = spec(() => -Infinity);
+  // the levels of n bands after the series of spectra, as 0..1 (two decimals)
+  const levels = (n, steps) => {
+    const L = P.makeListener(), at = [];
+    for (let j = 0; j < n; j++) at.push(L.band(n, j)); // asking makes them; they are measured from the next step on
+    steps.forEach(([s, volume, seconds], k) => {
+      for (let i = 0; i < seconds * 60; i++) L.step({ volume, low: volume, mid: volume, high: volume, centre: 1000, onset: 0, spec: s, hz }, k * 10 + i / 60, 1 / 60);
+    });
+    return { before: at, after: Array.from({ length: n }, (_, j) => +L.band(n, j).toFixed(2)) };
+  };
+  const tone = spec((f, i) => (i === 85 ? -20 : -Infinity)); // 996 Hz: band 4 of 8 (800 to 1692 Hz)
+  out.bands = {
+    spike: db(tone, 8),
+    edge: db(spec((f, i) => (i === 68 ? -20 : -Infinity)), 8), // 791 to 803 Hz: bands 3 and 4 share it
+    pink8: db(pink, 8),
+    pink64: db(pink, 64),
+    white: db(spec(() => -30), 8), // the same power at every frequency: more in the wider bands
+    one: db(pink, 1),
+    silence: db(quiet, 4),
+    none: db(undefined, 4),
+    tone: levels(8, [[tone, -20, 1]]),
+    even: levels(8, [[pink, -20, 1]]),
+    many: levels(64, [[pink, -20, 1]]),
+    hushed: levels(8, [[pink, -20, 1], [quiet, -Infinity, 1]])
+  };
+}
+
+// ---- a Canvas reel's reacts as parts (prepare's list) ------------------------
+{
+  const reacts = [{ turn: "click", length: 1 }, { turn: "hover", length: 1 }, { turn: "key", key: "a", length: 1 },
+                  { turn: "beat", from: "music", sound: "pop", length: 1 }, { turn: "value", from: "mouse_y", length: 1 },
+                  { turn: "value", from: "mic", band: 2, length: 1 }];
+  const prep = P.prepare({ asobi: "canvas" }, reacts);
+  out.reacts = { ids: prep.ids, has: prep.has, same: prep.parts === reacts, none: P.prepare({ asobi: "canvas" }, []) };
+}
+
 // ---- asobi's own sound: which parts sound, which song a Reel plays -----------
 out.sound = {
   partSound: [

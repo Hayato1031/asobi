@@ -1124,4 +1124,82 @@ class LiveTest < Minitest::Test
     assert_in_delta 60, rec["fast"], 1, "60 a second at 120 Hz too"
     assert_equal({ "frames" => 30, "prepared" => 2 }, rec["renewed"], "a new reel while recording: its own picture again")
   end
+
+  # The bands of a Canvas reel's values (DESIGN.md section 16, 値) and its
+  # reacts taken as parts, in plain Node (test/web/player-check.js; the rest
+  # of its answers are test/site_test.rb's).
+  def test_the_player_measures_bands_and_takes_a_canvas_reels_reacts_as_parts
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+    out, err, status = capture3_utf8(node, File.expand_path("web/player-check.js", __dir__), File.join(WEB, "player.js"))
+    assert status.success?, err
+    r = JSON.parse(out)
+    b = r["bands"]
+    assert_equal [-100, -100, -100, -100, -20, -100, -100, -100], b["spike"], "996 Hz: all in band 4 of 8 (800 to 1692 Hz)"
+    shared = b["edge"].values_at(3, 4)
+    assert_in_delta(-20, 10 * Math.log10(shared.sum { 10**(_1 / 10) }), 0.01, "a bin across an edge: its power split, none lost")
+    assert_operator shared[0], :>, shared[1], "more of 791 to 803 Hz lies under 800 Hz"
+    assert_operator b["pink8"].minmax.then { _2 - _1 }, :<, 0.05, "the same power in each octave: the same in each band"
+    assert_in_delta(-20 - 10 * Math.log10(8), b["pink8"].first, 0.05)
+    assert_operator b["pink64"].minmax.then { _2 - _1 }, :<, 1, "64 bands: even too, the narrowest a bin wide"
+    assert(b["white"].each_cons(2).all? { |x, y| (y - x - 10 * Math.log10(400**(1.0 / 8))).abs < 0.05 }, "white noise: wider bands, more power")
+    assert_equal [-20], b["one"]
+    assert_equal [-100] * 4, b["silence"]
+    assert_equal [-100] * 4, b["none"], "no spectrum yet"
+    assert_equal({ "before" => [0] * 8, "after" => [0, 0, 0, 0, 1, 0, 0, 0] }, b["tone"], "a tone: its band only")
+    assert_equal [1] * 8, b["even"]["after"]
+    assert_equal [1] * 64, b["many"]["after"]
+    assert_equal [0] * 8, b["hushed"]["after"], "silence: exactly 0"
+
+    reacts = r["reacts"]
+    assert_equal %w[0 1 2 3 4 5], reacts["ids"], "a react's number is its part id"
+    assert_equal({ "click" => true, "hover" => true, "key" => true, "beat" => true, "mouse" => true, "mic" => true, "music" => true,
+                   "sound" => true }, reacts["has"])
+    assert reacts["same"], "the painter's list itself"
+    assert_nil reacts["none"], "no reacts: nothing to drive"
+  end
+
+  # The live page itself in headless Chrome (test/web/stage-check.mjs --live)
+  # with a moving Canvas reel: the flat view, the side view and the stage
+  # window each draw every frame on their own page clock; only the flat view
+  # reacts (DESIGN.md section 16, 別ウィンドウと3D舞台). Skipped without node or Chrome.
+  def test_the_live_view_side_view_and_stage_play_a_moving_canvas_reel
+    path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
+    node = path.map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+    chrome = ENV["CHROME"] ? File.executable?(ENV["CHROME"]) : File.executable?("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") ||
+      %w[google-chrome google-chrome-stable chromium chromium-browser].any? { |n| path.any? { File.executable?(File.join(_1, n)) } }
+    skip "Chrome is not installed (set CHROME=/path/to/chrome)" unless chrome
+    out, err, status = capture3_utf8(node, File.expand_path("web/stage-check.mjs", __dir__), "--live", WEB)
+    skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
+    assert status.success?, err
+    r = JSON.parse(out)
+    assert_nil r["failed"]
+    assert_empty r["errors"]
+    windows = r["flat"].merge(r["stage"].transform_keys { "stage #{_1}" }).merge("side" => r["side"], "alone" => r["alone"], "alone later" => r["alone"]["later"])
+    windows.each do |name, w|
+      next unless w.is_a?(Hash)
+      assert_operator w["draws"], :>=, 10, "#{name}: drawn every frame"
+      assert w["rising"], "#{name}: the clock rises"
+      assert_in_delta 1, w["clock"], 0.1, "#{name}: one second a second"
+    end
+    %w[flat stage side alone].each { |w| assert r[w]["moves"], "#{w}: the pixels change" }
+    flat = r["flat"]
+    assert_equal [0, 0, 0, 0], flat["rest"]["max"], "at rest until something happens"
+    assert_operator flat["click"]["last"][0], :>, 0.4, "a click on the click react starts it"
+    assert_equal [0, 0], flat["key"]["last"].values_at(0, 1), "the click over after its 1 s"
+    assert_operator flat["key"]["last"][2], :>, 0.4, "the key a"
+    assert_operator flat["hover"]["last"][1], :>, 0.4, "the pointer over the hover react"
+    assert_equal 0, flat["away"]["last"][1], "and away again"
+    assert_in_delta 0.75, flat["away"]["last"][3], 0.01, "mouse_x across the view"
+    again = flat["again"]
+    assert_equal 1, again["prepared"], "the same reel again: checked and prepared again"
+    assert_operator again["t"][0], :>, flat["away"]["t"][1], "its clock goes on"
+    assert_operator again["first"][0], :>, 0.15, "the click goes on"
+    assert_operator r["stage"]["again"]["t"][0], :>, r["stage"]["hover"]["t"][1]
+    assert_operator r["side"]["view"][2], :>, 200, "the side view: drawn out to the window's edges"
+    r["stage"].each { |k, w| assert_equal [0, 0, 0, 0], w["max"], "the stage: #{k}, nothing mirrored" if w.is_a?(Hash) }
+    assert_equal [0, 0, 0, 0], r["alone"]["max"], "the stage alone: its reacts rest under the pointer and keys"
+    assert_equal [0, 0, 0, 0], r["alone"]["later"]["max"], "and its mouse_x is 0"
+  end
 end
