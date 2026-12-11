@@ -24,7 +24,7 @@ jobs:
     env:
       LANG: ${{ matrix.lang }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # keep the tags, a later step compares against v0.3.0
 
@@ -38,7 +38,7 @@ jobs:
 
       # Some tests run browser code under Node and skip without it. Node 22
       # is the current LTS; no packages are needed.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
