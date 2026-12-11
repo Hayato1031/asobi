@@ -40,7 +40,7 @@ class CachesTest < Minitest::Test
   # are what its content says.
   def test_a_moving_kaleidoscope_keeps_its_ids
     motion = petal(30, 12).repeat(24).in_fan.colored(:crimson, :navy).spin(every: 1).kaleidoscope(6)
-    frames = Asobi::Reel.of(motion)["frames"]
+    frames = Asobi::Reel.of(motion, renderer: :svg)["frames"]
     assert_equal 30, frames.size
     [0, 7, 29].each do |i|
       inside = motion.at(i / 30.0).items.first.art.art # the picture every slice shares

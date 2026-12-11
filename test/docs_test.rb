@@ -240,6 +240,21 @@ class DocsTest < Minitest::Test
 
   REACTIONS = Dir[File.join(DocsHelper::ROOT, "examples", "reactions", "*.rb")].sort
 
+  # What reacts in a Canvas reel (what you get when you run one of these):
+  # the fields of each react node (turn, key, from, what, sound, note),
+  # wherever it is drawn.
+  def reacts(reel)
+    found = []
+    look = lambda do |node|
+      next unless node.is_a?(Array)
+
+      found << node[1] if node[0] == "react" && node[1].is_a?(Hash)
+      node.each { look.call(_1) }
+    end
+    reel.values_at("scene", "shared", "frames").each { look.call(_1) }
+    found
+  end
+
   REACTIONS.each do |path|
     id = File.basename(path, ".rb")
     define_method("test_runs_reactions_file_#{id}") do
@@ -248,7 +263,8 @@ class DocsTest < Minitest::Test
       assert_match(/^#/, source, "reactions/#{id}.rb needs a comment line")
       reel = Dir.chdir(Dir.tmpdir) { Asobi::Sketch.evaluate(path) }
       assert_nil reel["error"], "reactions/#{id}.rb failed:\n#{reel["error"]}"
-      refute_empty reel["parts"].to_h, "reactions/#{id}.rb must react"
+      assert_equal "canvas", reel["asobi"]
+      refute_empty reacts(reel), "reactions/#{id}.rb must react"
     ensure
       Asobi::Sketch.forget
     end
@@ -256,8 +272,8 @@ class DocsTest < Minitest::Test
 
   def test_the_instrument_makes_notes_and_named_sounds
     reel = Asobi::Sketch.evaluate(File.join(DocsHelper::ROOT, "examples", "reactions", "instrument.rb"))
-    parts = reel["parts"].values
-    assert_equal %w[bell clap hat kick pop snare], parts.filter_map { _1["sound"] }.sort
+    parts = reacts(reel)
+    assert_equal %w[bell clap hat kick pop snare], parts.filter_map { _1["sound"] }.uniq.sort
     assert_equal [60, 62, 64, 65, 67, 69, 71, 72], parts.filter_map { _1["note"] }
     assert parts.any? { _1["turn"] == "key" && _1["sound"] }, "keys make sounds too"
   ensure
@@ -269,8 +285,8 @@ class DocsTest < Minitest::Test
     beat = File.join(DocsHelper::ROOT, "examples", "reactions", "beat.wav")
     assert_equal({ "id" => Digest::SHA256.file(beat).hexdigest[0, 12], "src" => "/song/#{reel["song"]["id"]}" }, reel["song"])
     assert_equal false, reel["controls"]
-    assert_equal "black", reel["background"]
-    turns = reel["parts"].values.map { _1.slice("turn", "from", "what") }
+    assert_equal [0, 0, 0, 1], reel["background"], "black"
+    turns = reacts(reel).map { _1.slice("turn", "from", "what") }
     assert_includes turns, { "turn" => "value", "from" => "music", "what" => "low" }
     assert_includes turns, { "turn" => "beat", "from" => "music" }
   ensure

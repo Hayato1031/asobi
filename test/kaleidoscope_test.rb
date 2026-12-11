@@ -117,7 +117,7 @@ class KaleidoscopeTest < Minitest::Test
   end
 
   def test_every_frame_of_a_moving_kaleidoscope_writes_its_picture_once
-    reel = Asobi::Reel.of(petal.repeat(8).in_fan.colored(:crimson, :navy).spin(every: 2).kaleidoscope(6))
+    reel = Asobi::Reel.of(petal.repeat(8).in_fan.colored(:crimson, :navy).spin(every: 2).kaleidoscope(6), renderer: :svg)
     reel["frames"].each do |frame|
       ids = frame.scan(/<g id="(asobi-[0-9a-z]+)">/).flatten
       assert_equal 1, ids.size
@@ -131,7 +131,7 @@ class KaleidoscopeTest < Minitest::Test
   # the copy itself.
   def test_a_reacting_part_is_drawn_in_every_slice_not_copied
     k = circle(3).pulse.when_clicked.move(up: 10).kaleidoscope(4)
-    reel = Asobi::Reel.of(k)
+    reel = Asobi::Reel.of(k, renderer: :svg)
     refute_includes reel["frames"][0], "<use"
     assert_equal 8, reel["frames"][0].scan("<!--asobi:p1-->").size
     assert_instance_of Asobi::Shared, shared(k) # still marked: a painter that can copy parts may
@@ -269,7 +269,7 @@ class KaleidoscopeTest < Minitest::Test
   def test_a_reacting_part_stays_one_part
     k = circle(3).pulse.when_clicked.move(up: 10).kaleidoscope(4)
     assert_instance_of Asobi::Many, k
-    reel = Asobi::Reel.of(k)
+    reel = Asobi::Reel.of(k, renderer: :svg)
     assert_equal %w[p1], reel["parts"].keys
     assert_equal 8, reel["frames"][0].scan("<!--asobi:p1-->").size
   end
@@ -399,7 +399,7 @@ class KaleidoscopeTest < Minitest::Test
         assert inside?(corners, x, y), "cut off at #{step / 10.0}s" if degrees.between?(j * 22.5, (j + 1) * 22.5)
       end
     end
-    reel = Asobi::Reel.of(k)
+    reel = Asobi::Reel.of(k, renderer: :svg)
     assert(reel["frames"].all? { _1.scan("<use ").size == 16 || _1.empty? })
   end
 
@@ -460,7 +460,7 @@ class KaleidoscopeTest < Minitest::Test
   end
 
   def test_a_moving_kaleidoscope_has_the_same_windows_in_every_frame
-    reel = Asobi::Reel.of(petal.repeat(8).in_fan.colored(:crimson, :navy).spin(every: 8).kaleidoscope(6))
+    reel = Asobi::Reel.of(petal.repeat(8).in_fan.colored(:crimson, :navy).spin(every: 8).kaleidoscope(6), renderer: :svg)
     assert_equal 240, reel["frames"].size
     windows = reel["frames"].map { _1.scan(%r{<clipPath .*?</clipPath>}) }
     assert(windows.all? { _1.size == 12 })
@@ -513,6 +513,7 @@ class KaleidoscopeTest < Minitest::Test
     reel = Asobi::Reel.of(picture, renderer: :svg) # 12 ** 5 copies: too many for a Canvas reel
     spinning = flower.spin(every: 2).kaleidoscope(6).kaleidoscope(6).kaleidoscope(6)
     Asobi::Reel.of(spinning)
+    Asobi::Reel.of(spinning, renderer: :svg)
     took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
     # (before: 55 s for the five levels alone, 18 s for the spinning three)
     assert_operator took, :<, 10, "took #{took.round(2)} s"

@@ -34,8 +34,10 @@ class MemoTest < Minitest::Test
     Asobi::Sketch.forget
   end
 
-  # Frames of +motion+ as a reel builds them (with notes) ...
-  def reel_frames(motion) = Asobi::Reel.of(motion)["frames"]
+  # Frames of +motion+ as a reel builds them (with notes) ... (the reel of
+  # SVG frames, renderer: :svg: the frames the notes and the trail's
+  # reused moments are for) ...
+  def reel_frames(motion) = Asobi::Reel.of(motion, renderer: :svg)["frames"]
 
   # ... and the slow way: every frame worked out on its own, no notes.
   def slow_frames(motion)
@@ -204,7 +206,7 @@ class MemoTest < Minitest::Test
       calls += 1
       circle(4).move(right: 20).rotate(s * 120)
     end
-    Asobi::Reel.of(counted.trail(4))
+    Asobi::Reel.of(counted.trail(4), renderer: :svg)
     # 90 frames, plus the 8 moments before the loop starts.
     assert_equal 90 + 8, calls
     calls = 0

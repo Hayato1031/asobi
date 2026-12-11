@@ -83,9 +83,8 @@ class CliTest < Minitest::Test
       asobi(dir:)
       reel = Asobi::Sketch.evaluate(File.join(dir, "play.rb"))
       assert_nil reel["error"]
-      assert_equal 240, reel["frames"].size # 8 s at 30 fps
-      assert_equal 30, reel["fps"]
-      refute_equal reel["frames"][0], reel["frames"][60]
+      assert_equal "canvas", reel["asobi"]
+      assert_includes Asobi::Reel.json(reel), '["word",{"is":"spin","every":8' # one turn in 8 s, drawn at the page's speed
     end
   end
 

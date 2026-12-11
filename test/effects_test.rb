@@ -345,7 +345,7 @@ class EffectsTest < Minitest::Test
   end
 
   def test_grain_in_reels_is_the_same_on_every_frame
-    reel = Asobi::Reel.of(flower.spin, grain: true, fps: 10)
+    reel = Asobi::Reel.of(flower.spin, grain: true, fps: 10, renderer: :svg)
     noise = reel["frames"].map { _1[/<defs><filter[^>]*><feTurbulence.*\z/] }
     assert_equal 1, noise.uniq.size
     refute_nil noise.first
@@ -362,6 +362,9 @@ class EffectsTest < Minitest::Test
     assert_equal true, Asobi::Sketch.shown.grain
     assert_includes Asobi::Sketch.reel["frames"].first, "feTurbulence"
     reel = Asobi::Sketch.run("show circle.spin, on: :black, grain: 0.3\n")
+    assert_nil reel["error"]
+    assert_equal 0.3, reel["grain"], "a Canvas reel: the page lays the grain over every frame"
+    reel = Asobi::Sketch.run("show circle.spin, on: :black, grain: 0.3, renderer: :svg\n")
     assert_nil reel["error"]
     assert(reel["frames"].all? { _1.include?("1.2 0 0 0 -0.6") })
     show circle

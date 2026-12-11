@@ -1055,14 +1055,17 @@ class SiteTest < Minitest::Test
   def test_lighter_keeps_what_show_and_play_asked_for
     builder = AsobiSite::Builder.new(data: FIXTURES, out: Dir.mktmpdir, log: nil)
     code = "play \"beat.wav\"\nshow star.spin(every: 1), on: :black, paper: [100, 80], grain: 0.2, controls: false\n"
-    whole = Dir.mktmpdir do |dir|
-      FileUtils.cp(File.expand_path("../examples/reactions/beat.wav", __dir__), dir)
-      Dir.chdir(dir) { Asobi::Sketch.run(code, name: "heavy.rb") }
+    # SVG reels, as Builder#build has them until stage 6
+    whole = with_renderer(:svg) do
+      Dir.mktmpdir do |dir|
+        FileUtils.cp(File.expand_path("../examples/reactions/beat.wav", __dir__), dir)
+        Dir.chdir(dir) { Asobi::Sketch.run(code, name: "heavy.rb") }
+      end
     end
     assert_nil whole["error"]
     heavy = whole.merge("frames" => ["x" * AsobiSite::REEL_BUDGET] + whole["frames"].drop(1))
     snippet = AsobiSite::Snippet.new(code:, file: "words.yml", entry: "heavy, example 1", label: "heavy")
-    light = builder.send(:lighter, heavy, code, snippet)
+    light = with_renderer(:svg) { builder.send(:lighter, heavy, code, snippet) }
     assert_operator light["frames"].size, :<, whole["frames"].size, "fewer frames"
     assert_equal whole.slice("view", "background", "controls", "song", "code"), light.slice("view", "background", "controls", "song", "code")
     assert_equal false, light["controls"]

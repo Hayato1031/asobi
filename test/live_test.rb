@@ -836,10 +836,12 @@ class LiveTest < Minitest::Test
     end
   end
 
-  # With the library's own default, a still picture comes to the live view
-  # (and its stage window: the same stream) as a Canvas reel; a motion as
-  # before, a first look and then the whole SVG reel; and back again.
-  def test_the_live_view_gets_canvas_reels_for_still_pictures
+  # With the library's own default, every picture comes to the live view
+  # (and its stage window: the same stream) as a Canvas reel: a still
+  # picture, a motion of words only (whole at once), a motion with frames
+  # (a first look with the first frame of each frames part, then the whole
+  # reel); and back again.
+  def test_the_live_view_gets_canvas_reels_by_default
     assert_equal :canvas, @renderer, "the library's default renderer"
     Asobi::Reel.default_renderer = @renderer
     write "show circle(radius: 7), on: :black, grain: true\n"
@@ -851,8 +853,15 @@ class LiveTest < Minitest::Test
     assert_equal "show circle(radius: 7), on: :black, grain: true\n", still["code"]
     assert_nil still["error"]
     write "show circle(radius: 3).move(right: 10).spin(every: 2)\n"
-    assert stream.next_event["pending"]
-    assert_equal 60, stream.next_event["frames"].size
+    words = stream.next_event
+    assert_equal "canvas", words["asobi"]
+    refute words.key?("pending"), "words only: nothing more to make"
+    assert_equal "word", words["scene"][0]
+    write "show circle(radius: 3).animate(1) { |c, t| c.scale(1 + t) }\n"
+    first = stream.next_event
+    assert_equal ["canvas", true, [1]], [first["asobi"], first["pending"], first["frames"].map(&:size)]
+    whole = stream.next_event
+    assert_equal ["canvas", nil, [60]], [whole["asobi"], whole["pending"], whole["frames"].map(&:size)]
     write "show circle(radius: 9)\n"
     back = stream.next_event
     assert_equal ["canvas", [["circle", 9]]], back.values_at("asobi", "shapes")

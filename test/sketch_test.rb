@@ -235,7 +235,10 @@ class SketchTest < Minitest::Test
     source = "show (circle(radius: 2) * 12).scattered(over: 200)\n"
     assert_equal Asobi::Sketch.run(source), Asobi::Sketch.run(source)
     moving = Asobi::Sketch.run("show circle.pulse(every: 1)\n")
-    assert_operator moving["frames"].size, :>, 1
+    assert_includes Asobi::Reel.json(moving), '["word",{"is":"pulse","every":1'
+    framed = "show (circle(radius: 2) * 12).scattered(over: 200).animate(1) { |c, t| c.rotate(90 * t) }\n"
+    assert_equal Asobi::Sketch.run(framed), Asobi::Sketch.run(framed)
+    assert_equal [60], Asobi::Sketch.run(framed)["frames"].map(&:size)
   end
 
   def test_evaluate_and_run_agree
@@ -318,7 +321,7 @@ class SketchTest < Minitest::Test
 
   def test_the_preview_and_the_whole_reel_both_carry_the_song
     id = song_file
-    path = sketch("play \"beat.wav\"\nshow circle.move(right: 5).spin(every: 1)\n")
+    path = sketch("play \"beat.wav\"\nshow circle.move(right: 5).animate(1) { |c, t| c.rotate(360 * t) }\n")
     first = Asobi::Sketch.evaluate(path, preview: true)
     assert first["pending"]
     assert_equal id, first["song"]["id"]
@@ -404,6 +407,8 @@ class SketchTest < Minitest::Test
   def test_play_in_the_playground_takes_only_the_songs_the_site_ships
     offered = Asobi::Song.new(path: "beat.wav", id: "0123456789ab", src: "assets/beat.wav")
     Asobi::Sketch.playground = { "beat.wav" => offered }
+    renderer = Asobi::Reel.default_renderer
+    Asobi::Reel.default_renderer = :svg # as site/playground/runner.rb has it until stage 6
     reel = Dir.chdir(@dir) { Asobi::Sketch.run("show circle\nplay \"beat.wav\", volume: 0.5\n", name: "play.rb") }
     assert_nil reel["error"], "no file is needed: the page has the song"
     assert_equal({ "id" => "0123456789ab", "src" => "assets/beat.wav", "volume" => 0.5 }, reel["song"])
@@ -429,6 +434,7 @@ class SketchTest < Minitest::Test
     assert_equal "pop", good["parts"]["p1"]["sound"]
   ensure
     Asobi::Sketch.playground = false
+    Asobi::Reel.default_renderer = renderer if renderer
   end
 
   # The playground's own entry point offers beat.wav, with the id of the
@@ -460,23 +466,29 @@ class SketchTest < Minitest::Test
 
   # Two steps: a quick preview of a motion, then finish makes the whole Reel
 
+  # (A Canvas reel's first look has the first frame of each frames part; the
+  # reel of 0.3, renderer: :svg, the first frame.)
   def test_preview_of_a_motion_then_finish
-    source = "show circle(radius: 3).move(right: 10).spin(every: 2), on: :black\n"
-    first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
-    assert_equal true, first["pending"]
-    assert_equal 1, first["frames"].size
-    assert_equal source, first["code"]
-    assert Asobi::Sketch.waiting?
-    whole = Asobi::Sketch.finish
-    refute Asobi::Sketch.waiting?
-    assert_equal Asobi::Sketch.run(source, name: "play.rb"), whole
-    assert_nil Asobi::Sketch.finish, "nothing left to finish"
+    {
+      "show circle(radius: 3).move(right: 10).animate(2) { |c, t| c.rotate(360 * t) }, on: :black\n" => [1],
+      "show circle(radius: 3).move(right: 10).spin(every: 2), on: :black, renderer: :svg\n" => 1
+    }.each do |source, first_frames|
+      first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
+      assert_equal true, first["pending"]
+      assert_equal first_frames, first["asobi"] ? first["frames"].map(&:size) : first["frames"].size
+      assert_equal source, first["code"]
+      assert Asobi::Sketch.waiting?
+      whole = Asobi::Sketch.finish
+      refute Asobi::Sketch.waiting?
+      assert_equal Asobi::Sketch.run(source, name: "play.rb"), whole
+      assert_nil Asobi::Sketch.finish, "nothing left to finish"
+    end
   end
 
   def test_preview_runs_the_sketch_only_once
     $asobi_preview_runs = 0
-    Asobi::Sketch.run("$asobi_preview_runs += 1\nshow circle.spin\n", preview: true)
-    Asobi::Sketch.finish
+    Asobi::Sketch.run("$asobi_preview_runs += 1\nshow circle.animate(1) { |c, t| c.scale(1 + t) }\n", preview: true)
+    assert Asobi::Sketch.finish, "the rest of the reel is made"
     assert_equal 1, $asobi_preview_runs
   end
 
@@ -494,8 +506,19 @@ class SketchTest < Minitest::Test
     assert_nil Asobi::Sketch.finish
   end
 
+  # A Canvas reel's first look already runs the whole loop (the room a
+  # moving part takes is measured over every frame, DESIGN.md D11), so the
+  # mistake is in the first look; the reel of 0.3 (renderer: :svg) draws
+  # one frame first, and the mistake comes from finish.
   def test_a_mistake_later_in_the_loop_comes_from_finish
     source = "show circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }\n"
+    first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
+    assert_match(/\Aplay\.rb:1 /, first["error"])
+    assert_equal source, first["code"]
+    refute Asobi::Sketch.waiting?
+    assert_nil Asobi::Sketch.finish
+
+    source = "show circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }, renderer: :svg\n"
     first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
     assert_nil first["error"]
     whole = Asobi::Sketch.finish
@@ -504,7 +527,8 @@ class SketchTest < Minitest::Test
   end
 
   def test_a_new_run_forgets_the_old_preview
-    Asobi::Sketch.run("show circle.spin\n", preview: true)
+    Asobi::Sketch.run("show circle.animate(1) { |c, t| c.scale(1 + t) }\n", preview: true)
+    assert Asobi::Sketch.waiting?
     Asobi::Sketch.run("show circle\n")
     assert_nil Asobi::Sketch.finish
   end
@@ -522,20 +546,22 @@ class SketchTest < Minitest::Test
   end
 
   def test_finish_some_makes_the_same_whole_reel_as_finish
-    source = "show circle(radius: 3).move(right: 10).spin(every: 2).trail, on: :black\n"
-    Asobi::Sketch.run(source, name: "play.rb", preview: true)
-    whole, slices = finish_in_slices
-    assert_operator slices, :>, 1
-    Asobi::Sketch.run(source, name: "play.rb", preview: true)
-    assert_equal JSON.generate(Asobi::Sketch.finish), JSON.generate(whole)
+    ["show circle(radius: 3).move(right: 10).animate(2) { |c, t| c.rotate(360 * t) }.trail, on: :black\n",
+     "show circle(radius: 3).move(right: 10).spin(every: 2).trail, on: :black, renderer: :svg\n"].each do |source|
+      Asobi::Sketch.run(source, name: "play.rb", preview: true)
+      whole, slices = finish_in_slices
+      assert_operator slices, :>, 1
+      Asobi::Sketch.run(source, name: "play.rb", preview: true)
+      assert_equal JSON.generate(Asobi::Sketch.finish), JSON.generate(whole)
+    end
   end
 
   def test_finish_some_answers_nil_while_not_ready
-    Asobi::Sketch.run("show circle.spin\n", preview: true)
+    Asobi::Sketch.run("show circle.animate(1) { |c, t| c.scale(1 + t) }\n", preview: true)
     assert_nil Asobi::Sketch.finish_some(0)
     assert Asobi::Sketch.waiting?
     whole, = finish_in_slices
-    assert_operator whole["frames"].size, :>, 1
+    assert_equal [60], whole["frames"].map(&:size)
     assert_nil Asobi::Sketch.finish_some(0), "nothing left"
   end
 
@@ -572,8 +598,12 @@ class SketchTest < Minitest::Test
     assert_equal JSON.generate(whole), JSON.generate(sliced)
   end
 
+  # (As with finish: a Canvas reel has the mistake in its first look.)
   def test_a_mistake_later_in_the_loop_comes_from_finish_some
     source = "show circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }\n"
+    assert_match(/\Aplay\.rb:1 /, Asobi::Sketch.run(source, name: "play.rb", preview: true)["error"])
+    refute Asobi::Sketch.waiting?
+    source = "show circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }, renderer: :svg\n"
     Asobi::Sketch.run(source, name: "play.rb", preview: true)
     whole, = finish_in_slices
     assert_match(/\Aplay\.rb:1 /, whole["error"])
@@ -581,24 +611,26 @@ class SketchTest < Minitest::Test
   end
 
   def test_forget_drops_a_half_made_whole_reel
-    Asobi::Sketch.run("show circle.spin\n", preview: true)
+    Asobi::Sketch.run("show circle.animate(1) { |c, t| c.scale(1 + t) }\n", preview: true)
     assert_nil Asobi::Sketch.finish_some(0)
+    assert Asobi::Sketch.waiting?, "half made"
     Asobi::Sketch.forget
     refute Asobi::Sketch.waiting?
     assert_nil Asobi::Sketch.finish_some(0)
   end
 
   def test_a_new_run_drops_a_half_made_whole_reel
-    Asobi::Sketch.run("show circle.spin\n", preview: true)
+    Asobi::Sketch.run("show circle.animate(1) { |c, t| c.scale(1 + t) }\n", preview: true)
     Asobi::Sketch.finish_some(0)
-    Asobi::Sketch.run("show star.pulse\n", preview: true)
+    assert Asobi::Sketch.waiting?, "half made"
+    Asobi::Sketch.run("show star.animate(1) { |s, t| s.rotate(72 * t) }\n", preview: true)
     whole, = finish_in_slices
-    assert_equal Asobi::Sketch.run("show star.pulse\n"), whole
+    assert_equal Asobi::Sketch.run("show star.animate(1) { |s, t| s.rotate(72 * t) }\n"), whole
   end
 
   def test_evaluate_with_preview
-    first = Asobi::Sketch.evaluate(sketch("show star.pulse\n"), preview: true)
+    first = Asobi::Sketch.evaluate(sketch("show star.animate(1) { |s, t| s.rotate(72 * t) }\n"), preview: true)
     assert first["pending"]
-    assert_operator Asobi::Sketch.finish["frames"].size, :>, 1
+    assert_equal [60], Asobi::Sketch.finish["frames"].map(&:size)
   end
 end

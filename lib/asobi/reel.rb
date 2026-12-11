@@ -15,10 +15,10 @@ module Asobi
     # What a page needs besides the player to draw a Canvas reel: its check and its painter.
     PAINTER = %w[check.js paint.js].map { File.join(__dir__, "web", _1) }.freeze
     RENDERERS = %i[canvas svg].freeze
-    # While stage 2 is made (DESIGN.md section 16), a moving picture, or a
-    # picture with a reacting part, is a Canvas reel only when renderer:
-    # :canvas says so; with this true, the default renderer draws them too.
-    CANVAS_MOVES_BY_DEFAULT = false
+    # A moving picture, or a picture with a reacting part, is a Canvas reel
+    # for the default renderer too (DESIGN.md section 16; it was false while
+    # stage 2 was made, when only renderer: :canvas made them Canvas reels).
+    CANVAS_MOVES_BY_DEFAULT = true
 
     @default_renderer = :canvas
 
@@ -54,9 +54,11 @@ module Asobi
     # what it cannot draw (D13: a reaction word that leaves other motion
     # words on the clock, heart.spin.pulse.when_clicked; a reaction that
     # moves parts each in its own loop, (a.spin(every: 2) + b.pulse(every:
-    # 3)).when_clicked). Without renderer:, Reel.default_renderer, which
-    # draws a still picture with no reacting part as a Canvas reel and,
-    # until CANVAS_MOVES_BY_DEFAULT, the others as the reel below.
+    # 3)).when_clicked). Without renderer:, Reel.default_renderer: :canvas
+    # (the default) makes every picture a Canvas reel, moving and reacting
+    # ones too (CANVAS_MOVES_BY_DEFAULT); :svg, the reel below. A motion
+    # that is your own object with every and at(t) is the reel below
+    # either way (planned?).
     #
     # Grain is a small constant fragment (a noise filter and one rectangle
     # over the view) added to the end of every frame, so the player needs

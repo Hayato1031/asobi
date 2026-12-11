@@ -9,6 +9,10 @@ require "tmpdir"
 class ReactionTest < Minitest::Test
   def dot = Asobi.circle(radius: 5)
   def reel(thing, **options) = Asobi::Reel.of(thing, **options)
+  # The reel of 0.3 (renderer: :svg): a reacting part is a marker in the
+  # frames, and its own frames are in "parts". (A Canvas reel has react
+  # nodes instead: test/canvas_test.rb.)
+  def svg_reel(thing, **options) = Asobi::Reel.of(thing, **options, renderer: :svg)
 
   # --- the words ---------------------------------------------------------
 
@@ -62,7 +66,7 @@ class ReactionTest < Minitest::Test
     staggered = part.repeat(3).in_row.spin.one_by_one
     assert_kind_of Asobi::Motion, staggered
     assert_kind_of Asobi::Motion, part.repeat(3).in_row.spin.trail(3)
-    assert_includes reel(staggered.trail(2), fps: 2)["frames"].first, "<!--asobi:p1-->"
+    assert_includes Asobi::Reel.json(reel(staggered.trail(2))), '["react",{"turn":"click"}'
   end
 
   def test_a_list_that_becomes_a_motion_works_too
@@ -306,10 +310,10 @@ class ReactionTest < Minitest::Test
     end
   end
 
-  # --- the reel ------------------------------------------------------------
+  # --- the reel of 0.3 (renderer: :svg) -------------------------------------
 
   def test_a_part_is_a_marker_in_the_frames_and_its_frames_in_parts
-    r = reel(dot.pulse(every: 0.1, to: 2).when_clicked)
+    r = svg_reel(dot.pulse(every: 0.1, to: 2).when_clicked)
     assert_equal ["<!--asobi:p1-->"], r["frames"]
     assert_equal 1, r["fps"]
     assert_equal %w[p1], r["parts"].keys
@@ -324,8 +328,8 @@ class ReactionTest < Minitest::Test
   end
 
   def test_part_fields_follow_the_contract
-    parts = reel([dot.pulse.when_pressed("a"), dot.pulse.on_beat(:music), dot.spin.by(:mic, :pitch),
-                  dot.pulse.by(:mouse_y)].to_art)["parts"]
+    parts = svg_reel([dot.pulse.when_pressed("a"), dot.pulse.on_beat(:music), dot.spin.by(:mic, :pitch),
+                      dot.pulse.by(:mouse_y)].to_art)["parts"]
     assert_equal({ "turn" => "key", "key" => "a" }, parts["p1"].except("frames", "fps"))
     assert_equal({ "turn" => "beat", "from" => "music" }, parts["p2"].except("frames", "fps"))
     assert_equal %w[frames turn from what], parts["p3"].keys
@@ -335,14 +339,14 @@ class ReactionTest < Minitest::Test
   end
 
   def test_part_fps_follows_the_reel_fps
-    r = reel(dot.pulse(every: 2).when_clicked.spin(every: 1), fps: 10)
+    r = svg_reel(dot.pulse(every: 2).when_clicked.spin(every: 1), fps: 10)
     assert_equal 10, r["fps"]
     assert_equal 20, r["parts"]["p1"]["frames"].size
     assert_equal 10, r["parts"]["p1"]["fps"]
   end
 
   def test_twelve_copies_are_one_part_with_twelve_markers_in_each_frame
-    r = reel(dot.pulse.when_clicked.repeat(12).in_ring.spin(every: 1), fps: 4)
+    r = svg_reel(dot.pulse.when_clicked.repeat(12).in_ring.spin(every: 1), fps: 4)
     assert_equal %w[p1], r["parts"].keys
     assert_equal 4, r["frames"].size
     r["frames"].each { assert_equal 12, _1.scan("<!--asobi:p1-->").size }
@@ -351,7 +355,7 @@ class ReactionTest < Minitest::Test
   def test_ids_go_by_first_appearance_and_equal_parts_share_one
     a = dot.pulse.when_clicked
     b = dot.spin.while_hovered
-    r = reel([b, a, b, a].to_art)
+    r = svg_reel([b, a, b, a].to_art)
     assert_equal %w[p1 p2], r["parts"].keys
     assert_equal "hover", r["parts"]["p1"]["turn"]
     assert_equal "click", r["parts"]["p2"]["turn"]
@@ -361,7 +365,7 @@ class ReactionTest < Minitest::Test
   def test_parts_inside_parts_are_found_and_built
     inner = dot.pulse.when_clicked.repeat(2).in_row
     outer = inner.spin(every: 1).while_hovered
-    r = reel(outer.repeat(2).in_column, fps: 4)
+    r = svg_reel(outer.repeat(2).in_column, fps: 4)
     assert_equal %w[p1 p2], r["parts"].keys
     assert_equal "hover", r["parts"]["p1"]["turn"]
     assert_equal "click", r["parts"]["p2"]["turn"]
@@ -371,7 +375,7 @@ class ReactionTest < Minitest::Test
   end
 
   def test_effects_around_a_part_keep_its_marker
-    r = reel(dot.pulse.on_beat.glowing.shadowed)
+    r = svg_reel(dot.pulse.on_beat.glowing.shadowed)
     assert_includes r["frames"].first, "<!--asobi:p1-->"
     assert_includes r["frames"].first, "filter"
   end
@@ -393,11 +397,11 @@ class ReactionTest < Minitest::Test
       [[dot.spin.by(:mouse_x), dot.pulse.on_beat].to_art, { code: "show it\n" }]
     ]
     cases.each do |thing, options|
-      steps = Asobi::Reel.steps(thing, **options)
+      steps = Asobi::Reel.steps(thing, **options, renderer: :svg)
       calls = 0
       whole = nil
       (whole = steps.step(0); calls += 1) until steps.done?
-      assert_equal JSON.generate(reel(thing, **options)), JSON.generate(whole)
+      assert_equal JSON.generate(svg_reel(thing, **options)), JSON.generate(whole)
       assert_operator calls, :>, 10
       assert_nil Thread.current[Asobi::Parts::SLOT], "nothing is left in the thread between pieces"
     end
@@ -405,8 +409,8 @@ class ReactionTest < Minitest::Test
 
   def test_the_preview_draws_parts_at_rest
     motion = dot.pulse.when_clicked.repeat(3).in_row.spin(every: 2)
-    preview = Asobi::Reel.preview(motion)
-    whole = reel(motion)
+    preview = Asobi::Reel.preview(motion, renderer: :svg)
+    whole = svg_reel(motion)
     refute preview.key?("parts")
     refute_includes preview["frames"].first, "<!--"
     assert_includes preview["frames"].first, '<circle r="5"/>'
@@ -513,8 +517,8 @@ class ReactionTest < Minitest::Test
 
   def test_parts_carry_their_sound_or_their_note_never_both
     pulse = dot.pulse(every: 0.1)
-    parts = reel([pulse.when_clicked.sounding(:pop), pulse.when_pressed("a").sounding(:c4),
-                  pulse.on_beat(:music).sounding("C#4"), pulse.while_hovered, pulse.by(:mouse_x)].to_art)["parts"]
+    parts = svg_reel([pulse.when_clicked.sounding(:pop), pulse.when_pressed("a").sounding(:c4),
+                      pulse.on_beat(:music).sounding("C#4"), pulse.while_hovered, pulse.by(:mouse_x)].to_art)["parts"]
     assert_equal({ "fps" => 30, "turn" => "click", "sound" => "pop" }, parts["p1"].except("frames"))
     assert_equal %w[frames fps turn key note], parts["p2"].keys
     assert_equal({ "turn" => "key", "key" => "a", "note" => 60 }, parts["p2"].except("frames", "fps"))
@@ -525,7 +529,7 @@ class ReactionTest < Minitest::Test
 
   def test_the_same_motion_with_two_sounds_is_two_parts
     clicked = dot.pulse(every: 0.1).when_clicked
-    r = reel([clicked.sounding(:pop), clicked.sounding(:kick), clicked.sounding(:pop), clicked].to_art)
+    r = svg_reel([clicked.sounding(:pop), clicked.sounding(:kick), clicked.sounding(:pop), clicked].to_art)
     assert_equal %w[p1 p2 p3], r["parts"].keys
     assert_equal ["pop", "kick", nil], r["parts"].values.map { _1["sound"] }
     assert_equal %w[p1 p2 p1 p3], r["frames"].first.scan(/<!--asobi:(p\d+)-->/).flatten
@@ -534,9 +538,11 @@ class ReactionTest < Minitest::Test
 
   def test_steps_build_sounding_parts_the_same_byte_for_byte
     thing = [dot.pulse.when_clicked.sounding(:bell), dot.spin.when_pressed("b").sounding(:bb4)].to_art.spin(every: 1)
-    steps = Asobi::Reel.steps(thing, fps: 6)
-    whole = steps.step(0) until steps.done?
-    assert_equal JSON.generate(reel(thing, fps: 6)), JSON.generate(whole)
+    [{}, { renderer: :svg }].each do |options| # the Canvas reel's react nodes, and the parts of 0.3
+      steps = Asobi::Reel.steps(thing, fps: 6, **options)
+      whole = steps.step(0) until steps.done?
+      assert_equal JSON.generate(reel(thing, fps: 6, **options)), JSON.generate(whole)
+    end
   end
 
   def test_the_data_form_carries_the_sound
@@ -560,7 +566,10 @@ class ReactionTest < Minitest::Test
     refute reel(dot, controls: true).key?("controls")
     refute reel(dot).key?("controls")
     assert_equal false, Asobi::Reel.preview(dot.spin, controls: false)["controls"]
-    keys = reel(dot.pulse.when_clicked, controls: false).keys
+    assert_equal false, Asobi::Reel.preview(dot.spin, controls: false, renderer: :svg)["controls"]
+    assert_equal false, reel(dot.pulse.when_clicked, controls: false)["controls"]
+    refute reel(dot.pulse.when_clicked).key?("controls")
+    keys = svg_reel(dot.pulse.when_clicked, controls: false).keys
     assert_equal %w[frames fps view background code error controls parts], keys
     e = assert_raises(ArgumentError) { reel(dot, controls: "no") }
     assert_includes e.message, "controls: false"
@@ -586,15 +595,30 @@ class ReactionTest < Minitest::Test
     e = assert_raises(ArgumentError) { show dot, controls: :off }
     assert_includes e.message, "controls"
 
-    first = Asobi::Sketch.run("show circle.pulse.when_clicked.spin, controls: false\n", preview: true)
+    # A Canvas reel of words only is whole at once; one with frames is a
+    # first look, then the whole reel; both keep controls: false.
+    whole = Asobi::Sketch.run("show circle.pulse.when_clicked.spin, controls: false\n", preview: true)
+    refute whole.key?("pending")
+    assert_equal false, whole["controls"]
+    assert_includes Asobi::Reel.json(whole), '["react",{"turn":"click"}'
+    refute Asobi::Sketch.waiting?
+    first = Asobi::Sketch.run("show circle.pulse.when_clicked.animate(2) { |c, t| c.rotate(360 * t) }, controls: false\n",
+                              preview: true)
+    assert first["pending"]
+    assert_equal false, first["controls"]
+    whole = Asobi::Sketch.finish
+    assert_equal false, whole["controls"]
+    assert_includes Asobi::Reel.json(whole), '["react",{"turn":"click"}'
+
+    # The reel of 0.3 (renderer: :svg, the site's until stage 6): the first frame, then every frame and part.
+    first = Asobi::Sketch.run("show circle.pulse.when_clicked.spin, controls: false, renderer: :svg\n", preview: true)
     assert first["pending"]
     assert_equal false, first["controls"]
     refute first.key?("parts")
     whole = Asobi::Sketch.finish
     assert_equal false, whole["controls"]
     assert_equal "click", whole["parts"]["p1"]["turn"]
-
-    Asobi::Sketch.run("show circle.spin, controls: false\n", preview: true)
+    Asobi::Sketch.run("show circle.spin, controls: false, renderer: :svg\n", preview: true)
     whole = Asobi::Sketch.finish_some(0.01) while Asobi::Sketch.waiting?
     assert_equal false, whole["controls"]
     refute Asobi::Sketch.run("show circle\n").key?("controls")

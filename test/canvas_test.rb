@@ -561,9 +561,9 @@ class CanvasTest < Minitest::Test
   end
 
   # renderer: :canvas draws moving and reacting pictures from their clock
-  # parts; without renderer:, they stay SVG reels until the default
-  # renderer takes them too (Reel::CANVAS_MOVES_BY_DEFAULT, the end of
-  # stage 2).
+  # parts, and so does the default renderer (Reel::CANVAS_MOVES_BY_DEFAULT,
+  # since the end of stage 2); with default_renderer :svg (the site's,
+  # until stage 6) they are the SVG reels of 0.3.
   def test_motions_and_reacting_pictures_are_canvas_reels_when_renderer_canvas_says_so
     spin = circle.move(right: 3).spin
     canvas = reel(spin)
@@ -574,10 +574,9 @@ class CanvasTest < Minitest::Test
     assert_includes json(reel(reacting)), '["react",{"turn":"click"},["word",{"is":"pulse"'
     svg = Asobi::Reel.of(reacting, renderer: :svg)
     assert svg["parts"]
-    if Asobi::Reel::CANVAS_MOVES_BY_DEFAULT
-      assert_equal canvas, Asobi::Reel.of(spin)
-      assert_equal reel(reacting), Asobi::Reel.of(reacting)
-    else
+    assert_equal canvas, Asobi::Reel.of(spin)
+    assert_equal reel(reacting), Asobi::Reel.of(reacting)
+    with_renderer(:svg) do
       assert_equal Asobi::Reel.of(spin, renderer: :svg), Asobi::Reel.of(spin)
       assert_equal true, Asobi::Reel.preview(spin)["pending"]
       assert_equal svg, Asobi::Reel.of(reacting)

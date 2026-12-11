@@ -183,7 +183,8 @@ class ArtTest < Minitest::Test
     part = circle(5).colored(:red).pulse.when_clicked
     group = part.repeat(3).in_row.colored(:blue, all: true)
     refute_includes group.svg, "red" # the rest picture, drawn in place
-    reel = Asobi::Reel.of(group)
+    assert_equal [[0, 0, 255, 1]], Asobi::Reel.of(group)["colors"], "a Canvas reel: blue, never red"
+    reel = Asobi::Reel.of(group, renderer: :svg)
     assert_equal %w[p1], reel["parts"].keys # the same part three times is still one part
     reel["parts"]["p1"]["frames"].each { refute_includes _1, "red" }
     assert reel["frames"].all? { _1.include?(%(fill="blue")) }
@@ -194,11 +195,13 @@ class ArtTest < Minitest::Test
     cycled = part.repeat(4).in_row.colored(:blue, :gold, all: true)
     refute_includes cycled.svg, "red"
     assert_equal %w[blue gold blue gold], cycled.map { _1.svg[/fill="(\w+)"/, 1] }
-    assert_equal 2, Asobi::Reel.of(cycled)["parts"].size
+    assert_equal [[0, 0, 255, 1], [255, 215, 0, 1]], Asobi::Reel.of(cycled)["colors"]
+    assert_equal 2, Asobi::Reel.of(cycled, renderer: :svg)["parts"].size
 
     # a line that reacts gets its line recoloured
     ring = circle(5).outlined(:black).spin.when_clicked
-    frames = Asobi::Reel.of(ring.repeat(2).in_row.colored(:gold, all: true))["parts"]["p1"]["frames"]
+    assert_equal [[255, 215, 0, 1]], Asobi::Reel.of(ring.repeat(2).in_row.colored(:gold, all: true))["colors"]
+    frames = Asobi::Reel.of(ring.repeat(2).in_row.colored(:gold, all: true), renderer: :svg)["parts"]["p1"]["frames"]
     assert frames.all? { _1.include?(%(stroke="gold")) && !_1.include?("black") }
 
     # a part with no colour of its own is left as it is
@@ -206,7 +209,8 @@ class ArtTest < Minitest::Test
     assert_equal plain.colored(:blue), plain.colored(:blue, all: true)
 
     # shift_color(all: true) clears the part once: it stays one part and takes the colour around it
-    shifting = Asobi::Reel.of(part.repeat(3).in_row.shift_color(:navy, :gold, all: true))
+    assert_equal [[0, 0, 128, 1], [255, 215, 0, 1]], Asobi::Reel.of(part.repeat(3).in_row.shift_color(:navy, :gold, all: true))["colors"]
+    shifting = Asobi::Reel.of(part.repeat(3).in_row.shift_color(:navy, :gold, all: true), renderer: :svg)
     assert_equal %w[p1], shifting["parts"].keys
     shifting["parts"]["p1"]["frames"].each { refute_includes _1, "red" }
   end
