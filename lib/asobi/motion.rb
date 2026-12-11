@@ -168,6 +168,19 @@ module Asobi
       @rooms[range] = Memo.during { Motion.room_of(self, range) }
     end
 
+    # How far what the motion draws gets from the centre of room(+range+)
+    # at any moment of its loop (nil when it draws nothing): never less
+    # than it really gets, and for round things exactly that (a wheel that
+    # changes colour reaches its petals' tips, not its room's corners).
+    # Worked out from the words' own formulas, as the room is (see
+    # Motion.reach_of), and only when a turn meets the room. Internal.
+    def room_reach(range = nil)
+      @room_reaches ||= {}
+      return @room_reaches[range] if @room_reaches.key?(range)
+
+      @room_reaches[range] = Memo.during { Motion.reach_of(self, range) }
+    end
+
     # A motion is not one picture: this answers a teaching error. (So do
     # the words that draw one picture, such as to_svg: they ask Asobi.art,
     # which refuses a motion with the same hint.)
@@ -409,8 +422,9 @@ module Asobi
       # The room of the word +is+ (:spin ..., or its name as a String) with
       # +params+ on a source whose room is +b+, over the phases 0 to +upto+
       # (1.0: the whole loop). +source+ is the picture (nil: only its room
-      # is known); +reach+: how far it reaches from the origin, when known.
-      def word_room(is, params, b, source, upto = 1.0, reach: nil)
+      # is known); +reach+: how far it reaches from the origin, and
+      # +around+: how far from the centre of +b+, when known.
+      def word_room(is, params, b, source, upto = 1.0, reach: nil, around: nil)
         return nil unless b
 
         p = params
@@ -419,7 +433,7 @@ module Asobi
           r = reach || far(source)
           Box.new(-r, -r, r, r)
         when :pulse then Box.union([b, Box.new(b.x0 * p[:to], b.y0 * p[:to], b.x1 * p[:to], b.y1 * p[:to])])
-        when :sway then sway_room(p[:by], b, source, upto, reach)
+        when :sway then sway_room(p[:by], b, source, upto, reach, around)
         when :orbit then b.grow(p[:radius])
         when :bounce then Box.union([b, Box.new(b.x0, b.y0 - p[:height], b.x1, b.y1 - p[:height])])
         when :drift then Box.union([b, Box.new(b.x0 + p[:dx], b.y0 + p[:dy], b.x1 + p[:dx], b.y1 + p[:dy])])
@@ -431,20 +445,115 @@ module Asobi
       def far(source)
         return Room.reach(source) || 0.0 unless source.is_a?(Motion)
 
-        far_of_box(source.room)
+        far_of(source)
       end
 
       def far_of_box(b) = b ? [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].map { Math.hypot(*_1) }.max : 0.0
 
+      # How far a moving part reaches from the origin: its reach around the
+      # centre of its room plus how far that centre is (for pictures put
+      # together, each part's own: as their canvas build measures them),
+      # and never past the room's farthest corner.
+      def far_of(motion, range = nil)
+        room = motion.room(range)
+        return 0.0 unless room
+
+        through =
+          case (plan = motion.plan)
+          when Plan::Combine
+            found, baked = Room.watching_bakes { Room.reach(motion.roomy(0.0, range)) }
+            baked ? nil : found
+          when Plan::Trail then far_of(plan.source, range)
+          when Plan::React then far_of(plan.source, plan.turn == "value" ? :peak : nil)
+          else Math.hypot(room.cx, room.cy) + motion.room_reach(range)
+          end
+        [far_of_box(room), through].compact.min
+      end
+
+      # How far a moving part whose room is +b+ reaches from the origin, when
+      # it reaches +r+ (or nil: not known) from the room's centre.
+      def far_around(b, r) = r ? [far_of_box(b), Math.hypot(b.cx, b.cy) + r].min : far_of_box(b)
+
       # Turned every degree from -by to by (0 to by for a value's way out)
-      # and at both ends, grown by what a turn of half a degree can add.
-      def sway_room(by, b, source, upto, reach)
+      # and at both ends, grown by what a turn of half a degree can add. A
+      # moving part turns its room, and no farther than its reach (+around+,
+      # from the room's centre).
+      def sway_room(by, b, source, upto, reach, around = nil)
         lo, hi = upto < 1.0 ? [by, 0.0].minmax : [-by.abs, by.abs]
         angles = (lo.ceil..hi.floor).map(&:to_f) | [lo, hi]
         still = source && !source.is_a?(Motion)
-        boxes = angles.map { |a| still ? source.box(Affine.rotate(a)) : Clock.room_box(b, Affine.rotate(a)) }
-        r = reach || (still ? far(source) : far_of_box(b))
+        around ||= source.room_reach if source.is_a?(Motion)
+        boxes = angles.map { |a| still ? source.box(Affine.rotate(a)) : Clock.room_box(b, Affine.rotate(a)) { around } }
+        r = reach || (source ? far(source) : far_of_box(b))
         Box.union(boxes)&.grow(r * (1 - Math.cos(0.5 * Math::PI / 180)))
+      end
+
+      # --- reaches (Motion#room_reach) -----------------------------------
+
+      # How far what +motion+ draws gets from the centre of its room.
+      def reach_of(motion, range)
+        room = motion.room(range)
+        return nil unless room
+
+        found =
+          case (plan = motion.plan)
+          when Plan::Word
+            unless plan.stagger
+              b = source_room(plan.source)
+              r = b && (plan.source.is_a?(Motion) ? plan.source.room_reach : reach_about(plan.source, b))
+              upto = range == :peak && plan.farthest ? plan.farthest : 1.0
+              r && word_reach(plan.is, plan.params, b, r, room, upto)
+            end
+          when Plan::Combine
+            found, baked = Room.watching_bakes { reach_about(motion.roomy(0.0, range), room) }
+            baked ? nil : found
+          when Plan::Trail then plan.source.room_reach(range)
+          when Plan::React then plan.source.room_reach(plan.turn == "value" ? :peak : nil)
+          end
+        capped_reach(found, room)
+      end
+
+      # How far +picture+ reaches from the centre of the box +b+.
+      def reach_about(picture, b) = Room.reach(picture, Affine.translate(-b.cx, -b.cy))
+
+      # A reach, never more than half the room's diagonal (the room holds
+      # it all); that, when there is no formula (frames are any pictures).
+      def capped_reach(found, room)
+        corner = Math.hypot(room.width, room.height) / 2.0
+        found ? [found, corner].min : corner
+      end
+
+      # How far the word +is+ with +params+ takes what it moves from the
+      # centre of its +room+, when that reaches +r+ from the centre of its
+      # own room +b+ (+upto+: as for word_room). Each word moves it as a
+      # whole: spin turns it round the origin (its room is that circle's
+      # box), pulse grows it (to its largest size), orbit, bounce and drift
+      # carry it (as far as they go), sway turns it to and fro; the others
+      # leave it where it is.
+      def word_reach(is, params, b, r, room, upto = 1.0)
+        p = params
+        from = ->(x, y) { Math.hypot(x - room.cx, y - room.cy) }
+        case is.to_sym
+        when :spin then room.x1
+        when :pulse then [1.0, p[:to]].map { |k| from.call(b.cx * k, b.cy * k) + k.abs * r }.max
+        when :sway then sway_reach(p[:by], b, r, room, upto)
+        when :orbit then from.call(b.cx, b.cy) + r + p[:radius]
+        when :bounce then [0.0, p[:height]].map { |h| from.call(b.cx, b.cy - h) }.max + r
+        when :drift then [[0.0, 0.0], [p[:dx], p[:dy]]].map { |x, y| from.call(b.cx + x, b.cy + y) }.max + r
+        else from.call(b.cx, b.cy) + r
+        end
+      end
+
+      # sway: the centre turned at the angles of sway_room, plus what it
+      # can move between two of them (half a degree of its circle).
+      def sway_reach(by, b, r, room, upto)
+        lo, hi = upto < 1.0 ? [by, 0.0].minmax : [-by.abs, by.abs]
+        angles = (lo.ceil..hi.floor).map(&:to_f) | [lo, hi]
+        farthest = angles.map do |a|
+          x, y = Affine.rotate(a).apply(b.cx, b.cy)
+          Math.hypot(x - room.cx, y - room.cy)
+        end
+        farthest.max + r + Math.hypot(b.cx, b.cy) * (0.5 * Math::PI / 180)
       end
 
       # one_by_one: each picture does the word around its own centre.
@@ -512,10 +621,47 @@ module Asobi
 
         source = plan.source
         if source.is_a?(Motion)
-          source.item_rooms&.map { |b| word_room(plan.is, plan.params, b, nil, 1.0, reach: far_of_box(b)) }
+          reaches = source.item_reaches
+          source.item_rooms&.each_with_index&.map do |b, i|
+            r = reaches&.[](i)
+            word_room(plan.is, plan.params, b, nil, 1.0, reach: b && far_around(b, r), around: r)
+          end
         elsif source.is_a?(Many)
           source.items.map { word_room(plan.is, plan.params, _1.box(IDENTITY), _1) }
         end
+      end
+
+      # Motion#item_reaches: each picture's reach from the centre of its
+      # item room, by the formulas of word_reach (one_by_one: around the
+      # picture's own centre, as staggered_rooms).
+      def item_reaches_of(motion)
+        rooms = motion.item_rooms
+        return nil unless rooms
+
+        plan = motion.plan
+        source = plan.source
+        found =
+          if source.is_a?(Motion)
+            inner = source.item_reaches
+            source.item_rooms.each_with_index.map do |b, i|
+              b && rooms[i] && inner&.[](i) && word_reach(plan.is, plan.params, b, inner[i], rooms[i])
+            end
+          elsif plan.stagger && source.is_a?(Many) && source.size > 1
+            source.items.each_with_index.map do |item, i|
+              box = item.box(IDENTITY)
+              next nil unless box && rooms[i]
+
+              home = ->(b) { Box.new(b.x0 - box.cx, b.y0 - box.cy, b.x1 - box.cx, b.y1 - box.cy) }
+              word_reach(plan.is, plan.params, home.call(box), reach_about(item, box), home.call(rooms[i]))
+            end
+          else
+            items = source.is_a?(Many) && !plan.stagger ? source.items : [source]
+            items.each_with_index.map do |item, i|
+              b = item.box(IDENTITY)
+              b && rooms[i] && word_reach(plan.is, plan.params, b, reach_about(item, b), rooms[i])
+            end
+          end
+        rooms.each_with_index.map { |room, i| room && capped_reach(found[i], room) }
       end
 
       # --- reactions (D1, D12) -----------------------------------------------
@@ -699,6 +845,14 @@ module Asobi
       return @item_rooms if defined?(@item_rooms)
 
       @item_rooms = Memo.during { Motion.item_rooms_of(self) }
+    end
+
+    # How far each of those pictures gets from the centre of its room (see
+    # room_reach): an Array as item_rooms, or nil when that is nil.
+    def item_reaches
+      return @item_reaches if defined?(@item_reaches)
+
+      @item_reaches = Memo.during { Motion.item_reaches_of(self) }
     end
 
     # How much the motion can enlarge what it moves (a pulse to 2: 2).

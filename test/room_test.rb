@@ -27,10 +27,61 @@ class RoomTest < Minitest::Test
     assert_box [-15, -15, 15, 15], dot.spin.trail.room, "a trail takes its picture's room"
   end
 
-  def test_an_outer_word_works_from_the_corners_of_the_inner_room
-    inner = circle(10).pulse(to: 2).room
-    r = Math.hypot(inner.x1, inner.y1)
-    assert_box [-r, -r, r, r], circle(10).pulse(to: 2).spin.room
+  def test_an_outer_word_works_from_how_far_the_inner_part_reaches
+    assert_box [-20, -20, 20, 20], circle(10).pulse(to: 2).spin.room, "a growing circle turned is still a circle"
+    assert_box [-30, -30, 30, 30], dot.pulse(to: 2).spin.room, "its centre's distance and its radius, both grown"
+    r = Math.hypot(20, 20)
+    assert_box [-r, -r, r, r], square(20).pulse(to: 2).spin.room, "a square reaches its corners"
+    assert_box [-25, -25, 25, 25], dot.orbit(radius: 10).spin.room, "an orbit adds its radius"
+    sway = circle(10).pulse(to: 2).sway(by: 40).room
+    [sway.x0, sway.y0].each { assert_in_delta(-20, _1, 1e-3, "a sway turns it no farther out") }
+    [sway.x1, sway.y1].each { assert_in_delta 20, _1, 1e-3, "a sway turns it no farther out" }
+    wheel = petal(40, 14).repeat(12).in_fan
+    turning = wheel.shift_color(:navy, :gold).by(:mouse_y).spin.by(:mouse_x)
+    assert_box [-40, -40, 40, 40], turning.box(ID), "a wheel that only changes colour turns within its petals' tips"
+    burst = star(points: 8, radius: 60, inner: 24).pulse(to: 1.6).by(:mic, :low).spin(every: 8)
+    assert_box [-96, -96, 96, 96], burst.room, "a star that swells with a value turns within its largest tips"
+  end
+
+  def test_a_turned_room_is_no_bigger_than_the_circle_its_part_reaches
+    turn = Asobi::Affine.rotate(30)
+    grow = circle(10).pulse(to: 2)
+    assert_box [-20, -20, 20, 20], grow.rotate(30).room, "a moving part turned in a picture put together"
+    assert_box [-20, -20, 20, 20], grow.by(:mic).box(turn), "a reacting picture turned"
+    corners = Asobi::Box.around([[-20, -20], [20, -20], [20, 20], [-20, 20]].map { turn.apply(*_1) })
+    assert_box corners.to_a.then { |x, y, w, h| [x, y, x + w, y + h] }, square(20).pulse(to: 2).rotate(30).room,
+               "a square's corners do get there"
+    centre = 67.5 / Math.sqrt(2) # the room's centre, (67.5, 0), turned 45 degrees
+    moved = dot.pulse(to: 2).move(right: 50).rotate(45).room
+    assert_box [centre - 12.5, centre - 12.5, centre + 12.5, centre + 12.5], moved,
+               "the circle is round the centre of the room, wherever that goes"
+  end
+
+  def test_each_picture_of_a_moving_group_turns_within_its_own_reach
+    grow = row.pulse(to: 2)
+    reaches = row.items.map { |item| 2 * Math.hypot(item.box(ID).cx, item.box(ID).cy) + 8 }
+    grow.spin.item_rooms.zip(reaches).each { |room, r| assert_box [-r, -r, r, r], room, "each circle, grown, turned" }
+    assert_equal [8.0] * 4, row.pulse(to: 2).one_by_one.item_reaches, "one by one: around each circle's own centre"
+    turn = Asobi::Affine.rotate(30)
+    pieces = Asobi::Room.make(grow, grow.at(0)).many.items
+    pieces.each_with_index do |piece, i|
+      room = grow.item_rooms[i]
+      x, y = turn.apply(room.cx, room.cy)
+      r = grow.item_reaches[i]
+      assert_box [x - r, y - r, x + r, y + r], piece.box(turn), "a piece of the group turned"
+    end
+  end
+
+  def test_clock_parts_turn_within_the_same_reach
+    turn = Asobi::Affine.rotate(30)
+    [circle(10).pulse(to: 2), dot.pulse(to: 2).spin, star.shift_color(:red, :blue), square(20).pulse(to: 2),
+     dot.orbit(radius: 10).sway(by: 20)].each do |motion|
+      part = Asobi::Clock.of(motion)
+      assert_box [motion.room.x0, motion.room.y0, motion.room.x1, motion.room.y1], part.room, motion.plan.is
+      expected = Asobi::Room.make(motion, motion.at(0)).box(turn)
+      assert_box [expected.x0, expected.y0, expected.x1, expected.y1], part.box(turn), motion.plan.is
+      assert_in_delta motion.room_reach, Asobi::Clock.reach_of(part), 1e-9, motion.plan.is
+    end
   end
 
   def test_a_room_covers_every_moment_of_the_loop

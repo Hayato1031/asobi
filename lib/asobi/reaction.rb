@@ -95,13 +95,19 @@ module Asobi
 
     # Its room (D11): where its motion can be over one loop, or, following
     # a value, on its way from the start to the farthest point (see
-    # Motion#room). Under any transform, the room's corners are moved.
+    # Motion#room). Under any transform, the room's corners are moved;
+    # where they turn, no farther out than its motion reaches (see
+    # Clock.room_box).
     def box(m)
-      room = motion.room(turn == "value" ? :peak : nil)
+      room = motion.room(room_range)
       return room if room.nil? || m.equal?(IDENTITY)
 
-      Asobi::Clock.room_box(room, m)
+      Asobi::Clock.room_box(room, m) { motion.room_reach(room_range) }
     end
+
+    # Which room of its motion it takes (Motion#room): the way out for a
+    # value, else the whole loop. Internal.
+    def room_range = turn == "value" ? :peak : nil
   end
 
   class Reaction
