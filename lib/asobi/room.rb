@@ -521,22 +521,27 @@ module Asobi
       def box(m) = Clock.room_box(room, m)
       def with(**changes) = Clock.noted(super, self)
 
-      def restyled(&edit) = Clock.each_frame(self, measure: true) { Asobi.restyle(_1, &edit) }
-      def painted(colors, all, _seen = nil) = Clock.each_frame(self) { Clock.paint(_1, colors, all, nil) }
+      # (+same+: how the frames change, so that parts sharing a table and
+      # changed the same way still share one; see Clock.each_frame.)
+      def restyled(&edit) = Clock.each_frame(self, measure: true, same: [:restyle, edit]) { Asobi.restyle(_1, &edit) }
+
+      def painted(colors, all, _seen = nil)
+        Clock.each_frame(self, same: [:paint, colors, all]) { Clock.paint(_1, colors, all, nil) }
+      end
 
       # The whole picture is cleared: every frame, and what its hole draws.
       def cleared(color, seen)
         hole = Clock.note(:holes)[self]
         inner = child && Asobi.clear_paint(child, color, seen)
-        Clock.each_frame(self, child: inner) do |picture|
+        Clock.each_frame(self, child: inner, same: [:clear, color]) do |picture|
           done = {}.compare_by_identity
           done[hole] = hole if hole
           Asobi.clear_paint(picture, color, done)
         end
       end
 
-      def flushed(x:, y:) = Clock.each_frame(self, measure: true) { Text.flush(_1, x:, y:) }
-      def stripped(key) = Clock.each_frame(self) { Clock.strip(_1, key) }
+      def flushed(x:, y:) = Clock.each_frame(self, measure: true, same: [:flush, x, y]) { Text.flush(_1, x:, y:) }
+      def stripped(key) = Clock.each_frame(self, same: [:strip, key]) { Clock.strip(_1, key) }
     end
 
     # ["react", {turn, key?, from?, what?|band?, sound?|note?}, child]:
@@ -863,7 +868,7 @@ module Asobi
           inner.equal?(node.child) ? node : node.with(child: inner)
         when Later then node.with(child: strip_opacity(node.child))
         when React then d1?(node) ? node.with(child: strip_opacity(node.child)) : node
-        when Frames then each_frame(node) { strip_opacity(_1) }
+        when Frames then each_frame(node, same: [:strip_opacity]) { strip_opacity(_1) }
         when HoleArt
           raise Unexpressible unless node.children.all? { (style = target_style(_1)) && !style.key?(:opacity) }
 
@@ -923,15 +928,23 @@ module Asobi
       # +node+ with every frame changed by the block (and +changes+). Frames
       # with a hole are all made now, so a step that cannot be kept fails
       # here, not later; +measure+: the frames may have grown, so the room
-      # is measured again.
-      def each_frame(node, measure: false, **changes, &change)
+      # is measured again. Parts that shared a table (a key) share a new
+      # one only when they are changed the same way (+same+, a value that
+      # says how; nil: the part gets a table of its own), so one colour each
+      # (colored(:red, :blue)) does not draw every part in the first.
+      def each_frame(node, measure: false, same: nil, **changes, &change)
         old = node.frame
-        made = node.with(frame: frame_lambda { |i, count| change.call(old.call(i, count)) }, **changes)
+        key = node.key && same && same_key(node.key, same)
+        made = node.with(frame: frame_lambda { |i, count| change.call(old.call(i, count)) }, key:, **changes)
         return made unless made.child || measure
 
         boxes = Array.new(made.count) { |i| made.frame.call(i, made.count).box(IDENTITY) }
         measure ? made.with(room: Box.union([made.room, *boxes])) : made
       end
+
+      # The key of the parts that shared +key+'s table and were all changed
+      # +same+ way: one new key for each way.
+      def same_key(key, same) = (note(:keys)[key] ||= {})[same] ||= Object.new
 
       # How many frames a frames part of +every+ seconds has: 60 a second,
       # at most 3,600.
@@ -1388,7 +1401,8 @@ module Asobi
           seconds = count > 1 ? to * i / (count - 1.0) : 0.0
           moment.call(seconds, seconds >= every)
         end
-        made = node.with(count: Reaction::VALUES, value: true, frame:)
+        key = node.key && Clock.same_key(node.key, [:value, to, moment])
+        made = node.with(count: Reaction::VALUES, value: true, frame:, key:)
         made.with(room: Box.union(Array.new(made.count) { made.frame.call(_1, made.count).box(IDENTITY) }))
       end
 

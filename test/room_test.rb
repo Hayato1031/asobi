@@ -1,0 +1,318 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Rooms (D11) and the clock parts of a canvas build (Asobi::Clock): DESIGN.md
+# section 16, "時計の部品" and "② で決めた細部".
+class RoomTest < Minitest::Test
+  include Asobi::Shapes
+
+  ID = Asobi::IDENTITY
+
+  def dot = circle(5).move(right: 10)
+  def row = circle(4).repeat(4).in_row
+
+  # --- rooms from the formulas -------------------------------------------------
+
+  def test_rooms_of_the_words_come_from_their_formulas
+    assert_box [-20, -20, 20, 20], circle(10).pulse(to: 2).room
+    assert_box [-10, -10, 10, 10], circle(10).pulse(to: 0.5).room, "both ends of a pulse count"
+    assert_box [-5, -25, 5, 5], square(10).bounce(height: 20).room
+    assert_box [-5, -5, 35, 15], square(10).drift(right: 30, down: 10).room
+    assert_box [-25, -25, 25, 25], circle(5).orbit(radius: 20).room
+    assert_box [-15, -15, 15, 15], dot.spin.room, "a circle reaches its centre's distance + its radius"
+    r = Math.hypot(15, 10)
+    assert_box [-r, -r, r, r], rect(30, 20).spin.room, "a rectangle reaches its corners"
+    %i[fade flash shift_color].each { |word| assert_box [5, -5, 15, 5], dot.public_send(word).room, word }
+    assert_box [-15, -15, 15, 15], dot.spin.trail.room, "a trail takes its picture's room"
+  end
+
+  def test_an_outer_word_works_from_the_corners_of_the_inner_room
+    inner = circle(10).pulse(to: 2).room
+    r = Math.hypot(inner.x1, inner.y1)
+    assert_box [-r, -r, r, r], circle(10).pulse(to: 2).spin.room
+  end
+
+  def test_a_room_covers_every_moment_of_the_loop
+    motions = {
+      "sway" => square(8).move(right: 20).sway(by: 30),
+      "pulse.spin" => dot.pulse(to: 2).spin(every: 3),
+      "one_by_one" => row.spin.pulse(to: 2).one_by_one,
+      "animate" => star.animate(2) { |s, t| s.rotate(t * 90).scale(1 + t) },
+      "trail" => dot.orbit(radius: 20).trail,
+      "together" => [dot.spin, square(5).bounce].to_art
+    }
+    motions.each do |name, motion|
+      room = motion.room
+      120.times do |i|
+        box = motion.at(motion.every * i / 120.0).box(ID)
+        assert box.x0 >= room.x0 - 1e-9 && box.y0 >= room.y0 - 1e-9 && box.x1 <= room.x1 + 1e-9 && box.y1 <= room.y1 + 1e-9,
+               "#{name} at #{i}/120: #{box.to_a} outside #{room.to_a}"
+      end
+    end
+  end
+
+  def test_a_value_reaction_takes_only_the_way_out
+    swing = square(10).move(right: 20).sway(by: 30)
+    out = swing.by(:mouse_x).box(ID)
+    whole = swing.when_clicked.box(ID)
+    assert_equal swing.room(:peak), out
+    assert_equal swing.room, whole
+    assert_in_delta(-5.0, out.y0, 0.01, "a value turns the square one way only: its top stays where it was")
+    assert_operator out.height, :<, whole.height - 10
+    assert out.x0 >= whole.x0 && out.x1 <= whole.x1 && out.y0 >= whole.y0 && out.y1 <= whole.y1
+  end
+
+  # --- D11: parts placed by their rooms ------------------------------------------
+
+  def test_moving_parts_are_placed_by_their_rooms_at_every_moment
+    art = [circle(10).pulse(to: 2), square(20)].to_art
+    places = [0.0, 0.25, 0.5, 0.75].map { |t| art.at(t).items.last.box(ID) }
+    assert_equal 1, places.uniq.size, "the square does not move while the circle pulses"
+  end
+
+  def test_a_moment_with_nothing_held_is_the_picture_at_that_time
+    nothing = {}.compare_by_identity
+    [dot.spin.pulse, [dot.spin, square(5)].to_art, dot.orbit(radius: 9).trail, row.bounce.one_by_one].each do |motion|
+      [0.0, 0.3, 1.7].each { |t| assert_equal motion.at(t), Asobi::Room.resolve(motion.moment(t, nothing)) }
+    end
+  end
+
+  # --- clock parts ---------------------------------------------------------------
+
+  def test_a_word_becomes_a_word_part_with_its_numbers_and_room
+    motion = dot.spin(every: 3, clockwise: false)
+    word = Asobi::Clock.of(motion)
+    assert_instance_of Asobi::Clock::Word, word
+    assert_equal ["spin", 3.0, 0.0, nil, { clockwise: false }], [word.is, word.every, word.delay, word.peak, word.params]
+    assert_equal dot, word.child
+    assert_box motion.room.to_a.then { |x, y, w, h| [x, y, x + w, y + h] }, word.room
+    assert_equal word.room, word.box(ID)
+  end
+
+  def test_shift_color_paints_its_picture_with_the_shift_colour
+    word = Asobi::Clock.of(dot.shift_color(:navy, :gold, every: 2))
+    assert_equal({ from: "navy", to: "gold" }, word.params)
+    assert_equal Asobi::Clock::SHIFT, word.child.art.style[:fill]
+  end
+
+  def test_words_on_a_moving_part_reach_it_as_they_reached_its_picture
+    painted = Asobi::Clock.of(dot.spin.colored(:red))
+    assert_equal "spin", painted.is, "one colour goes inside"
+    assert_equal "red", painted.child.art.style[:fill]
+    glowing = Asobi::Clock.of(dot.spin.glowing(3))
+    assert_instance_of Asobi::Styled, glowing, "an effect stays outside"
+    assert_equal "spin", glowing.art.is
+    sheet = Asobi::Clock.of(petal.spin.colored(from: :red, to: :blue))
+    assert_kind_of Asobi::Gradient, sheet.style[:fill], "a gradient is one sheet over the room"
+    assert_equal "spin", sheet.items.first.is
+    covered = Asobi::Clock.of(dot.shift_color(:navy, :gold).colored(:red))
+    assert_equal dot.colored(:red), covered, "a colour over shift_color leaves no word"
+  end
+
+  def test_one_by_one_gives_each_picture_its_own_delay
+    tree = Asobi::Clock.of(row.pulse(every: 2).one_by_one)
+    assert_equal [0.0, 0.5, 1.0, 1.5], tree.items.map { _1.art.delay }
+    assert(tree.items.all? { _1.art.is == "pulse" })
+  end
+
+  def test_a_trail_draws_its_picture_once_and_copies_it_earlier
+    tree = Asobi::Clock.of(dot.orbit(radius: 20).trail(count: 3, gap: 0.1))
+    *copies, shared = tree.items
+    assert_instance_of Asobi::Shared, shared
+    assert_equal [0.1, 0.3, 0.5], copies.map { _1.style[:opacity] }
+    copies.zip([0.3, 0.2, 0.1]).each do |copy, seconds|
+      assert_instance_of Asobi::Clock::Later, copy.art
+      assert_in_delta seconds, copy.art.seconds, 1e-12
+      assert_same shared, copy.art.child
+    end
+  end
+
+  def test_animate_on_a_moving_picture_keeps_it_in_a_hole_on_its_own_clock
+    tree = Asobi::Clock.of(star.spin(every: 7).animate(4) { |s, t| s.scale(1 + t) })
+    assert_instance_of Asobi::Clock::Frames, tree
+    assert_equal [4.0, 240], [tree.every, tree.count], "the frames count the block's own 4 seconds, not 28"
+    assert_equal ["spin", 7.0], [tree.child.is, tree.child.every]
+    assert_equal Asobi::Transformed.new(Asobi::Clock::Hole.new, Asobi::Affine.scale(1.25)), tree.frame.call(60, 240)
+  end
+
+  def test_one_by_one_of_an_animate_block_shares_one_table_of_frames
+    tree = Asobi::Clock.of(row.animate(2) { |pic, t| pic.scale(1 + t) }.one_by_one)
+    parts = tree.items.map(&:art)
+    assert(parts.all?(Asobi::Clock::Frames))
+    assert_equal [0.0, 0.5, 1.0, 1.5], parts.map(&:delay)
+    refute_nil parts.first.key
+    assert_equal 1, parts.map { _1.key.object_id }.uniq.size
+    assert_equal 1, parts.map { _1.frame.call(30, 120) }.uniq.size, "frame i is the same for every part"
+    assert_equal circle(4), parts.first.child
+  end
+
+  def test_parts_changed_in_different_ways_stop_sharing_a_table
+    motion = row.animate(2) { |pic, t| pic.scale(1 + t) }.one_by_one
+    one = Asobi::Clock.of(motion.colored(:red)).items.map(&:art)
+    assert_equal 1, one.map(&:key).uniq.size, "one colour for all: still one table"
+    two = Asobi::Clock.of(motion.colored(:red, :blue)).items.map(&:art)
+    assert_equal 2, two.map(&:key).uniq.size, "a colour each: a table for each colour"
+    two.each_with_index do |part, i|
+      assert_equal two[i % 2].key, part.key
+      assert_equal two[i % 2].frame.call(30, 120), part.frame.call(30, 120)
+    end
+    [0.0, 0.7].each { |t| assert_same_drawing motion.colored(:red, :blue).at(t), Asobi::Clock.at(Asobi::Clock.of(motion.colored(:red, :blue)), t) }
+  end
+
+  def test_frames_side_by_side_become_one_part
+    cells = Array.new(5) { |i| circle(3).move(right: i * 10).animate(2) { |s, t| s.scale(1 + t) } }
+    tree = Asobi::Clock.of(cells.to_art)
+    assert_instance_of Asobi::Clock::Frames, tree
+    assert_equal 120, tree.count
+    assert_equal 5, tree.frame.call(0, 120).items.size
+    [0.0, 0.5, 1.25].each { |t| assert_same_drawing cells.to_art.at(t), Asobi::Clock.at(tree, t), "at #{t}" }
+  end
+
+  def test_a_step_no_rule_keeps_is_drawn_as_frames_of_the_same_pictures
+    motion = row.fade.in_column # a fade on a group, then each picture of it arranged
+    tree = Asobi::Clock.of(motion)
+    assert_instance_of Asobi::Clock::Frames, tree
+    assert_equal (motion.every * 60).round, tree.count
+    [0.0, 0.5, 1.25].each { |t| assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "at #{t}" }
+  end
+
+  # --- the clock parts draw what at(t) draws ----------------------------------------
+
+  def corpus
+    words = text("hi").repeat(3).in_column(align: :left)
+    {
+      "spin" => dot.spin, "pulse" => dot.pulse(to: 2), "sway" => square(8).sway(by: 30),
+      "orbit" => dot.orbit(radius: 20), "fade" => dot.fade, "fade from" => dot.opacity(0.5).fade(from: 0.2, to: 0.9),
+      "flash" => dot.flash, "bounce" => dot.bounce, "drift" => dot.drift(right: 30),
+      "shift_color" => dot.shift_color(:navy, :gold), "shift_color all" => row.colored(:red).shift_color(:navy, :gold, all: true),
+      "nested" => dot.pulse.spin(every: 3), "group" => row.spin, "together" => [dot.spin, square(10), circle(3).pulse(to: 2)].to_art,
+      "colored" => dot.spin.colored(:red), "colours" => row.spin.colored(:red, :blue), "outlined" => dot.pulse.outlined(:blue),
+      "glowing" => dot.glowing(2).spin.glowing(5), "rotate around" => dot.orbit(radius: 20).rotate(45, around: :center),
+      "gradient" => petal.spin.colored(from: :red, to: :blue), "one_by_one" => row.pulse(to: 2).one_by_one,
+      "one_by_one moving" => row.spin(every: 3).pulse(to: 2).one_by_one, "trail" => dot.orbit(radius: 20).trail,
+      "trail of flash" => dot.flash.trail(count: 3), "animate" => star.animate(2) { |pic, t| pic.rotate(t * 360).scale(1 + t) },
+      "animate moving" => star.spin(every: 7).animate(4) { |s, t| s.colored(:red).rotate(t * 90) },
+      "animate looks inside" => row.spin(every: 3).animate(2) { |s, _| Asobi::Many.of(s).items.first },
+      "animate one_by_one" => row.animate(2) { |pic, t| pic.colored(:red).scale(1 + t) }.one_by_one,
+      "kaleidoscope" => petal.spin(every: 2).kaleidoscope(6), "shift in shift" => dot.shift_color(:red, :blue, every: 3).shift_color(:navy, :gold),
+      "pieces" => row.spin.in_column, "beside" => dot.spin.beside(square(10)), "words" => words.pulse.in_column(align: :left),
+      "on" => square(30).on(dot.spin), "clip" => square(40).clipped_by(dot.orbit(radius: 10)),
+      "scale from" => dot.pulse(to: 2).scale(2, from: :top), "opacity on flash" => dot.flash.opacity(0.5),
+      "loops" => [dot.spin(every: 7), square(5).pulse(every: 11)].to_art
+    }
+  end
+
+  def test_the_clock_parts_draw_what_at_draws
+    corpus.each do |name, motion|
+      tree = Asobi::Clock.of(motion)
+      [0.0, 0.25, 0.5, 1.0, 1.75, 2.5, 8.3].each do |t|
+        assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "#{name} at #{t}"
+      end
+    end
+  end
+
+  def test_a_reacting_picture_draws_its_frames_by_its_drive
+    {
+      "click" => [dot.pulse.when_clicked, [0.0, 0.2, 0.5, 0.9]],
+      "two parts" => [[dot.pulse, square(5).spin].to_art.when_clicked, [0.0, 0.3, 0.9]],
+      "value" => [dot.pulse.by(:mic), [0.0, 0.5, 1.0]],
+      "value spin" => [dot.spin.by(:mic), [0.0, 0.5, 1.0]],
+      "trail" => [dot.pulse.trail.when_clicked, [0.0, 0.2, 0.5]],
+      "one_by_one" => [row.pulse.one_by_one.when_clicked, [0.0, 0.2, 0.5]],
+      "animate" => [star.animate(2) { |s, t| s.rotate(t * 90) }.when_clicked, [0.0, 0.5, 1.5]],
+      "animate value" => [star.animate(2) { |s, t| s.rotate(t * 90) }.by(:mic), [0.0, 0.5, 1.0]]
+    }.each do |name, (reaction, drives)|
+      tree = Asobi::Clock.of(reaction)
+      assert_instance_of Asobi::Clock::React, tree, name
+      to = reaction.turn == "value" ? reaction.motion.peak || reaction.motion.every : 1
+      drives.each do |d|
+        assert_same_drawing reaction.picture_at(to * d), Asobi::Clock.at(tree, 0.0, d), "#{name} at #{d}"
+      end
+    end
+  end
+
+  def test_d1_the_reaction_moves_its_parts_and_the_rest_keeps_the_page_clock
+    {
+      "spin.pulse" => dot.spin.pulse.when_clicked, "value" => dot.spin.pulse.by(:mic),
+      "trail" => dot.spin.pulse.trail.when_clicked,
+      "animate" => star.spin(every: 7).animate(4) { |s, t| s.scale(1 + t) }.when_clicked,
+      "together" => [dot.spin.pulse, square(5).spin.bounce].to_art.when_clicked,
+      "one_by_one moving" => row.spin(every: 3).pulse(to: 2).one_by_one.when_clicked
+    }.each do |name, motion|
+      tree = Asobi::Clock.of(motion)
+      plan = motion.plan
+      moving = plan.targets.to_h { [_1, true] }.compare_by_identity
+      [[0.0, 0.0], [0.7, 0.3], [2.3, 0.5]].each do |t, d|
+        own = plan.turn == "value" ? d * (plan.source.peak || plan.source.every) : d
+        expected = Asobi::Room.resolve(plan.source.moment(t, moving, own))
+        assert_same_drawing expected, Asobi::Clock.at(tree, t, d), "#{name} at #{t} with #{d}"
+      end
+      [0.0, 0.7, 2.3].each { |t| assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "#{name} at rest, #{t}" }
+    end
+  end
+
+  def test_a_reaction_moves_the_parts_it_meets_first
+    tree = Asobi::Clock.of(dot.spin.pulse.when_clicked)
+    assert_equal({ turn: "click" }, tree.fields)
+    assert_equal %w[pulse spin], [tree.child.is, tree.child.child.is]
+    value = Asobi::Clock.of(dot.pulse(every: 2).by(:mic))
+    assert_equal({ turn: "value", from: "mic" }, value.fields)
+    assert_equal 1.0, value.child.peak, "a value runs the pulse to its farthest point"
+    frames = Asobi::Clock.of(star.animate(2) { |s, t| s.rotate(t * 90) }.by(:mic)).child
+    assert_equal [61, true], [frames.count, frames.value]
+  end
+
+  private
+
+  def assert_box(expected, box, message = nil)
+    actual = [box.x0, box.y0, box.x1, box.y1]
+    expected.zip(actual).each { |e, a| assert_in_delta e, a, 1e-9, "#{message} #{actual}" }
+  end
+
+  # Two pictures draw the same: each shape with every move, look and group
+  # around it written out (opacity multiplied, effects in order), so they
+  # compare equal however they are grouped, numbers to 1e-6.
+  def assert_same_drawing(expected, actual, message = nil)
+    assert close?(drawing(expected), drawing(actual)), message
+  end
+
+  def drawing(node, m = ID, looks = [])
+    case node
+    when Asobi::Transformed then drawing(node.art, m * node.matrix, looks)
+    when Asobi::Styled then drawing(node.art, m, looks + [Asobi::Style.transform(node.style, m)])
+    when Asobi::Many then node.items.flat_map { drawing(_1, m, looks + [Asobi::Style.transform(node.style, m)]) }
+    when Asobi::Shared, Asobi::Tiling then drawing(node.art, m, looks)
+    else [[node, m, look(looks)]]
+    end
+  end
+
+  def look(looks)
+    out = {}
+    opacity = 1.0
+    effects = []
+    looks.each do |style|
+      style.each do |key, value|
+        case key
+        when :opacity then opacity *= value
+        when :effects then effects << value
+        when :spread then nil
+        else out[key] = value
+        end
+      end
+    end
+    out[:opacity] = opacity unless (opacity - 1.0).abs < 1e-9
+    out[:effects] = effects unless effects.empty?
+    out
+  end
+
+  def close?(a, b)
+    case a
+    when Numeric then b.is_a?(Numeric) && (a - b).abs < 1e-6
+    when Array then b.is_a?(Array) && a.size == b.size && a.zip(b).all? { close?(_1, _2) }
+    when Hash then b.is_a?(Hash) && a.keys.sort_by(&:to_s) == b.keys.sort_by(&:to_s) && a.all? { |k, v| close?(v, b[k]) }
+    when Data then a.instance_of?(b.class) && close?(a.to_h, b.to_h)
+    else a == b
+    end
+  end
+end
