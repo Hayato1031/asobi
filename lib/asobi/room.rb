@@ -438,6 +438,8 @@ module Asobi
 
     # Thread.current: the notes of the Clock.of at work (see Clock.note).
     NOTE = :asobi_clock_notes
+    # Thread.current: true while Clock.of works (see Clock.frame_lambda).
+    BUILDING = :asobi_clock_building
 
     # ["word", {is, every, delay?, peak?, params}, child, room]
     #   is      "spin" "pulse" "sway" "orbit" "fade" "flash" "bounce" "drift"
@@ -521,22 +523,27 @@ module Asobi
       def box(m) = Clock.room_box(room, m)
       def with(**changes) = Clock.noted(super, self)
 
-      def restyled(&edit) = Clock.each_frame(self, measure: true) { Asobi.restyle(_1, &edit) }
-      def painted(colors, all, _seen = nil) = Clock.each_frame(self) { Clock.paint(_1, colors, all, nil) }
+      # (+same+: how the frames change, so that parts sharing a table and
+      # changed the same way still share one; see Clock.each_frame.)
+      def restyled(&edit) = Clock.each_frame(self, measure: true, same: [:restyle, edit]) { Asobi.restyle(_1, &edit) }
+
+      def painted(colors, all, _seen = nil)
+        Clock.each_frame(self, same: [:paint, colors, all]) { Clock.paint(_1, colors, all, nil) }
+      end
 
       # The whole picture is cleared: every frame, and what its hole draws.
       def cleared(color, seen)
         hole = Clock.note(:holes)[self]
         inner = child && Asobi.clear_paint(child, color, seen)
-        Clock.each_frame(self, child: inner) do |picture|
+        Clock.each_frame(self, child: inner, same: [:clear, color]) do |picture|
           done = {}.compare_by_identity
           done[hole] = hole if hole
           Asobi.clear_paint(picture, color, done)
         end
       end
 
-      def flushed(x:, y:) = Clock.each_frame(self, measure: true) { Text.flush(_1, x:, y:) }
-      def stripped(key) = Clock.each_frame(self) { Clock.strip(_1, key) }
+      def flushed(x:, y:) = Clock.each_frame(self, measure: true, same: [:flush, x, y]) { Text.flush(_1, x:, y:) }
+      def stripped(key) = Clock.each_frame(self, same: [:strip, key]) { Clock.strip(_1, key) }
     end
 
     # ["react", {turn, key?, from?, what?|band?, sound?|note?}, child]:
@@ -681,10 +688,13 @@ module Asobi
       # part a clock part (see Clock).
       def of(thing)
         outer = Thread.current[NOTE]
+        building = Thread.current[BUILDING]
         Thread.current[NOTE] ||= Hash.new { |notes, kind| notes[kind] = {}.compare_by_identity }
+        Thread.current[BUILDING] = true
         Builder.new.tree(thing)
       ensure
         Thread.current[NOTE] = outer
+        Thread.current[BUILDING] = building
       end
 
       # The picture a clock part shows at page time +t+: Ruby's reading of
@@ -719,17 +729,24 @@ module Asobi
 
       def d1?(react) = note(:d1).key?(react)
 
-      # A frame function ->(i, count) that remembers its pictures and makes
-      # them with the notes of the Clock.of that made it (a canvas build
-      # asks for them after Clock.of has answered).
+      # A frame function ->(i, count) that makes its pictures with the notes
+      # of the Clock.of that made it (a canvas build asks for them after
+      # Clock.of has answered). The pictures made while Clock.of works (to
+      # measure a room, or to see that a step can be kept) are remembered,
+      # so a canvas build does not make them again; the ones asked for
+      # later are not, so a big table (1,100 animate blocks side by side:
+      # 480 frames of 1,100 pictures) is not all kept in memory.
       def frame_lambda(&make)
         notes = Thread.current[NOTE]
         made = {}
         lambda do |i, count|
-          made.fetch([i, count]) do
+          key = (count * 4096) + i
+          made.fetch(key) do
+            keep = Thread.current[BUILDING]
             outer = Thread.current[NOTE]
             Thread.current[NOTE] = notes
-            made[[i, count]] = make.call(i, count)
+            picture = make.call(i, count)
+            keep ? made[key] = picture : picture
           ensure
             Thread.current[NOTE] = outer
           end
@@ -863,7 +880,7 @@ module Asobi
           inner.equal?(node.child) ? node : node.with(child: inner)
         when Later then node.with(child: strip_opacity(node.child))
         when React then d1?(node) ? node.with(child: strip_opacity(node.child)) : node
-        when Frames then each_frame(node) { strip_opacity(_1) }
+        when Frames then each_frame(node, same: [:strip_opacity]) { strip_opacity(_1) }
         when HoleArt
           raise Unexpressible unless node.children.all? { (style = target_style(_1)) && !style.key?(:opacity) }
 
@@ -923,15 +940,23 @@ module Asobi
       # +node+ with every frame changed by the block (and +changes+). Frames
       # with a hole are all made now, so a step that cannot be kept fails
       # here, not later; +measure+: the frames may have grown, so the room
-      # is measured again.
-      def each_frame(node, measure: false, **changes, &change)
+      # is measured again. Parts that shared a table (a key) share a new
+      # one only when they are changed the same way (+same+, a value that
+      # says how; nil: the part gets a table of its own), so one colour each
+      # (colored(:red, :blue)) does not draw every part in the first.
+      def each_frame(node, measure: false, same: nil, **changes, &change)
         old = node.frame
-        made = node.with(frame: frame_lambda { |i, count| change.call(old.call(i, count)) }, **changes)
+        key = node.key && same && same_key(node.key, same)
+        made = node.with(frame: frame_lambda { |i, count| change.call(old.call(i, count)) }, key:, **changes)
         return made unless made.child || measure
 
         boxes = Array.new(made.count) { |i| made.frame.call(i, made.count).box(IDENTITY) }
         measure ? made.with(room: Box.union([made.room, *boxes])) : made
       end
+
+      # The key of the parts that shared +key+'s table and were all changed
+      # +same+ way: one new key for each way.
+      def same_key(key, same) = (note(:keys)[key] ||= {})[same] ||= Object.new
 
       # How many frames a frames part of +every+ seconds has: 60 a second,
       # at most 3,600.
@@ -1081,16 +1106,19 @@ module Asobi
       end
 
       # A still picture with its reacting parts (0.3's Reactions) as Reacts,
-      # and the moving parts a block was given as their clock parts.
+      # and the moving parts a block was given as their clock parts. What is
+      # changed is remembered (a reaction met again is the same React); a
+      # picture with nothing to change is not, so the pictures of frames
+      # made after Clock.of has answered are not all kept.
       def still(node)
         node = Room.resolve(node)
-        @stills.fetch(node) do
-          @stills[node] =
-            case node
-            when Reaction then react_of(node)
-            when Ticking then node
-            else Kaleidoscope.reacting?(node) ? Clock.map(node) { still(_1) } : node
-            end
+        case node
+        when Ticking then node
+        when Reaction then @stills.fetch(node) { @stills[node] = react_of(node) }
+        else
+          return node unless Kaleidoscope.reacting?(node)
+
+          @stills.fetch(node) { @stills[node] = Clock.map(node) { still(_1) } }
         end
       end
 
@@ -1229,14 +1257,29 @@ module Asobi
       end
 
       # The block's picture at +t+ (its own clock) with +given+.
-      def block_at(motion, plan, given, t, at_end)
+      def block_at(motion, plan, given, t, at_end, alone: false)
         phase = at_end ? 1.0 : Motion.phase(t, plan.every)
         picture, baked = Room.watching_bakes do
-          Motion.quietly(motion.seed) { Motion.node_at(plan.effect.call(given, phase), t) }
+          drawn(motion, alone:) { Motion.node_at(plan.effect.call(given, phase), t) }
         end
         raise Unexpressible if baked
 
         still(picture)
+      end
+
+      # The block's answer at one moment, drawn from the motion's seed as
+      # at(t) draws it. +alone+: for one picture of a one_by_one group,
+      # which at(t) draws one after another from one seed, each going on
+      # from where the last stopped; a block that draws random numbers (or
+      # makes a motion, which takes a seed) there cannot be drawn picture by
+      # picture (Unexpressible: 0.3's frames of the whole group).
+      def drawn(motion, alone: false)
+        Motion.quietly(motion.seed) do
+          answer = yield
+          raise Unexpressible if alone && Asobi::Random.calls.positive?
+
+          answer
+        end
       end
 
       # one_by_one of your block on a still group: one table of frames made
@@ -1267,7 +1310,7 @@ module Asobi
       def template(motion, plan, children)
         hole = HoleArt.new(children:)
         given = HoleLive.new(part: motion, art: hole)
-        moment = ->(t, at_end) { block_at(motion, plan, given, t, at_end) }
+        moment = ->(t, at_end) { block_at(motion, plan, given, t, at_end, alone: true) }
         count = Clock.count_for(plan.every)
         frame = Clock.frame_lambda { |i, c| moment.call(plan.every * i / c, false) }
         room = Box.union(Array.new(count) { frame.call(_1, count).box(IDENTITY) })
@@ -1285,7 +1328,7 @@ module Asobi
       def own_frames(motion, plan, item, delay)
         moment = lambda do |t, at_end|
           phase = at_end ? 1.0 : Motion.phase(t, plan.every)
-          still(Motion.quietly(motion.seed) { Motion.node_at(plan.effect.call(item, phase), t) })
+          still(drawn(motion, alone: true) { Motion.node_at(plan.effect.call(item, phase), t) })
         end
         count = Clock.count_for(plan.every)
         room = Box.union(Array.new(count) { moment.call(plan.every * _1 / count, false).box(IDENTITY) })
@@ -1388,7 +1431,8 @@ module Asobi
           seconds = count > 1 ? to * i / (count - 1.0) : 0.0
           moment.call(seconds, seconds >= every)
         end
-        made = node.with(count: Reaction::VALUES, value: true, frame:)
+        key = node.key && Clock.same_key(node.key, [:value, to, moment])
+        made = node.with(count: Reaction::VALUES, value: true, frame:, key:)
         made.with(room: Box.union(Array.new(made.count) { made.frame.call(_1, made.count).box(IDENTITY) }))
       end
 
