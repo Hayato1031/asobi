@@ -5,9 +5,12 @@
 //   node test/web/canvas-check.js --bench [CHECK_JS]
 //
 // DIR (test/canvas_check_test.rb writes it) holds:
-//   good/NAME.json  reels asobi made (moving-NAME.json written by hand until
-//                   canvas.rb makes moving reels): each passes, and its copy
-//                   is the same reel in fresh plain objects
+//   good/NAME.json  reels asobi made, still pictures and (built-NAME.json)
+//                   moving and reacting ones, and moving-NAME.json, moving
+//                   reels written by hand node for node as canvas.rb writes
+//                   them (the test holds the two to one format): each
+//                   passes, and its copy is the same reel in fresh plain
+//                   objects
 //   base.json       a reel with every kind of thing in it, broken below in
 //                   many ways (ATTACKS), as the moving reels are
 //                   (MOVING_ATTACKS): none passes, and nothing else breaks
@@ -16,8 +19,9 @@
 //                   each passes or is refused with the check's own error,
 //                   soon; what passes passes again and draws safely (wrong)
 //   moving.jsonl    the same from the moving reels
-// and each MORE_DIR (tmp/canvas/corpus, rake canvas_fixtures) more reels
-// asobi made, NAME.canvas.json, checked as good/ is.
+// and each MORE_DIR (tmp/canvas/corpus, kinds and moving: rake
+// canvas_fixtures) more reels asobi made, NAME.canvas.json, checked as
+// good/ is.
 // Prints a JSON object with the answers; exits 1 when it cannot run.
 //
 // --bench times the check (DESIGN.md section 16, "確かめ方") on reels made

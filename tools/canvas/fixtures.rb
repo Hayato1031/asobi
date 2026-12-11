@@ -16,8 +16,9 @@
 #   kinds/NAME.rb             the sketch of each
 #   */NAME.nograin.svg        the SVG without its grain, for a picture with grain
 #   summary.json              what was written, skipped and failed
-# Motions and pictures with a reacting part stay SVG reels for now: they
-# are counted, not written. Prints the items that failed.
+# Motions and pictures with a reacting part are Canvas reels too, but they
+# are only counted here: tools/canvas/moving.rb writes them. Prints the
+# items that failed.
 require "json"
 require "fileutils"
 require "tmpdir"
@@ -29,6 +30,7 @@ require "asobi"
 
 SEED = 20_260_101 # tools/golden/run.rb's
 TIMEOUT = 120
+CLOCK_NODES = /\["(?:word|frames|react|later)",/ # what the page clock turns (tools/canvas/moving.rb's)
 OUT = File.expand_path(ARGV[0] || File.join(Golden::ROOT, "tmp", "canvas"))
 
 # Every kind of node, look and effect the Canvas reel has, in small sketches.
@@ -167,7 +169,7 @@ def run(item, scratch)
   end
   return [:failed, reel] if reel["error"]
   return [:motion, reel] if reel["pending"] || Asobi::Reel.motion?(Asobi::Sketch.shown.thing)
-  return [:reacts, reel] unless reel["asobi"] == "canvas"
+  return [:reacts, reel] if reel["asobi"] != "canvas" || Asobi::Reel.json(reel.values_at("scene", "shared")).match?(CLOCK_NODES)
 
   [:canvas, reel]
 end
@@ -226,6 +228,6 @@ end
 write(OUT, "summary.json", JSON.pretty_generate(summary))
 counts = summary["corpus"]
 puts "corpus: #{counts["canvas"]} Canvas reels written to #{corpus_dir}, #{counts["motion"]} motions and " \
-     "#{counts["reacts"]} reacting pictures left as SVG reels, #{counts["failed"]} failed"
+     "#{counts["reacts"]} reacting pictures left to tools/canvas/moving.rb, #{counts["failed"]} failed"
 summary["failed"].each { |f| puts "  failed#{" (fails as SVG too)" if f["svg_fails_too"]}: #{f["id"]}: #{f["error"]}" }
 puts "kinds: #{summary["kinds"].size} written to #{kinds_dir}"

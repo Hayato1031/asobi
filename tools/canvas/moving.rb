@@ -2,9 +2,9 @@
 
 # Canvas reels of the moving and reacting pictures (DESIGN.md section 16,
 # ②): every motion and every picture with a reacting part in the golden
-# corpus (tools/golden/corpus.rb), as the Canvas renderer draws them once
-# it is the default for them too, for test/canvas_check_test.rb and the
-# browser painter's tests. tools/canvas/fixtures.rb writes the still ones.
+# corpus (tools/golden/corpus.rb), as the default renderer draws them, for
+# test/canvas_check_test.rb and the browser painter's tests.
+# tools/canvas/fixtures.rb writes the still ones.
 #
 #   ruby -Ilib tools/canvas/moving.rb [OUT_DIR]      (rake canvas_fixtures)
 #
@@ -80,10 +80,6 @@ def below_60(reel)
   end.uniq
 end
 
-# Moving and reacting pictures as Canvas reels, as the end of stage 2 makes
-# them by default.
-Asobi::Reel.send(:remove_const, :CANVAS_MOVES_BY_DEFAULT)
-Asobi::Reel.const_set(:CANVAS_MOVES_BY_DEFAULT, true)
 Asobi::Reel.default_renderer = :canvas
 Asobi.language = :en
 dir = File.join(OUT, "moving")
@@ -100,7 +96,7 @@ begin
       summary["failed"] << { "id" => item[:id], "error" => first["error"].lines.first.to_s.strip }
       next
     end
-    unless first["pending"] || Asobi::Reel.json(first["scene"]).match?(CLOCK_NODES)
+    unless first["pending"] || Asobi::Reel.json(first.values_at("scene", "shared")).match?(CLOCK_NODES)
       summary["still"] += 1
       next
     end
