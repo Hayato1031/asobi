@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ["3.2", "3.3", "3.4"]
+        ruby: ["3.2", "3.3", "3.4", "4.0"]
         lang: ["C.UTF-8"]
         include:
           # The tests must not depend on the shell's locale: once with plain "C"
