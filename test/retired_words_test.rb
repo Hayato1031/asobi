@@ -54,7 +54,10 @@ class RetiredWordsTest < Minitest::Test
     yield
     flunk "no error"
   rescue NameError => e
-    e.detailed_message(highlight: false)
+    # Without error_highlight's quote of the failing line: that line is in
+    # this file and holds the very text the test expects, so with the quote
+    # every expectation would pass whatever the hint said.
+    e.detailed_message(highlight: false, error_highlight: false)
   end
 
   def sketch_error(code) = Asobi::Sketch.run(code, name: "old.rb")["error"]
@@ -70,7 +73,8 @@ class RetiredWordsTest < Minitest::Test
       -> { Asobi.circle.grow } => "like scale(2)",
       -> { 0.25.turn } => "turn was retired in asobi 0.3.0. Angles are plain degrees now: 0.25.turn is 90 degrees, like rotate(90)",
       -> { 2.turns } => "2.turns is 720 degrees, like rotate(720)",
-      -> { 0.1.turn } => "0.1.turn is 36.0 degrees, like rotate(36.0)",
+      -> { 0.1.turn } => "0.1.turn is 36 degrees, like rotate(36)",
+      -> { 0.0625.turn } => "0.0625.turn is 22.5 degrees, like rotate(22.5)",
       -> { gray } => "gray was retired in asobi 0.3.0. Use the colour :gray, or hsl for any shade of gray, like colored(:gray) or colored(hsl(0, 0, 50))",
       -> { gray(30) } => "colored(hsl(0, 0, 30))",
       -> { moon } => "moon was retired in asobi 0.3.0. Make one from circles: a full moon is circle(20).colored(:ivory).glowing(8)",

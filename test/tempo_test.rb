@@ -178,8 +178,10 @@ class TempoTest < Minitest::Test
 
   def test_beats_on_a_word_must_be_above_0
     WORDS.each do |name, word|
-      assert_raises(ArgumentError, name) { word.call(circle, beats: 0) }
-      assert_raises(TypeError, name) { word.call(circle, beats: "8") }
+      # The message must be a String: minitest 6.1 takes anything else for
+      # one more error class.
+      assert_raises(ArgumentError, name.to_s) { word.call(circle, beats: 0) }
+      assert_raises(TypeError, name.to_s) { word.call(circle, beats: "8") }
     end
     error = assert_raises(ArgumentError) { circle.pulse(beats: -1) }
     assert_includes error.message, "pulse(beats: 1)"
