@@ -214,8 +214,9 @@ class PaintTest < Minitest::Test
     assert_equal [400, 300], got["deep"]["biggest"]
   end
 
-  # --- stage 2: the clock, reacts and hits (reels by hand until canvas.rb
-  # writes moving pictures, each through check.js; the canvas's pixels their units)
+  # --- stage 2: the clock, reacts and hits (reels by hand, each part where
+  # a test looks, each through check.js; the canvas's pixels their units).
+  # The moving reels Ruby builds are drawn in the last test and clock_test.rb.
 
   COLORS = [[220, 20, 60, 1], [0, 0, 128, 1], [0, 0, 0, 0], [255, 215, 0, 1]].freeze
   LOOKS = [{ "fill" => 0 }, { "stroke" => 1, "width" => 4 }, { "fill" => 2 }, { "fill" => 3 }, { "fill_shift" => true }].freeze
