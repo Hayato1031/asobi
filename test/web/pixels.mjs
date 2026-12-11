@@ -24,6 +24,9 @@
 //   --filter on|off   blur a Canvas reel with ctx.filter where the browser has it
 //                     (default on), or as where it is missing (off)
 //   --paint PATH      another painter for Canvas reels (default lib/asobi/web/paint.js)
+//   --between N       paint B once at device scale N between A and B: what the painter
+//                     keeps from a picture (its layers, as big as it needed) must not
+//                     change the next one (default 0: not)
 //   --amp N           how much the diff map amplifies a difference (default 32)
 //   --report PATH     HTML report with A, B and the diff map (default tmp/pixels/report.html)
 //
@@ -163,7 +166,9 @@ async function paint(spec, W, H, o) {
 // for the numbers alone.
 window.compare = async (a, b, o) => {
   const W = Math.round(o.width * o.scale), H = Math.round(o.height * o.scale);
-  const A = await paint(a, W, H, o), B = await paint(b, W, H, o);
+  const A = await paint(a, W, H, o);
+  if (o.between) await paint(b, Math.round(o.width * o.between), Math.round(o.height * o.between), o);
+  const B = await paint(b, W, H, o);
   const diff = o.images === false ? null : document.createElement("canvas");
   const n = W * H;
   let out = null;
@@ -224,7 +229,7 @@ window.READY = true;
 
 // ---- command line ---------------------------------------------------------------
 function parseArgs(argv) {
-  const o = { size: "512x512", scale: 1, threshold: 8, required: 99.5, background: null, grain: "on", filter: "on", paint: PAINT, amp: 32,
+  const o = { size: "512x512", scale: 1, threshold: 8, required: 99.5, background: null, grain: "on", filter: "on", paint: PAINT, amp: 32, between: 0,
     report: path.resolve(here, "../../tmp/pixels/report.html") };
   const files = [];
   for (let i = 0; i < argv.length; i++) {

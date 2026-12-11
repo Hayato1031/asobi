@@ -60,6 +60,21 @@ class PixelsTest < Minitest::Test
     end
   end
 
+  # The Canvas painter keeps its layers from picture to picture, as big as the
+  # biggest it needed. A picture paints the same after a bigger one: a layer is
+  # cut at the size it is used at, as a canvas that size cuts (where a canvas
+  # cuts a curve moves the curve's pixels).
+  def test_a_canvas_reel_paints_the_same_after_a_bigger_picture
+    rings = (1..12).map { |i| ring(i * 6, 1.5) }.reduce(:+).colored(from: :cyan, to: :deeppink, angle: 30)
+    Dir.mktmpdir("asobi-pixels") do |dir|
+      file = File.join(dir, "rings.canvas.json")
+      File.write(file, Asobi::Reel.json(Asobi::Reel.of(rings, renderer: :canvas, paper: [100, 60], on: "#05040c")))
+      out, err, status = run_tool("canvas:#{file}", "canvas:#{file}", "--size", "128x128", "--between", "2", "--report", File.join(dir, "r.html"))
+      assert_includes [0, 1], status.exitstatus, err
+      assert_equal 0, JSON.parse(out)["maxDiff"], "the rings, after they were painted twice as big"
+    end
+  end
+
   def test_reel_frame_matches_itself
     Dir.mktmpdir("asobi-pixels") do |dir|
       reel = File.join(dir, "reel.json")
