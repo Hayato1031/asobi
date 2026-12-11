@@ -584,7 +584,8 @@ module Asobi
 
       # Frames: every frame's box together, 60 a second over the part's
       # own loop (a moving picture it gets is a Room: its room), or the 61
-      # frames of a value.
+      # frames of a value. Each frame's picture is asked once: the boxes
+      # worked out for them are let go when the room is known (Memo.apart).
       def frames_room(motion, value)
         plan = motion.plan
         n = Reaction::VALUES
@@ -594,7 +595,9 @@ module Asobi
             count = (plan.every * 60).round.clamp(1, 3600)
             Array.new(count) { |i| plan.every * i / count }
           end
-        boxes, baked = Room.watching_bakes { moments.map { |t| motion.send(:frame_box, t, t >= plan.every) } }
+        boxes, baked = Room.watching_bakes do
+          Memo.apart { moments.map { |t| motion.send(:frame_box, t, t >= plan.every) } }
+        end
         baked ? sampled_room(motion) : Box.union(boxes)
       end
 
@@ -607,10 +610,10 @@ module Asobi
       end
 
       # The boxes of one loop at 60 a second (at most 3,600), for what no
-      # formula covers.
+      # formula covers. The moments' boxes are let go (Memo.apart).
       def sampled_room(motion)
         count = (motion.every * 60).round.clamp(1, 3600)
-        Box.union(Array.new(count) { |i| motion.at(motion.every * i / count).box(IDENTITY) })
+        Memo.apart { Box.union(Array.new(count) { |i| motion.at(motion.every * i / count).box(IDENTITY) }) }
       end
 
       # Motion#item_rooms.

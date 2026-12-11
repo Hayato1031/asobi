@@ -49,6 +49,14 @@ module Asobi
     # A reel too long to send is made again with its frames parts at the
     # next of these rates, a frames part at FPS first.
     RATES = [60, 30, 15, 8, 4, 2, 1].freeze
+    # A reel's length is foreseen from its first frames: once ESTIMATE_AFTER
+    # frames of a picture are measured, its frames still to make are
+    # counted at their mean length, and when that takes the reel past
+    # MAX_CHARS * ESTIMATE_MARGIN it is made again at the next rate at
+    # once, not after most of its frames (Builder#estimate). Lengths only,
+    # never time: a sketch gets the same reel on every machine.
+    ESTIMATE_AFTER = 8
+    ESTIMATE_MARGIN = 1.1
     # How many times a frames table that grew past MAX_ALL_FRAMES while it
     # was made (frames parts inside frames) is planned again, smaller.
     REPLANS = 4
@@ -197,9 +205,10 @@ module Asobi
     #                                               around their rooms
     #
     # When the reel comes out longer than MAX_CHARS, it is made again from
-    # the start with its frames parts at the next rate (RATES); when frames
-    # parts made inside frames parts push the table past MAX_ALL_FRAMES, it
-    # is made again with every part cut to a smaller share.
+    # the start with its frames parts at the next rate (RATES), as soon as
+    # its first frames foresee it (ESTIMATE_AFTER); when frames parts made
+    # inside frames parts push the table past MAX_ALL_FRAMES, it is made
+    # again with every part cut to a smaller share.
     class Build
       def initialize(art, view: nil, paper: nil, clock: false, background: "white", grain: nil, code: nil,
                      controls: true, song: nil, preview: false)
@@ -245,7 +254,7 @@ module Asobi
             finish if @phase == :tables && !@builder.tables? # nothing more to make: one piece
           when :tables
             @phase = :finish if @builder.tables_step
-            again(rates: @rates.drop(1)) if @builder.floor > MAX_CHARS && @rates.size > 1
+            again(rates: @rates.drop(1)) if too_long? && @rates.size > 1
           else finish
           end
         end
@@ -254,6 +263,11 @@ module Asobi
       end
 
       private
+
+      # Will the reel be longer than MAX_CHARS? The frames made so far are
+      # longer already (the floor), or the frames still to make, as long as
+      # the ones measured, would take it well past (the estimate).
+      def too_long? = @builder.floor > MAX_CHARS || @builder.estimate > MAX_CHARS * ESTIMATE_MARGIN
 
       def make_scene
         @tree ||= @clock ? Clock.of(@art) : Asobi.art(@art)
@@ -356,6 +370,11 @@ module Asobi
       # it was drawn in.
       Framed = Struct.new(:clock, :context)
 
+      # What the estimate knows of the frames of one picture (the parts
+      # with one key): how many are measured, their length, and how many
+      # are still to make.
+      Foreseen = Struct.new(:measured, :length, :left)
+
       def initialize(fps: FPS, share: nil, first_only: false)
         @colors = []
         @color_index = {}
@@ -402,6 +421,7 @@ module Asobi
         @pictures = {}.compare_by_identity # key => { [i, count] => picture }
         @planned = false
         @floor = 0
+        @foreseen = {}.compare_by_identity # key => Foreseen, for the parts the estimate counts
         @tables = []
         @replan = nil
       end
@@ -417,6 +437,21 @@ module Asobi
       # The fewest characters the reel can have, from the frames made so
       # far (see measure): past MAX_CHARS, the reel is too long already.
       attr_reader :floor
+
+      # About how many characters the reel will have, foreseen from the
+      # frames measured so far: the floor, and every frame still to make of
+      # the parts the estimate counts (counted?), at the mean length of the
+      # frames measured of the same pictures (the parts with one key), once
+      # ESTIMATE_AFTER of them are. One picture's frames say nothing of
+      # another's: a wall of 2,040 lights and a dot on a longer loop are
+      # each foreseen from their own frames, and the dot's frames, not yet
+      # made, count nothing.
+      def estimate
+        foreseen = @foreseen.each_value.sum do |seen|
+          seen.measured < ESTIMATE_AFTER ? 0 : seen.length.fdiv(seen.measured) * seen.left
+        end
+        @floor + foreseen
+      end
 
       def tables
         out = { "colors" => @colors, "gradients" => @gradients, "looks" => @looks, "shapes" => @shapes,
@@ -629,7 +664,7 @@ module Asobi
         if @making
           make_frame
         elsif (part = @queue.shift)
-          plan unless @planned
+          plan(part) unless @planned
           part.count = planned(part.natural)
           part.frames = []
           part.contexts = []
@@ -981,12 +1016,23 @@ module Asobi
       def planned(natural) = @share ? [(natural * @share).floor, 1].max : natural
 
       # Before the first frames part is made: the share every part gets,
-      # when the parts the scene uses would have more than MAX_ALL_FRAMES.
-      def plan
+      # when the parts the scene uses (+first+, just taken from the queue,
+      # and the rest) would have more than MAX_ALL_FRAMES, and the frames
+      # the estimate counts.
+      def plan(first)
         @planned = true
-        share = Canvas.share(@queue.map(&:natural))
+        parts = [first, *@queue]
+        share = Canvas.share(parts.map(&:natural))
         @share = share if share && (@share.nil? || share < @share)
+        parts.each do |part|
+          (@foreseen[key_of(part)] ||= Foreseen.new(0, 0, 0)).left += planned(part.natural) if counted?(part)
+        end
       end
+
+      # Does the estimate count +part+'s frames? Those of a part the scene
+      # points to whose frames node has no child: no hole in its frames, so
+      # they are measured (see measure).
+      def counted?(part) = part.top && part.node.child.nil?
 
       # Make the next frame of the part being made: a list of nodes.
       def make_frame
@@ -1001,7 +1047,9 @@ module Asobi
           end
         end
         part.frames << list
-        measure(list) if part.top && @holes_made == holes && !@first_only
+        seen = counted?(part) && @foreseen[key_of(part)]
+        seen.left -= 1 if seen
+        measure(list, seen) if part.top && @holes_made == holes && !@first_only
         return if part.frames.size < (@first_only ? 1 : part.count)
 
         @making = nil
@@ -1033,13 +1081,19 @@ module Asobi
       # points to, is in the reel as it is now, whatever happens to the
       # part (split or hollow, its frames without holes stay the same):
       # only its uses may get numbers of fewer digits. Its length counts
-      # toward the floor.
-      def measure(list)
+      # toward the floor, and toward what +seen+ (its picture's Foreseen,
+      # or false) knows.
+      def measure(list, seen)
         json = Reel.json(list)
         return if json.include?(%(["frames",))
 
         uses = json.scan(%(["use",)).size
-        @floor += json.length - (uses * (@shared.size.to_s.length - 1))
+        length = json.length - (uses * (@shared.size.to_s.length - 1))
+        @floor += length
+        return unless seen
+
+        seen.measured += 1
+        seen.length += length
       end
 
       # Draw in +context+, holes drawing nothing when +hollow+ (or +inline+
