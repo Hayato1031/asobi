@@ -34,9 +34,10 @@ task :baseline do
   ruby "-Ilib", "tools/golden/baseline.rb"
 end
 
-desc "Canvas reels and the SVG of every still example and of every kind of node, to tmp/canvas/ (for test/web/pixels.mjs)"
+desc "Canvas reels and the SVG of every still example and of every kind of node, and the Canvas reels of every moving and reacting one, to tmp/canvas/ (for test/web/pixels.mjs and test/canvas_check_test.rb)"
 task :canvas_fixtures do
   ruby "-Ilib", "tools/canvas/fixtures.rb"
+  ruby "-Ilib", "tools/canvas/moving.rb"
 end
 
 desc "Canvas painter against SVG: every reel of tmp/canvas at device scale 1 and 2 in headless Chrome, to tmp/pixels/report.html (needs node and Chrome; makes the fixtures when they are missing)"
