@@ -538,10 +538,11 @@ module Asobi
         end
       end
 
+      # The window is counted in before it hears the reply, so a reel pushed
+      # once the window has the headers is never missed (the preview first,
+      # then the whole reel, in that order).
       def stream(socket)
         socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
-        socket.write "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n" \
-                     "Cache-Control: no-store\r\nConnection: keep-alive\r\n\r\nretry: 1000\n\n"
         client = Client.new(socket, Queue.new)
         @mutex.synchronize do
           return if @stopped
@@ -550,6 +551,8 @@ module Asobi
           client.queue << @reel if @reel
           @clients << client
         end
+        socket.write "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n" \
+                     "Cache-Control: no-store\r\nConnection: keep-alive\r\n\r\nretry: 1000\n\n"
         pump(client)
       ensure
         @mutex.synchronize { @clients.delete(client) } if client
