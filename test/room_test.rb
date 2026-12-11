@@ -246,6 +246,51 @@ class RoomTest < Minitest::Test
     [0.0, 0.5, 1.25].each { |t| assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "at #{t}" }
   end
 
+  # --- gradients on moving pictures (DESIGN.md section 16, "ほかに場所を使う決まり") ---
+
+  def test_a_gradient_on_pictures_with_a_moving_part_is_one_sheet_over_their_rooms
+    orbit = dot.orbit(radius: 40, every: 2) # out of the ring
+    sheet = Asobi::Gradient.make(:cyan, :deeppink, 30, false)
+    room = Asobi::Box.union([ring(30, 2).box(ID), orbit.room])
+    together = (ring(30, 2) + orbit).colored(from: :cyan, to: :deeppink, angle: 30)
+    assert_sheet together, Asobi::Drawing.gradient(sheet, room).values_at(:x1, :y1, :x2, :y2), "a group"
+
+    lace = petal.spin(every: 2).kaleidoscope(6)
+    round = Asobi::Gradient.make(:cyan, :hotpink, 0, true)
+    painted = lace.colored(from: :cyan, to: :hotpink, around: true)
+    room = Asobi::Box.union([lace.room])
+    assert_sheet painted, Asobi::Drawing.gradient(round, room).values_at(:cx, :cy, :r), "one picture"
+  end
+
+  def test_a_turn_that_spreads_a_gradient_again_is_drawn_as_frames
+    stripes = rect(4, 30).repeat(5).in_row(gap: 2).colored(from: :crimson, to: :gold, angle: 90)
+    ring_of_dots = circle(3).repeat(12).in_ring.colored(from: :white, to: :gold, around: true)
+    {
+      "spin" => stripes.spin(every: 6), "sway" => stripes.sway(by: 20), "inside a moving part" => stripes.pulse.spin(every: 3),
+      "clipped" => stripes.spin(every: 6).clipped_by(heart(30)), "radial on dots" => ring_of_dots.spin,
+      "turned moving part" => stripes.pulse.rotate(30)
+    }.each do |name, motion|
+      tree = Asobi::Clock.of(motion)
+      frames = tree
+      frames = frames.art while frames.is_a?(Asobi::Styled)
+      assert_instance_of Asobi::Clock::Frames, frames, name
+      [0.0, 0.7, 2.2].each { |t| assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "#{name} at #{t}" }
+    end
+    reaction = stripes.spin.when_clicked
+    tree = Asobi::Clock.of(reaction)
+    assert_instance_of Asobi::Clock::Frames, tree.child, "a reaction"
+    [0.0, 0.3, 0.9].each { |d| assert_same_drawing reaction.picture_at(d), Asobi::Clock.at(tree, 0.0, d), "a reaction at #{d}" }
+    fan = petal(20, 8).repeat(10).in_fan.colored(from: :white, to: :gold, around: true) # within 1.2 % at every turn
+    {
+      "one picture" => rect(4, 30).colored(from: :crimson, to: :gold).spin, "round" => fan.spin(every: 6),
+      "no gradient" => rect(4, 30).repeat(5).in_row.spin, "a pulse" => stripes.pulse, "moved" => stripes.pulse.move(right: 10)
+    }.each do |name, motion|
+      tree = Asobi::Clock.of(motion)
+      tree = tree.art while tree.is_a?(Asobi::Transformed)
+      assert_instance_of Asobi::Clock::Word, tree, name
+    end
+  end
+
   # --- the clock parts draw what at(t) draws ----------------------------------------
 
   def corpus
@@ -334,6 +379,19 @@ class RoomTest < Minitest::Test
   end
 
   private
+
+  # The gradient of +motion+ at several moments (its SVG) and in its Canvas
+  # reel: every time +expected+ (x1 y1 x2 y2, or cx cy r).
+  def assert_sheet(motion, expected, message)
+    [0.0, 0.4, 1.3, 2.9].each do |t|
+      svg = Asobi.art(motion.at(t)).to_svg
+      numbers = svg[/<(?:linear|radial)Gradient [^>]*>/].scan(/ (?:x1|y1|x2|y2|cx|cy|r)="([-\d.]+)"/).flatten.map(&:to_f)
+      expected.zip(numbers).each { |e, n| assert_in_delta e, n, 1e-3, "#{message} at #{t}: #{numbers}" }
+    end
+    reel = Asobi::Reel.of(motion, renderer: :canvas)
+    assert_equal 1, reel["gradients"].size, message
+    expected.zip(reel["gradients"].first[1, expected.size]).each { |e, n| assert_in_delta e, n, 1e-3, "#{message}: the Canvas reel's" }
+  end
 
   def assert_box(expected, box, message = nil)
     actual = [box.x0, box.y0, box.x1, box.y1]
