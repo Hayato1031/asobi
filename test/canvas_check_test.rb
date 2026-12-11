@@ -1,0 +1,223 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "json"
+require "tmpdir"
+require "fileutils"
+require_relative "web/canvas-fuzz"
+
+# The check every Canvas reel passes before the browser draws it
+# (lib/asobi/web/check.js; DESIGN.md section 16, "安全の境界"), in plain
+# Node (test/web/canvas-check.js): every reel asobi makes passes as it is,
+# none of a long list of broken ones does, the limits are canvas.rb's,
+# counted its way, and reels broken a little at random
+# (test/web/canvas-fuzz.rb) are refused cleanly or pass whole.
+#
+# One Node run answers every test here. ASOBI_CHECK_CASES=DIR writes the
+# reels into DIR and keeps them (for a look, or for the painter's tests).
+class CanvasCheckTest < Minitest::Test
+  SCRIPT = File.expand_path("web/canvas-check.js", __dir__)
+  CHECK = File.expand_path("../lib/asobi/web/check.js", __dir__)
+  MORE = %w[corpus kinds].map { File.expand_path("../tmp/canvas/#{_1}", __dir__) } # rake canvas_fixtures, when made
+  ID = "0123456789ab"
+  WAIT = 120 # seconds for the whole Node run: a hang fails, it does not wait forever
+  CODE = "show circle\n# \"quotes\" \\ </script> 😀   tab\t end\n"
+  FONTS = ["serif", "Menlo, monospace", "Hiragino Sans, sans-serif", "ui-monospace", "Noto_Sans.JP-2, system-ui",
+           "ヒラギノ角ゴシック", "Courier New, Courier, monospace"].freeze
+  # Font names for check.js and canvas.rb's rule to answer alike (none
+  # longer than check.js's 100).
+  FONT_NAMES = ["serif", "sans-serif", "ui-monospace", "Menlo", "Hiragino Sans", "Noto_Sans.JP-2", "ヒラギノ角ゴシック",
+                "游ゴシック体", "한국어", "Ünïcödé", "Жук", "عربي", "é", "٣", "ｆｕｌｌ", "  spaced  ", " ", "-", "_", ".",
+                "x" * 100, 'Menlo"', "'Menlo'", "a;b", "url(x)", "a,b", "a\nb", "a\tb", "a\u0000b", "a\u007fb", "a\\b",
+                "a/b", "a{b", "<b>", "a b", "a　b", "a‍b", "😀", "Ⅻ", "a+b", "a@b", "a#b", "a%b", "a*b",
+                "a!b", "a?b", "a=b", "a`b", "a~b", "a|b", "a^b", "a$b", "a&b", "a:b", "a[b]", "a(b)", ""].freeze
+
+  def reel(picture, **options) = Asobi::Reel.of(picture, renderer: :canvas, **options)
+
+  def node
+    found = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    found || skip("node is not installed")
+  end
+
+  def answers
+    node_path = node
+    self.class.instance_variable_get(:@answers) || self.class.instance_variable_set(:@answers, run_check(node_path))
+  end
+
+  # --- the reels --------------------------------------------------------------
+
+  def pictures
+    origins = %i[top_left top top_right left center right bottom_left bottom bottom_right]
+    {
+      "shapes" => [circle(8), ellipse(12, 7), rect(16, 10), triangle(14), ring(12, 4).colored(:teal), heart(20),
+                   line(30).outlined(:navy, width: 3), arc(14).outlined(:crimson, width: 2)].to_art.in_row(gap: 4),
+      "words" => origins.map.with_index do |a, i|
+        Asobi.art(Asobi::Text.new(string: "Ag", size: 12, align: a)).move(right: i % 3 * 30, down: i / 3 * 24)
+      end.reduce(:+),
+      "fonts" => FONTS.map.with_index { |f, i| text("asobi 遊び 😀", size: 10, font: f).move(down: i * 12) }.to_art,
+      "lined_words" => text("Ruby", size: 28).colored(:gold).stroke(:crimson, width: 1),
+      "inherit" => [[circle(6), square(12).colored(:gold)].to_art.colored(:crimson), triangle(12),
+                    [circle(5), circle(3)].to_art.outlined(:teal, width: 2)].to_art.colored(:navy),
+      "place" => [rect(20, 8).rotate(30), square(10).scale(width: 2, height: 0.5), star(5, 8).move(right: 4).rotate(45)].to_art,
+      "fade" => [circle(10).colored(:crimson).opacity(0.5), [circle(4), circle(4).move(right: 3)].to_art.opacity(0.5),
+                 circle(12).colored(:gold).stroke(:navy, width: 6).opacity(0.6), circle(9).colored("#ff000080")].to_art,
+      "gradients" => [circle(12).colored(from: :deeppink, to: :crimson), square(20).colored(from: :blue, to: :yellow, angle: 90),
+                      circle(16).colored(from: :white, to: :navy, around: true), circle(8).colored(from: "#ff000080", to: :blue),
+                      line(30).colored(from: :gold, to: :purple), circle(4).repeat(8).in_grid(4, gap: 3).colored(from: :deeppink, to: :teal)].to_art,
+      "effects" => [circle(6).glowing(4), circle(6).glowing(6, color: :gold).blurred(1), square(10).shadowed(3, color: :navy),
+                    square(16).shadowed(4, right: 2, blur: 4, opacity: 0.6).rotate(120).scale(1.5),
+                    circle(3).repeat(9).in_grid(3, gap: 1).clipped_by(heart(20)),
+                    star(5, 12).glowing(5).clipped_by(circle(10)), star(5, 12).clipped_by(circle(10)).glowing(5)].to_art,
+      "blends" => %i[screen multiply overlay lighten darken difference].map.with_index do |b, i|
+        circle(6).colored(:teal).move(right: i * 8).blended(b)
+      end.to_art,
+      "every_look" => [circle(8), square(12).move(right: 10)].to_art.colored(from: :orange, to: :purple).opacity(0.7)
+                                                             .glowing(3).shadowed(2).blended(:multiply),
+      "kaleidoscope" => star(5, 8).colored(:gold).move(right: 10).kaleidoscope(6).move(right: 12).kaleidoscope(4),
+      "empty" => Asobi::Many.new([])
+    }
+  end
+
+  # 1,000 deep, the most canvas.rb writes: a look and a group a level, and a move.
+  def deepest
+    deep = circle
+    499.times { deep = Asobi::Many.new([deep, circle]).opacity(0.9) }
+    deep.move(right: 1)
+  end
+
+  def twenty_thousand
+    Asobi::Many.new(Array.new(20_000) do |i|
+      (i.even? ? circle(1 + (i % 7)) : rect(2 + (i % 5), 3)).colored("hsl(#{i % 360}, 70%, 50%)").move(right: i % 200 * 5, down: i / 200 * 5)
+    end)
+  end
+
+  # Reels asobi makes, every kind of thing in them, and the songs as the
+  # live view, a saved .html, the site and the playground give them.
+  def good_reels(dir)
+    wav = File.join(dir, "song.wav")
+    File.binwrite(wav, "RIFF#{[40].pack("V")}WAVEfmt #{[16, 1, 1, 8000, 16_000, 2, 16].pack("VvvVVvv")}data#{[4].pack("V")}\0\0\0\0")
+    song = Asobi::Song.new(path: wav, id: ID, volume: 0.5)
+    live = reel(circle, song:)
+    pictures.transform_values { reel(_1) }.merge(
+      "page" => reel(circle, grain: true, paper: [800, 600], controls: false, code: CODE),
+      "song-live" => live,
+      "song-loud" => reel(circle, song: song.with(volume: 1)),
+      "song-quiet" => reel(circle, song: song.with(volume: 0)),
+      "song-saved" => live.merge("song" => song.entry(song.data_uri)),
+      "song-site" => live.merge("song" => song.entry("assets/beat.wav")),
+      "song-playground" => live.merge("song" => song.entry("user/#{ID}")),
+      "nodes-200000" => reel(circle.repeat(199_999)),
+      "depth-1000" => reel(deepest),
+      "speed-20000" => reel(twenty_thousand)
+    )
+  end
+
+  # A reel with every kind of thing in it, for test/web/canvas-check.js to break.
+  def base_reel
+    song = Asobi::Song.new(path: "song.wav", id: ID, volume: 0.5)
+    reel([circle(8), rect(16, 10).rotate(20), ring(12, 4), text("hi", font: "Menlo, monospace"), line(20).outlined(:navy, width: 2),
+          circle(6).colored(from: :white, to: :navy, around: true),
+          [circle(8), square(12).move(right: 10)].to_art.colored(from: :blue, to: :yellow).opacity(0.7).glowing(3)
+                                                 .shadowed(2).blended(:multiply),
+          circle(6).glowing(6, color: :gold).blurred(1), star(5, 8).colored(:gold).move(right: 10).kaleidoscope(3)].to_art.in_row(gap: 4),
+         grain: 0.2, code: "show it\n", controls: false, song:)
+  end
+
+  def write_cases(dir)
+    FileUtils.mkdir_p(File.join(dir, "good"))
+    good_reels(dir).each { |name, r| File.write(File.join(dir, "good", "#{name}.json"), Asobi::Reel.json(r)) }
+    File.write(File.join(dir, "base.json"), Asobi::Reel.json(base_reel))
+    File.write(File.join(dir, "fonts.json"), JSON.generate(FONT_NAMES.map { [_1, _1.match?(Asobi::Canvas::FONT_NAME)] }))
+    File.write(File.join(dir, "cases.jsonl"), "#{CanvasFuzz.cases(CanvasFuzz.bases).join("\n")}\n")
+  end
+
+  def run_check(node_path)
+    dir = ENV["ASOBI_CHECK_CASES"] ? File.expand_path(ENV["ASOBI_CHECK_CASES"]) : Dir.mktmpdir("asobi-check")
+    write_cases(dir)
+    out, err, status = within(WAIT, node_path, SCRIPT, CHECK, dir, *MORE.select { File.directory?(_1) })
+    assert status.success?, err
+    JSON.parse(out)
+  ensure
+    FileUtils.rm_rf(dir) if dir && !ENV["ASOBI_CHECK_CASES"]
+  end
+
+  # Open3.capture3 that stops the command after +seconds+.
+  def within(seconds, *command)
+    Open3.popen3(*command) do |stdin, stdout, stderr, wait|
+      stdin.close
+      out = Thread.new { stdout.read }
+      err = Thread.new { stderr.read }
+      unless wait.join(seconds)
+        Process.kill("KILL", wait.pid)
+        flunk "#{File.basename(command[1])} ran for more than #{seconds} s"
+      end
+      [out.value.force_encoding(Encoding::UTF_8), err.value.force_encoding(Encoding::UTF_8), wait.value]
+    end
+  end
+
+  # --- the answers --------------------------------------------------------------
+
+  def test_the_limits_are_canvas_rb_s
+    limits = answers["limits"]
+    assert_equal Asobi::Canvas::MAX_NODES, limits["MAX_NODES"]
+    assert_equal Asobi::Canvas::MAX_DEPTH, limits["MAX_DEPTH"]
+    assert_equal Asobi::Canvas::MAX_CHARS, limits["MAX_CHARS"]
+    biggest_song = "data:audio/mpeg;base64,".size + ((Asobi::Song::EMBED_LIMIT + 2) / 3 * 4)
+    assert_operator limits["MAX_SONG"], :>=, biggest_song, "a song as big as a saved page takes fits"
+    assert answers["frozen"], "AsobiCheck cannot be changed"
+  end
+
+  def test_every_reel_asobi_makes_passes_as_it_is
+    good = answers["good"]
+    assert_equal pictures.size + 10, good["count"]
+    assert_empty good["refused"]
+    assert_empty good["changed"], "the copy is the same reel"
+    assert_empty good["shared"], "the copy is made of fresh plain objects"
+  end
+
+  def test_broken_reels_are_refused_and_nothing_else_breaks
+    attacks = answers["attacks"]
+    assert_operator attacks["count"], :>=, 200
+    assert_empty attacks["broken"], "every attack could be made from base.json"
+    assert_empty attacks["passed"]
+    assert_empty attacks["odd"], "refused with AsobiCheckError, nothing else"
+    assert_operator attacks["slowest"], :<, 1000, "ms"
+    refute answers["polluted"], "Object.prototype and Array.prototype as they were"
+  end
+
+  def test_the_limits_count_as_canvas_rb_counts
+    passed = ["asobi's 200,000 nodes", "asobi's 1,000 deep", "200,000 nodes with uses", "a part of 200,000 nodes",
+              "1,000 deep", "a part 999 deep, used", "windows 1,000 deep", "20,000,000 characters", "a song of 20 MB inside"]
+    edges = answers["edges"]
+    assert_equal passed.sort, edges.select { |_, a| a == "passed" }.keys.sort
+    assert_equal ["refused"], (edges.values - ["passed"]).uniq, edges.inspect
+  end
+
+  def test_font_names_follow_canvas_rb_s_rule
+    fonts = answers["fonts"]
+    assert_equal FONT_NAMES.size, fonts["count"]
+    assert_empty fonts["differ"]
+  end
+
+  def test_reels_broken_at_random_are_refused_cleanly_or_pass_whole
+    fuzz = answers["fuzz"]
+    assert_equal CanvasFuzz::COUNT, fuzz["count"]
+    assert_empty fuzz["odd"], "refused with AsobiCheckError, nothing else"
+    assert_empty fuzz["again"], "what passes passes again, the same"
+    assert_empty fuzz["wrong"], "what passes points only into its tables"
+    assert_operator fuzz["passed"], :>, 0
+    assert_operator fuzz["refused"], :>, 0
+    assert_operator fuzz["slowest"], :<, 200, "ms"
+  end
+
+  def test_checking_20_000_shapes_takes_milliseconds
+    speed = answers["speed"]
+    assert_equal 20_000, speed["shapes"]
+    assert_operator speed["milliseconds"], :<, 100, speed.inspect
+  end
+
+  def test_the_examples_rake_canvas_fixtures_made_pass_too
+    skip "no tmp/canvas (rake canvas_fixtures)" unless MORE.any? { File.directory?(_1) }
+    assert_operator answers["good"]["more"], :>, 0
+  end
+end
