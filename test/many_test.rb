@@ -286,13 +286,20 @@ class ManyTest < Minitest::Test
     assert_equal lines.in_column(gap: 2), lines.in_column(gap: 2, align: :center)
   end
 
+  # A moving picture is lined up by its room (D11): the dot pulses where
+  # it was put, and sits on the bottom line when it is largest.
   def test_align_works_at_every_moment_of_a_motion
     row = [circle(3).pulse(to: 2), rect(8, 20)].to_art.in_row(gap: 2, align: :bottom)
     assert_instance_of Asobi::Motion, row
+    start = row.at(0)
     [0, 0.25, 0.5].each do |t|
       frame = row.at(t)
-      assert_in_delta frame[0].bounds.y1, frame[1].bounds.y1, 1e-9
+      assert_in_delta start[0].bounds.cx, frame[0].bounds.cx, 1e-9
+      assert_in_delta start[0].bounds.cy, frame[0].bounds.cy, 1e-9
+      assert_equal start[1], frame[1]
     end
+    largest = row.at(0.5)
+    assert_in_delta largest[0].bounds.y1, largest[1].bounds.y1, 1e-9
     assert_instance_of Asobi::Motion, circle(3).pulse.repeat(3).in_column(align: :right)
   end
 
