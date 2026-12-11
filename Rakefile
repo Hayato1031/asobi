@@ -33,3 +33,8 @@ desc "Build time and size of every example, to docs/v0.4.0/baseline.md and tmp/g
 task :baseline do
   ruby "-Ilib", "tools/golden/baseline.rb"
 end
+
+desc "Canvas reels and the SVG of every still example and of every kind of node, to tmp/canvas/ (for test/web/pixels.mjs)"
+task :canvas_fixtures do
+  ruby "-Ilib", "tools/canvas/fixtures.rb"
+end

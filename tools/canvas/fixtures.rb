@@ -1,0 +1,209 @@
+# frozen_string_literal: true
+
+# Pictures for checking the Canvas renderer against SVG (DESIGN.md section
+# 16, "確かめ方"): for each still picture, its Canvas reel and the SVG that
+# save("x.svg") writes for it, side by side, for test/web/pixels.mjs and
+# the browser painter's own tests.
+#
+#   ruby -Ilib tools/canvas/fixtures.rb [OUT_DIR]      (rake canvas_fixtures)
+#
+# Writes into OUT_DIR (default tmp/canvas):
+#   corpus/NAME.canvas.json   every still item of the golden corpus
+#   corpus/NAME.svg           (tools/golden/corpus.rb), run with the same
+#   corpus/NAME.id.txt        seed and show options as tools/golden/run.rb
+#   kinds/NAME.canvas.json    small pictures with every kind of node, look
+#   kinds/NAME.svg            and effect, one or a few of each (KINDS below)
+#   kinds/NAME.rb             the sketch of each
+#   summary.json              what was written, skipped and failed
+# Motions and pictures with a reacting part stay SVG reels for now: they
+# are counted, not written. Prints the items that failed.
+require "json"
+require "fileutils"
+require "tmpdir"
+require "timeout"
+require_relative "../golden/corpus"
+
+ENV["ASOBI_LIVE"] = "0"
+require "asobi"
+
+SEED = 20_260_101 # tools/golden/run.rb's
+TIMEOUT = 120
+OUT = File.expand_path(ARGV[0] || File.join(Golden::ROOT, "tmp", "canvas"))
+
+# Every kind of node, look and effect the Canvas reel has, in small sketches.
+KINDS = {
+  "shapes" => <<~RUBY,
+    show [circle(8), ellipse(12, 7), rect(16, 10), triangle(14), star(5, 9), polygon(6, 8)].to_art.in_row(gap: 4)
+  RUBY
+  "path_evenodd" => <<~RUBY,
+    show [ring(12, 4).colored(:teal), heart(20).colored(:crimson)].to_art.in_row(gap: 6)
+  RUBY
+  "lines" => <<~RUBY,
+    show [line(30).outlined(:navy, width: 3), arc(14).outlined(:crimson, width: 2), path([0, 0], [10, -12], [20, 0], [30, -12]).outlined(:teal, width: 1.5)].to_art.in_column(gap: 6)
+  RUBY
+  "fill_and_line" => <<~RUBY,
+    show [circle(10).colored(:gold).stroke(:navy, width: 3), square(18).outlined(:crimson, width: 2)].to_art.in_row(gap: 6)
+  RUBY
+  "inherit" => <<~RUBY,
+    show [[circle(6), square(12).colored(:gold)].to_art.colored(:crimson), triangle(12),
+          [circle(5), circle(3).outlined(:black, width: 0.5)].to_art.outlined(:teal, width: 2)].to_art.colored(:navy)
+  RUBY
+  "place" => <<~RUBY,
+    show [rect(20, 8).rotate(30), square(10).scale(width: 2, height: 0.5).rotate(-20), star(5, 8).move(right: 4).rotate(45)].to_art.in_row(gap: 6)
+  RUBY
+  "text" => <<~RUBY,
+    show [text("asobi", size: 18), text("Menlo", size: 12, font: "Menlo, monospace"), text("serif", size: 14, font: "serif"),
+          text("右へ", size: 12), [text("left"), text("flush", size: 10)].to_art.in_column(align: :left)].to_art.in_column(gap: 4)
+  RUBY
+  "text_lined" => <<~RUBY,
+    show text("Ruby", size: 28).colored(:gold).stroke(:crimson, width: 1)
+  RUBY
+  "see_through_shape" => <<~RUBY,
+    show [circle(10).colored(:crimson).opacity(0.5), circle(10).colored(:navy).move(right: 8).opacity(0.5), line(24).outlined(:teal, width: 4).opacity(0.4)].to_art
+  RUBY
+  "see_through_group" => <<~RUBY,
+    show [circle(10).colored(:crimson), circle(10).colored(:navy).move(right: 8)].to_art.opacity(0.5)
+  RUBY
+  "see_through_fill_and_line" => <<~RUBY,
+    show circle(12).colored(:gold).stroke(:navy, width: 6).opacity(0.6)
+  RUBY
+  "alpha_colors" => <<~RUBY,
+    show [circle(10).colored("#ff000080"), circle(10).colored("rgba(0, 0, 255, 0.5)").move(right: 8), circle(10).colored("hsl(120, 70%, 40%)").move(down: 8)].to_art
+  RUBY
+  "gradient_shape" => <<~RUBY,
+    show [circle(12).colored(from: :gold, to: :crimson), square(20).colored(from: :blue, to: :yellow, angle: 90)].to_art.in_row(gap: 6)
+  RUBY
+  "gradient_radial" => <<~RUBY,
+    show circle(16).colored(from: :white, to: :navy, around: true)
+  RUBY
+  "gradient_group" => <<~RUBY,
+    show circle(4).repeat(8).in_grid(4, gap: 3).colored(from: :deeppink, to: :teal)
+  RUBY
+  "gradient_line" => <<~RUBY,
+    show [line(40), line(40).move(down: 6), line(40).move(down: 12)].to_art.outlined(:black, width: 3).colored(from: :gold, to: :purple)
+  RUBY
+  "glow" => <<~RUBY,
+    show [circle(6).colored(:crimson).glowing(4), circle(6).colored(:navy).glowing(6, color: :gold)].to_art.in_row(gap: 14), on: :black
+  RUBY
+  "blur" => <<~RUBY,
+    show [square(14).colored(:teal).blurred(2), text("soft", size: 14).blurred(1)].to_art.in_row(gap: 8)
+  RUBY
+  "shadow" => <<~RUBY,
+    show [circle(10).colored(:gold).shadowed(3, right: 2, blur: 4), square(16).colored(:white).shadowed(4, color: :navy, opacity: 0.6)].to_art.in_row(gap: 10)
+  RUBY
+  "clip" => <<~RUBY,
+    show circle(3).repeat(36).in_grid(6, gap: 2).colored(:crimson).clipped_by(heart(40))
+  RUBY
+  "effect_order" => <<~RUBY,
+    show [star(5, 12).colored(:gold).glowing(5).clipped_by(circle(10)), star(5, 12).colored(:gold).clipped_by(circle(10)).glowing(5)].to_art.in_row(gap: 12), on: :black
+  RUBY
+  "blend" => <<~RUBY,
+    show [[circle(10).colored(:red), circle(10).colored(:lime).move(right: 8).blended(:screen), circle(10).colored(:blue).move(down: 7, right: 4).blended(:screen)].to_art,
+          [circle(10).colored(:cyan), circle(10).colored(:magenta).move(right: 8).blended(:multiply)].to_art].to_art.in_row(gap: 10), on: :gray
+  RUBY
+  "every_look" => <<~RUBY,
+    show [circle(8), square(12).move(right: 10)].to_art.colored(from: :orange, to: :purple).opacity(0.7).glowing(3).shadowed(2).blended(:multiply), on: :lightyellow
+  RUBY
+  "kaleidoscope" => <<~RUBY,
+    show star(5, 8).colored(:crimson).move(right: 10).kaleidoscope(8), on: :black
+  RUBY
+  "kaleidoscope_nested" => <<~RUBY,
+    show star(5, 8).colored(:gold).move(right: 10).kaleidoscope(6).move(right: 12).kaleidoscope(4), on: :navy
+  RUBY
+  "grain" => <<~RUBY,
+    show circle(20).colored(:crimson), grain: true
+  RUBY
+  "see_through_page" => <<~RUBY,
+    show circle(12).colored(:teal), on: :none
+  RUBY
+  "paper" => <<~RUBY,
+    show star(5, 30).colored(:gold), on: :midnightblue, paper: [300, 200]
+  RUBY
+  "empty" => <<~RUBY
+    show circle(0)
+  RUBY
+}.freeze
+
+def write(dir, name, text) = File.write(File.join(dir, name), text, encoding: "UTF-8")
+
+def svg_options(shown) = { on: shown.on, paper: shown.paper, grain: shown.grain }.compact.reject { |k, v| k == :on && v == :white }
+
+# [what happened, the reel] for one sketch, run as tools/golden/run.rb runs it.
+def run(item, scratch)
+  Asobi::Random.session_seed = SEED
+  Asobi::Sketch.forget
+  reel = Dir.chdir(scratch) do
+    Timeout.timeout(TIMEOUT) do
+      if item[:kind] == :file
+        copy = File.join(scratch, File.basename(item[:path]))
+        FileUtils.cp(item[:path], copy)
+        Asobi::Sketch.evaluate(copy, preview: true)
+      else
+        Asobi::Sketch.run(item[:code], name: "sketch.rb", preview: true)
+      end
+    end
+  rescue Timeout::Error
+    { "error" => "took longer than #{TIMEOUT} seconds" }
+  end
+  return [:failed, reel] if reel["error"]
+  return [:motion, reel] if reel["pending"] || Asobi::Reel.motion?(Asobi::Sketch.shown.thing)
+  return [:reacts, reel] unless reel["asobi"] == "canvas"
+
+  [:canvas, reel]
+end
+
+def save(dir, name, reel)
+  shown = Asobi::Sketch.shown
+  write(dir, "#{name}.canvas.json", Asobi::Reel.json(reel))
+  write(dir, "#{name}.svg", Asobi.art(shown.thing).to_svg(**svg_options(shown)))
+end
+
+Asobi.language = :en
+Asobi::Reel.default_renderer = :canvas
+corpus_dir = File.join(OUT, "corpus")
+kinds_dir = File.join(OUT, "kinds")
+[corpus_dir, kinds_dir].each do |dir|
+  FileUtils.rm_rf(dir)
+  FileUtils.mkdir_p(dir)
+end
+
+scratch = Dir.mktmpdir("canvas-fixtures")
+Dir.glob(File.join(Golden::ROOT, "examples", "reactions", "*.wav")).each { FileUtils.cp(_1, scratch) }
+summary = { "corpus" => Hash.new(0), "failed" => [], "kinds" => [] }
+begin
+  Golden.items.each do |item|
+    name = Golden.slug(item)
+    what, reel = run(item, scratch)
+    summary["corpus"][what.to_s] += 1
+    case what
+    when :canvas
+      save(corpus_dir, name, reel)
+      write(corpus_dir, "#{name}.id.txt", item[:id])
+    when :failed
+      # A sketch that fails as an SVG reel too is not the Canvas renderer's doing.
+      Asobi::Reel.default_renderer = :svg
+      svg_too = run(item, scratch).first == :failed
+      Asobi::Reel.default_renderer = :canvas
+      summary["failed"] << { "id" => item[:id], "error" => reel["error"].lines.first.to_s.strip, "svg_fails_too" => svg_too }
+    end
+  end
+
+  KINDS.each do |name, code|
+    what, reel = run({ kind: :code, code: }, scratch)
+    raise "kinds/#{name}: #{what}#{reel["error"] && ": #{reel["error"]}"}" unless what == :canvas
+
+    save(kinds_dir, name, reel)
+    write(kinds_dir, "#{name}.rb", "require \"asobi\"\n\n#{code}")
+    summary["kinds"] << name
+  end
+ensure
+  Asobi::Sketch.forget
+  FileUtils.remove_entry(scratch)
+end
+
+write(OUT, "summary.json", JSON.pretty_generate(summary))
+counts = summary["corpus"]
+puts "corpus: #{counts["canvas"]} Canvas reels written to #{corpus_dir}, #{counts["motion"]} motions and " \
+     "#{counts["reacts"]} reacting pictures left as SVG reels, #{counts["failed"]} failed"
+summary["failed"].each { |f| puts "  failed#{" (fails as SVG too)" if f["svg_fails_too"]}: #{f["id"]}: #{f["error"]}" }
+puts "kinds: #{summary["kinds"].size} written to #{kinds_dir}"
