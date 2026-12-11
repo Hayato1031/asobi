@@ -521,8 +521,8 @@ class SiteTest < Minitest::Test
         "values inside a click" => dot.pulse.by(:mouse_x).repeat(8).in_ring(radius: 20).spin(every: 1).when_clicked.repeat(4).in_row,
         "a reacting dot in every slice" => [flower.colored(:crimson, :navy).spin(every: 2).kaleidoscope(6),
                                             Asobi.circle(3).pulse.when_clicked.move(up: 9).kaleidoscope(4)].to_art,
-        "reacting kaleidoscopes" => flower.spin(every: 2).kaleidoscope(6).pulse.when_clicked.repeat(3).in_row
-      }.map { |name, thing| { "name" => name, "reel" => Asobi::Reel.of(thing, fps: 10) } }
+        "reacting kaleidoscopes" => flower.spin(every: 2).kaleidoscope(6).when_clicked.repeat(3).in_row
+      }.map { |name, thing| { "name" => name, "reel" => Asobi::Reel.of(thing, fps: 10, renderer: :svg) } }
     end
   end
 
@@ -1807,7 +1807,7 @@ class SiteTest < Minitest::Test
   def stage_check
     grain = Asobi::Reel.of(Asobi.circle(10).colored(:white), on: :black, grain: true, renderer: :svg)
     plain = Asobi::Reel.of(Asobi.circle(10).colored(:white), on: :black, renderer: :svg)
-    reacting = Asobi::Reel.of(Asobi.circle(10).pulse(every: 0.5).when_clicked)
+    reacting = Asobi::Reel.of(Asobi.circle(10).pulse(every: 0.5).when_clicked, renderer: :svg)
     Dir.mktmpdir do |dir|
       data = File.join(dir, "frames.json")
       File.write(data, JSON.generate("grain" => grain["frames"][0], "plain" => plain["frames"][0],

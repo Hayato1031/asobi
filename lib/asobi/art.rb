@@ -347,6 +347,7 @@ module Asobi
     # and gradient are moved, turned and resized to match.
     def transform(node, matrix)
       case node
+      when Room then node.transformed(matrix)
       when Many then Many.new(node.items.map { transform(_1, matrix) }, Style.transform(node.style, matrix))
       when Transformed
         combined = matrix * node.matrix
@@ -361,6 +362,7 @@ module Asobi
     # was there: the latest word wins.
     def restyle(node, &edit)
       case node
+      when Room then node.restyled(&edit)
       when Transformed then Transformed.new(restyle(node.art, &edit), node.matrix)
       when Styled
         # Effects put around a moved picture stay outside; colours go in.
@@ -377,6 +379,7 @@ module Asobi
     # Colours inside a Many are kept; with +all+ they are painted over too
     # (see paint_all).
     def paint(node, colors, all: false)
+      return node.painted(colors, all) if node.is_a?(Room)
       return paint_all(node, colors) if all
 
       case node
@@ -409,6 +412,7 @@ module Asobi
     def paint_all(node, colors, seen = Hash.new { |notes, color| notes[color] = {}.compare_by_identity })
       color = colors.first
       case node
+      when Room then node.painted(colors, true)
       when Transformed
         inside = colors.map { _1.is_a?(Gradient) ? _1.through(node.matrix.inverse_linear) : _1 }
         Transformed.new(paint_all(node.art, inside, seen), node.matrix)
@@ -462,6 +466,7 @@ module Asobi
           same = style.equal?(node.style) && items.each_with_index.all? { |item, i| item.equal?(node.items[i]) }
           same ? node : Many.new(items, style)
         when Reaction then clear_reaction(node, color)
+        when Room then node.cleared(color, seen)
         else node
         end
     end
@@ -490,6 +495,7 @@ module Asobi
     # same effect again replaces the old one.
     def affect(node, key, value)
       case node
+      when Room then node.affected(key, value)
       when Many then Many.new(node.items, node.style.merge(effects: Effects.put(node.style[:effects], key, value)))
       when Styled
         Styled.new(Effects.strip(node.art, key), node.style.merge(effects: Effects.put(node.style[:effects], key, value)))
@@ -522,12 +528,19 @@ module Asobi
   # and :effects (an ordered Hash of glow, blur, shadow, clip, blend). Fill
   # and stroke are CSS colour strings or a Gradient.
   module Style
-    ORDER = %i[fill stroke stroke_width opacity effects].freeze
+    # +spread+: the Box a gradient spreads over, when that is not the box
+    # of what it paints: a gradient on a moving picture is one sheet over
+    # its room (see Asobi::Room#painted). Only with a gradient.
+    ORDER = %i[fill stroke stroke_width opacity effects spread].freeze
     PAINT = %i[fill stroke stroke_width opacity].freeze
 
     module_function
 
-    def clean(style) = style.slice(*ORDER).sort_by { ORDER.index(_1.first) }.to_h.freeze
+    def clean(style)
+      kept = style.slice(*ORDER)
+      kept.delete(:spread) unless kept[:fill].is_a?(Gradient) || kept[:stroke].is_a?(Gradient)
+      kept.sort_by { ORDER.index(_1.first) }.to_h.freeze
+    end
 
     # A picture that is only a line: no fill, but a line.
     def line_only?(style) = style[:fill] == "none" && stroked?(style)
@@ -566,6 +579,7 @@ module Asobi
       changed = style.to_h do |key, value|
         case value
         when Gradient then [key, value.through(matrix)]
+        when Box then [key, Clock.room_box(value, matrix)]
         else [key, key == :effects ? Effects.transform(value, matrix) : value]
         end
       end
@@ -834,11 +848,13 @@ module Asobi
     # a picture with a reacting part always stays (its sound still plays).
     def thin(art, corners, m = IDENTITY)
       case art
+      when Room then art.thinned(corners, m)
       when Many
         return art unless Style.plain?(art.style)
 
         kept = art.items.filter_map do |item|
-          next thin(item, corners, m) if seen?(item.box(m), corners)
+          # a moving part is thinned as its picture now is, as 0.3 did
+          next thin(item, corners, m) if seen?((item.is_a?(Room) ? item.art : item).box(m), corners)
 
           item if reacting?(item)
         end
@@ -885,6 +901,7 @@ module Asobi
       when Many then node.items.any? { reacting?(_1) }
       when Transformed then reacting?(node.art)
       when Shared then Memo.recall(:reacting, node) { reacting?(node.art) }
+      when Room then reacting?(node.art)
       when Styled
         window = node.style[:effects]&.[](:clip)
         reacting?(node.art) || (!window.nil? && reacting?(window))
