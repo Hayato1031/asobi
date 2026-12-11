@@ -18,7 +18,7 @@ class CanvasTest < Minitest::Test
   # --- a strict reader of the format, as a browser's check would be --------
 
   # Checks every field of +reel+ against Canvas reel v1 and answers
-  # [nodes, depth] of its scene, counted as the limits count them.
+  # [nodes, depth, work] of its scene, counted as the limits count them.
   def check(reel)
     assert_equal KEYS, reel.keys.first(KEYS.size)
     assert_empty reel.keys - KEYS - %w[grain code error controls song]
@@ -47,8 +47,9 @@ class CanvasTest < Minitest::Test
     walk(reel["scene"], reel, counts, counts.size)
   end
 
-  # [nodes, depth] of one node; +counts+ of the shared parts it may use
-  # (only those before +limit+).
+  # [nodes, depth, work] of one node (work: the path numbers and the text
+  # characters, in UTF-16 as a browser counts, it draws); +counts+ of the
+  # shared parts it may use (only those before +limit+).
   def walk(node, reel, counts, limit)
     assert_kind_of Array, node
     kind, *rest = node
@@ -57,24 +58,28 @@ class CanvasTest < Minitest::Test
       assert_equal 2, rest.size
       assert_index rest[0], reel["shapes"].size
       assert_index rest[1], reel["looks"].size
-      [1, 1]
+      shape, what = reel["shapes"][rest[0]]
+      work = 0
+      work = what.size if shape == "path"
+      work = what.encode("UTF-16LE").bytesize / 2 if shape == "text"
+      [1, 1, work]
     when "group", "tiles"
       assert_equal 1, rest.size
       under = rest[0].map { walk(_1, reel, counts, limit) }
-      [1 + under.sum(&:first), 1 + (under.map(&:last).max || 0)]
+      [1 + under.sum(&:first), 1 + (under.map { _1[1] }.max || 0), under.sum(&:last)]
     when "move"
       assert_numbers rest[0, 2], 2
-      nodes, depth = walk(rest[2], reel, counts, limit)
-      [nodes + 1, depth + 1]
+      nodes, depth, work = walk(rest[2], reel, counts, limit)
+      [nodes + 1, depth + 1, work]
     when "place"
       assert_numbers rest[0], 6
-      nodes, depth = walk(rest[1], reel, counts, limit)
-      [nodes + 1, depth + 1]
+      nodes, depth, work = walk(rest[1], reel, counts, limit)
+      [nodes + 1, depth + 1, work]
     when "use"
       assert_equal 1, rest.size
       assert_index rest[0], limit
-      nodes, depth = counts[rest[0]]
-      [nodes + 1, depth + 1]
+      nodes, depth, work = counts[rest[0]]
+      [nodes + 1, depth + 1, work]
     when "look"
       look, inside = rest
       under = [walk(inside, reel, counts, limit)]
@@ -105,7 +110,7 @@ class CanvasTest < Minitest::Test
         end
       end
       refute_empty look["effects"] if look.key?("effects")
-      [1 + under.sum(&:first), 1 + under.map(&:last).max]
+      [1 + under.sum(&:first), 1 + under.map { _1[1] }.max, under.sum(&:last)]
     else flunk "unknown node #{node.inspect}"
     end
   end
@@ -210,7 +215,7 @@ class CanvasTest < Minitest::Test
       r = reel(picture)
       builder = Asobi::Canvas::Builder.new
       Asobi::Memo.during { builder.scene(picture) }
-      assert_equal [builder.nodes, builder.depth], check(r), name.to_s
+      assert_equal [builder.nodes, builder.depth, builder.work], check(r), name.to_s
       assert_equal r, JSON.parse(json(r)), "#{name}: JSON keeps every value as it is"
     end
   end
@@ -442,7 +447,7 @@ class CanvasTest < Minitest::Test
     deep = circle
     499.times { deep = Asobi::Many.new([deep, circle]).opacity(0.9) } # a look and a group a level
     r = reel(deep)
-    assert_equal 999, check(r).last
+    assert_equal 999, check(r)[1]
     assert_includes Asobi::Reel.json(r), '"alpha":0.9', "JSON goes deeper than 100"
     deeper = Asobi::Many.new([deep, circle]).opacity(0.9)
     error = assert_raises(ArgumentError) { reel(deeper) }
@@ -452,11 +457,76 @@ class CanvasTest < Minitest::Test
   end
 
   def test_more_than_20_000_000_characters_is_a_teaching_error
-    error = assert_raises(ArgumentError) { reel(text("x" * 20_000_000)) }
+    long = "x" * 20_000_000 # words that long are over the caps below: the code makes it long
+    error = assert_raises(ArgumentError) { reel(circle, code: long) }
     assert_includes error.message, "20,000,000"
-    in_language(:ja) { assert_includes assert_raises(ArgumentError) { reel(text("x" * 20_000_000)) }.message, "2000 万" }
+    in_language(:ja) { assert_includes assert_raises(ArgumentError) { reel(circle, code: long) }.message, "2000 万" }
     assert_equal 2, Asobi::Canvas.length("😀"), "as a browser counts"
     assert_equal 3, Asobi::Canvas.length("aあ😀".delete("a"))
+  end
+
+  def test_more_than_20_000_000_path_numbers_and_characters_to_draw_is_a_teaching_error
+    words = text("x" * 10_000).repeat(2_000) # one shape drawn 2,000 times: no use, a short reel
+    builder = Asobi::Canvas::Builder.new
+    Asobi::Memo.during { builder.scene(words) }
+    assert_equal 20_000_000, builder.work
+    r = reel(words)
+    assert_equal 20_000_000, check(r)[2], "the limit itself"
+    assert_operator json(r).length, :<, 40_000
+    more = Asobi::Many.new([words, text("y")])
+    error = assert_raises(ArgumentError) { reel(more) }
+    assert_includes error.message, "more than 20,000,000 path numbers and text characters in one frame"
+    assert_includes error.message, "renderer: :svg"
+    in_language(:ja) { assert_includes assert_raises(ArgumentError) { reel(more) }.message, "2000 万" }
+    assert Asobi::Reel.of(more, renderer: :svg)["frames"], "SVG draws it"
+  end
+
+  def test_a_use_bomb_of_a_heavy_path_is_a_teaching_error
+    heavy = path(*Array.new(1_000) { |i| [i, (i * 7) % 13] }) # 3,000 numbers
+    twice = heavy.kaleidoscope(12).kaleidoscope(12)
+    r = reel(twice)
+    nodes, _, work = check(r)
+    assert_equal 1_734_000, work, "144 copies of the path, and the slices' windows"
+    assert_operator nodes, :<, 3_000
+    bomb = twice.kaleidoscope(12) # 12 times as much, from a reel of some 25,000 characters
+    error = assert_raises(ArgumentError) { reel(bomb) }
+    assert_includes error.message, "20,000,000 path numbers", "the work, not the nodes"
+    assert Asobi::Reel.of(bomb, renderer: :svg)["frames"], "SVG draws it"
+  end
+
+  def test_a_text_of_more_than_10_000_characters_is_a_teaching_error
+    assert reel(text("x" * 10_000))
+    assert reel(text("😀" * 5_000)), "10,000 as a browser counts"
+    ["x" * 10_001, "#{"😀" * 5_000}x", "😀" * 5_001].each do |words|
+      error = assert_raises(ArgumentError) { reel(text(words)) }
+      assert_includes error.message, "at most 10,000 characters"
+      assert_includes error.message, "renderer: :svg"
+    end
+    assert_includes assert_raises(ArgumentError) { reel(text("😀" * 5_001)) }.message, "this one is 10002",
+                    "5,001 emoji, 10,002 as a browser counts"
+    in_language(:ja) { assert_includes assert_raises(ArgumentError) { reel(text("x" * 10_001)) }.message, "1 万文字まで" }
+    assert Asobi::Reel.of(text("😀" * 5_001), renderer: :svg)["frames"], "SVG draws it"
+  end
+
+  def test_a_font_name_over_100_characters_or_more_than_32_names_is_a_teaching_error
+    assert_equal [["a" * 100]], reel(text("a", font: "a" * 100))["fonts"]
+    assert_equal [["𝒜" * 50]], reel(text("a", font: "𝒜" * 50))["fonts"], "100 as a browser counts"
+    # 101, 102 as a browser counts, and 197 as written in small letters
+    ["a" * 101, "𝒜" * 51, "ui-#{"İ" * 97}"].each do |font|
+      error = assert_raises(ArgumentError) { reel(text("a", font:)) }
+      assert_includes error.message, "at most 100 characters"
+      assert_includes error.message, "renderer: :svg"
+    end
+    names = Array.new(32) { "f#{_1}" }
+    assert_equal [names], reel(text("a", font: names.join(", ")))["fonts"]
+    error = assert_raises(ArgumentError) { reel(text("a", font: [*names, "f32"].join(", "))) }
+    assert_includes error.message, "at most 32 names"
+    assert_includes error.message, "You gave 33"
+    in_language(:ja) do
+      assert_includes assert_raises(ArgumentError) { reel(text("a", font: "a" * 101)) }.message, "100 文字まで"
+      assert_includes assert_raises(ArgumentError) { reel(text("a", font: [*names, "f32"].join(","))) }.message, "32 個まで"
+    end
+    assert_includes Asobi::Reel.of(text("a", font: "a" * 101), renderer: :svg)["frames"][0], "a" * 101, "SVG draws it"
   end
 
   # --- the renderer: option ---------------------------------------------------------

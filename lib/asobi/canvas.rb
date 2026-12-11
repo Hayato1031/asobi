@@ -30,6 +30,12 @@ module Asobi
     MAX_NODES = 200_000 # nodes drawn in one frame, every copy of a shared part counted
     MAX_CHARS = 20_000_000 # the reel as JSON, in the characters a browser counts
     MAX_DEPTH = 1_000 # nodes inside nodes, from the scene down
+    # What one frame draws: the numbers of its paths and the characters of
+    # its words, every shape as often as it is drawn (each copy counted).
+    MAX_WORK = 20_000_000
+    MAX_TEXT = 10_000 # characters in one text (as a browser counts them, see length)
+    MAX_FONT = 100 # characters in one font name
+    MAX_NAMES = 32 # names in one font
     PATH = { move: 0, line: 1, cubic: 2, quad: 3, close: 4 }.freeze # Q (3) is never written yet
     # Font names a browser knows as kinds of font, written without quotes.
     GENERIC_FONTS = %w[serif sans-serif monospace cursive fantasy system-ui].freeze
@@ -48,9 +54,10 @@ module Asobi
     # view as Reel works it out, +background+ a CSS colour and +grain+ a
     # strength (or nil); code, controls and song as in an SVG reel.
     #
-    # Raises a teaching error when a font cannot go into the reel, or when
-    # the reel would be too big for a browser (MAX_NODES, MAX_DEPTH,
-    # MAX_CHARS): those pictures can be drawn with renderer: :svg.
+    # Raises a teaching error when a font or a text cannot go into the reel
+    # (FONT_NAME, MAX_FONT, MAX_NAMES, MAX_TEXT), or when the reel would be
+    # too big for a browser (MAX_NODES, MAX_DEPTH, MAX_WORK, MAX_CHARS):
+    # those pictures can be drawn with renderer: :svg.
     def reel(art, view:, background: "white", grain: nil, code: nil, controls: true, song: nil)
       builder = Builder.new
       scene = catch(REACTS) { [Memo.during { builder.scene(Asobi.art(art)) }] }
@@ -107,23 +114,33 @@ module Asobi
     # are one space; a kind of font (GENERIC_FONTS, ui-...) is in small
     # letters, as a browser matches it. A name with anything but letters,
     # digits, spaces, hyphens, underscores and dots is a teaching error:
-    # it could not be written safely into the browser's font.
+    # it could not be written safely into the browser's font. So are more
+    # than MAX_NAMES names, and a name longer than MAX_FONT. A name is
+    # checked as it is written (a kind of font in small letters can be
+    # longer: "İ" is an "i" and a dot).
     def font(text)
       names = text.to_s.split(",").map { _1.strip.gsub(/\s+/, " ") }.reject(&:empty?)
       names = [Drawing::FONT] if names.empty?
+      raise Messages.error(ArgumentError, :canvas_font_names, count: names.size) if names.size > MAX_NAMES
+
       names.map do |name|
+        small = name.downcase
+        name = small if GENERIC_FONTS.include?(small) || small.start_with?("ui-")
         raise Messages.error(ArgumentError, :canvas_font, got: text.inspect) unless name.match?(FONT_NAME)
 
-        small = name.downcase
-        GENERIC_FONTS.include?(small) || small.start_with?("ui-") ? small : name
+        long = length(name)
+        raise Messages.error(ArgumentError, :canvas_font_long, length: long) if long > MAX_FONT
+
+        name
       end.freeze
     end
 
     # The painter that builds one Canvas reel (see Asobi::Drawing for what
     # each method is asked to draw). Each method answers a node, or nil
-    # when nothing shows, and leaves in @nodes and @depth how many nodes
-    # that node is, and how deep (0 for nil), counted as the limits count
-    # them: every node under it once, a use as its shared part.
+    # when nothing shows, and leaves in @nodes, @depth and @work how many
+    # nodes that node is, how deep, and how many path numbers and
+    # characters it draws (0 for nil), counted as the limits count them:
+    # every node under it once, a use as its shared part.
     #
     # Colours are inherited here, not in the browser: the look around a
     # part (its fill, line and line width, as Drawing::DEFAULTS start them)
@@ -143,22 +160,24 @@ module Asobi
         @look_index = {}
         @shapes = []
         @shape_index = {}
+        @shape_work = [] # shape number => path numbers or characters
         @fonts = []
         @font_index = {}
         @font_of = {}
         @shared = []
         @contexts = { DEFAULT => DEFAULT }
         @look_of = {}.compare_by_identity # context => look number, or false when it draws nothing
-        @memo = {}.compare_by_identity # context => { part => [node, nodes, depth] }
-        @shared_of = {}.compare_by_identity # context => { part => [number, nodes, depth] }
+        @memo = {}.compare_by_identity # context => { part => [node, nodes, depth, work] }
+        @shared_of = {}.compare_by_identity # context => { part => [number, nodes, depth, work] }
         @context = DEFAULT
         @nodes = 0
         @depth = 0
+        @work = 0
       end
 
-      # How many nodes the node just built is, and how deep (after scene:
-      # the whole scene's, as the limits count them).
-      attr_reader :nodes, :depth
+      # How many nodes the node just built is, how deep, and how much it
+      # draws (after scene: the whole scene's, as the limits count them).
+      attr_reader :nodes, :depth, :work
 
       def tables
         { "colors" => @colors, "gradients" => @gradients, "looks" => @looks, "shapes" => @shapes,
@@ -167,7 +186,7 @@ module Asobi
 
       # The scene of a whole picture: its root node (an empty group when
       # nothing shows).
-      def scene(art) = build(art) || grown(["group", []], 0, 0)
+      def scene(art) = build(art) || grown(["group", []], 0, 0, 0)
 
       # --- shapes --------------------------------------------------------------
 
@@ -203,12 +222,16 @@ module Asobi
         size = num(size)
         return nothing if string.empty? || !size.positive?
 
+        length = Canvas.length(string)
+        raise Messages.error(ArgumentError, :canvas_text_long, length:) if length > MAX_TEXT
+
         draw(["text", string, size, font_number(font), origin.to_s, num(x), num(y)])
       end
 
       def nothing
         @nodes = 0
         @depth = 0
+        @work = 0
         nil
       end
 
@@ -228,9 +251,10 @@ module Asobi
         if matrix.translation?
           return inside if e.zero? && f.zero?
 
-          grown(["move", e, f, inside], @nodes, @depth)
+          grown(["move", e, f, inside], @nodes, @depth, @work)
         else
-          grown(["place", [num(matrix.a), num(matrix.b), num(matrix.c), num(matrix.d), e, f], inside], @nodes, @depth)
+          numbers = [num(matrix.a), num(matrix.b), num(matrix.c), num(matrix.d), e, f]
+          grown(["place", numbers, inside], @nodes, @depth, @work)
         end
       end
 
@@ -249,9 +273,9 @@ module Asobi
           return inside unless inside
 
           @shared << inside
-          found = table[part] = [@shared.size - 1, @nodes, @depth].freeze
+          found = table[part] = [@shared.size - 1, @nodes, @depth, @work].freeze
         end
-        grown(["use", found[0]], found[1], found[2])
+        grown(["use", found[0]], found[1], found[2], found[3])
       end
 
       # A reacting part needs the player's SVG reel for now.
@@ -276,20 +300,23 @@ module Asobi
         if found
           @nodes = found[1]
           @depth = found[2]
+          @work = found[3]
           return found[0]
         end
         node = Drawing.draw(part, self)
-        memo[part] = [node, @nodes, @depth].freeze
+        memo[part] = [node, @nodes, @depth, @work].freeze
         node
       end
 
       # +node+, one node over what is under it (+nodes+ of them, +depth+
-      # deep), within the limits.
-      def grown(node, nodes, depth)
+      # deep, drawing +work+), within the limits.
+      def grown(node, nodes, depth, work)
         @nodes = nodes + 1
         @depth = depth + 1
+        @work = work
         raise Messages.error(ArgumentError, :canvas_too_many) if @nodes > MAX_NODES
         raise Messages.error(ArgumentError, :canvas_too_deep) if @depth > MAX_DEPTH
+        raise Messages.error(ArgumentError, :canvas_too_much) if @work > MAX_WORK
 
         node
       end
@@ -298,10 +325,26 @@ module Asobi
         look = look_number(@context)
         return nothing unless look
 
-        number = (@shape_index[shape] ||= (@shapes << shape.freeze).size - 1)
+        number = @shape_index[shape] ||= begin
+          @shape_work << work_of(shape)
+          (@shapes << shape.freeze).size - 1
+        end
         @nodes = 1
         @depth = 1
+        @work = @shape_work[number]
+        raise Messages.error(ArgumentError, :canvas_too_much) if @work > MAX_WORK
+
         ["draw", number, look]
+      end
+
+      # What drawing +shape+ takes, every time it is drawn: the numbers of
+      # its path, or the characters of its words (as a browser counts them).
+      def work_of(shape)
+        case shape[0]
+        when "path" then shape[1].size
+        when "text" then Canvas.length(shape[1])
+        else 0
+        end
       end
 
       # Parts drawn in a style (Drawing.style): in its colours, then as one
@@ -328,6 +371,7 @@ module Asobi
 
         nodes = @nodes
         depth = @depth
+        work = @work
         look = {}
         look["alpha"] = alpha if alpha && alpha < 1
         regions = []
@@ -346,6 +390,7 @@ module Asobi
             if effect[:effect] == "clip"
               nodes += @nodes
               depth = @depth if @depth > depth
+              work += @work
             end
             effects << entry
             regions << region(effect)
@@ -355,6 +400,7 @@ module Asobi
         look["blend"] = style[:blend] if style[:blend]
         @nodes = nodes
         @depth = depth
+        @work = work
         return inside if look.empty?
 
         if look.size == 1 && look.key?("alpha") && (faded = fade(inside, look["alpha"]))
@@ -362,7 +408,7 @@ module Asobi
         end
 
         look["region"] = area(Box.union(regions)) unless regions.empty?
-        grown(["look", look, inside], nodes, depth)
+        grown(["look", look, inside], nodes, depth, work)
       end
 
       # The nodes of several parts: a group (a plain group inside is laid
@@ -372,6 +418,7 @@ module Asobi
         list = []
         nodes = 0
         depth = 0
+        work = 0
         parts.each do |part|
           node = build(part)
           next unless node
@@ -385,21 +432,24 @@ module Asobi
             nodes += @nodes
             depth = @depth if @depth > depth
           end
+          work += @work
           raise Messages.error(ArgumentError, :canvas_too_many) if nodes > MAX_NODES
+          raise Messages.error(ArgumentError, :canvas_too_much) if work > MAX_WORK
         end
         return nothing if list.empty?
 
         if list.size == 1
           @nodes = nodes
           @depth = depth
+          @work = work
           return list[0]
         end
-        grown([tiles ? "tiles" : "group", list], nodes, depth)
+        grown([tiles ? "tiles" : "group", list], nodes, depth, work)
       end
 
       # One effect from the drawing as the reel writes it, or nil when it
       # leaves nothing to see (a clip whose window shows nothing). A clip
-      # leaves the counts of its window in @nodes and @depth.
+      # leaves the counts of its window in @nodes, @depth and @work.
       #
       # Each blur is written as its standard deviation (what CSS blur() and
       # SVG stdDeviation take), worked out as SVG does: a glow of size 4 is
@@ -556,6 +606,22 @@ module Asobi
                    "renderer: :svg.",
                ja: "書体の名前に使えるのは、文字・数字・空白・ハイフン・下線・点だけです（いまは %{got}）。" \
                    "そのまま使うなら renderer: :svg で描いてください。例：text(\"hi\", font: \"Menlo, monospace\")")
+  Messages.add(:canvas_font_long,
+               en: "A font name can be at most 100 characters long, like text(\"hi\", font: \"Menlo, monospace\"). " \
+                   "You gave a name %{length} characters long. To use it as it is, draw with renderer: :svg.",
+               ja: "書体の名前は 100 文字までです（いまは %{length} 文字）。" \
+                   "そのまま使うなら renderer: :svg で描いてください。例：text(\"hi\", font: \"Menlo, monospace\")")
+  Messages.add(:canvas_font_names,
+               en: "A font can list at most 32 names, like text(\"hi\", font: \"Menlo, monospace\"). You gave %{count}. " \
+                   "To use them all, draw with renderer: :svg.",
+               ja: "1つの書体に並べられる名前は 32 個までです（いまは %{count} 個）。" \
+                   "全部使うなら renderer: :svg で描いてください。例：text(\"hi\", font: \"Menlo, monospace\")")
+  Messages.add(:canvas_text_long,
+               en: "A text can be at most 10,000 characters long for the Canvas renderer, as a browser counts them " \
+                   "(most emoji count as 2 or more), and this one is %{length}. Split it into shorter texts, or use the SVG " \
+                   "renderer, like show flower, renderer: :svg",
+               ja: "Canvas では1つの text に書けるのは 1 万文字までです（ブラウザの数え方で、絵文字の多くは2文字以上。" \
+                   "いまは %{length} 文字）。短く分けるか、SVG で描いてください。例：show flower, renderer: :svg")
   Messages.add(:canvas_too_many,
                en: "This picture draws more than 200,000 shapes and groups in one frame (copies counted), too " \
                    "many for the Canvas renderer. Draw fewer, or use the SVG renderer, like show flower, renderer: :svg",
@@ -566,6 +632,12 @@ module Asobi
                    "Nest them less, or use the SVG renderer, like show flower, renderer: :svg",
                ja: "この絵はまとまりの入れ子が 1,000 段より深く、Canvas では描けません。" \
                    "入れ子を浅くするか、SVG で描いてください。例：show flower, renderer: :svg")
+  Messages.add(:canvas_too_much,
+               en: "This picture draws more than 20,000,000 path numbers and text characters in one frame (copies " \
+                   "counted), too much for the Canvas renderer. Copy long lines and texts fewer times, or use the SVG " \
+                   "renderer, like show flower, renderer: :svg",
+               ja: "この絵は1コマに描く量（線の点の数値と文字の数。写しも数える）が 2000 万を超えていて、Canvas では描けません。" \
+                   "長い線や文字の写しを減らすか、SVG で描いてください。例：show flower, renderer: :svg")
   Messages.add(:canvas_too_long,
                en: "This picture is %{length} characters long for the Canvas renderer, more than the 20,000,000 " \
                    "it can send. Use fewer or simpler shapes and words, or the SVG renderer, like show flower, renderer: :svg",

@@ -43,7 +43,7 @@ const answer = (value) => {
 
 // (a) the limits, as check.js tells them
 result.limits = {};
-for (const name of ["MAX_NODES", "MAX_DEPTH", "MAX_CHARS", "MAX_TEXT", "MAX_FONT", "MAX_NAMES", "MAX_SONG"]) {
+for (const name of ["MAX_NODES", "MAX_DEPTH", "MAX_WORK", "MAX_CHARS", "MAX_TEXT", "MAX_FONT", "MAX_NAMES", "MAX_SONG"]) {
   result.limits[name] = Check[name];
 }
 result.frozen = Object.isFrozen(Check);
@@ -326,6 +326,13 @@ const ATTACKS = [
     for (let k = 1; k <= 20; k++) r.shared.push(["group", [["use", k - 1], ["use", k - 1]]]);
     r.scene = ["use", 20];
   }],
+  ["copies of a heavy path (a use bomb of some 1,000 nodes)", (r) => {
+    const heavy = shape(r, "path");
+    heavy[1] = [0, 0, 0].concat(Array(99997).fill(4)); // 100,000 numbers, drawn 256 times
+    r.shared = [["draw", r.shapes.indexOf(heavy), 0]];
+    for (let k = 1; k <= 8; k++) r.shared.push(["group", [["use", k - 1], ["use", k - 1]]]);
+    r.scene = ["use", 8];
+  }],
   ["a scene 1,001 deep", (r) => {
     for (let i = 0; i < 1001; i++) r.scene = ["move", 0, 0, r.scene];
   }],
@@ -368,6 +375,23 @@ const windows = (depth) => { // a look on each level, its window one level under
   for (let i = 1; i < depth; i++) n = ["look", { effects: [["clip", n]], region: [0, 0, 1, 1] }, ["draw", 0, 0]];
   return n;
 };
+// A path of n numbers drawn 2 ** k times through uses (and more nodes after it).
+const doubled = (n, k, more = []) => {
+  const r = tiny(null, [["draw", 1, 0]]);
+  r.shapes.push(["path", [0, 0, 0].concat(Array(n - 3).fill(4)), "nonzero"], ["text", "x", 1, 0, "center", 0, 0]);
+  r.fonts = [["serif"]];
+  for (let i = 1; i <= k; i++) r.shared.push(["group", [["use", i - 1], ["use", i - 1]]]);
+  r.scene = more.length ? ["group", [["use", k]].concat(more)] : ["use", k];
+  return r;
+};
+const unused = (r) => { // the scene as a part no one uses (each part is counted by itself), a circle as the scene
+  r.shared.push(r.scene);
+  r.scene = ["draw", 0, 0];
+  return r;
+};
+const words = (text, names = ["serif"]) => Object.assign(tiny(["draw", 1, 0]), {
+  shapes: [["circle", 1], ["text", text, 1, 0, "center", 0, 0]], fonts: [names]
+});
 const uses = (count, draws) => tiny(["group", Array(count).fill(["use", 0]).concat(Array(draws).fill(["draw", 0, 0]))], [["draw", 0, 0]]);
 const widen = (r) => {
   r.scene[1].push(["draw", 0, 0]);
@@ -388,6 +412,18 @@ result.edges = {
   "a part 1,000 deep, used": answer(tiny(["use", 0], [moves(1000)])),
   "windows 1,000 deep": answer(tiny(windows(1000))),
   "windows 1,001 deep": answer(tiny(windows(1001))),
+  "20,000,000 to draw": answer(doubled(78125, 8)),
+  "20,000,001 to draw": answer(doubled(78125, 8, [["draw", 2, 0]])),
+  "an unused part drawing 20,000,000": answer(unused(doubled(78125, 8))),
+  "an unused part drawing 20,000,001": answer(unused(doubled(78125, 8, [["draw", 2, 0]]))),
+  "a heavy path in 1,024 copies": answer(doubled(10000, 10)),
+  "a heavy path in 2,048 copies": answer(doubled(10000, 11)),
+  "a text of 10,000": answer(words("😀".repeat(5000))),
+  "a text of 10,001": answer(words("😀".repeat(5000) + "x")),
+  "a font name of 100": answer(words("x", ["𝒜".repeat(50)])),
+  "a font name of 101": answer(words("x", ["𝒜".repeat(50) + "a"])),
+  "32 names in a font": answer(words("x", Array.from({ length: 32 }, (_, i) => "f" + i))),
+  "33 names in a font": answer(words("x", Array.from({ length: 33 }, (_, i) => "f" + i))),
   "20,000,000 characters": answer(Object.assign(tiny(["draw", 0, 0]), { code: "x".repeat(Check.MAX_CHARS - 1000) })),
   "a song of 20 MB inside": answer(Object.assign(tiny(["draw", 0, 0]), {
     code: "x".repeat(Check.MAX_CHARS - 1000),

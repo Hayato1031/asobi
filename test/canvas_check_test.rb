@@ -30,7 +30,8 @@ class CanvasCheckTest < Minitest::Test
                 "游ゴシック体", "한국어", "Ünïcödé", "Жук", "عربي", "é", "٣", "ｆｕｌｌ", "  spaced  ", " ", "-", "_", ".",
                 "x" * 100, 'Menlo"', "'Menlo'", "a;b", "url(x)", "a,b", "a\nb", "a\tb", "a\u0000b", "a\u007fb", "a\\b",
                 "a/b", "a{b", "<b>", "a b", "a　b", "a‍b", "😀", "Ⅻ", "a+b", "a@b", "a#b", "a%b", "a*b",
-                "a!b", "a?b", "a=b", "a`b", "a~b", "a|b", "a^b", "a$b", "a&b", "a:b", "a[b]", "a(b)", ""].freeze
+                "a!b", "a?b", "a=b", "a`b", "a~b", "a|b", "a^b", "a$b", "a&b", "a:b", "a[b]", "a(b)", "",
+                "x" * 101, "𝒜" * 50, "𝒜" * 51].freeze
 
   def reel(picture, **options) = Asobi::Reel.of(picture, renderer: :canvas, **options)
 
@@ -108,7 +109,9 @@ class CanvasCheckTest < Minitest::Test
       "song-playground" => live.merge("song" => song.entry("user/#{ID}")),
       "nodes-200000" => reel(circle.repeat(199_999)),
       "depth-1000" => reel(deepest),
-      "speed-20000" => reel(twenty_thousand)
+      "speed-20000" => reel(twenty_thousand),
+      "work-20000000" => reel(text("x" * 10_000).repeat(2_000)),
+      "caps" => reel(text("😀" * 5_000, font: ["𝒜" * 50, *Array.new(31) { "f#{_1}" }].join(", ")))
     )
   end
 
@@ -123,11 +126,14 @@ class CanvasCheckTest < Minitest::Test
          grain: 0.2, code: "show it\n", controls: false, song:)
   end
 
+  # canvas.rb's rule for one name, as Canvas.font writes it.
+  def font_name?(name) = name.match?(Asobi::Canvas::FONT_NAME) && Asobi::Canvas.length(name) <= Asobi::Canvas::MAX_FONT
+
   def write_cases(dir)
     FileUtils.mkdir_p(File.join(dir, "good"))
     good_reels(dir).each { |name, r| File.write(File.join(dir, "good", "#{name}.json"), Asobi::Reel.json(r)) }
     File.write(File.join(dir, "base.json"), Asobi::Reel.json(base_reel))
-    File.write(File.join(dir, "fonts.json"), JSON.generate(FONT_NAMES.map { [_1, _1.match?(Asobi::Canvas::FONT_NAME)] }))
+    File.write(File.join(dir, "fonts.json"), JSON.generate(FONT_NAMES.map { [_1, font_name?(_1)] }))
     File.write(File.join(dir, "cases.jsonl"), "#{CanvasFuzz.cases(CanvasFuzz.bases).join("\n")}\n")
   end
 
@@ -162,6 +168,10 @@ class CanvasCheckTest < Minitest::Test
     assert_equal Asobi::Canvas::MAX_NODES, limits["MAX_NODES"]
     assert_equal Asobi::Canvas::MAX_DEPTH, limits["MAX_DEPTH"]
     assert_equal Asobi::Canvas::MAX_CHARS, limits["MAX_CHARS"]
+    assert_equal Asobi::Canvas::MAX_WORK, limits["MAX_WORK"]
+    assert_equal Asobi::Canvas::MAX_TEXT, limits["MAX_TEXT"]
+    assert_equal Asobi::Canvas::MAX_FONT, limits["MAX_FONT"]
+    assert_equal Asobi::Canvas::MAX_NAMES, limits["MAX_NAMES"]
     biggest_song = "data:audio/mpeg;base64,".size + ((Asobi::Song::EMBED_LIMIT + 2) / 3 * 4)
     assert_operator limits["MAX_SONG"], :>=, biggest_song, "a song as big as a saved page takes fits"
     assert answers["frozen"], "AsobiCheck cannot be changed"
@@ -169,7 +179,7 @@ class CanvasCheckTest < Minitest::Test
 
   def test_every_reel_asobi_makes_passes_as_it_is
     good = answers["good"]
-    assert_equal pictures.size + 10, good["count"]
+    assert_equal pictures.size + 12, good["count"]
     assert_empty good["refused"]
     assert_empty good["changed"], "the copy is the same reel"
     assert_empty good["shared"], "the copy is made of fresh plain objects"
@@ -187,7 +197,10 @@ class CanvasCheckTest < Minitest::Test
 
   def test_the_limits_count_as_canvas_rb_counts
     passed = ["asobi's 200,000 nodes", "asobi's 1,000 deep", "200,000 nodes with uses", "a part of 200,000 nodes",
-              "1,000 deep", "a part 999 deep, used", "windows 1,000 deep", "20,000,000 characters", "a song of 20 MB inside"]
+              "1,000 deep", "a part 999 deep, used", "windows 1,000 deep", "20,000,000 to draw",
+              "an unused part drawing 20,000,000", "a heavy path in 1,024 copies", "a text of 10,000", "a font name of 100",
+              "32 names in a font",
+              "20,000,000 characters", "a song of 20 MB inside"]
     edges = answers["edges"]
     assert_equal passed.sort, edges.select { |_, a| a == "passed" }.keys.sort
     assert_equal ["refused"], (edges.values - ["passed"]).uniq, edges.inspect
