@@ -15,7 +15,12 @@
 // drawn there) and, for a Canvas reel, reading one pixel back (the drawing is done),
 // "shown" is the start of the next frame after that (the frame with the pixels).
 //
-// Query: reel=NAME (/reels/NAME.json), warm=MS (default 2000), dur=MS (default 10000).
+// Query: reel=NAME (/reels/NAME.json), warm=MS (default 2000), dur=MS (default 10000),
+// and for moving Canvas reels: again=MS (the same reel handed to update() every MS
+// while measuring, as a new reel arriving: update ms and the frames around it),
+// pointer=X,Y (the pointer over the picture from the start: hover reacts are
+// looked for every frame), record=S (then S seconds recorded with the player's own
+// button; the video is posted to /recording, for bench.mjs to measure).
 // window.run() answers the result; window.RESULT holds it too.
 //
 // Without editing player.js, two hooks are put in before it loads:
@@ -51,6 +56,12 @@
     }
   });
 
+  // A recording is kept here, not downloaded.
+  var lastBlob = null, url0 = URL.createObjectURL;
+  URL.createObjectURL = function (b) { if (b instanceof Blob && /^video/.test(b.type)) lastBlob = b; return url0.call(URL, b); };
+  var click0 = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { if (!this.download) click0.call(this); };
+
   var longTasks = 0;
   try { new PerformanceObserver(function (l) { if (measuring) longTasks += l.getEntries().length; }).observe({ entryTypes: ["longtask"] }); } catch (e) {}
 
@@ -67,11 +78,13 @@
   // The intervals between rAF callbacks for ms milliseconds.
   function sample(ms) {
     return new Promise(function (resolve) {
-      var last = null, start = null, out = [];
+      var last = null, start = null, out = [], was = 0;
+      out.wall = []; // the same, as the clock reads when each callback runs
       function f(t) {
+        var now = performance.now();
         if (start === null) start = t;
-        if (last !== null) out.push(t - last);
-        last = t;
+        if (last !== null) { out.push(t - last); out.wall.push(now - was); }
+        last = t; was = now;
         if (t - start >= ms) resolve(out); else rawRaf(f);
       }
       rawRaf(f);
@@ -103,11 +116,39 @@
         rawRaf(function () { arrival.shownMs = performance.now() - t1; resolve(); });
       });
     });
+    var pointer = q.get("pointer");
+    if (pointer) {
+      var xy = pointer.split(",").map(Number);
+      document.querySelector("#stage .asobi-root").dispatchEvent(new PointerEvent("pointermove", { clientX: xy[0], clientY: xy[1], bubbles: true }));
+    }
     await sleep(warm);
 
+    var again = +(q.get("again") || 0), updates = [], timer = 0;
     measuring = true;
+    if (again) timer = setInterval(function () { var s = performance.now(); player.update(reel); updates.push(performance.now() - s); }, again);
     var intervals = await sample(dur);
+    clearInterval(timer);
     measuring = false;
+
+    var parts = null;
+    if (again) { // update's two halves: AsobiCheck.reel and AsobiPaint.prepare
+      var tc = [], tp = [];
+      for (var k = 0; k < 10; k++) { var s0 = performance.now(), ch = AsobiCheck.reel(reel), s1 = performance.now(); AsobiPaint.prepare(ch); tp.push(performance.now() - s1); tc.push(s1 - s0); }
+      parts = { check: stats(tc), prepare: stats(tp) };
+    }
+
+    var recording = null, record = +(q.get("record") || 0);
+    if (record) { // the player's own button (hidden: controls are off), as a click would
+      var button = document.querySelector("#stage .asobi-controls .asobi-btn");
+      button.click();
+      await sleep(record * 1000);
+      button.click();
+      for (var i = 0; i < 100 && !lastBlob; i++) await sleep(100);
+      if (lastBlob) {
+        await fetch("/recording", { method: "POST", body: lastBlob });
+        recording = { type: lastBlob.type, bytes: lastBlob.size, seconds: record };
+      }
+    }
 
     var long = 0, dropped = 0;
     intervals.forEach(function (v) {
@@ -123,13 +164,14 @@
       displayIntervalMs: disp, baseline: stats(base.slice(5)),
       loadMs: loadMs,
       measuredMs: elapsed, rafFrames: intervals.length, meanFps: intervals.length / (elapsed / 1000),
-      interval: stats(intervals),
+      interval: stats(intervals), wall: stats(intervals.wall),
       longFrames: long, longThresholdMs: 1.5 * disp, droppedEstimate: dropped,
       // time inside the player's own callback, and inside its innerHTML sets (hooks, see the top)
       tick: stats(ticks), apply: stats(applies), applyCount: applies.length, applyMeanChars: applies.length ? applyChars / applies.length : 0,
       longTasks: longTasks,
       domNodes: document.getElementsByTagName("*").length,
       memory: mem,
+      updates: again ? stats(updates) : null, updateParts: parts, recording: recording,
     };
     player.destroy && player.destroy();
     window.RESULT = r;
