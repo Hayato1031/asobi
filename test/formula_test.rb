@@ -8,7 +8,8 @@ require "json"
 # at times up to 10⁶ seconds and with delays, drawn by paint.js in Node
 # (test/web/formula-check.mjs) as a reel of one word node, next to what 0.3's
 # closed at(t) answers. Matrices and alphas within 1e-6, colours the same once
-# rounded, the same frame of 3,600 for each time. Skipped without node.
+# rounded, the same frame of 3,600 for each time (at a frame's own time, that
+# frame). Skipped without node.
 class FormulaTest < Minitest::Test
   include AsobiTestHelper
 
@@ -99,7 +100,9 @@ class FormulaTest < Minitest::Test
     end
     loops.uniq.each do |every, delay|
       at = times(every, spread)
-      groups << { word: :frames, every:, delay:, times: at, frame: at.map { (Asobi::Motion.phase(_1 - delay, every) * FRAMES).floor } }
+      # floor(p x count) a millionth of a frame early: at the time Ruby made a
+      # frame for (every x i / count), that frame, not the one before by a hair of float
+      groups << { word: :frames, every:, delay:, times: at, frame: at.map { ((Asobi::Motion.phase(_1 - delay, every) * FRAMES) + 1e-6).floor } }
     end
     groups
   end
