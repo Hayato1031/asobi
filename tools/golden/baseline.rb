@@ -23,6 +23,9 @@ require_relative "corpus"
 
 ENV["ASOBI_LIVE"] = "0"
 require "asobi"
+# The table of stage 0 is of SVG reels (frames and their sizes): it stays so,
+# whatever the default renderer (stage 2 compares the new reels with it).
+Asobi::Reel.default_renderer = :svg
 
 RUNS = (ARGV.include?("--runs") ? ARGV[ARGV.index("--runs") + 1].to_i : 3)
 SEED = 20_260_101

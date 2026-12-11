@@ -12,15 +12,17 @@ module Asobi
   module Reel
     MAX_FRAMES = 900
     PLAYER = File.join(__dir__, "web", "player.js")
+    # What a page needs besides the player to draw a Canvas reel: its check and its painter.
+    PAINTER = %w[check.js paint.js].map { File.join(__dir__, "web", _1) }.freeze
     RENDERERS = %i[canvas svg].freeze
 
-    @default_renderer = :svg
+    @default_renderer = :canvas
 
     class << self
       # The renderer a reel is made for when renderer: does not say:
       # :canvas (a Canvas reel, see Asobi::Canvas) or :svg (this module's
-      # reel of SVG frames). :svg until the player draws Canvas reels
-      # (DESIGN.md section 16).
+      # reel of SVG frames). :canvas, the player draws both (DESIGN.md
+      # section 16); the site stays on :svg until stage 6.
       attr_reader :default_renderer
 
       def default_renderer=(value)
@@ -321,7 +323,9 @@ module Asobi
     # A complete page that plays the reel by itself, full window. With a
     # song (song: an Asobi::Song), the whole file goes inside the page, so
     # the page plays it anywhere; a song over Song::EMBED_LIMIT is a
-    # teaching error.
+    # teaching error. A Canvas reel brings its check and painter (PAINTER)
+    # into the page too, and is drawn with its grain; the page of an SVG
+    # reel is as it always was.
     def html(thing, title: "asobi", song: nil, **options)
       Reel.renderer(options[:renderer])
       src = Reel.song(song) && song.data_uri # the song is checked before the work of the reel
@@ -346,7 +350,10 @@ module Asobi
     def reel?(thing) = thing.is_a?(Hash) && (thing.key?("frames") || thing["asobi"] == "canvas")
 
     # The player program, safe to put between <script> tags.
-    def player_js = File.read(PLAYER, encoding: "UTF-8").gsub("</script", "<\\/script")
+    def player_js = inline_js(PLAYER)
+
+    # A browser file of lib/asobi/web, safe to put between <script> tags.
+    def inline_js(path) = File.read(path, encoding: "UTF-8").gsub("</script", "<\\/script")
 
     # A reel as JSON. A Canvas reel's scene can nest deeper than
     # JSON.generate goes by itself (100 levels); Canvas.reel keeps it to
@@ -375,6 +382,7 @@ module Asobi
     end
 
     def page(reel, title)
+      painter = reel["asobi"] == "canvas" ? PAINTER.map { "<script>#{inline_js(_1)}</script>\n" }.join : ""
       <<~HTML
         <!doctype html>
         <html>
@@ -390,7 +398,7 @@ module Asobi
         <body>
         <div id="stage"></div>
         <script>#{player_js}</script>
-        <script>
+        #{painter}<script>
           AsobiPlayer.mount(document.getElementById("stage")).update(#{script_json(reel)});
         </script>
         </body>

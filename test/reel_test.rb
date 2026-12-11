@@ -462,4 +462,99 @@ class ReelTest < Minitest::Test
   def test_steps_check_their_options_at_once_like_of
     assert_raises(ArgumentError) { Asobi::Reel.steps(Slide.new(1.0), on: :nocolour) }
   end
+
+  # ---- the default renderer (DESIGN.md section 16): Canvas for still pictures -----
+
+  WEB = File.expand_path("../lib/asobi/web", __dir__)
+
+  def test_by_default_a_still_picture_is_a_canvas_reel
+    assert_equal :canvas, Asobi::Reel.default_renderer
+    reel = Asobi::Reel.of(Asobi.circle(radius: 10), on: :black)
+    assert_equal ["canvas", 1, [["circle", 10]], [0, 0, 0, 1]], reel.values_at("asobi", "v", "shapes", "background")
+    assert_equal reel, Asobi::Reel.of(Asobi.circle(radius: 10), on: :black, renderer: :canvas)
+    assert_nil Asobi::Reel.preview(Asobi.circle(radius: 10)), "a still picture has no first look"
+    shown = Asobi::Sketch.run("show circle(radius: 10), on: :black\n", name: "still.rb")
+    assert_equal reel.merge("code" => "show circle(radius: 10), on: :black\n"), shown
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  def test_by_default_motions_and_reacting_pictures_are_svg_reels_as_before
+    motion = Asobi.circle(3).move(right: 20).spin(every: 2)
+    whole = Asobi::Reel.of(motion)
+    assert_equal 60, whole["frames"].size
+    assert_equal whole, Asobi::Reel.of(motion, renderer: :svg)
+    assert_equal Asobi::Reel.preview(motion, renderer: :svg), Asobi::Reel.preview(motion)
+    reacting = [Asobi.circle, Asobi.square.pulse.when_clicked].to_art
+    assert_equal Asobi::Reel.of(reacting, renderer: :svg), Asobi::Reel.of(reacting)
+    assert Asobi::Reel.of(reacting)["parts"]
+    assert_equal 60, Asobi::Sketch.run("show circle(3).move(right: 20).spin(every: 2)\n", name: "m.rb")["frames"].size
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # renderer: :svg is the reel of 0.3.0, whatever the default.
+  def test_renderer_svg_is_the_reel_as_before
+    assert_equal({ "frames" => ['<circle r="10"/>'], "fps" => 1, "view" => [-12.0, -12.0, 24.0, 24.0], "background" => "white",
+                   "code" => nil, "error" => nil }, Asobi::Reel.of(Asobi.circle(radius: 10), renderer: :svg))
+    reel = Asobi::Reel.of(Asobi.circle(radius: 10), on: :black, grain: true, controls: false, renderer: :svg)
+    assert_equal %w[frames fps view background code error controls], reel.keys
+    assert_equal 1, reel["frames"].size
+    assert_includes reel["frames"][0], "<feTurbulence"
+    shown = Asobi::Sketch.run("show circle(radius: 10), renderer: :svg\n", name: "svg.rb")
+    assert_equal ['<circle r="10"/>'], shown["frames"]
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # A saved page of a Canvas reel brings the check and the painter; the page
+  # of an SVG reel is 0.3.0's, byte for byte (only the player in it is newer).
+  def test_a_saved_still_picture_has_the_check_the_painter_and_the_canvas_reel
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "x.html")
+      Asobi.circle(radius: 10).colored(:gold).save(path)
+      page = File.read(path, encoding: "UTF-8")
+      reel = Asobi::Reel.of(Asobi.circle(radius: 10).colored(:gold))
+      scripts = %w[player.js check.js paint.js].map { File.read(File.join(WEB, _1), encoding: "UTF-8") }
+      scripts.each { assert_includes page, "<script>#{_1}</script>\n" }
+      assert_operator page.index(scripts[2]), :<, page.rindex("AsobiPlayer.mount("), "the painter is there before the reel"
+      assert_includes page, "AsobiPlayer.mount(document.getElementById(\"stage\")).update(#{Asobi::Reel.script_json(reel)});"
+      assert_equal 4, page.scan("<script>").size
+      assert_equal 4, page.scan(%r{</script}i).size, "no other end of a script"
+      scripts.drop(1).each { refute_match(/<!--|<script/i, _1, "nothing that changes how a page reads a script") }
+    end
+  end
+
+  def test_the_page_of_an_svg_reel_is_as_it_always_was
+    reel = Asobi::Reel.of(Asobi.circle(radius: 3), renderer: :svg)
+    page = <<~HTML
+      <!doctype html>
+      <html>
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>a &lt;b&gt; title</title>
+      <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; }
+        #stage { position: fixed; inset: 0; }
+      </style>
+      </head>
+      <body>
+      <div id="stage"></div>
+      <script>#{Asobi::Reel.player_js}</script>
+      <script>
+        AsobiPlayer.mount(document.getElementById("stage")).update(#{JSON.generate(reel).gsub("<", "\\u003c")});
+      </script>
+      </body>
+      </html>
+    HTML
+    assert_equal page, Asobi::Reel.html(Asobi.circle(radius: 3), title: "a <b> title", renderer: :svg)
+    assert_equal page, Asobi::Reel.html(reel, title: "a <b> title")
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "m.html")
+      Asobi.circle.spin.save(path)
+      refute_includes File.read(path, encoding: "UTF-8"), File.read(File.join(WEB, "paint.js"), encoding: "UTF-8"),
+                      "a motion's page has no painter"
+    end
+  end
 end

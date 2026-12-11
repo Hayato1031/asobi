@@ -5,7 +5,9 @@
 // the wait dot lights) until the whole Reel comes; an error puts the dot out
 // and keeps the picture moving; a first look after an error takes the error
 // away. Also the options and calls the live view's pages use: sound: false,
-// code: false, takes(key), hold(markup).
+// code: false, takes(key), hold(markup). And Canvas reels: checked, drawn once
+// (again only when a box or the pixel ratio changes), swapped with SVG reels
+// both ways; refused or with no painter on the page, never drawn.
 //
 //   node test/web/pending-check.js lib/asobi/web/player.js
 //
@@ -42,6 +44,7 @@ function element(tag) {
     removeEventListener(type, fn) { node.listeners[type] = (node.listeners[type] || []).filter((f) => f !== fn); },
     matches() { return false; },
     querySelectorAll() { return []; },
+    getContext() { return { canvas: node }; },
     getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
   };
   node.classList = classList(node);
@@ -58,12 +61,15 @@ const document = {
   addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
   removeEventListener(type, fn) { docListeners[type] = (docListeners[type] || []).filter((f) => f !== fn); }
 };
+const warned = []; // what the player told the console
 const sandbox = {
-  document, navigator: { language: "en" }, console,
+  document, navigator: { language: "en" }, console: { log: console.log, warn: (e) => warned.push(String(e && e.message || e)) },
   performance: { now: () => now },
   requestAnimationFrame: (fn) => { frameQueue.push(fn); return frameQueue.length; },
-  cancelAnimationFrame() {}, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}
+  cancelAnimationFrame() {}, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+  ResizeObserver: class { constructor(fn) { resizers.push(fn); } observe() {} disconnect() {} }
 };
+const resizers = []; // what every player's ResizeObserver calls
 sandbox.window = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
@@ -212,5 +218,82 @@ const out = {};
 // ---- 7. a click a moment after the frame's clock (the first click starts the
 // sound, which takes a while): the part starts, it is not over
 out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlayer._internals.onceIndex(1000, 1000, 30, 3)];
+
+// ---- 8. Canvas reels --------------------------------------------------------
+{
+  const canvas = (extra) => Object.assign({ asobi: "canvas", v: 1, view: [-10, -10, 20, 20], background: [1, 2, 3, 0.5],
+                                            code: "show c", error: null }, extra || {});
+  const paperOf = (p) => p.root.children.find((c) => c.tagName === "CANVAS");
+  const box = (el, left, top, width, height) => { el.getBoundingClientRect = () => ({ left, top, width, height }); };
+  const resize = () => { resizers.forEach((fn) => fn([])); run(50); };
+
+  // No check and painter on the page (the site's player before stage 6): the
+  // error box says so, the picture on screen stays, nothing is drawn.
+  const lone = mount({ language: "ja" });
+  const before = motion("w", 2);
+  lone.player.update(before);
+  const kept = lone.player.update(canvas());
+  run(100);
+  out.noPainter = { kept: kept === before, text: lone.error.textContent, ...state(lone), canvas: paperOf(lone).style.display,
+                    moving: watch(lone, 1100) };
+
+  const draws = [], prepared = [];
+  sandbox.AsobiCheck = { reel(r) { if (r.bad) throw new Error("not a Canvas reel"); return JSON.parse(JSON.stringify(r)); } };
+  sandbox.AsobiPaint = {
+    prepare(r) { prepared.push(r.view.join(" ")); return { draw(ctx, w, h, o) { draws.push([w, h, o.grain, r.view.join(" "), !!ctx.canvas]); } }; }
+  };
+  const p = mount(), paper = paperOf(p), c = canvas();
+  const answer = p.player.update(c);
+  run(50);
+  const first = { answer: answer === c, draws: draws.slice(), canvas: paper.style.display, svg: p.svg.style.visibility,
+                  content: p.content.innerHTML, background: p.root.style.background, error: state(p).error };
+  run(2000); // a still picture: nothing more to draw
+  const still = draws.length;
+  box(paper, 0, 0, 400, 300); box(p.svg, 0, 0, 400, 300);
+  resize();
+  const resized = draws.slice(still);
+  resize(); // the same boxes: nothing new
+  sandbox.devicePixelRatio = 2; run(50);
+  sandbox.devicePixelRatio = 3; run(50); // 2 at most: nothing new
+  const ratio = draws.slice(still + resized.length);
+  // the side view: the canvas reaches past the svg's box, the view is widened to it
+  box(paper, -100, -50, 800, 600); box(p.svg, 0, 0, 200, 100);
+  resize();
+  const side = { prepared: prepared[prepared.length - 1], drawn: draws[draws.length - 1] };
+  box(paper, 0, 0, 800, 600); box(p.svg, 0, 0, 800, 600);
+  resize();
+  const flat = draws[draws.length - 1];
+
+  // a motion's first look over it: held back, the canvas stays; the whole motion swaps in
+  const n = draws.length;
+  const held = p.player.update(preview("m"));
+  run(200);
+  const whileHeld = { answer: held === c, ...state(p), canvas: paper.style.display, content: p.content.innerHTML, draws: draws.length - n };
+  p.player.update(motion("m", 2));
+  const moving = watch(p, 1100);
+  const motionOn = { moving, svg: p.svg.style.visibility, canvas: paper.style.display, width: paper.width, ...state(p) };
+  // ...and back to a still picture
+  const d = canvas({ code: "show d" });
+  p.player.update(d);
+  run(100);
+  const back = { draws: draws.length - n, canvas: paper.style.display, svg: p.svg.style.visibility, content: p.content.innerHTML };
+  p.player.hold("<mirrored/>"); // no frames to mirror over a Canvas reel
+  run(50);
+  const hold = p.content.innerHTML;
+  const m = draws.length;
+  const refused = p.player.update(canvas({ bad: true }));
+  run(100);
+  const check = { answer: refused === d, text: p.error.textContent, ...state(p), draws: draws.length - m };
+  p.player.update({ error: "oops", code: "x" });
+  const error = p.error.textContent;
+  p.player.update(d);
+  run(50);
+  const again = { ...state(p), draws: draws.length - m };
+  const bare = mount({ grain: false });
+  bare.player.update(canvas());
+  run(50);
+  out.canvas = { first, still, resized, ratio, side, flat, whileHeld, motionOn, back, hold, check, error, again,
+                 grainless: draws[draws.length - 1][2], warned };
+}
 
 console.log(JSON.stringify(out));

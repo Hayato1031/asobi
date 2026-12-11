@@ -50,9 +50,10 @@ module Asobi
     PAGE = File.join(__dir__, "web", "live.html")
     PLACEHOLDER = "/*ASOBI_PLAYER_JS*/"
     # The browser files the page loads (the flat and side views, shared with
-    # the site's stage window), by the address it asks for. Only these are
-    # ever served: the address is a key here, never part of a path.
-    WEB_FILES = %w[flat.js flat.css grain.js code.js subtitles.js side.js tint.js].to_h do |name|
+    # the site's stage window, and the check and painter of Canvas reels), by
+    # the address it asks for. Only these are ever served: the address is a
+    # key here, never part of a path.
+    WEB_FILES = %w[flat.js flat.css grain.js code.js subtitles.js side.js tint.js check.js paint.js].to_h do |name|
       type = name.end_with?(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8"
       ["/web/#{name}", [File.join(__dir__, "web", name), type].freeze]
     end.freeze

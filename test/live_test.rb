@@ -734,18 +734,30 @@ class LiveTest < Minitest::Test
 
   WEB = File.expand_path("../lib/asobi/web", __dir__)
 
-  # Spec rule: "lib/ への追加サイズは合計 50 KB 未満". What v0.3.0 adds to
-  # lib/asobi/web (the new files in full, plus how much player.js and live.html
-  # grew) stays under 50,000 bytes. 61,374 and 1,343 are those two files' sizes
-  # in 0.2.2 (git show main:lib/asobi/web/player.js | wc -c, and live.html).
-  PLAYER_BYTES_0_2_2 = 61_374
-  LIVE_HTML_BYTES_0_2_2 = 1_343
+  # D7 (DESIGN.md section 16, "大きさ"): what 0.4.0 adds to lib/asobi/web,
+  # counted the way 0.3.0 counted its own (it added 48,831 bytes to 0.2.2):
+  # a new file whole, and a file 0.3.0 had by how much it grew since. These
+  # are their sizes in 0.3.0 (git show v0.3.0:lib/asobi/web/player.js | wc -c).
+  # The everyday parts stay under 50,000 bytes; the screen effects, a file of
+  # their own that only the pages using them load, under 20,000 apart.
+  SIZES_0_3_0 = { "player.js" => 64_788, "live.html" => 9_296, "side.js" => 8_757, "flat.css" => 7_146,
+                  "grain.js" => 6_869, "code.js" => 4_583, "flat.js" => 4_125, "subtitles.js" => 3_929,
+                  "tint.js" => 2_055 }.freeze
+  SCREEN_EFFECTS = %w[screen.js].freeze
 
-  def test_what_v030_adds_to_lib_web_stays_under_50_kb
-    size = ->(name) { File.size(File.join(WEB, name)) }
-    new_files = %w[code.js flat.css flat.js grain.js side.js subtitles.js tint.js].sum(&size)
-    total = new_files + (size["player.js"] - PLAYER_BYTES_0_2_2) + (size["live.html"] - LIVE_HTML_BYTES_0_2_2)
-    assert_operator total, :<, 50_000, "lib/ への追加サイズは合計 50 KB 未満 (spec): now #{total} bytes"
+  # What each browser file of lib/asobi/web adds to 0.3.0, in bytes: everyday
+  # parts and screen effects, each { name => bytes }.
+  def added_since_0_3_0
+    added = Dir.glob("*.{js,css,html}", base: WEB).sort.to_h { [_1, File.size(File.join(WEB, _1)) - SIZES_0_3_0.fetch(_1, 0)] }
+    [added.reject { SCREEN_EFFECTS.include?(_1) }, added.slice(*SCREEN_EFFECTS)]
+  end
+
+  def test_what_v040_adds_to_lib_web_stays_under_50_kb_and_screen_effects_under_20_kb
+    everyday, screen = added_since_0_3_0
+    say = ->(sizes) { "#{sizes.values.sum} bytes (#{sizes.reject { _2.zero? }.map { |name, n| "#{name} #{n}" }.join(", ")})" }
+    assert_operator everyday.values.sum, :<, 50_000, "D7: ふだんの部品は 50 KB 未満 / everyday parts under 50 KB: now #{say[everyday]}"
+    assert_operator screen.values.sum, :<, 20_000, "D7: 画面効果は別枠 20 KB 未満 / screen effects under 20 KB: now #{say[screen]}"
+    assert_equal SIZES_0_3_0.keys.sort, (SIZES_0_3_0.keys & Dir.children(WEB)).sort, "every file 0.3.0 had is still there"
   end
 
   # The page: the flat and side views (flat.js, subtitles.js, side.js), the
@@ -779,7 +791,8 @@ class LiveTest < Minitest::Test
   def test_the_pages_modules_are_served_from_a_fixed_list
     write "show circle\n"
     start_run
-    assert_equal %w[code.js flat.css flat.js grain.js side.js subtitles.js tint.js], Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
+    assert_equal %w[check.js code.js flat.css flat.js grain.js paint.js side.js subtitles.js tint.js],
+                 Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
     Asobi::Live::WEB_FILES.each do |address, (path, _)|
       status, headers, body = request(address)
       assert_equal "HTTP/1.1 200 OK", status, address
@@ -800,6 +813,49 @@ class LiveTest < Minitest::Test
       assert_equal "HTTP/1.1 404 Not Found", status, address
       assert_equal "not found\n", body, address
     end
+  end
+
+  # A Canvas reel needs its check and its painter: the page loads both as
+  # classic scripts, and they are the only addresses 0.4.0 adds.
+  def test_the_page_loads_the_check_and_the_painter_and_nothing_else_is_new
+    write "show circle\n"
+    start_run
+    page = get("/").force_encoding(Encoding::UTF_8)
+    assert_includes page, %(<script src="/web/check.js"></script>\n<script src="/web/paint.js"></script>\n<script type="module">)
+    %w[check.js paint.js].each do |name|
+      status, headers, body = request("/web/#{name}")
+      assert_equal "HTTP/1.1 200 OK", status, name
+      assert_equal "text/javascript; charset=utf-8", headers["Content-Type"], name
+      assert_equal File.binread(File.join(WEB, name)), body, name
+    end
+    v030 = %w[flat.js flat.css grain.js code.js subtitles.js side.js tint.js].map { "/web/#{_1}" }
+    assert_equal %w[/web/check.js /web/paint.js], Asobi::Live::WEB_FILES.keys - v030
+    %w[/web/screen.js /web/paint /web/Paint.js /web/check.js/ /web/paint.js.map /check.js /paint.js].each do |address|
+      assert_equal "HTTP/1.1 404 Not Found", request(address).first, address
+    end
+  end
+
+  # With the library's own default, a still picture comes to the live view
+  # (and its stage window: the same stream) as a Canvas reel; a motion as
+  # before, a first look and then the whole SVG reel; and back again.
+  def test_the_live_view_gets_canvas_reels_for_still_pictures
+    assert_equal :canvas, @renderer, "the library's default renderer"
+    Asobi::Reel.default_renderer = @renderer
+    write "show circle(radius: 7), on: :black, grain: true\n"
+    start_run
+    stream = events
+    still = stream.next_event
+    assert_equal %w[canvas 1], still.values_at("asobi", "v").map(&:to_s)
+    assert_equal [[0, 0, 0, 1], 0.12, [["circle", 7]]], still.values_at("background", "grain", "shapes")
+    assert_equal "show circle(radius: 7), on: :black, grain: true\n", still["code"]
+    assert_nil still["error"]
+    write "show circle(radius: 3).move(right: 10).spin(every: 2)\n"
+    assert stream.next_event["pending"]
+    assert_equal 60, stream.next_event["frames"].size
+    write "show circle(radius: 9)\n"
+    back = stream.next_event
+    assert_equal ["canvas", [["circle", 9]]], back.values_at("asobi", "shapes")
+    assert_equal back, events.next_event, "a new tab (or the stage window) gets the same"
   end
 
   def test_the_new_addresses_answer_only_our_own_host_names
@@ -908,16 +964,20 @@ class LiveTest < Minitest::Test
     refute_includes words, "hidden_helper_test"
   end
 
-  # The non-stop hot reload, in plain Node (test/web/pending-check.js): a
-  # motion's first look shows at once over nothing, but over a whole Reel it
-  # is held back (the motion, its parts and its song go on; only the wait dot
-  # lights) until the whole Reel swaps in.
-  def test_a_first_look_never_stops_the_motion_on_screen
+  # What the player did in a pretend page, in plain Node (test/web/pending-check.js).
+  def pending_check
     node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
     skip "node is not installed" unless node
     out, err, status = capture3_utf8(node, File.expand_path("web/pending-check.js", __dir__), File.join(WEB, "player.js"))
     assert status.success?, err
-    r = JSON.parse(out)
+    JSON.parse(out)
+  end
+
+  # The non-stop hot reload: a motion's first look shows at once over
+  # nothing, but over a whole Reel it is held back (the motion, its parts and
+  # its song go on; only the wait dot lights) until the whole Reel swaps in.
+  def test_a_first_look_never_stops_the_motion_on_screen
+    r = pending_check
 
     assert_equal({ "answer" => true, "shown" => "<a-0/>", "dot" => true, "error" => false }, r["first"], "over nothing: at once")
     assert_equal "<b-0/>", r["firstAgain"]["shown"], "a newer first look replaces a first look"
@@ -949,5 +1009,48 @@ class LiveTest < Minitest::Test
     assert_equal ["<mirrored/>"], r["hold"]["heldFrames"]
     assert_operator r["hold"]["ownAgain"].size, :>=, 2
     assert_equal [0, 0], r["clickEarly"], "a click just after the frame's clock still plays"
+  end
+
+  # Canvas reels in the same pretend page (test/web/pending-check.js, with a
+  # pretend check and painter): checked, then drawn once, and again only when
+  # a box or the pixel ratio (2 at most) changes; the view fits the svg's box
+  # and is widened where the canvas reaches past it (the side view); swapped
+  # with SVG reels both ways; refused, or with no check and painter on the
+  # page, never drawn, and the error box says so (English and Japanese).
+  def test_a_canvas_reel_is_checked_drawn_once_and_swaps_with_svg_reels
+    r = pending_check
+    lone = r["noPainter"]
+    assert lone["kept"], "the picture on screen stays"
+    assert_equal({ "dot" => false, "error" => true, "canvas" => "none" }, lone.slice("dot", "error", "canvas"))
+    assert_equal "このページではこの絵を描けません。asobi の check.js と paint.js が要ります。", lone["text"]
+    assert_operator lone["moving"].size, :>=, 2
+
+    c = r["canvas"]
+    first = c["first"]
+    assert first["answer"]
+    assert_equal [[800, 600, true, "-10 -10 20 20", true]], first["draws"], "drawn once, CSS size x 1, with grain"
+    assert_equal({ "canvas" => "", "svg" => "hidden", "content" => "", "background" => "rgba(1,2,3,0.5)", "error" => false },
+                 first.except("answer", "draws"))
+    assert_equal 1, c["still"], "a still picture is not drawn again frame after frame"
+    assert_equal [[400, 300, true, "-10 -10 20 20", true]], c["resized"], "a new box: drawn again, once"
+    assert_equal [[800, 600, true, "-10 -10 20 20", true]], c["ratio"], "pixel ratio 2, then 3 (2 at most)"
+    assert_equal "-40 -20 160 120", c["side"]["prepared"], "the view widened to the canvas"
+    assert_equal [1600, 1200, true, "-40 -20 160 120", true], c["side"]["drawn"]
+    assert_equal [1600, 1200, true, "-10 -10 20 20", true], c["flat"]
+
+    assert_equal({ "answer" => true, "dot" => true, "error" => false, "canvas" => "", "content" => "", "draws" => 0 },
+                 c["whileHeld"], "a motion's first look waits over the Canvas picture")
+    motion = c["motionOn"]
+    assert_operator motion["moving"].size, :>=, 2
+    assert(motion["moving"].all? { _1.start_with?("<m-") })
+    assert_equal({ "svg" => "", "canvas" => "none", "width" => 0, "dot" => false, "error" => false }, motion.except("moving"))
+    assert_equal({ "draws" => 1, "canvas" => "", "svg" => "hidden", "content" => "" }, c["back"], "back to a still picture")
+    assert_equal "", c["hold"], "no mirrored frames over a Canvas picture"
+    assert_equal({ "answer" => true, "text" => "This picture did not pass asobi's check, so it was not drawn.",
+                   "dot" => false, "error" => true, "draws" => 0 }, c["check"])
+    assert_equal ["not a Canvas reel"], c["warned"], "the check's reason goes to the console"
+    assert_equal "oops", c["error"], "an error reel shows its own message"
+    assert_equal({ "dot" => false, "error" => false, "draws" => 1 }, c["again"])
+    assert_equal false, c["grainless"], "grain: false (the live view lays the grain over the window)"
   end
 end
