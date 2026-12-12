@@ -258,6 +258,28 @@ class RoomTest < Minitest::Test
     assert_equal 1, frames_parts(Asobi::Clock.of(other)).size, "two parts alike, not the same: one frames part"
   end
 
+  # A turned copy keeps the box it had with frames of its own: each of its
+  # parts turned (D11), not the corners of the shared part's room turned.
+  # A turned copy that took more room would make the view bigger than
+  # renderer: :svg's.
+  def test_a_turned_copy_keeps_the_box_of_its_parts
+    cells = lambda do
+      Array.new(4) { |i| rect(1, 3 + i).move(right: i * 4).animate(2) { |s, t| s.scale(height: 1 + t) } }.to_art
+    end
+    group = cells.call
+    [[30, 0], [40, 9], [-75, -4]].each do |angle, right|
+      copies = Asobi::Clock.of(group + group.rotate(angle).move(right:))
+      apart = Asobi::Clock.of(group + cells.call.rotate(angle).move(right:))
+      assert_equal [2, 1], [frames_parts(copies).size, frames_parts(copies).uniq(&:object_id).size], "turned #{angle}"
+      assert_equal 1, frames_parts(apart).size, "parts alike, not the same: one frames part (#{angle})"
+      expected = apart.box(Asobi::IDENTITY)
+      found = copies.box(Asobi::IDENTITY)
+      %i[x0 y0 x1 y1].each do |side|
+        assert_in_delta expected.public_send(side), found.public_send(side), 1e-9, "#{side}, turned #{angle}"
+      end
+    end
+  end
+
   def test_frames_asked_for_after_clock_of_are_the_same_each_time
     cells = Array.new(3) { |i| circle(3).move(right: i * 10).animate(2) { |s, t| s.scale(1 + t) } }
     merged = Asobi::Clock.of(cells.to_art)

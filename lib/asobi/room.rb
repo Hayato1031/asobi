@@ -629,6 +629,24 @@ module Asobi
       def stripped(key) = Clock.each_frame(self, same: [:strip, key]) { Clock.strip(_1, key) }
     end
 
+    # The frames part that copies share (Clock.merge), with its +pieces+:
+    # each part in it and the transform that places it. Under a transform
+    # its box is that of each part placed so (as when each copy had frames
+    # of its own; D11), not the corners of its room turned, which a turn
+    # makes bigger. A changed one (with) is a frames part like any other.
+    class SharedFrames < Frames
+      def initialize(pieces: nil, **members)
+        @pieces = pieces
+        super(**members)
+      end
+
+      def box(m)
+        return super if @pieces.nil? || m.identity?
+
+        Box.union(@pieces.map { |part, matrix| part.box(m * matrix) })
+      end
+    end
+
     # ["react", {turn, key?, from?, what?|band?, sound?|note?}, child]:
     # the fields of Drawing.turn (turn "click" "hover" "key" "beat" "value").
     React = Data.define(:turn, :fields, :child) do
@@ -1471,8 +1489,8 @@ module Asobi
           end)
         end
         room = Box.union(parts.each_with_index.map { |part, k| part.box(matrices[k]) })
-        made = Frames.new(every: first.every, delay: first.delay, room:, child: nil, count: first.count, frame:,
-                          value: first.value, key: nil)
+        made = SharedFrames.new(pieces: parts.zip(matrices), every: first.every, delay: first.delay, room:, child: nil,
+                                count: first.count, frame:, value: first.value, key: nil)
         @shared[made] = true
         made
       end

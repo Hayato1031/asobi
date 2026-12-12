@@ -838,6 +838,26 @@ class CanvasTest < Minitest::Test
     assert_equal [60, 60], reel(bars + bars.colored(:red).scale(2))["frames"].map(&:size), "in another colour: its own"
   end
 
+  # A turned copy draws the frames of what it copies too, and the reel's
+  # view and a glow's region around it stay as they were with a frames
+  # part of its own (the box of each part turned, D11).
+  def test_a_turned_copy_keeps_its_view_and_region
+    group = lambda do
+      rect(1, 2).repeat(6).change_each do |bar, _, i|
+        bar.animate(1) { |b, t| b.move(right: 3 * i).scale(height: 1 + ((i + 1) * t)) }
+      end
+    end
+    bars = group.call
+    copies = reel(bars + bars.rotate(45).scale(3).glowing(2))
+    apart = reel(bars + group.call.rotate(45).scale(3).glowing(2))
+    assert_order(copies)
+    assert_equal [[60], [60, 60]], [copies, apart].map { _1["frames"].map(&:size) }
+    assert_equal [0, 0], frames_nodes(copies).map { _1[1] }, "one frames part, drawn twice"
+    assert_equal apart["view"], copies["view"]
+    region = /"region":\[[^\]]*\]/
+    assert_equal json(apart["scene"])[region], json(copies["scene"])[region]
+  end
+
   def test_a_frames_node_has_a_child_exactly_when_its_frames_have_holes
     plain = clock_frames(2 / 60.0, child: circle(2)) { |i, _n| circle(5 + i) }
     hollow = clock_frames(2 / 60.0) { |i, _n| group_of(a_hole, circle(5 + i)) }
