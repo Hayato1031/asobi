@@ -816,6 +816,28 @@ class CanvasTest < Minitest::Test
     assert_equal({ [0, 4] => 1, [1, 4] => 1, [2, 4] => 1, [3, 4] => 1 }, asked)
   end
 
+  # Copies of a moving group (bars.scale(2.4) of bars: only a move, turn or
+  # size, and a look around each copy) are its one frames part, each under
+  # its own transform: the reel holds the frames once, number for number
+  # the frames of the group alone (DESIGN.md section 16, 型紙とまとめ).
+  def test_copies_of_a_moving_group_draw_its_one_frames_part
+    bars = rect(1, 2).repeat(6).change_each do |bar, _, i|
+      bar.animate(1) { |b, t| b.move(right: 3 * i).scale(height: 1 + ((i + 1) * t)) }
+    end
+    picture = bars.scale(2.4).opacity(0.25) + bars.scale(-0.7).opacity(0.3) + bars
+    alone = reel(bars)
+    copies = reel(picture)
+    assert_order(copies)
+    assert_equal [[60], [60]], [alone, copies].map { _1["frames"].map(&:size) }
+    assert_equal json(alone["frames"]), json(copies["frames"]), "the frames of the group alone"
+    assert_equal [0, 0, 0], frames_nodes(copies).map { _1[1] }
+    scene = json(copies["scene"])
+    assert_includes scene, '["look",{"alpha":0.25},["place",[2.4,0,0,2.4,0,0],["frames",0,'
+    assert_includes scene, '["look",{"alpha":0.3},["place",[-0.7,0,0,-0.7,0,0],["frames",0,'
+    assert_equal copies["frames"].map { [_1.first] }, Asobi::Reel.preview(picture, renderer: :canvas)["frames"]
+    assert_equal [60, 60], reel(bars + bars.colored(:red).scale(2))["frames"].map(&:size), "in another colour: its own"
+  end
+
   def test_a_frames_node_has_a_child_exactly_when_its_frames_have_holes
     plain = clock_frames(2 / 60.0, child: circle(2)) { |i, _n| circle(5 + i) }
     hollow = clock_frames(2 / 60.0) { |i, _n| group_of(a_hole, circle(5 + i)) }
@@ -1144,10 +1166,11 @@ class CanvasTest < Minitest::Test
     assert_equal [3, 3], [r["frames"].size, r["shared"].size]
   end
 
-  # Templates and frames side by side made one (Clock.of) keep the
-  # showcase's tables small, all at 60 frames a second.
+  # Templates, frames side by side made one and copies drawing the frames
+  # of what they copy (Clock.of) keep the showcase's tables small, all at
+  # 60 frames a second.
   def test_the_showcase_s_frames_tables_stay_small
-    { "lace" => 480, "tunnel" => 240 }.each do |name, frames|
+    { "lace" => 480, "tunnel" => 240, "spectrum" => 240 }.each do |name, frames|
       Asobi::Sketch.evaluate(File.expand_path("../examples/showcase/#{name}.rb", __dir__), preview: true)
       r = reel(Asobi::Sketch.shown.thing)
       assert_equal frames, r["frames"].sum(&:size), name

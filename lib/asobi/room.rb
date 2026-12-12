@@ -870,6 +870,7 @@ module Asobi
       #   :holes    a Frames part's HoleArt
       #   :guessed  a Frames part whose room a preview guessed (Clock.of's
       #             guesses)
+      #   :changed  a Frames part's parts changed from it (Clock.each_frame)
       # Outside Clock.of, a new empty Hash (nothing is kept).
       def note(kind) = Thread.current[NOTE]&.[](kind) || {}.compare_by_identity
 
@@ -1177,7 +1178,16 @@ module Asobi
       # one only when they are changed the same way (+same+, a value that
       # says how; nil: the part gets a table of its own), so one colour each
       # (colored(:red, :blue)) does not draw every part in the first.
+      # Outside frames, the same part changed the same way again is the same
+      # new part (a group's block runs again for each copy of the group, and
+      # the copies then share their frames: Clock.merge).
       def each_frame(node, measure: false, same: nil, **changes, &change)
+        return frames_changed(node, measure, same, changes, &change) unless same && changes.empty? && !framing?
+
+        (note(:changed)[node] ||= {})[[measure, same]] ||= frames_changed(node, measure, same, changes, &change)
+      end
+
+      def frames_changed(node, measure, same, changes, &change)
         old = node.frame
         key = node.key && same && same_key(node.key, same)
         made = node.with(frame: frame_lambda { |i, count| change.call(old.call(i, count)) }, key:, **changes)
@@ -1214,38 +1224,19 @@ module Asobi
       # 型紙とまとめ: frames parts side by side in a group (only moves and
       # looks between), with the same every, delay, count and value and no
       # hole, become one frames part whose frame i holds each one's frame i.
-      def merge(node, seen = {}.compare_by_identity)
-        seen.fetch(node) do
-          seen[node] =
-            case node
-            when Many then merge_group(node, seen)
-            when Word, Later, React then node.with(child: merge(node.child, seen))
-            when Frames, Hole then node
-            else map(node) { merge(_1, seen) }
-            end
-        end
+      # A copy is not drawn into frames again: a run never holds the same
+      # part twice, and runs that are copies of one another (the same parts
+      # in the same order, each copy under its own move, turn or size, as
+      # bars.scale(2.4) is of bars) share one frames part (Merge).
+      def merge(node)
+        first = Merge.new
+        merged = first.merge(node)
+        copies = first.copies
+        copies.empty? ? merged : Merge.new(copies).merge(node)
       end
 
-      def merge_group(many, seen)
-        items = many.items.map { merge(_1, seen) }
-        runs = items.slice_when { |a, b| (key = frames_key(a)).nil? || key != frames_key(b) }.to_a
-        if runs.none? { _1.size > 1 }
-          same = items.each_with_index.all? { |item, i| item.equal?(many.items[i]) }
-          return same ? many : Many.new(items, many.style)
-        end
-
-        merged = runs.flat_map { |run| run.size > 1 ? [merged_frames(run)] : run }
-        merged.size == 1 && many.style.empty? ? merged.first : Many.new(merged, many.style)
-      end
-
-      def frames_key(node)
-        case node
-        when Frames then node.child.nil? ? [node.every, node.delay, node.count, node.value] : nil
-        when Transformed, Styled then frames_key(node.art)
-        when Many then node.size == 1 && node.style.empty? ? frames_key(node.items.first) : nil
-        end
-      end
-
+      # One frames part for +run+ (Merge#group): its frame i holds each
+      # one's frame i, with the moves and looks around it.
       def merged_frames(run)
         first = run.first
         first = first.is_a?(Many) ? first.items.first : first.art until first.is_a?(Frames)
@@ -1311,6 +1302,179 @@ module Asobi
             else map(node) { first_met(_1, seen, &change) }
             end
         end
+      end
+    end
+
+    # Clock.merge's walk over a tree, from the inside out. The first walk
+    # merges as ever and notes the runs it merged. Where some are copies of
+    # one another, a second walk (+copies+: the first walk's #copies) makes
+    # each of them the same frames part under the copy's own transform, so
+    # its frames are made, written and drawn from once.
+    class Merge
+      # Runs that are copies of one another: the transforms that place each
+      # of their parts in the frames part they share (the first part's own
+      # transform taken off), how many runs, and that part once it is made.
+      Copies = Struct.new(:matrices, :runs, :frames)
+
+      def initialize(copies = nil)
+        @copies = copies
+        @seen = {}.compare_by_identity
+        @runs = Hash.new { |table, key| table[key] = [] } # key => [[transforms, plain], ...] (the first walk)
+        @shared = {}.compare_by_identity # the shared frames parts made: not merged again
+      end
+
+      def merge(node)
+        @seen.fetch(node) do
+          @seen[node] =
+            case node
+            when Many then group(node)
+            when Word, Later, React then node.with(child: merge(node.child))
+            when Frames, Hole then node
+            else Clock.map(node) { merge(_1) }
+            end
+        end
+      end
+
+      # The runs the first walk merged that have copies: key => [Copies,
+      # ...] (a key's runs grouped by their transforms). The shared part
+      # takes the transforms of a run with none of its own around it when
+      # there is one: it is then that run's merged part, number for number.
+      def copies
+        found = {}
+        @runs.each do |key, runs|
+          groups = []
+          runs.each do |matrices, plain|
+            group = groups.find { Merge.same?(_1.matrices, matrices) }
+            next groups << Copies.new(matrices, 1, nil) unless group
+
+            group.runs += 1
+            group.matrices = matrices if plain
+          end
+          groups.select! { _1.runs > 1 }
+          found[key] = groups unless groups.empty?
+        end
+        found
+      end
+
+      # A run's item as [the part inside, the transform around it]: its
+      # moves taken off (through groups of one).
+      def self.unwrapped(item)
+        matrix = IDENTITY
+        loop do
+          case item
+          when Transformed
+            matrix *= item.matrix
+            item = item.art
+          when Many
+            break unless item.size == 1 && item.style.empty?
+
+            item = item.items.first
+          else break
+          end
+        end
+        [item, matrix]
+      end
+
+      # The transform that undoes +m+; nil when none does (flat).
+      def self.undo(m)
+        det = (m.a * m.d) - (m.b * m.c)
+        return nil if det.abs < 1e-12
+
+        a = m.d / det
+        b = -m.b / det
+        c = -m.c / det
+        d = m.a / det
+        Affine.new(a, b, c, d, -((a * m.e) + (c * m.f)), -((b * m.e) + (d * m.f)))
+      end
+
+      # The same transforms, but for rounding?
+      def self.same?(ms, ns)
+        ms.size == ns.size && ms.each_with_index.all? do |m, k|
+          m.to_h.all? { |name, x| (x - (y = ns[k].public_send(name))).abs <= 1e-9 * [1.0, x.abs, y.abs].max }
+        end
+      end
+
+      private
+
+      def group(many)
+        items = many.items.map { merge(_1) }
+        runs = runs_of(items)
+        if runs.none? { _1.size > 1 }
+          same = items.each_with_index.all? { |item, i| item.equal?(many.items[i]) }
+          return same ? many : Many.new(items, many.style)
+        end
+
+        merged = runs.flat_map { |run| run.size > 1 ? [merged(run)] : run }
+        merged.size == 1 && many.style.empty? ? merged.first : Many.new(merged, many.style)
+      end
+
+      # +items+ cut into runs: side by side with the same frames key, and
+      # never the same part twice (a copy starts a run of its own).
+      def runs_of(items)
+        runs = []
+        last = parts = nil
+        items.each do |item|
+          key = frames_key(item)
+          part = key && Merge.unwrapped(item).first
+          if key && key == last && !parts.key?(part)
+            runs.last << item
+          else
+            runs << [item]
+            parts = {}.compare_by_identity
+          end
+          parts[part] = true if key
+          last = key
+        end
+        runs
+      end
+
+      def frames_key(node)
+        case node
+        when Frames then node.child.nil? && !@shared.key?(node) ? [node.every, node.delay, node.count, node.value] : nil
+        when Transformed, Styled then frames_key(node.art)
+        when Many then node.size == 1 && node.style.empty? ? frames_key(node.items.first) : nil
+        end
+      end
+
+      # One frames part for +run+. A copy is the shared frames part under
+      # the copy's own transform (the first part's).
+      def merged(run)
+        parts = run.map { Merge.unwrapped(_1) }
+        outer = parts.first.last
+        undo = Merge.undo(outer)
+        return Clock.merged_frames(run) unless undo
+
+        plain = outer.identity?
+        matrices = parts.map { |_, matrix| plain ? matrix : undo * matrix }
+        first = run.first
+        first = first.is_a?(Many) ? first.items.first : first.art until first.is_a?(Frames)
+        key = [first.every, first.delay, first.count, first.value, *parts.map { _1.first.object_id }]
+        unless @copies
+          @runs[key] << [matrices, plain]
+          return Clock.merged_frames(run)
+        end
+
+        copies = @copies[key]&.find { Merge.same?(_1.matrices, matrices) }
+        return Clock.merged_frames(run) unless copies
+
+        copies.frames ||= shared(first, parts.map(&:first), copies.matrices)
+        Asobi.transform(copies.frames, outer)
+      end
+
+      # The frames part copies share: frame i holds each part's frame i,
+      # placed by +matrices+.
+      def shared(first, parts, matrices)
+        frame = Clock.frame_lambda do |i, count|
+          Many.new(parts.each_with_index.map do |part, k|
+            picture = Clock.rewrap(part) { _1.frame.call(i, count) }
+            matrices[k].identity? ? picture : Asobi.transform(picture, matrices[k])
+          end)
+        end
+        room = Box.union(parts.each_with_index.map { |part, k| part.box(matrices[k]) })
+        made = Frames.new(every: first.every, delay: first.delay, room:, child: nil, count: first.count, frame:,
+                          value: first.value, key: nil)
+        @shared[made] = true
+        made
       end
     end
 
