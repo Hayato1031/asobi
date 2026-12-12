@@ -1675,9 +1675,10 @@ module Asobi
       # A preview shows only the first frame of each frames part, so while
       # guessing (see Clock.of) it does not wait for the room of +motion+:
       # the boxes of a few of its frames (Motion.guessed_room), never
-      # bigger, and not remembered. nil (take the room) when the room is
-      # known already, or when the guess sees nothing (the room says
-      # whether the part is drawn at all).
+      # bigger, and not the room (the boxes are kept for the room, which
+      # does not measure those frames again). nil (take the room) when the
+      # room is known already, or when the guess sees nothing (the room
+      # says whether the part is drawn at all).
       def guessed_room(motion)
         Clock.guessing? && !motion.room_known? ? Motion.guessed_room(motion) : nil
       end
