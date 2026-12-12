@@ -173,6 +173,17 @@ module Asobi
     # Internal.
     def room_known?(range = nil) = @rooms&.key?(range) || false
 
+    # The boxes of the frames a preview's guess measured (+count+ frames
+    # in the loop, { frame number => box }), kept for the room to take
+    # once (Motion.frames_room). Internal.
+    def keep_picked(count, boxes) = (@picked = [count, boxes])
+
+    def take_picked(count)
+      kept = @picked
+      @picked = nil
+      kept&.first == count ? kept.last : nil
+    end
+
     # How far what the motion draws gets from the centre of room(+range+)
     # at any moment of its loop (nil when it draws nothing): never less
     # than it really gets, and for round things exactly that (a wheel that
@@ -591,32 +602,42 @@ module Asobi
       # own loop (a moving picture it gets is a Room: its room), or the 61
       # frames of a value. Each frame's picture is asked once: the boxes
       # worked out for them are let go when the room is known (Memo.apart).
+      # The frames a preview's guess measured (guessed_room) are not
+      # measured again: their boxes are taken, each in its place.
       def frames_room(motion, value)
         plan = motion.plan
         n = Reaction::VALUES
-        moments =
-          if value then Array.new(n) { |i| plan.every * i / (n - 1.0) }
-          else
-            count = (plan.every * 60).round.clamp(1, 3600)
-            Array.new(count) { |i| plan.every * i / count }
-          end
-        boxes, baked = frame_boxes(motion, moments)
+        if value
+          boxes, baked = frame_boxes(motion, Array.new(n) { |i| plan.every * i / (n - 1.0) })
+        else
+          count = (plan.every * 60).round.clamp(1, 3600)
+          picked = motion.take_picked(count) || {}
+          rest = (0...count).reject { picked.key?(_1) }
+          boxes, baked = frame_boxes(motion, rest.map { |i| plan.every * i / count })
+          picked.sort_by(&:first).each { |i, box| boxes.insert(i, box) }
+        end
         baked ? sampled_room(motion) : Box.union(boxes)
       end
 
       # A preview's guess at the room of a frames motion (Clock.of with
       # guesses:): the boxes of the frames Clock.picks takes of the ones
       # frames_room measures (8, evenly over the loop, the first among
-      # them), so it is never bigger than the room. Nothing is remembered.
-      # nil when the motion is not frames, or when a step looked inside a
-      # moving part (frames_room samples the motion then).
+      # them), so it is never bigger than the room. The boxes are kept on
+      # the motion for its room, which then measures only the other
+      # frames (the whole reel is the same as ever). nil when the motion is
+      # not frames, or when a step looked inside a moving part
+      # (frames_room samples the motion then; nothing is kept).
       def guessed_room(motion)
         plan = motion.plan
         return nil unless plan.is_a?(Plan::Frames)
 
         count = (plan.every * 60).round.clamp(1, 3600)
-        boxes, baked = frame_boxes(motion, Clock.picks(count).map { |i| plan.every * i / count })
-        baked ? nil : Box.union(boxes)
+        picks = Clock.picks(count)
+        boxes, baked = frame_boxes(motion, picks.map { |i| plan.every * i / count })
+        return nil if baked
+
+        motion.keep_picked(count, picks.zip(boxes).to_h)
+        Box.union(boxes)
       end
 
       # [the box of +motion+'s picture at each of +moments+, whether a step

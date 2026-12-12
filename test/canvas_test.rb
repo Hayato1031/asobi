@@ -1045,9 +1045,11 @@ class CanvasTest < Minitest::Test
   end
 
   # A preview does not wait for the room of a frames part: it takes the
-  # boxes of 8 of its frames, evenly over the loop (Clock.picks), and
-  # remembers nothing. The guess is never bigger, the preview's frames are
-  # the whole reel's first frames, and the whole reel is the same as ever.
+  # boxes of 8 of its frames, evenly over the loop (Clock.picks). The guess
+  # is never bigger, and it is not the room: its boxes are kept for the
+  # room, which then measures only the other frames. The preview's frames
+  # are the whole reel's first frames, and the whole reel is the same as
+  # ever.
   def test_a_preview_guesses_the_rooms_of_its_frames_parts_from_a_few_frames
     assert_equal [0, 15, 30, 45, 60, 75, 90, 105], Asobi::Clock.picks(120)
     assert_equal [0, 1, 2, 3, 4], Asobi::Clock.picks(5)
@@ -1061,10 +1063,14 @@ class CanvasTest < Minitest::Test
     moving = slide.call
     preview = Asobi::Reel.preview(moving, renderer: :canvas)
     assert_operator frames, :<, 12, "a few frames, not the 120 of the loop"
-    refute moving.room_known?, "the guess is not kept"
+    refute moving.room_known?, "the guess is not the room"
+    frames = 0
     whole = reel(moving)
+    after_preview = frames
     assert moving.room_known?
+    frames = 0
     assert_equal json(reel(slide.call)), json(whole), "the whole reel is the one made without a preview"
+    assert_equal frames - 8, after_preview, "the 8 frames the guess measured are not measured again"
     assert_equal whole["frames"].map { [_1.first] }, preview["frames"]
     guess, room = [preview, whole].map { |r| frames_nodes(r).first[4] }
     assert_operator guess[2], :<, room[2], "8 frames do not reach the end of the slide"
