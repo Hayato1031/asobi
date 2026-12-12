@@ -72,15 +72,19 @@ module Asobi
     # pending preview, Sketch.finish_some has the rest). +timeout+: seconds
     # the sketch may run up to its preview; +finish_timeout+: seconds one
     # slice of the whole Reel may take.
+    #
+    # No Ruby Reel is kept once it is pushed (here, in watch, or by the
+    # helper: see Builder#push_if_active): the server keeps its JSON.
     def run(path, port: DEFAULT_PORT, open: true, initial: nil, out: $stdout,
             timeout: EVAL_TIMEOUT, finish_timeout: FINISH_TIMEOUT)
       path = Sketch.expand_path(path)
       server = Server.new(port:)
       main_stamp = stamp(path)
-      first = server.push(initial || evaluate(path, timeout:))
+      pending, code = server.push(initial || evaluate(path, timeout:)).values_at("pending", "code")
+      initial = nil # let it go: this method lasts as long as the live view
       deps = local_requires(path)
       seen = { path => main_stamp }.merge(stamps(deps))
-      builder = first["pending"] ? finish_later(server, path:, code: first["code"], finish_timeout:) : nil
+      builder = pending ? finish_later(server, path:, code:, finish_timeout:) : nil
       out.puts Say.text(:live_ready, file: File.basename(path), url: server.url)
       out.flush
       open_browser(server.url) if open
@@ -130,11 +134,13 @@ module Asobi
         end
         stop(builder) # a newer save: stop building the out-of-date whole Reel
         unload(deps)
-        first = server.push(evaluate(path, timeout:))
+        # (only what is needed of the Reel, which the next save would
+        # otherwise keep alive while the sketch runs again)
+        failed, pending, code = server.push(evaluate(path, timeout:)).values_at("error", "pending", "code")
         loaded = local_requires(path)
-        deps = first["error"] ? (deps | loaded) : loaded
+        deps = failed ? (deps | loaded) : loaded
         seen = now.slice(path, *deps).merge(stamps(deps - now.keys))
-        builder = first["pending"] ? finish_later(server, path:, code: first["code"], finish_timeout:) : nil
+        builder = pending ? finish_later(server, path:, code:, finish_timeout:) : nil
       end
     ensure
       stop(builder)
@@ -254,12 +260,14 @@ module Asobi
 
       def cancelled? = @mutex.synchronize { @cancelled }
 
+      # Push +reel+ unless stopped, and answer nil: what the helper's thread
+      # answers is kept as long as the helper is (until the next save), and
+      # the whole Ruby reel of a big motion is a great many small objects
+      # (galaxy's: about 530,000) that every garbage collection of the next
+      # build would go through. The server keeps only the JSON.
       def push_if_active(reel)
-        @mutex.synchronize do
-          return if @cancelled
-
-          @server.push(reel)
-        end
+        @mutex.synchronize { @server.push(reel) unless @cancelled }
+        nil
       end
 
       def work

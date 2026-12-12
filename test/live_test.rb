@@ -303,6 +303,24 @@ class LiveTest < Minitest::Test
     assert late.next_event["error"]
   end
 
+  # The helper keeps nothing once it has pushed: what its thread answers
+  # lasts as long as the helper does (until the next save), and the whole
+  # Ruby reel of a big motion is a great many small objects that every
+  # garbage collection of the next build would go through. The server
+  # keeps the JSON.
+  def test_the_whole_reel_helper_keeps_nothing_once_it_has_pushed
+    server = Asobi::Live.start(port: 0, open: false)
+    @server = server
+    stream = events
+    first = Asobi::Sketch.run("show circle(radius: 3).move(right: 10).spin(every: 1)\n", preview: true)
+    assert first["pending"]
+    helper = Asobi::Live.finish_later(server, code: first["code"])
+    assert_nil Timeout.timeout(10) { helper.instance_variable_get(:@thread).value }
+    assert_equal 30, stream.next_event(5)["frames"].size
+  ensure
+    Asobi::Sketch.forget
+  end
+
   def test_irb_show_pushes_a_preview_then_the_whole_reel
     server = Asobi::Live.start(port: 0, open: false)
     @server = server

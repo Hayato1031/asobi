@@ -413,8 +413,9 @@ module Asobi
           begin
             require_relative "live"
             code = File.read(path, encoding: "UTF-8")
-            first = @mutex.synchronize { first_reel(code, path) }
-            Live.run(path, initial: first) # a preview first; Live.run asks finish for the rest
+            # A preview first; Live.run asks finish for the rest. Not kept
+            # in a variable here, so it goes once Live.run has pushed it.
+            Live.run(path, initial: @mutex.synchronize { first_reel(code, path) })
           rescue Interrupt
             nil
           end
