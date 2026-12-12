@@ -506,24 +506,27 @@ class SketchTest < Minitest::Test
     assert_nil Asobi::Sketch.finish
   end
 
-  # A Canvas reel's first look already runs the whole loop (the room a
-  # moving part takes is measured over every frame, DESIGN.md D11), so the
-  # mistake is in the first look; the reel of 0.3 (renderer: :svg) draws
-  # one frame first, and the mistake comes from finish.
+  # A first look makes few frames: the first, and the 8 that guess the
+  # room of a frames part (the reel of 0.3, renderer: :svg, its view). So a
+  # mistake later in the loop comes from finish. Where the first look
+  # needs the real rooms (a row), it measures every frame, and has the
+  # mistake (the room a moving part takes, DESIGN.md D11).
   def test_a_mistake_later_in_the_loop_comes_from_finish
-    source = "show circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }\n"
+    ["", ", renderer: :svg"].each do |renderer|
+      source = "show circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }#{renderer}\n"
+      first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
+      assert_nil first["error"], renderer
+      whole = Asobi::Sketch.finish
+      assert_match(/\Aplay\.rb:1 /, whole["error"])
+      assert_equal source, whole["code"]
+    end
+
+    source = "show [circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }, square].to_art.in_row\n"
     first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
     assert_match(/\Aplay\.rb:1 /, first["error"])
     assert_equal source, first["code"]
     refute Asobi::Sketch.waiting?
     assert_nil Asobi::Sketch.finish
-
-    source = "show circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }, renderer: :svg\n"
-    first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
-    assert_nil first["error"]
-    whole = Asobi::Sketch.finish
-    assert_match(/\Aplay\.rb:1 /, whole["error"])
-    assert_equal source, whole["code"]
   end
 
   def test_a_new_run_forgets_the_old_preview
@@ -598,16 +601,15 @@ class SketchTest < Minitest::Test
     assert_equal JSON.generate(whole), JSON.generate(sliced)
   end
 
-  # (As with finish: a Canvas reel has the mistake in its first look.)
+  # (As with finish.)
   def test_a_mistake_later_in_the_loop_comes_from_finish_some
-    source = "show circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }\n"
-    assert_match(/\Aplay\.rb:1 /, Asobi::Sketch.run(source, name: "play.rb", preview: true)["error"])
-    refute Asobi::Sketch.waiting?
-    source = "show circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }, renderer: :svg\n"
-    Asobi::Sketch.run(source, name: "play.rb", preview: true)
-    whole, = finish_in_slices
-    assert_match(/\Aplay\.rb:1 /, whole["error"])
-    refute Asobi::Sketch.waiting?
+    ["", ", renderer: :svg"].each do |renderer|
+      source = "show circle.animate(2) { |c, t| t > 0.9 ? c.colored(:nocolour) : c }#{renderer}\n"
+      assert_nil Asobi::Sketch.run(source, name: "play.rb", preview: true)["error"], renderer
+      whole, = finish_in_slices
+      assert_match(/\Aplay\.rb:1 /, whole["error"])
+      refute Asobi::Sketch.waiting?
+    end
   end
 
   def test_forget_drops_a_half_made_whole_reel

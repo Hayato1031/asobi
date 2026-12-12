@@ -168,6 +168,27 @@ module Asobi
       @rooms[range] = Memo.during { Motion.room_of(self, range) }
     end
 
+    # Is room(+range+) worked out already? (A preview guesses the room of
+    # a frames part only when it is not: see Clock::Builder#guessed_room.)
+    # Internal.
+    def room_known?(range = nil) = @rooms&.key?(range) || false
+
+    # The boxes of the frames a preview's guess measured (the frames
+    # Clock.picks takes of +count+, in that order), kept for the room to
+    # take once (Motion.frames_room). Kept in an Array, not a Hash:
+    # led_wall keeps 2,040 of them while its preview is made, and as small
+    # Hashes they made the first preview in a process run 20 full garbage
+    # collections instead of 6. Internal.
+    def keep_picked(count, boxes) = (@picked = [count, boxes])
+
+    # The kept boxes as { frame number => box }, let go (nil when none
+    # were kept for +count+ frames).
+    def take_picked(count)
+      kept = @picked
+      @picked = nil
+      Clock.picks(count).zip(kept.last).to_h if kept&.first == count
+    end
+
     # How far what the motion draws gets from the centre of room(+range+)
     # at any moment of its loop (nil when it draws nothing): never less
     # than it really gets, and for round things exactly that (a wheel that
@@ -586,19 +607,51 @@ module Asobi
       # own loop (a moving picture it gets is a Room: its room), or the 61
       # frames of a value. Each frame's picture is asked once: the boxes
       # worked out for them are let go when the room is known (Memo.apart).
+      # The frames a preview's guess measured (guessed_room) are not
+      # measured again: their boxes are taken, each in its place.
       def frames_room(motion, value)
         plan = motion.plan
         n = Reaction::VALUES
-        moments =
-          if value then Array.new(n) { |i| plan.every * i / (n - 1.0) }
-          else
-            count = (plan.every * 60).round.clamp(1, 3600)
-            Array.new(count) { |i| plan.every * i / count }
-          end
-        boxes, baked = Room.watching_bakes do
-          Memo.apart { moments.map { |t| motion.send(:frame_box, t, t >= plan.every) } }
+        if value
+          boxes, baked = frame_boxes(motion, Array.new(n) { |i| plan.every * i / (n - 1.0) })
+        else
+          count = (plan.every * 60).round.clamp(1, 3600)
+          picked = motion.take_picked(count) # { frame number => box }, in order
+          frames = picked ? (0...count).reject { picked.key?(_1) } : (0...count)
+          boxes, baked = frame_boxes(motion, frames.map { |i| plan.every * i / count })
+          picked&.each { |i, box| boxes.insert(i, box) }
         end
         baked ? sampled_room(motion) : Box.union(boxes)
+      end
+
+      # A preview's guess at the room of a frames motion (Clock.of with
+      # guesses:): the boxes of the frames Clock.picks takes of the ones
+      # frames_room measures (8, evenly over the loop, the first among
+      # them), so it is never bigger than the room. The boxes are kept on
+      # the motion for its room, which then measures only the other
+      # frames (the whole reel is the same as ever). nil when the motion is
+      # not frames, or when a step looked inside a moving part
+      # (frames_room samples the motion then; nothing is kept).
+      def guessed_room(motion)
+        plan = motion.plan
+        return nil unless plan.is_a?(Plan::Frames)
+
+        count = (plan.every * 60).round.clamp(1, 3600)
+        picks = Clock.picks(count)
+        boxes, baked = frame_boxes(motion, picks.map { |i| plan.every * i / count })
+        return nil if baked
+
+        motion.keep_picked(count, boxes)
+        Box.union(boxes)
+      end
+
+      # [the box of +motion+'s picture at each of +moments+, whether a step
+      # looked inside a moving part] (Room.watching_bakes).
+      def frame_boxes(motion, moments)
+        every = motion.plan.every
+        Room.watching_bakes do
+          Memo.apart { moments.map { |t| motion.send(:frame_box, t, t >= every) } }
+        end
       end
 
       # Pictures put together: the box of their picture with a Room for

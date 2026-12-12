@@ -228,6 +228,58 @@ class RoomTest < Minitest::Test
     [0.0, 0.5, 1.25].each { |t| assert_same_drawing cells.to_art.at(t), Asobi::Clock.at(tree, t), "at #{t}" }
   end
 
+  # Copies of frames side by side (the same parts, each copy under its own
+  # move, turn or size, and a look around the whole copy) share one frames
+  # part, each copy that part under its own transform (DESIGN.md section
+  # 16, 型紙とまとめ). The group's block runs again for each copy: the
+  # parts it changes the same way are the same parts (Clock.each_frame).
+  def test_copies_of_frames_side_by_side_share_one_part
+    cells = Array.new(5) { |i| circle(3).move(right: i * 10).animate(2) { |s, t| s.scale(1 + t) } }.to_art
+    picture = cells.scale(2).opacity(0.5) + cells.rotate(30).move(right: 7) + cells
+    tree = Asobi::Clock.of(picture)
+    parts = frames_parts(tree)
+    assert_equal [3, 1], [parts.size, parts.uniq(&:object_id).size], "one frames part, drawn 3 times"
+    assert_equal 5, parts.first.frame.call(0, 120).items.size
+    [0.0, 0.5, 1.25].each { |t| assert_same_drawing picture.at(t), Asobi::Clock.at(tree, t), "at #{t}" }
+  end
+
+  # A run of frames side by side never holds the same part twice: a copy of
+  # it is that part again, under its own transform, not one more picture
+  # in each of its frames.
+  def test_a_part_and_its_copies_side_by_side_stay_one_part
+    dot = circle(2).animate(1) { |c, t| c.move(right: 10 * t) }
+    row = [dot, dot.move(right: 10), dot.scale(2)].to_art
+    tree = Asobi::Clock.of(row)
+    parts = frames_parts(tree)
+    assert_equal [3, 1], [parts.size, parts.uniq(&:object_id).size]
+    refute_kind_of Asobi::Many, parts.first.frame.call(0, 60), "the dot's own frames"
+    [0.0, 0.4].each { |t| assert_same_drawing row.at(t), Asobi::Clock.at(tree, t), "at #{t}" }
+    other = [dot, circle(2).animate(1) { |c, t| c.move(right: 10 * t) }].to_art
+    assert_equal 1, frames_parts(Asobi::Clock.of(other)).size, "two parts alike, not the same: one frames part"
+  end
+
+  # A turned copy keeps the box it had with frames of its own: each of its
+  # parts turned (D11), not the corners of the shared part's room turned.
+  # A turned copy that took more room would make the view bigger than
+  # renderer: :svg's.
+  def test_a_turned_copy_keeps_the_box_of_its_parts
+    cells = lambda do
+      Array.new(4) { |i| rect(1, 3 + i).move(right: i * 4).animate(2) { |s, t| s.scale(height: 1 + t) } }.to_art
+    end
+    group = cells.call
+    [[30, 0], [40, 9], [-75, -4]].each do |angle, right|
+      copies = Asobi::Clock.of(group + group.rotate(angle).move(right:))
+      apart = Asobi::Clock.of(group + cells.call.rotate(angle).move(right:))
+      assert_equal [2, 1], [frames_parts(copies).size, frames_parts(copies).uniq(&:object_id).size], "turned #{angle}"
+      assert_equal 1, frames_parts(apart).size, "parts alike, not the same: one frames part (#{angle})"
+      expected = apart.box(Asobi::IDENTITY)
+      found = copies.box(Asobi::IDENTITY)
+      %i[x0 y0 x1 y1].each do |side|
+        assert_in_delta expected.public_send(side), found.public_send(side), 1e-9, "#{side}, turned #{angle}"
+      end
+    end
+  end
+
   def test_frames_asked_for_after_clock_of_are_the_same_each_time
     cells = Array.new(3) { |i| circle(3).move(right: i * 10).animate(2) { |s, t| s.scale(1 + t) } }
     merged = Asobi::Clock.of(cells.to_art)
@@ -396,6 +448,17 @@ class RoomTest < Minitest::Test
   def assert_box(expected, box, message = nil)
     actual = [box.x0, box.y0, box.x1, box.y1]
     expected.zip(actual).each { |e, a| assert_in_delta e, a, 1e-9, "#{message} #{actual}" }
+  end
+
+  # The frames parts of a clock tree, each time it is drawn.
+  def frames_parts(node, found = [])
+    case node
+    when Asobi::Clock::Frames then found << node
+    when Asobi::Many then node.items.each { frames_parts(_1, found) }
+    when Asobi::Transformed, Asobi::Styled then frames_parts(node.art, found)
+    when Asobi::Clock::Word, Asobi::Clock::Later, Asobi::Clock::React then frames_parts(node.child, found)
+    end
+    found
   end
 
   # Two pictures draw the same: each shape with every move, look and group

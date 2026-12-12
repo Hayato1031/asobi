@@ -494,6 +494,11 @@ module Asobi
     # A step a clock part cannot keep (see above).
     class Unexpressible < StandardError; end
 
+    # A preview's guess at a room (Clock.of with guesses:) was about to go
+    # into a frame: the preview is made again with the real rooms (see
+    # Canvas::Build).
+    class Guessed < StandardError; end
+
     # Every clock node, and the stand-ins Clock.of uses while it works.
     module Ticking; end
 
@@ -513,6 +518,11 @@ module Asobi
     NOTE = :asobi_clock_notes
     # Thread.current: true while Clock.of works (see Clock.frame_lambda).
     BUILDING = :asobi_clock_building
+    # Thread.current: true while a Clock.of with guesses: works (a preview).
+    GUESSING = :asobi_clock_guessing
+    # Thread.current: how many frames are being made, one inside another
+    # (see Clock.frame_lambda): nil or 0 outside every frame.
+    FRAMING = :asobi_clock_framing
 
     # ["word", {is, every, delay?, peak?, params}, child, room]
     #   is      "spin" "pulse" "sway" "orbit" "fade" "flash" "bounce" "drift"
@@ -617,6 +627,24 @@ module Asobi
 
       def flushed(x:, y:) = Clock.each_frame(self, measure: true, same: [:flush, x, y]) { Text.flush(_1, x:, y:) }
       def stripped(key) = Clock.each_frame(self, same: [:strip, key]) { Clock.strip(_1, key) }
+    end
+
+    # The frames part that copies share (Clock.merge), with its +pieces+:
+    # each part in it and the transform that places it. Under a transform
+    # its box is that of each part placed so (as when each copy had frames
+    # of its own; D11), not the corners of its room turned, which a turn
+    # makes bigger. A changed one (with) is a frames part like any other.
+    class SharedFrames < Frames
+      def initialize(pieces: nil, **members)
+        @pieces = pieces
+        super(**members)
+      end
+
+      def box(m)
+        return super if @pieces.nil? || m.identity?
+
+        Box.union(@pieces.map { |part, matrix| part.box(m * matrix) })
+      end
     end
 
     # ["react", {turn, key?, from?, what?|band?, sound?|note?}, child]:
@@ -767,16 +795,43 @@ module Asobi
 
     class << self
       # +thing+ (a picture or a Motion) for a canvas build: every moving
-      # part a clock part (see Clock).
-      def of(thing)
+      # part a clock part (see Clock). +guesses+: for a preview, which
+      # shows only the first frame of each frames part, an identity Hash:
+      # a frames part made outside every frame takes a guess at its room
+      # from a few of its frames (Builder#guessed_room), and is noted in
+      # it. A guess never goes into a frame (Guessed).
+      def of(thing, guesses: nil)
         outer = Thread.current[NOTE]
         building = Thread.current[BUILDING]
-        Thread.current[NOTE] ||= Hash.new { |notes, kind| notes[kind] = {}.compare_by_identity }
+        guessing = Thread.current[GUESSING]
+        notes = (Thread.current[NOTE] ||= Hash.new { |table, kind| table[kind] = {}.compare_by_identity })
+        notes[:guessed] = guesses if guesses
         Thread.current[BUILDING] = true
+        Thread.current[GUESSING] = !guesses.nil?
         Builder.new.tree(thing)
       ensure
         Thread.current[NOTE] = outer
         Thread.current[BUILDING] = building
+        Thread.current[GUESSING] = guessing
+      end
+
+      # Does a preview's Clock.of take guesses here (outside every frame)?
+      def guessing? = Thread.current[GUESSING] == true && !framing?
+
+      # Is a frame being made (see frame_lambda)?
+      def framing? = (Thread.current[FRAMING] || 0).positive?
+
+      # The frames a preview measures of +count+ (frame i is the moment
+      # every * i / count): Reel::PREVIEW_MOMENTS of them, evenly over the
+      # loop, the first among them (all of them when there are fewer), as
+      # the SVG preview measures its reel.
+      def picks(count) = Array.new(Reel::PREVIEW_MOMENTS) { |k| k * count / Reel::PREVIEW_MOMENTS }.uniq
+
+      # Does +node+ hold a frames part whose room a preview guessed (or
+      # what was measured from one: a word around it, a window)? +guesses+:
+      # the frames parts with guessed rooms (Clock.of's guesses).
+      def guessed?(node, guesses = note(:guessed))
+        !guesses.empty? && holds_guess?(node, guesses, {}.compare_by_identity)
       end
 
       # The picture a clock part shows at page time +t+: Ruby's reading of
@@ -831,6 +886,9 @@ module Asobi
       #   :peaks    the seconds a value runs a part to (its farthest point)
       #   :d1       the Reacts that are motions (D1), not 0.3's Reactions
       #   :holes    a Frames part's HoleArt
+      #   :guessed  a Frames part whose room a preview guessed (Clock.of's
+      #             guesses)
+      #   :changed  a Frames part's parts changed from it (Clock.each_frame)
       # Outside Clock.of, a new empty Hash (nothing is kept).
       def note(kind) = Thread.current[NOTE]&.[](kind) || {}.compare_by_identity
 
@@ -851,20 +909,24 @@ module Asobi
       # measure a room, or to see that a step can be kept) are remembered,
       # so a canvas build does not make them again; the ones asked for
       # later are not, so a big table (1,100 animate blocks side by side:
-      # 480 frames of 1,100 pictures) is not all kept in memory.
+      # 480 frames of 1,100 pictures) is not all kept in memory. While a
+      # frame is made, Clock.framing? says so.
       def frame_lambda(&make)
         notes = Thread.current[NOTE]
         made = {}
         lambda do |i, count|
           key = (count * 4096) + i
           made.fetch(key) do
+            framing = Thread.current[FRAMING]
             keep = Thread.current[BUILDING]
             outer = Thread.current[NOTE]
             Thread.current[NOTE] = notes
+            Thread.current[FRAMING] = (framing || 0) + 1
             picture = make.call(i, count)
             keep ? made[key] = picture : picture
           ensure
             Thread.current[NOTE] = outer
+            Thread.current[FRAMING] = framing
           end
         end
       end
@@ -1005,6 +1067,26 @@ module Asobi
         end
       end
 
+      # guessed?, with the frames parts whose rooms were guessed, and what
+      # was looked at already (a shared picture may be met many times).
+      def holds_guess?(node, guessed, seen)
+        return false if seen.key?(node)
+
+        seen[node] = true
+        case node
+        when Frames then guessed.key?(node) || (!node.child.nil? && holds_guess?(node.child, guessed, seen))
+        when Word, Later, React then holds_guess?(node.child, guessed, seen)
+        when HoleArt then node.children.any? { holds_guess?(_1, guessed, seen) }
+        when Room, Transformed, Shared, Tiling then holds_guess?(node.art, guessed, seen)
+        when Many, Styled
+          window = node.style[:effects]&.[](:clip)
+          return true if window && holds_guess?(window, guessed, seen)
+
+          node.is_a?(Many) ? node.items.any? { holds_guess?(_1, guessed, seen) } : holds_guess?(node.art, guessed, seen)
+        else false
+        end
+      end
+
       # 0.3's Effects.strip, through clock parts.
       def strip(node, key)
         case node
@@ -1114,7 +1196,16 @@ module Asobi
       # one only when they are changed the same way (+same+, a value that
       # says how; nil: the part gets a table of its own), so one colour each
       # (colored(:red, :blue)) does not draw every part in the first.
+      # Outside frames, the same part changed the same way again is the same
+      # new part (a group's block runs again for each copy of the group, and
+      # the copies then share their frames: Clock.merge).
       def each_frame(node, measure: false, same: nil, **changes, &change)
+        return frames_changed(node, measure, same, changes, &change) unless same && changes.empty? && !framing?
+
+        (note(:changed)[node] ||= {})[[measure, same]] ||= frames_changed(node, measure, same, changes, &change)
+      end
+
+      def frames_changed(node, measure, same, changes, &change)
         old = node.frame
         key = node.key && same && same_key(node.key, same)
         made = node.with(frame: frame_lambda { |i, count| change.call(old.call(i, count)) }, key:, **changes)
@@ -1151,38 +1242,19 @@ module Asobi
       # 型紙とまとめ: frames parts side by side in a group (only moves and
       # looks between), with the same every, delay, count and value and no
       # hole, become one frames part whose frame i holds each one's frame i.
-      def merge(node, seen = {}.compare_by_identity)
-        seen.fetch(node) do
-          seen[node] =
-            case node
-            when Many then merge_group(node, seen)
-            when Word, Later, React then node.with(child: merge(node.child, seen))
-            when Frames, Hole then node
-            else map(node) { merge(_1, seen) }
-            end
-        end
+      # A copy is not drawn into frames again: a run never holds the same
+      # part twice, and runs that are copies of one another (the same parts
+      # in the same order, each copy under its own move, turn or size, as
+      # bars.scale(2.4) is of bars) share one frames part (Merge).
+      def merge(node)
+        first = Merge.new
+        merged = first.merge(node)
+        copies = first.copies
+        copies.empty? ? merged : Merge.new(copies).merge(node)
       end
 
-      def merge_group(many, seen)
-        items = many.items.map { merge(_1, seen) }
-        runs = items.slice_when { |a, b| (key = frames_key(a)).nil? || key != frames_key(b) }.to_a
-        if runs.none? { _1.size > 1 }
-          same = items.each_with_index.all? { |item, i| item.equal?(many.items[i]) }
-          return same ? many : Many.new(items, many.style)
-        end
-
-        merged = runs.flat_map { |run| run.size > 1 ? [merged_frames(run)] : run }
-        merged.size == 1 && many.style.empty? ? merged.first : Many.new(merged, many.style)
-      end
-
-      def frames_key(node)
-        case node
-        when Frames then node.child.nil? ? [node.every, node.delay, node.count, node.value] : nil
-        when Transformed, Styled then frames_key(node.art)
-        when Many then node.size == 1 && node.style.empty? ? frames_key(node.items.first) : nil
-        end
-      end
-
+      # One frames part for +run+ (Merge#group): its frame i holds each
+      # one's frame i, with the moves and looks around it.
       def merged_frames(run)
         first = run.first
         first = first.is_a?(Many) ? first.items.first : first.art until first.is_a?(Frames)
@@ -1251,6 +1323,179 @@ module Asobi
       end
     end
 
+    # Clock.merge's walk over a tree, from the inside out. The first walk
+    # merges as ever and notes the runs it merged. Where some are copies of
+    # one another, a second walk (+copies+: the first walk's #copies) makes
+    # each of them the same frames part under the copy's own transform, so
+    # its frames are made, written and drawn from once.
+    class Merge
+      # Runs that are copies of one another: the transforms that place each
+      # of their parts in the frames part they share (the first part's own
+      # transform taken off), how many runs, and that part once it is made.
+      Copies = Struct.new(:matrices, :runs, :frames)
+
+      def initialize(copies = nil)
+        @copies = copies
+        @seen = {}.compare_by_identity
+        @runs = Hash.new { |table, key| table[key] = [] } # key => [[transforms, plain], ...] (the first walk)
+        @shared = {}.compare_by_identity # the shared frames parts made: not merged again
+      end
+
+      def merge(node)
+        @seen.fetch(node) do
+          @seen[node] =
+            case node
+            when Many then group(node)
+            when Word, Later, React then node.with(child: merge(node.child))
+            when Frames, Hole then node
+            else Clock.map(node) { merge(_1) }
+            end
+        end
+      end
+
+      # The runs the first walk merged that have copies: key => [Copies,
+      # ...] (a key's runs grouped by their transforms). The shared part
+      # takes the transforms of a run with none of its own around it when
+      # there is one: it is then that run's merged part, number for number.
+      def copies
+        found = {}
+        @runs.each do |key, runs|
+          groups = []
+          runs.each do |matrices, plain|
+            group = groups.find { Merge.same?(_1.matrices, matrices) }
+            next groups << Copies.new(matrices, 1, nil) unless group
+
+            group.runs += 1
+            group.matrices = matrices if plain
+          end
+          groups.select! { _1.runs > 1 }
+          found[key] = groups unless groups.empty?
+        end
+        found
+      end
+
+      # A run's item as [the part inside, the transform around it]: its
+      # moves taken off (through groups of one).
+      def self.unwrapped(item)
+        matrix = IDENTITY
+        loop do
+          case item
+          when Transformed
+            matrix *= item.matrix
+            item = item.art
+          when Many
+            break unless item.size == 1 && item.style.empty?
+
+            item = item.items.first
+          else break
+          end
+        end
+        [item, matrix]
+      end
+
+      # The transform that undoes +m+; nil when none does (flat).
+      def self.undo(m)
+        det = (m.a * m.d) - (m.b * m.c)
+        return nil if det.abs < 1e-12
+
+        a = m.d / det
+        b = -m.b / det
+        c = -m.c / det
+        d = m.a / det
+        Affine.new(a, b, c, d, -((a * m.e) + (c * m.f)), -((b * m.e) + (d * m.f)))
+      end
+
+      # The same transforms, but for rounding?
+      def self.same?(ms, ns)
+        ms.size == ns.size && ms.each_with_index.all? do |m, k|
+          m.to_h.all? { |name, x| (x - (y = ns[k].public_send(name))).abs <= 1e-9 * [1.0, x.abs, y.abs].max }
+        end
+      end
+
+      private
+
+      def group(many)
+        items = many.items.map { merge(_1) }
+        runs = runs_of(items)
+        if runs.none? { _1.size > 1 }
+          same = items.each_with_index.all? { |item, i| item.equal?(many.items[i]) }
+          return same ? many : Many.new(items, many.style)
+        end
+
+        merged = runs.flat_map { |run| run.size > 1 ? [merged(run)] : run }
+        merged.size == 1 && many.style.empty? ? merged.first : Many.new(merged, many.style)
+      end
+
+      # +items+ cut into runs: side by side with the same frames key, and
+      # never the same part twice (a copy starts a run of its own).
+      def runs_of(items)
+        runs = []
+        last = parts = nil
+        items.each do |item|
+          key = frames_key(item)
+          part = key && Merge.unwrapped(item).first
+          if key && key == last && !parts.key?(part)
+            runs.last << item
+          else
+            runs << [item]
+            parts = {}.compare_by_identity
+          end
+          parts[part] = true if key
+          last = key
+        end
+        runs
+      end
+
+      def frames_key(node)
+        case node
+        when Frames then node.child.nil? && !@shared.key?(node) ? [node.every, node.delay, node.count, node.value] : nil
+        when Transformed, Styled then frames_key(node.art)
+        when Many then node.size == 1 && node.style.empty? ? frames_key(node.items.first) : nil
+        end
+      end
+
+      # One frames part for +run+. A copy is the shared frames part under
+      # the copy's own transform (the first part's).
+      def merged(run)
+        parts = run.map { Merge.unwrapped(_1) }
+        outer = parts.first.last
+        undo = Merge.undo(outer)
+        return Clock.merged_frames(run) unless undo
+
+        plain = outer.identity?
+        matrices = parts.map { |_, matrix| plain ? matrix : undo * matrix }
+        first = run.first
+        first = first.is_a?(Many) ? first.items.first : first.art until first.is_a?(Frames)
+        key = [first.every, first.delay, first.count, first.value, *parts.map { _1.first.object_id }]
+        unless @copies
+          @runs[key] << [matrices, plain]
+          return Clock.merged_frames(run)
+        end
+
+        copies = @copies[key]&.find { Merge.same?(_1.matrices, matrices) }
+        return Clock.merged_frames(run) unless copies
+
+        copies.frames ||= shared(first, parts.map(&:first), copies.matrices)
+        Asobi.transform(copies.frames, outer)
+      end
+
+      # The frames part copies share: frame i holds each part's frame i,
+      # placed by +matrices+.
+      def shared(first, parts, matrices)
+        frame = Clock.frame_lambda do |i, count|
+          Many.new(parts.each_with_index.map do |part, k|
+            picture = Clock.rewrap(part) { _1.frame.call(i, count) }
+            matrices[k].identity? ? picture : Asobi.transform(picture, matrices[k])
+          end)
+        end
+        room = Box.union(parts.each_with_index.map { |part, k| part.box(matrices[k]) })
+        made = SharedFrames.new(pieces: parts.zip(matrices), every: first.every, delay: first.delay, room:, child: nil,
+                                count: first.count, frame:, value: first.value, key: nil)
+        @shared[made] = true
+        made
+      end
+    end
+
     # Clock.of's work: each motion of a picture made into clock parts once.
     class Builder
       def initialize
@@ -1265,13 +1510,10 @@ module Asobi
 
       # +motion+ as clock parts, or, where that cannot be kept, as frames.
       def motion(motion)
-        @trees.fetch(motion) do
-          @trees[motion] =
-            begin
-              build(motion)
-            rescue Unexpressible
-              bake(motion)
-            end
+        remembered(@trees, motion) do
+          build(motion)
+        rescue Unexpressible
+          bake(motion)
         end
       end
 
@@ -1284,15 +1526,30 @@ module Asobi
         node = Room.resolve(node)
         case node
         when Ticking then node
-        when Reaction then @stills.fetch(node) { @stills[node] = react_of(node) }
+        when Reaction then remembered(@stills, node) { react_of(node) }
         else
           return node unless Kaleidoscope.reacting?(node)
 
-          @stills.fetch(node) { @stills[node] = Clock.map(node) { still(_1) } }
+          remembered(@stills, node) { Clock.map(node) { still(_1) } }
         end
       end
 
       private
+
+      # What +table+ holds for +key+, made by the block the first time. The
+      # frames of a frames part are in the reel as they are, so a frame
+      # never holds a room a preview guessed (Guessed: the preview is made
+      # again with the real rooms). Only the same motion or reacting
+      # picture met first outside every frame, then inside one, could take
+      # one there.
+      def remembered(table, key)
+        return table[key] = yield unless table.key?(key)
+
+        found = table[key]
+        raise Guessed if Clock.framing? && Clock.guessed?(found)
+
+        found
+      end
 
       def build(motion)
         case (plan = motion.plan)
@@ -1403,11 +1660,27 @@ module Asobi
       end
 
       # A frames part of +every+ seconds whose frame at +t+ is the block's.
-      def frames_of(motion, every, child: nil, room: motion.room, delay: 0.0, key: nil, peak: nil, &moment)
+      # Its room is the motion's (Motion#room) unless one is given, or a
+      # guess in a preview (guessed_room).
+      def frames_of(motion, every, child: nil, room: :motion, delay: 0.0, key: nil, peak: nil, &moment)
+        guess = room == :motion && guessed_room(motion)
+        room = guess || motion.room if room == :motion
         count = Clock.count_for(every)
         frame = Clock.frame_lambda { |i, c| moment.call(every * i / c, false) }
         node = Frames.new(every: every.to_f, delay: delay.to_f, room:, child:, count:, frame:, value: false, key:)
+        Clock.note(:guessed)[node] = true if guess
         own(node, motion, moment:, peak:)
+      end
+
+      # A preview shows only the first frame of each frames part, so while
+      # guessing (see Clock.of) it does not wait for the room of +motion+:
+      # the boxes of a few of its frames (Motion.guessed_room), never
+      # bigger, and not the room (the boxes are kept for the room, which
+      # does not measure those frames again). nil (take the room) when the
+      # room is known already, or when the guess sees nothing (the room
+      # says whether the part is drawn at all).
+      def guessed_room(motion)
+        Clock.guessing? && !motion.room_known? ? Motion.guessed_room(motion) : nil
       end
 
       # 0.3's picture of +motion+ at +t+, its reacting parts as Reacts.
