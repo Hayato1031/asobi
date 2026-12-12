@@ -67,4 +67,19 @@ class CachesTest < Minitest::Test
     assert_equal %w[#000000 #ff0000], Asobi::Drawing.colors("#000000", "#ff0000").first(1) + Asobi::Drawing.colors("#000000", "#ff0000").last(1)
     assert_equal first, Asobi::Drawing.colors(:black, :red)
   end
+
+  # Ruby 3.3's ObjectSpace::WeakMap crashed the garbage collector in the
+  # middle of a build (CI, twice: DESIGN.md section 14), so nothing in lib/
+  # is remembered through a weak map (WeakRef is one inside). Comments may
+  # name them.
+  def test_lib_keeps_no_weak_map
+    lib = File.expand_path("../lib", __dir__)
+    used = Dir.glob(File.join(lib, "**", "*.rb")).flat_map do |path|
+      File.foreach(path, encoding: "UTF-8").with_index(1).filter_map do |line, number|
+        code = line.sub(/(?:\A|\s)#.*/, "")
+        "#{path.delete_prefix("#{lib}/")}:#{number}: #{line.strip}" if code.match?(/\bWeak(?:Key)?Map\b|\bWeakRef\b|weakref/)
+      end
+    end
+    assert_empty used, "lib/ uses a weak map"
+  end
 end

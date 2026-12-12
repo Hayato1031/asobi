@@ -201,8 +201,6 @@ module Asobi
       alias_method :to_s, :inspect
     end
 
-    @no_room = ObjectSpace::WeakMap.new # pictures known to hold no Room
-
     class << self
       def made = Thread.current[MADE] || 0
 
@@ -231,15 +229,12 @@ module Asobi
 
       # +node+ with every Room replaced by its picture at this moment. What
       # holds no Room is answered as it is; a picture met twice (the one
-      # every slice of a kaleidoscope shares) gives one answer.
+      # every slice of a kaleidoscope shares) gives one answer. Nothing is
+      # kept from one call to the next: the pictures known to hold no Room
+      # were once kept in an ObjectSpace::WeakMap, which crashed Ruby 3.3's
+      # garbage collector (DESIGN.md section 14).
       def resolve(node, seen = {}.compare_by_identity)
-        return node if @no_room[node]
-
-        seen.fetch(node) do
-          found = resolve_now(node, seen)
-          @no_room[node] = true if found.equal?(node) && !node.is_a?(Room)
-          seen[node] = found
-        end
+        seen.fetch(node) { seen[node] = resolve_now(node, seen) }
       end
 
       # How much a part can grow a line inside it (a pulse to 2 doubles it).
@@ -1521,16 +1516,18 @@ module Asobi
       # and the moving parts a block was given as their clock parts. What is
       # changed is remembered (a reaction met again is the same React); a
       # picture with nothing to change is not, so the pictures of frames
-      # made after Clock.of has answered are not all kept.
-      def still(node)
-        node = Room.resolve(node)
+      # made after Clock.of has answered are not all kept. +resolved+: the
+      # picture holds no Room (it comes from Motion#at, or from inside a
+      # picture already resolved), so it is not walked through again.
+      def still(node, resolved: false)
+        node = Room.resolve(node) unless resolved
         case node
         when Ticking then node
         when Reaction then remembered(@stills, node) { react_of(node) }
         else
           return node unless Kaleidoscope.reacting?(node)
 
-          remembered(@stills, node) { Clock.map(node) { still(_1) } }
+          remembered(@stills, node) { Clock.map(node) { still(_1, resolved: true) } }
         end
       end
 
@@ -1684,7 +1681,7 @@ module Asobi
       end
 
       # 0.3's picture of +motion+ at +t+, its reacting parts as Reacts.
-      def picture(motion, t, at_end) = still(at_end ? motion.at_end : motion.at(t))
+      def picture(motion, t, at_end) = still(at_end ? motion.at_end : motion.at(t), resolved: true)
 
       # Your block on a moving picture: frames on the block's own loop, with
       # the picture it got drawn by a hole on its own clock, when the block
