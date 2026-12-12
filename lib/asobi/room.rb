@@ -494,6 +494,11 @@ module Asobi
     # A step a clock part cannot keep (see above).
     class Unexpressible < StandardError; end
 
+    # A preview's guess at a room (Clock.of with guesses:) was about to go
+    # into a frame: the preview is made again with the real rooms (see
+    # Canvas::Build).
+    class Guessed < StandardError; end
+
     # Every clock node, and the stand-ins Clock.of uses while it works.
     module Ticking; end
 
@@ -513,6 +518,11 @@ module Asobi
     NOTE = :asobi_clock_notes
     # Thread.current: true while Clock.of works (see Clock.frame_lambda).
     BUILDING = :asobi_clock_building
+    # Thread.current: true while a Clock.of with guesses: works (a preview).
+    GUESSING = :asobi_clock_guessing
+    # Thread.current: how many frames are being made, one inside another
+    # (see Clock.frame_lambda): nil or 0 outside every frame.
+    FRAMING = :asobi_clock_framing
 
     # ["word", {is, every, delay?, peak?, params}, child, room]
     #   is      "spin" "pulse" "sway" "orbit" "fade" "flash" "bounce" "drift"
@@ -767,16 +777,43 @@ module Asobi
 
     class << self
       # +thing+ (a picture or a Motion) for a canvas build: every moving
-      # part a clock part (see Clock).
-      def of(thing)
+      # part a clock part (see Clock). +guesses+: for a preview, which
+      # shows only the first frame of each frames part, an identity Hash:
+      # a frames part made outside every frame takes a guess at its room
+      # from a few of its frames (Builder#guessed_room), and is noted in
+      # it. A guess never goes into a frame (Guessed).
+      def of(thing, guesses: nil)
         outer = Thread.current[NOTE]
         building = Thread.current[BUILDING]
-        Thread.current[NOTE] ||= Hash.new { |notes, kind| notes[kind] = {}.compare_by_identity }
+        guessing = Thread.current[GUESSING]
+        notes = (Thread.current[NOTE] ||= Hash.new { |table, kind| table[kind] = {}.compare_by_identity })
+        notes[:guessed] = guesses if guesses
         Thread.current[BUILDING] = true
+        Thread.current[GUESSING] = !guesses.nil?
         Builder.new.tree(thing)
       ensure
         Thread.current[NOTE] = outer
         Thread.current[BUILDING] = building
+        Thread.current[GUESSING] = guessing
+      end
+
+      # Does a preview's Clock.of take guesses here (outside every frame)?
+      def guessing? = Thread.current[GUESSING] == true && !framing?
+
+      # Is a frame being made (see frame_lambda)?
+      def framing? = (Thread.current[FRAMING] || 0).positive?
+
+      # The frames a preview measures of +count+ (frame i is the moment
+      # every * i / count): Reel::PREVIEW_MOMENTS of them, evenly over the
+      # loop, the first among them (all of them when there are fewer), as
+      # the SVG preview measures its reel.
+      def picks(count) = Array.new(Reel::PREVIEW_MOMENTS) { |k| k * count / Reel::PREVIEW_MOMENTS }.uniq
+
+      # Does +node+ hold a frames part whose room a preview guessed (or
+      # what was measured from one: a word around it, a window)? +guesses+:
+      # the frames parts with guessed rooms (Clock.of's guesses).
+      def guessed?(node, guesses = note(:guessed))
+        !guesses.empty? && holds_guess?(node, guesses, {}.compare_by_identity)
       end
 
       # The picture a clock part shows at page time +t+: Ruby's reading of
@@ -831,6 +868,8 @@ module Asobi
       #   :peaks    the seconds a value runs a part to (its farthest point)
       #   :d1       the Reacts that are motions (D1), not 0.3's Reactions
       #   :holes    a Frames part's HoleArt
+      #   :guessed  a Frames part whose room a preview guessed (Clock.of's
+      #             guesses)
       # Outside Clock.of, a new empty Hash (nothing is kept).
       def note(kind) = Thread.current[NOTE]&.[](kind) || {}.compare_by_identity
 
@@ -851,20 +890,24 @@ module Asobi
       # measure a room, or to see that a step can be kept) are remembered,
       # so a canvas build does not make them again; the ones asked for
       # later are not, so a big table (1,100 animate blocks side by side:
-      # 480 frames of 1,100 pictures) is not all kept in memory.
+      # 480 frames of 1,100 pictures) is not all kept in memory. While a
+      # frame is made, Clock.framing? says so.
       def frame_lambda(&make)
         notes = Thread.current[NOTE]
         made = {}
         lambda do |i, count|
           key = (count * 4096) + i
           made.fetch(key) do
+            framing = Thread.current[FRAMING]
             keep = Thread.current[BUILDING]
             outer = Thread.current[NOTE]
             Thread.current[NOTE] = notes
+            Thread.current[FRAMING] = (framing || 0) + 1
             picture = make.call(i, count)
             keep ? made[key] = picture : picture
           ensure
             Thread.current[NOTE] = outer
+            Thread.current[FRAMING] = framing
           end
         end
       end
@@ -1001,6 +1044,26 @@ module Asobi
         when Ticking, Room, Reaction then true
         when Many then node.items.any? { moving?(_1) }
         when Transformed, Styled, Shared, Tiling then moving?(node.art)
+        else false
+        end
+      end
+
+      # guessed?, with the frames parts whose rooms were guessed, and what
+      # was looked at already (a shared picture may be met many times).
+      def holds_guess?(node, guessed, seen)
+        return false if seen.key?(node)
+
+        seen[node] = true
+        case node
+        when Frames then guessed.key?(node) || (!node.child.nil? && holds_guess?(node.child, guessed, seen))
+        when Word, Later, React then holds_guess?(node.child, guessed, seen)
+        when HoleArt then node.children.any? { holds_guess?(_1, guessed, seen) }
+        when Room, Transformed, Shared, Tiling then holds_guess?(node.art, guessed, seen)
+        when Many, Styled
+          window = node.style[:effects]&.[](:clip)
+          return true if window && holds_guess?(window, guessed, seen)
+
+          node.is_a?(Many) ? node.items.any? { holds_guess?(_1, guessed, seen) } : holds_guess?(node.art, guessed, seen)
         else false
         end
       end
@@ -1265,13 +1328,10 @@ module Asobi
 
       # +motion+ as clock parts, or, where that cannot be kept, as frames.
       def motion(motion)
-        @trees.fetch(motion) do
-          @trees[motion] =
-            begin
-              build(motion)
-            rescue Unexpressible
-              bake(motion)
-            end
+        remembered(@trees, motion) do
+          build(motion)
+        rescue Unexpressible
+          bake(motion)
         end
       end
 
@@ -1284,15 +1344,30 @@ module Asobi
         node = Room.resolve(node)
         case node
         when Ticking then node
-        when Reaction then @stills.fetch(node) { @stills[node] = react_of(node) }
+        when Reaction then remembered(@stills, node) { react_of(node) }
         else
           return node unless Kaleidoscope.reacting?(node)
 
-          @stills.fetch(node) { @stills[node] = Clock.map(node) { still(_1) } }
+          remembered(@stills, node) { Clock.map(node) { still(_1) } }
         end
       end
 
       private
+
+      # What +table+ holds for +key+, made by the block the first time. The
+      # frames of a frames part are in the reel as they are, so a frame
+      # never holds a room a preview guessed (Guessed: the preview is made
+      # again with the real rooms). Only the same motion or reacting
+      # picture met first outside every frame, then inside one, could take
+      # one there.
+      def remembered(table, key)
+        return table[key] = yield unless table.key?(key)
+
+        found = table[key]
+        raise Guessed if Clock.framing? && Clock.guessed?(found)
+
+        found
+      end
 
       def build(motion)
         case (plan = motion.plan)
@@ -1403,11 +1478,26 @@ module Asobi
       end
 
       # A frames part of +every+ seconds whose frame at +t+ is the block's.
-      def frames_of(motion, every, child: nil, room: motion.room, delay: 0.0, key: nil, peak: nil, &moment)
+      # Its room is the motion's (Motion#room) unless one is given, or a
+      # guess in a preview (guessed_room).
+      def frames_of(motion, every, child: nil, room: :motion, delay: 0.0, key: nil, peak: nil, &moment)
+        guess = room == :motion && guessed_room(motion)
+        room = guess || motion.room if room == :motion
         count = Clock.count_for(every)
         frame = Clock.frame_lambda { |i, c| moment.call(every * i / c, false) }
         node = Frames.new(every: every.to_f, delay: delay.to_f, room:, child:, count:, frame:, value: false, key:)
+        Clock.note(:guessed)[node] = true if guess
         own(node, motion, moment:, peak:)
+      end
+
+      # A preview shows only the first frame of each frames part, so while
+      # guessing (see Clock.of) it does not wait for the room of +motion+:
+      # the boxes of a few of its frames (Motion.guessed_room), never
+      # bigger, and not remembered. nil (take the room) when the room is
+      # known already, or when the guess sees nothing (the room says
+      # whether the part is drawn at all).
+      def guessed_room(motion)
+        Clock.guessing? && !motion.room_known? ? Motion.guessed_room(motion) : nil
       end
 
       # 0.3's picture of +motion+ at +t+, its reacting parts as Reacts.

@@ -209,10 +209,18 @@ module Asobi
     # its first frames foresee it (ESTIMATE_AFTER); when frames parts made
     # inside frames parts push the table past MAX_ALL_FRAMES, it is made
     # again with every part cut to a smaller share.
+    #
+    # A preview (+preview+: the first frame of each frames part) does not
+    # wait for the rooms of its frames parts: Clock.of guesses them (and
+    # the view around them) from a few frames. Where a guess would go into
+    # a frame, the preview is made again from the start with the real
+    # rooms (Clock::Guessed), so its frames are always the ones a preview
+    # with the real rooms has.
     class Build
       def initialize(art, view: nil, paper: nil, clock: false, background: "white", grain: nil, code: nil,
                      controls: true, song: nil, preview: false)
         @art = art
+        @given_view = view
         @view = view
         @paper = paper
         @clock = clock
@@ -222,6 +230,7 @@ module Asobi
         @controls = controls
         @song = song
         @preview = preview
+        @guesses = preview ? {}.compare_by_identity : nil # the frames parts whose rooms it guessed (see unguess)
         @rates = RATES.dup
         @share = nil
         @replans = 0
@@ -260,6 +269,11 @@ module Asobi
         end
         @notes = nil if @done
         @reel
+      rescue Clock::Guessed
+        raise unless @guesses
+
+        unguess
+        @reel
       end
 
       private
@@ -270,9 +284,9 @@ module Asobi
       def too_long? = @builder.floor > MAX_CHARS || @builder.estimate > MAX_CHARS * ESTIMATE_MARGIN
 
       def make_scene
-        @tree ||= @clock ? Clock.of(@art) : Asobi.art(@art)
+        @tree ||= @clock ? Clock.of(@art, guesses: @guesses) : Asobi.art(@art)
         @view ||= SVG.view(@tree.box(IDENTITY), paper: @paper)
-        @builder = Builder.new(fps: @rates.first, share: @share, first_only: @preview)
+        @builder = Builder.new(fps: @rates.first, share: @share, first_only: @preview, guesses: @guesses)
         scene = catch(REACTS) { [@builder.scene(@tree)] }
         if scene
           @scene = scene.first
@@ -320,6 +334,17 @@ module Asobi
         @share = share
         @builder = nil
         @phase = :scene
+      end
+
+      # Start again from the start, with the real rooms: a guessed room
+      # was about to go into a frame (Clock::Guessed).
+      def unguess
+        @guesses = nil
+        @tree = nil
+        @view = @given_view
+        @notes = {}
+        @replans = 0
+        again
       end
     end
 
@@ -375,7 +400,7 @@ module Asobi
       # are still to make.
       Foreseen = Struct.new(:measured, :length, :left)
 
-      def initialize(fps: FPS, share: nil, first_only: false)
+      def initialize(fps: FPS, share: nil, first_only: false, guesses: nil)
         @colors = []
         @color_index = {}
         @css_index = {}
@@ -402,6 +427,7 @@ module Asobi
         @fps = fps
         @share = share
         @first_only = first_only
+        @guesses = guesses # a preview's frames parts whose rooms Clock.of guessed (see inline_part)
         @clock = false # a clock part was written: finish counts the scene again
         @parts = {}.compare_by_identity # a frames part's key => { context => [Part, hollow Part] }
         @inline_parts = {}.compare_by_identity # Clock::Frames => { context => inline Part }
@@ -998,7 +1024,10 @@ module Asobi
 
       # The part of its own for a frames node whose part is split (see
       # made): its holes draw the node's child themselves, each in its look.
+      # So the child goes into frames, which never hold a guessed room.
       def inline_part(node, context)
+        raise Clock::Guessed if @guesses && Clock.guessed?(node.child, @guesses)
+
         by_context = (@inline_parts[node] ||= {}.compare_by_identity)
         by_context[context] ||= Part.new(node:, context:, hollow: false, inline: node.child, natural: natural(node))
       end

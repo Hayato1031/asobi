@@ -359,7 +359,8 @@ class ReelTest < Minitest::Test
   # Every moving example: the guessed view is close to the real one, so the
   # picture does not jump in size when the whole reel arrives. (The first
   # frame of an SVG reel guesses its view, the site's and the playground's
-  # until stage 6; a Canvas reel's first look knows it: test/canvas_test.rb.)
+  # until stage 6; a Canvas reel's first look guesses the rooms of its
+  # frames parts from the same frames: test/canvas_test.rb.)
   def test_preview_view_is_close_for_every_example
     root = File.expand_path("..", __dir__)
     files = Dir[File.join(root, "examples", "**", "*.rb")].sort

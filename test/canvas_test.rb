@@ -992,14 +992,123 @@ class CanvasTest < Minitest::Test
 
   def test_a_preview_holds_the_first_frame_of_each_part_and_says_pending
     animate = [circle(4).animate(1) { |c, t| c.scale(1 + t) }, square(3).spin(every: 2)].to_art.in_row
-    whole = reel(animate)
     preview = Asobi::Reel.preview(animate, renderer: :canvas)
+    whole = reel(animate)
     assert_equal [true, "pending"], [preview["pending"], preview.keys.last]
     refute whole.key?("pending")
     assert_equal [[60], [1]], [whole["frames"].map(&:size), preview["frames"].map(&:size)]
     assert_equal whole["frames"][0][0], preview["frames"][0][0]
-    assert_equal whole["scene"], preview["scene"]
-    assert_equal whole["view"], preview["view"], "the view is the rooms', known at once"
+    assert_equal whole["scene"], preview["scene"], "a row needs the real rooms: the preview takes them"
+    assert_equal whole["view"], preview["view"]
+  end
+
+  # A preview does not wait for the room of a frames part: it takes the
+  # boxes of 8 of its frames, evenly over the loop (Clock.picks), and
+  # remembers nothing. The guess is never bigger, the preview's frames are
+  # the whole reel's first frames, and the whole reel is the same as ever.
+  def test_a_preview_guesses_the_rooms_of_its_frames_parts_from_a_few_frames
+    assert_equal [0, 15, 30, 45, 60, 75, 90, 105], Asobi::Clock.picks(120)
+    assert_equal [0, 1, 2, 3, 4], Asobi::Clock.picks(5)
+    frames = 0
+    slide = lambda do
+      circle(2).animate(2) do |c, t|
+        frames += 1
+        c.move(right: 40 * t)
+      end
+    end
+    moving = slide.call
+    preview = Asobi::Reel.preview(moving, renderer: :canvas)
+    assert_operator frames, :<, 12, "a few frames, not the 120 of the loop"
+    refute moving.room_known?, "the guess is not kept"
+    whole = reel(moving)
+    assert moving.room_known?
+    assert_equal json(reel(slide.call)), json(whole), "the whole reel is the one made without a preview"
+    assert_equal whole["frames"].map { [_1.first] }, preview["frames"]
+    guess, room = [preview, whole].map { |r| frames_nodes(r).first[4] }
+    assert_operator guess[2], :<, room[2], "8 frames do not reach the end of the slide"
+    [guess, preview["view"]].zip([room, whole["view"]]).each do |small, big|
+      assert_operator small[0], :>=, big[0]
+      assert_operator small[1], :>=, big[1]
+      assert_operator small[0] + small[2], :<=, big[0] + big[2]
+      assert_operator small[1] + small[3], :<=, big[1] + big[3]
+    end
+    assert_equal [-200, -100, 400, 200], Asobi::Reel.preview(slide.call, renderer: :canvas, paper: [400, 200])["view"]
+  end
+
+  # Where a guessed room would go into a frame (frames are in the reel as
+  # they are), the preview is made again with the real rooms: it is the
+  # preview of the same picture whose rooms are all known.
+  def test_a_preview_is_made_again_where_a_guessed_room_would_go_into_a_frame
+    {
+      # the same reaction outside every frame, then inside one
+      "remembered" => lambda {
+        r = square(3).animate(1) { |s, t| s.move(right: 30 * t) }.when_clicked
+        (r + (circle(2) + r).animate(2) { |p, t| p.move(down: 10 * t) }.when_clicked).spin(every: 4)
+      },
+      # a part split by its holes' looks: its frames draw the child, which holds a frames part
+      "split" => lambda {
+        (circle(2).animate(1) { |c, t| c.move(right: 10 * t) } + square(2))
+          .animate(1) { |p, t| p.colored(:red) + p.colored(:blue).move(right: 12 * t) }
+      }
+    }.each do |name, make|
+      known = make.call
+      reel(known)
+      assert_equal json(Asobi::Reel.preview(known, renderer: :canvas)), json(Asobi::Reel.preview(make.call, renderer: :canvas)), name
+    end
+    tree = Asobi::Clock.of(circle(2).animate(1) { |c, t| c.move(right: 10 * t) }, guesses: guesses = {}.compare_by_identity)
+    assert guesses.key?(tree), "the frames part, its room guessed"
+    assert Asobi::Clock.guessed?(Asobi::Many.new([square(1), tree]), guesses)
+    refute Asobi::Clock.guessed?(square(1), guesses)
+    refute Asobi::Clock.guessed?(tree, {}.compare_by_identity)
+  end
+
+  # A guessed room changes rooms, look regions and the view, never what is
+  # drawn: the preview draws what the preview with the real rooms draws.
+  # Where a room decides what is drawn (a row, a kaleidoscope, a gradient
+  # over moving parts), the parts' rooms are known before they are made:
+  # nothing is guessed.
+  def test_guessed_rooms_never_change_what_a_preview_draws
+    slide = -> { circle(2).animate(1) { |c, t| c.move(right: 20 * t) } }
+    previews = lambda do |make|
+      known = make.call
+      reel(known)
+      [Asobi::Reel.preview(known, renderer: :canvas), Asobi::Reel.preview(make.call, renderer: :canvas)]
+    end
+    [
+      -> { slide.call.glowing(3) },
+      -> { slide.call.colored(from: :red, to: :blue).opacity(0.5) },
+      -> { slide.call.spin(every: 3).glowing(3) + square(3) },
+      -> { circle(3).move(right: 8).spin(every: 2).animate(1) { |p, t| p.scale(1 + t) } }
+    ].each_with_index do |make, i|
+      real, guessed = previews.(make)
+      refute_equal json(real), json(guessed), "picture #{i}: guessed"
+      assert_equal json(real["frames"]), json(guessed["frames"]), "picture #{i}: the frames"
+      assert_equal json(unroomed(real)), json(unroomed(guessed)), "picture #{i}: the rest"
+    end
+    [
+      -> { [slide.call, square(5)].to_art.in_row },
+      -> { [slide.call, square(4).spin].to_art.colored(from: :red, to: :blue) },
+      -> { [circle(2).animate(1) { |c, t| c.move(right: 5, up: 20 + t) }, slide.call].to_art.kaleidoscope(3) }
+    ].each_with_index do |make, i|
+      real, guessed = previews.(make)
+      assert_equal json(real), json(guessed), "picture #{i}: the real rooms"
+    end
+  end
+
+  # +reel+ without its view, and with the rooms of its frames and word
+  # nodes and the regions of its looks left out.
+  def unroomed(reel)
+    out = lambda do |node|
+      next node.transform_values { out.(_1) } if node.is_a?(Hash)
+      next node unless node.is_a?(Array)
+
+      copy = node.map { out.(_1) }
+      copy[4] = nil if node[0] == "frames" && node[1].is_a?(Integer)
+      copy[3] = nil if node[0] == "word" && node[1].is_a?(Hash)
+      copy[1] = copy[1].merge("region" => nil) if node[0] == "look" && node[1].is_a?(Hash) && node[1].key?("region")
+      copy
+    end
+    out.(reel.except("view"))
   end
 
   def test_steps_make_a_moving_canvas_reel_a_frame_at_a_time
