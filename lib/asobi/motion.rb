@@ -173,15 +173,20 @@ module Asobi
     # Internal.
     def room_known?(range = nil) = @rooms&.key?(range) || false
 
-    # The boxes of the frames a preview's guess measured (+count+ frames
-    # in the loop, { frame number => box }), kept for the room to take
-    # once (Motion.frames_room). Internal.
+    # The boxes of the frames a preview's guess measured (the frames
+    # Clock.picks takes of +count+, in that order), kept for the room to
+    # take once (Motion.frames_room). Kept in an Array, not a Hash:
+    # led_wall keeps 2,040 of them while its preview is made, and as small
+    # Hashes they made the first preview in a process run 20 full garbage
+    # collections instead of 6. Internal.
     def keep_picked(count, boxes) = (@picked = [count, boxes])
 
+    # The kept boxes as { frame number => box }, let go (nil when none
+    # were kept for +count+ frames).
     def take_picked(count)
       kept = @picked
       @picked = nil
-      kept&.first == count ? kept.last : nil
+      Clock.picks(count).zip(kept.last).to_h if kept&.first == count
     end
 
     # How far what the motion draws gets from the centre of room(+range+)
@@ -611,10 +616,10 @@ module Asobi
           boxes, baked = frame_boxes(motion, Array.new(n) { |i| plan.every * i / (n - 1.0) })
         else
           count = (plan.every * 60).round.clamp(1, 3600)
-          picked = motion.take_picked(count) || {}
-          rest = (0...count).reject { picked.key?(_1) }
-          boxes, baked = frame_boxes(motion, rest.map { |i| plan.every * i / count })
-          picked.sort_by(&:first).each { |i, box| boxes.insert(i, box) }
+          picked = motion.take_picked(count) # { frame number => box }, in order
+          frames = picked ? (0...count).reject { picked.key?(_1) } : (0...count)
+          boxes, baked = frame_boxes(motion, frames.map { |i| plan.every * i / count })
+          picked&.each { |i, box| boxes.insert(i, box) }
         end
         baked ? sampled_room(motion) : Box.union(boxes)
       end
@@ -636,7 +641,7 @@ module Asobi
         boxes, baked = frame_boxes(motion, picks.map { |i| plan.every * i / count })
         return nil if baked
 
-        motion.keep_picked(count, picks.zip(boxes).to_h)
+        motion.keep_picked(count, boxes)
         Box.union(boxes)
       end
 

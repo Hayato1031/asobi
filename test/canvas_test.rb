@@ -1083,6 +1083,28 @@ class CanvasTest < Minitest::Test
     assert_equal [-200, -100, 400, 200], Asobi::Reel.preview(slide.call, renderer: :canvas, paper: [400, 200])["view"]
   end
 
+  # A gradient over moving parts spreads over their rooms, so a preview
+  # needs the real rooms too (led_wall's 2,040 lights): each room takes
+  # the boxes of the frames its guess measured and measures the others.
+  def test_a_preview_that_needs_the_real_rooms_measures_each_frame_once
+    frames = 0
+    lights = lambda do |gradient|
+      row = circle(2).repeat(3).in_row(gap: 4).change_each do |c, _, i|
+        c.animate(2) do |d, t|
+          frames += 1
+          d.move(down: (10 * t) + i)
+        end
+      end
+      gradient ? row.colored(from: :red, to: :blue) : row
+    end
+    counted = [true, false].map do |gradient|
+      frames = 0
+      Asobi::Reel.preview(lights.call(gradient), renderer: :canvas)
+      frames
+    end
+    assert_equal 3 * (120 - 8), counted.first - counted.last, "the 120 frames of each light once, its guess's 8 among them"
+  end
+
   # Where a guessed room would go into a frame (frames are in the reel as
   # they are), the preview is made again with the real rooms: it is the
   # preview of the same picture whose rooms are all known.
