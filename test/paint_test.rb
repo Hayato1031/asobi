@@ -412,7 +412,8 @@ class PaintTest < Minitest::Test
   # : 0) - L puts it at every frame, at each press and each end, and when
   # the player rests the toggle a little late; Ruby's one_by_one bounce and
   # trail orbit under a toggle move on without a jump when switched off, and
-  # rest as they were before the first press.
+  # rest as they were before the first press. Toggles around many holes over
+  # many everys are prepared in time, their everys 200,000 in all at most.
   def test_toggles_switched_at_random_follow_the_formula
     red = circle(6).colored(:crimson)
     toggled = lambda do |picture, key|
@@ -449,6 +450,12 @@ class PaintTest < Minitest::Test
       assert result["restAsBefore"], "#{name}: at rest as before the first press"
       assert result["shifted"], "#{name}: each copy at rest where it was, not at its loop's start"
     end
+    crowd = got["crowd"]
+    assert_equal 300, crowd["toggles"]
+    assert_equal 1 + 49_999 / 50_000.0, crowd["longest"], "the longest every, as with each"
+    assert_operator crowd["everys"], :<=, 200_000, "a toggle's everys, 200,000 in all at most"
+    assert_operator crowd["everys"], :>, 100_000
+    assert_operator crowd["ms"], :<, 3000, "prepared in time"
   end
 
   # One colour shifting, as Ruby mixes it; a fade on one shape goes on its

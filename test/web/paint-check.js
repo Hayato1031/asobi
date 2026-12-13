@@ -202,8 +202,10 @@ module.exports = { Canvas, Recorder, Path2D, load, inside, onLine };
 // of REELS.json ({ name: { reel, speed } }, Ruby's one_by_one and trail
 // under a toggle), each shape moving no faster than speed (view units a
 // second) from frame to frame, back where it was before the first press
-// once at rest. Prints a JSON object of the answers. test/paint_test.rb
-// checks it.
+// once at rest; and "crowd", 300 toggles around the holes of a frames
+// table (one in each frame at its own place) over 50,000 everys, prepared
+// in time with 200,000 everys at most. Prints a JSON object of the answers.
+// test/paint_test.rb checks it.
 
 // A seeded random number in [0, 1).
 function seeded(seed) {
@@ -340,6 +342,17 @@ function toggles(paintJs, checkJs, file) {
       before = got;
     }
     o.shifted = new Set(first.map((p) => p[1].toFixed(6))).size > 1; // the copies at rest not all at one height: each where it was
+  }
+
+  // crowd: everys enough for 15,000,000 if each toggle had them all
+  {
+    const toggle = { turn: "click", toggle: true }, n = 300, m = 50000;
+    const frames = Array.from({ length: n }, (_, i) => Array.from({ length: i + 1 }, (_, k) => ["react", toggle, k === i ? ["hole"] : ["draw", 0, 0]]));
+    const words = Array.from({ length: m }, (_, i) => word("spin", { every: 1 + i / m }, [0, 0, 1, 1]));
+    const crowd = { ...reel, frames: [frames], scene: ["frames", 0, 1, 0, [0, 0, 1, 1], ["group", words]] };
+    const checked = AsobiCheck.reel(parse(JSON.stringify(crowd))), t0 = process.hrtime.bigint(), picture = AsobiPaint.prepare(checked);
+    out.crowd = { ms: Number(process.hrtime.bigint() - t0) / 1e6, toggles: picture.reacts.length,
+      everys: picture.reacts.reduce((sum, r) => sum + r.everys.length, 0), longest: Math.max(...picture.reacts.map((r) => r.length)) };
   }
   return out;
 }
