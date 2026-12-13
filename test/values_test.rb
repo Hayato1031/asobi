@@ -227,6 +227,33 @@ class ValuesTest < Minitest::Test
     assert_equal %w[size], Asobi::Values.sliders
   end
 
+  # ... and the Asobi. version moves: its reel turns the part by the slider
+  # (and by the key's switch), and declares them, as the live view shows a
+  # sketch's class.
+  def test_inside_a_class_the_asobi_dot_version_moves_by_its_slider
+    planet = picture_class do
+      [circle(20).pulse(to: 2).by(Asobi.by(:slider, :size)), circle(5).spin(every: 2).by(Asobi.when_pressed("1", toggle: true))].to_art
+    end
+    reel = Asobi::Reel.of(planet.new)
+    assert_equal "canvas", reel["asobi"]
+    json = Asobi::Reel.json(reel)
+    assert_includes json, '["react",{"turn":"value","slider":"size"},["word",{"is":"pulse"'
+    assert_includes json, '["react",{"turn":"value","key":"1","toggle":true},["word",{"is":"spin"'
+    assert_equal({ "sliders" => ["size"], "toggles" => ["1"] }, reel["values"])
+    shown = Asobi::Sketch.run(<<~RUBY, name: "planet.rb")
+      class Planet
+        include Asobi::Art
+        def to_art = circle(20).pulse(to: 2).by(Asobi.by(:slider, :size))
+      end
+      show Planet.new
+    RUBY
+    assert_nil shown["error"]
+    assert_equal({ "sliders" => ["size"] }, shown["values"])
+    assert_includes Asobi::Reel.json(shown), '["react",{"turn":"value","slider":"size"}'
+  ensure
+    Asobi::Sketch.forget
+  end
+
   def test_one_picture_inside_another_is_no_loop
     flower = picture_class { circle(10).spin }
     one = flower.new

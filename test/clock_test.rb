@@ -8,7 +8,8 @@ require "json"
 # of every kind of clock part in Node (test/web/clock-check.mjs) 1/60 second
 # apart, at random steps, and from 10⁶ seconds on, and each frame is checked
 # against the rules worked out again in that file (Ruby's rooms too), and
-# watched for jumps. Skipped without node.
+# watched for jumps. So do stage 3's toggles, switched on and off every 3.3
+# seconds by the player's rules ("確かめ方" of ③). Skipped without node.
 class ClockTest < Minitest::Test
   include AsobiTestHelper
 
@@ -29,8 +30,13 @@ class ClockTest < Minitest::Test
 
   # Every kind of clock part, each in its own place: words in words, two
   # animate blocks (the second with a live part in its hole), one_by_one, a
-  # trail, two value reactions and a click. Only circles and ellipses in
-  # plain colours, which is what clock-check.mjs works out on its own.
+  # trail, two value reactions and a click; and toggles (stage 3), each over
+  # parts of two loops, so that switched off, one part rests at the end of
+  # its own loop while the other goes on to the end of its (the halt): words
+  # in words and a word on a key's switch, a trail and a word on a click's,
+  # a third animate block and a word on the key's switch, and the value of
+  # the key's switch. Only circles and ellipses in plain colours, which is
+  # what clock-check.mjs works out on its own.
   def picture
     dot = circle(3)
     star = circle(3).colored(:teal).move(right: 5).spin(every: 5).move(down: 10)
@@ -41,16 +47,26 @@ class ClockTest < Minitest::Test
      circle(6).colored(:purple).orbit(radius: 15, every: 11).trail(3).move(right: 60, down: 160),
      ellipse(16, 8).colored(:seagreen).move(right: 15).spin(every: 7).by(:mouse_x).move(right: 160, down: 160),
      ellipse(16, 8).colored(:seagreen).pulse(every: 11, to: 2).by(:mouse_y).move(right: 240, down: 160),
-     circle(6).colored(:navy).pulse(every: 7, to: 1.8).when_clicked.move(right: 320, down: 160)].reduce(:+)
+     circle(6).colored(:navy).pulse(every: 7, to: 1.8).when_clicked.move(right: 320, down: 160),
+     (ellipse(16, 8).colored(:gold).move(right: 20).pulse(every: 11, to: 1.5).spin(every: 7) +
+      circle(5).colored(:gold).pulse(every: 11, to: 1.6).move(down: 30)).when_pressed("1", toggle: true).move(right: 60, down: 260),
+     (circle(6).colored(:olive).orbit(radius: 15, every: 11).trail(3) +
+      ellipse(8, 4).colored(:olive).move(right: 10).spin(every: 5).move(down: 30)).when_clicked(toggle: true).move(right: 160, down: 260),
+     ellipse(16, 8).colored(:teal).pulse(every: 11, to: 2).by(Asobi.when_pressed("1", toggle: true)).move(right: 240, down: 260),
+     (dot.animate(7) { |d, t| d.colored(tint(2, t, 420)) } +
+      ellipse(8, 4).colored(:maroon).move(right: 8).spin(every: 3).move(down: 30)).when_pressed("1", toggle: true).move(right: 320, down: 260)]
+      .reduce(:+)
   end
 
   def test_ten_minutes_of_the_clock_draw_without_a_jump
     node_path = node
     reel = Asobi::Reel.of(picture, renderer: :canvas)
-    assert_equal [420, 660], reel["frames"].map(&:size), "60 frames a second"
+    assert_equal [420, 660, 420], reel["frames"].map(&:size), "60 frames a second"
+    assert_equal({ "toggles" => ["1"] }, reel["values"])
     json = Asobi::Reel.json(reel)
     %w[word frames hole later use react].each { |kind| assert_includes json, %(["#{kind}"), "a #{kind} node" }
-    input = { reel:, width: 800, height: 600, clicks: { first: 1, every: 13 }, values: { mouse_x: 5, mouse_y: 3 } }
+    input = { reel:, width: 800, height: 600, clicks: { first: 1, every: 13 }, values: { mouse_x: 5, mouse_y: 3 },
+              toggles: { first: 1.5, every: 3.3 } }
     out, err, status = capture3_utf8(node_path, CHECK, PAINT, REEL_CHECK, stdin_data: JSON.generate(input, max_nesting: false))
     assert status.success?, err
     runs = JSON.parse(out)
@@ -63,12 +79,17 @@ class ClockTest < Minitest::Test
       assert_operator run["matrix"], :<=, 1e-6, name
       assert_operator run["room"], :<=, 1e-3, name
       assert_operator run["ratio"], :<=, 1.01, "#{name}: shape #{run["worst"]} moves faster than in the first 11 seconds"
+      toggles = run["toggles"]
+      assert_equal 182, toggles["presses"], "#{name}: every 3.3 seconds"
+      assert_operator toggles["again"], :>, 50, "#{name}: pressed again while finishing their loops"
+      %w[on finishing resting swinging].each { assert_operator toggles[_1], :>, 1000, "#{name}: #{_1}" }
     end
     seconds = runs.sum { _1["seconds"] }
     assert_operator seconds, :<, 10, "three ways of ten minutes in under 10 seconds"
     if ENV["VERBOSE"]
       puts
       runs.each { |r| puts format("clock %-9s %6d frames, %2d shapes, matrices within %.1e, rooms %.1e, speed %.4f of the first 11 s, %.2f s", r["name"], r["frames"], r["shapes"], r["matrix"], r["room"], r["ratio"], r["seconds"]) }
+      runs.each { |r| puts format("toggles %-9s %s", r["name"], r["toggles"].map { |k, v| "#{k} #{v}" }.join(", ")) }
     end
   end
 end

@@ -762,6 +762,170 @@ class CanvasTest < Minitest::Test
     assert_raises(ArgumentError) { clock_reel(too_many) }
   end
 
+  # --- stage 3: sliders, switches and values of keys and beats (DESIGN.md
+  # section 16, "Canvas リール v1" and "上限") -------------------------------------
+
+  # The rehearsal sketch (DESIGN.md section 16, "確かめ方" of ③).
+  REHEARSAL = <<~RUBY
+    size = by(:slider, :size)
+    show [
+      star(radius: 40).colored(:white).spin(every: 4).when_pressed("1", toggle: true),
+      circle(20).colored(:hotpink).pulse(to: 3).by(size),
+      circle(10).colored(:gold).pulse(to: 2).by(on_beat),
+      star(radius: 30).colored(:cyan).fade(from: 0, to: 1).by(when_pressed("2", toggle: true)),
+      square(20).colored(:white).spin.when_clicked(toggle: true)
+    ].to_art, on: :black
+  RUBY
+
+  # The rehearsal's reel, as the live view makes it.
+  def rehearsal = Asobi::Sketch.run(REHEARSAL, name: "rehearsal.rb")
+
+  # The fields of each react in +node+ (a scene, a frame, a shared part),
+  # depth first.
+  def reacts_in(node, out = [])
+    return out unless node.is_a?(Array)
+
+    out << node[1] if node[0] == "react"
+    node.each { reacts_in(_1, out) }
+    out
+  end
+
+  # Parts on +count+ sliders, or switched with +count+ keys ("a", "b" ...;
+  # +value+ of them by the value of the key's switch, the others by the
+  # key itself).
+  def on_sliders(count) = Array.new(count) { |i| circle(2).pulse(to: 2).by(Asobi.by(:slider, "s#{i}")).move(right: 5 * i) }.to_art
+
+  def on_keys(count, value: 0)
+    Array.new(count) do |i|
+      key = (i + 10).to_s(36)
+      dot = circle(2).move(right: 5 * i)
+      i < value ? dot.pulse(to: 2).by(Asobi.when_pressed(key, toggle: true)) : dot.spin(every: 2).when_pressed(key, toggle: true)
+    end.to_art
+  end
+
+  # Each react writes only the fields it has, in the order check.js copies
+  # them (turn key from slider beat what band toggle sound note), and the
+  # reel declares the sliders and the keys of the switches its reacts use,
+  # after the scene: the rehearsal sketch's as DESIGN.md writes them.
+  def test_stage_3_reacts_write_their_fields_in_order_and_the_reel_declares_what_they_use
+    r = rehearsal
+    assert_nil r["error"]
+    assert_equal [{ "turn" => "key", "key" => "1", "toggle" => true }, { "turn" => "value", "slider" => "size" },
+                  { "turn" => "value", "beat" => "mic" }, { "turn" => "value", "key" => "2", "toggle" => true },
+                  { "turn" => "click", "toggle" => true }], reacts_in(r["scene"])
+    assert_equal({ "sliders" => ["size"], "toggles" => %w[1 2] }, r["values"])
+    assert_equal r.keys.index("scene") + 1, r.keys.index("values")
+    { star.spin.when_pressed("ArrowUp", toggle: true).sounding(:e4) => %w[turn key toggle note],
+      star.spin.when_clicked(toggle: true).sounding(:pop) => %w[turn toggle sound],
+      star.pulse.by(Asobi.on_beat(:music)) => %w[turn beat], star.pulse.by(Asobi.when_pressed("a")) => %w[turn key],
+      star.pulse.by(Asobi.by(:slider, "大きさ")) => %w[turn slider], star.pulse.by(:mic, :low) => %w[turn from what],
+      star.spin.pulse.when_pressed("1", toggle: true) => %w[turn key toggle] }.each do |picture, keys|
+      fields = reacts_in(reel(picture)["scene"])
+      assert_equal [keys], fields.map(&:keys), picture.inspect
+      assert_equal true, fields[0]["toggle"] if keys.include?("toggle")
+    end
+    assert_equal({ "toggles" => ["ArrowUp"] }, reel(star.spin.when_pressed("ArrowUp", toggle: true))["values"])
+    %i[when_clicked while_hovered on_beat].each { refute reel(star.spin.public_send(_1))["values"], "#{_1}: nothing to declare" }
+    refute reel(star.spin.when_clicked(toggle: true))["values"], "a click's switch has no key"
+    refute reel(star.pulse.by(Asobi.when_pressed("a")))["values"], "a key's value that is no switch"
+    refute reel(star.pulse.by(Asobi.on_beat))["values"]
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # values.sliders in the order the sliders were made (Values.in_order),
+  # values.toggles in the order the picture first has them; each once,
+  # wherever it is (a shared part, a frames part's child, the motion and
+  # the value of one key), and none that no react uses.
+  def test_the_reel_declares_sliders_as_they_were_made_and_keys_as_the_picture_has_them
+    r = Asobi::Sketch.run(<<~RUBY, name: "order.rb")
+      b = by(:slider, :b)
+      unused = by(:slider, :unused)
+      a = by(:slider, :a)
+      show [circle.pulse.by(a), circle.pulse.by(b), circle.pulse.by(a),
+            circle.spin.when_pressed("2", toggle: true), circle.pulse.by(when_pressed("1", toggle: true)),
+            circle.spin.when_pressed("2", toggle: true), circle.pulse.by(when_pressed("1")), circle.spin.when_pressed("4"),
+            circle.spin.when_clicked(toggle: true), circle.pulse.by(when_pressed("3", toggle: true)).orbit(radius: 5, every: 2).trail(2),
+            [circle.pulse.by(when_pressed("5", toggle: true))].to_art.animate(1) { |p, t| p.move(right: 10 * t) }].to_art.in_row
+    RUBY
+    assert_nil r["error"]
+    assert_equal({ "sliders" => %w[b a], "toggles" => %w[2 1 3 5] }, r["values"])
+    assert_equal [{ "turn" => "value", "key" => "3", "toggle" => true }], reacts_in(r["shared"]), "a trail's shared part"
+    assert_equal 60, reacts_in(r["frames"]).size, "one in each frame"
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # 16 sliders, and 16 keys of switches (a key in both forms counts once),
+  # make a reel; the 17th is a teaching error when the reel is made
+  # (DESIGN.md section 16, "上限"), in English and in Japanese, also in a
+  # sketch.
+  def test_sixteen_sliders_and_sixteen_keys_make_a_reel_and_seventeen_teach
+    assert_equal Array.new(16) { "s#{_1}" }, reel(on_sliders(16))["values"]["sliders"]
+    assert_equal 16, reel(on_keys(16, value: 8))["values"]["toggles"].size
+    both = [on_keys(16), on_keys(16, value: 16).move(down: 10)].to_art
+    assert_equal 16, reel(both)["values"]["toggles"].size, "the motion and the value of one key: one switch"
+    error = assert_raises(ArgumentError) { reel(on_sliders(17)) }
+    assert_includes error.message, "This picture has 17 sliders, more than the 16 asobi can show"
+    error = assert_raises(ArgumentError) { reel(on_keys(17, value: 8)) }
+    assert_includes error.message, "This picture switches with 17 keys (toggle: true), more than the 16 asobi can keep"
+    assert_raises(ArgumentError) { Asobi::Reel.preview(on_sliders(17).one_by_one, renderer: :canvas) }
+    in_language(:ja) do
+      assert_includes assert_raises(ArgumentError) { reel(on_sliders(17)) }.message, "この絵のつまみは 17 個で、出せる 16 個を超えています"
+      assert_includes assert_raises(ArgumentError) { reel(on_keys(17)) }.message, "この絵で toggle: true に使うキーは 17 個で、16 個を超えています"
+    end
+    code = "show Array.new(17) { |i| circle(2).pulse.by(by(:slider, \"s\#{i}\")).move(right: 5 * i) }.to_art\n"
+    assert_includes Asobi::Sketch.run(code, name: "many.rb")["error"], "This picture has 17 sliders"
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # Every stage-3 reel Ruby makes passes the browser's check as it is
+  # (lib/asobi/web/check.js, in Node): its copy is the same reel, the keys
+  # in the same order. The rehearsal sketch, its parts in shared parts, in
+  # frames and under a trail, the first look of a motion with frames, 16
+  # sliders and 16 keys. Skipped without node.
+  def test_stage_3_reels_ruby_makes_pass_the_check_as_they_are
+    node_path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node_path
+    size = Asobi.by(:slider, :size)
+    key = ->(k) { Asobi.when_pressed(k, toggle: true) }
+    framed = [circle(3).repeat(4).in_row.bounce(every: 1).one_by_one.by(size),
+              [star.spin.when_pressed("1", toggle: true)].to_art.animate(1) { |p, t| p.move(right: 10 * t) },
+              circle(3).orbit(radius: 10, every: 2).trail(3).when_pressed("2", toggle: true)].to_art.in_row(gap: 10)
+    trailed = circle(4).pulse.by(key["3"]).orbit(radius: 5, every: 2).trail(2)
+    reels = {
+      "rehearsal" => rehearsal,
+      "framed" => reel(framed),
+      "framed-preview" => Asobi::Reel.preview(framed, renderer: :canvas),
+      "shared" => reel([trailed, star.spin.pulse.when_pressed("3", toggle: true).sounding(:e4),
+                        circle.pulse.by(Asobi.on_beat(:music)), circle.pulse.by(Asobi.when_pressed("ArrowUp")),
+                        circle.spin.when_clicked(toggle: true).sounding(:pop)].to_art.in_row),
+      "sixteen" => reel([on_sliders(16), on_keys(16, value: 8).move(down: 10)].to_art)
+    }
+    assert_equal true, reels["framed-preview"]["pending"], "the first look: the first frame of each frames part"
+    Dir.mktmpdir("asobi-stage-3") do |dir|
+      reels.each { |name, r| File.write(File.join(dir, "#{name}.json"), Asobi::Reel.json(r)) }
+      script = <<~JS
+        const fs = require("fs"), path = require("path"), Check = require(process.argv[1]), out = {};
+        for (const file of fs.readdirSync(process.argv[2]).sort()) {
+          const value = JSON.parse(fs.readFileSync(path.join(process.argv[2], file), "utf8"));
+          try { out[file] = JSON.stringify(Check.reel(value)) === JSON.stringify(value) ? "same" : "changed"; }
+          catch (e) { out[file] = e.name + ": " + e.message; }
+        }
+        process.stdout.write(JSON.stringify(out));
+      JS
+      out, err, status = capture3_utf8(node_path, "-e", script, File.expand_path("../lib/asobi/web/check.js", __dir__), dir)
+      assert status.success?, err
+      assert_equal reels.keys.to_h { ["#{_1}.json", "same"] }, JSON.parse(out)
+    end
+    assert_equal({ "sliders" => ["size"], "toggles" => %w[1 2] }, reels["framed"]["values"])
+    assert_equal reels["framed"]["values"], reels["framed-preview"]["values"]
+    assert_equal({ "toggles" => ["3"] }, reels["shared"]["values"])
+  ensure
+    Asobi::Sketch.forget
+  end
+
   def test_a_later_is_its_child_some_seconds_ago
     pulse = clock_word("pulse", 1, circle(2), to: 2)
     r = clock_reel(group_of(CLOCK::Later.new(seconds: 0.25, child: pulse), CLOCK::Later.new(seconds: 0, child: pulse)))

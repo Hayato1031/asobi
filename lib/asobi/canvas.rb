@@ -46,6 +46,8 @@ module Asobi
     MAX_FRAMES = 3_600 # frames in one frames part: a minute at 60 a second
     MAX_ALL_FRAMES = 7_200 # frames in the whole frames table
     MAX_BANDS = 64 # the bands a reel may listen to (values.bands)
+    MAX_SLIDERS = 16 # the sliders of one picture (values.sliders)
+    MAX_TOGGLES = 16 # the keys one picture switches with, toggle: true (values.toggles)
     # A reel too long to send is made again with its frames parts at the
     # next of these rates, a frames part at FPS first.
     RATES = [60, 30, 15, 8, 4, 2, 1].freeze
@@ -75,8 +77,10 @@ module Asobi
     WORD_PARAMS = { "spin" => %i[clockwise], "pulse" => %i[to], "sway" => %i[by], "orbit" => %i[radius],
                     "fade" => %i[from to], "flash" => %i[from to], "bounce" => %i[height], "drift" => %i[dx dy],
                     "shift_color" => %i[from to] }.freeze
-    # A react's fields, as the reel writes them, in this order.
-    REACT_FIELDS = %i[turn key from what band sound note].freeze
+    # A react's fields, as the reel writes them, in this order (check.js
+    # copies them in it): a value's one source is from (with what or band),
+    # slider, key or beat; toggle is true.
+    REACT_FIELDS = %i[turn key from slider beat what band toggle sound note].freeze
 
     module_function
 
@@ -93,7 +97,13 @@ module Asobi
     # (FONT_NAME, MAX_FONT, MAX_NAMES, MAX_TEXT), or when the reel would be
     # too big for a browser (MAX_NODES, MAX_DEPTH, MAX_WORK, MAX_CHARS, and
     # MAX_ALL_FRAMES frames parts): those pictures can be drawn with
-    # renderer: :svg.
+    # renderer: :svg. So does a picture with more than MAX_SLIDERS sliders,
+    # or switching with more than MAX_TOGGLES keys.
+    #
+    # The reel declares the sliders and the keys of the switches its reacts
+    # use, and only those (values.sliders in the order they were made,
+    # Values.in_order; values.toggles in the order the picture first has
+    # them), as it declares the bands.
     def reel(art, view:, background: "white", grain: nil, code: nil, controls: true, song: nil, preview: false)
       build = Build.new(art, view:, background:, grain:, code:, controls:, song:, preview:)
       build.step until build.done?
@@ -310,7 +320,8 @@ module Asobi
                  "background" => Canvas.rgba(@background) || NOWHERE, "fps" => FPS }
         reel.merge!(@builder.tables)
         reel["scene"] = scene
-        reel["values"] = { "bands" => @builder.bands } if @builder.bands
+        values = @builder.values
+        reel["values"] = values if values
         reel["grain"] = Canvas.num(@grain) if @grain
         reel["code"] = @code
         reel["error"] = nil
@@ -439,6 +450,8 @@ module Asobi
         @declared = {}.compare_by_identity # react node => the bands its value listens to
         @bands = 0
         @banded = false
+        @sliders = {} # the sliders' names the reacts use, as keys, in the order the picture has them (see finish)
+        @toggles = {} # the keys of the switches, likewise
         @walk = [] # nodes still to look through for frames parts
         @seen = {}.compare_by_identity
         @queue = [] # frames parts to make, in the order they were met
@@ -489,6 +502,18 @@ module Asobi
       # The bands the reel listens to (values.bands), or nil when no react
       # listens to a band.
       def bands = @banded ? @bands : nil
+
+      # What the reel declares its reacts use (once finished): the names of
+      # the sliders, in the order they were made (Values.in_order), the keys
+      # of the switches, in the order the picture first has them, and the
+      # bands; each only when a react uses it. nil when none does.
+      def values
+        out = {}
+        out["sliders"] = Values.in_order(@sliders.keys) unless @sliders.empty?
+        out["toggles"] = @toggles.keys unless @toggles.empty?
+        out["bands"] = @bands if @banded
+        out.empty? ? nil : out
+      end
 
       # Whether the reel has a frames table.
       def framed? = !@tables.empty?
@@ -708,7 +733,8 @@ module Asobi
       # them (each after what it uses), what it does not use is left out,
       # and everything is counted again exactly, against the limits: the
       # scene, each shared part and each frame (DESIGN.md section 16, "数え
-      # 方"). A still picture is as it was built.
+      # 方"), and the sliders and the keys of the switches its reacts use
+      # (16 each). A still picture is as it was built.
       def finish(scene)
         return scene unless @clock
 
@@ -718,8 +744,12 @@ module Asobi
         @shared_now = {} # old number => [new number, counts]
         @tables = []
         @table_parts = []
+        @sliders = {}
+        @toggles = {}
         nodes, depth, work, = visit(scene)
         within_limits(nodes, depth, work)
+        raise Messages.error(ArgumentError, :too_many_sliders, count: @sliders.size) if @sliders.size > MAX_SLIDERS
+        raise Messages.error(ArgumentError, :too_many_toggles, count: @toggles.size) if @toggles.size > MAX_TOGGLES
         if @tables.sum(&:size) > MAX_ALL_FRAMES
           share = Canvas.share(@table_parts.map(&:natural))
           @replan = @share ? [share, @share * 0.999].min : share
@@ -1000,14 +1030,16 @@ module Asobi
         fields
       end
 
-      # A react's fields (REACT_FIELDS, as Drawing.turn names them).
+      # A react's fields (REACT_FIELDS, as Drawing.turn names them): names
+      # and keys as text, a band and a note as whole numbers, toggle as
+      # true (only true is written: it is no switch without).
       def react_fields(fields)
         out = {}
         REACT_FIELDS.each do |name|
           value = fields.fetch(name) { fields[name.to_s] }
-          next if value.nil?
+          next if value.nil? || value == false
 
-          out[name.to_s] = value.is_a?(Integer) ? value : value.to_s
+          out[name.to_s] = value.is_a?(Integer) || value == true ? value : value.to_s
         end
         out
       end
@@ -1235,6 +1267,7 @@ module Asobi
           when "place", "word", "later" then under(visit(node[2]))
           when "react"
             listens(node) if node[1].key?("band")
+            uses(node[1])
             under(visit(node[2]))
           when "group", "tiles" then together(node[1])
           when "look"
@@ -1258,6 +1291,16 @@ module Asobi
 
         @banded = true
         @bands = bands
+      end
+
+      # A react on a slider, or a switch of a key (a motion's, or a value's:
+      # by(when_pressed("1", toggle: true))): the reel declares its name or
+      # key, once, where the picture first has it. A click's switch has no
+      # key to declare, nor a value of a key that is no switch.
+      def uses(fields)
+        slider = fields["slider"]
+        @sliders[slider] = true if slider
+        @toggles[fields["key"]] = true if fields["toggle"] && fields.key?("key")
       end
 
       def under(counts)

@@ -128,17 +128,31 @@ class CanvasCheckTest < Minitest::Test
   end
 
   # Moving and reacting pictures as canvas.rb writes them: every kind of
-  # clock part (CanvasFuzz.moving_bases), and a picture with every kind in
-  # it, like the one whose reel test/clock_test.rb draws.
+  # clock part (CanvasFuzz.moving_bases), a picture with every kind in it,
+  # like the one whose reel test/clock_test.rb draws, and one with each of
+  # stage 3's fields where it may be, like MOVING_VALUES below.
   def built_moving_reels
     dot = circle(3)
+    red = circle(6).colored(:crimson)
+    gold = square(8).colored(:gold)
+    values = [red.pulse(every: 1, to: 3).by(Asobi.by(:slider, :size)), red.fade(every: 1, from: 0, to: 1).by(Asobi.by(:slider, "大きさ")),
+              red.orbit(radius: 10, every: 4).by(Asobi.by(:slider, "trail length")),
+              red.move(right: 20).spin(every: 4).when_pressed("1", toggle: true), red.bounce(every: 1, height: 20).when_pressed("1").sounding(:kick),
+              red.move(right: 20).spin(every: 7).pulse(every: 1, to: 1.5).when_pressed("ArrowUp", toggle: true).sounding(:e4),
+              red.fade(every: 1, from: 0, to: 1).by(Asobi.when_pressed("2", toggle: true)), red.drift(up: 10, every: 1).by(Asobi.when_pressed("a")),
+              red.pulse(every: 0.5, to: 1.4).by(Asobi.on_beat(:music)), red.fade(every: 0.25, from: 0, to: 1).by(Asobi.on_beat),
+              (gold.spin(every: 2) + red.pulse(every: 3, to: 2)).when_clicked(toggle: true).sounding(:pop),
+              red.orbit(radius: 20, every: 2).trail(3).when_clicked(toggle: true),
+              red.pulse.by(Asobi.when_pressed("2", toggle: true)).orbit(radius: 5, every: 2).trail(2),
+              circle(3).repeat(4).in_row.bounce(every: 1).one_by_one.when_pressed("1", toggle: true),
+              [red.pulse.by(Asobi.when_pressed("3", toggle: true))].to_art.animate(1) { |p, t| p.move(right: 10 * t) }].to_art.in_grid(4, gap: 8)
     clock_test = [ellipse(8, 4).move(right: 20).pulse(every: 11, to: 1.5).spin(every: 7),
                   dot.animate(7) { |d, t| d.colored(hsl(360 * t, 80, 50)) },
                   dot.animate(11) { |d, _t| [d, star.spin(every: 5).move(down: 10)] },
                   circle(6).repeat(5).in_row.bounce(every: 7).one_by_one, circle(6).orbit(radius: 15, every: 11).trail(3),
                   ellipse(8, 4).move(right: 15).spin(every: 7).by(:mouse_x), ellipse(8, 4).pulse(every: 11, to: 2).by(:mouse_y),
                   circle(6).pulse(every: 7, to: 1.8).when_clicked].to_art.in_grid(3, gap: 10)
-    CanvasFuzz.moving_bases.merge("moving-clock-test" => reel(clock_test)).transform_keys { "built-#{_1}" }
+    CanvasFuzz.moving_bases.merge("moving-clock-test" => reel(clock_test), "moving-values" => reel(values)).transform_keys { "built-#{_1}" }
   end
 
   # A reel with every kind of thing in it, for test/web/canvas-check.js to break.
@@ -272,8 +286,10 @@ class CanvasCheckTest < Minitest::Test
   # click (in a frame, around its hole), a value of a key and of a beat, a
   # trail switched by a toggle, and a band; values in the order canvas.rb
   # writes them, a react's fields as check.js copies them (turn key from
-  # slider beat what band toggle sound note). canvas.rb does not write them
-  # yet: the test below holds no node of this one to it.
+  # slider beat what band toggle sound note). canvas.rb writes the toggles
+  # of a key node for node (the test below holds two of them to it); a
+  # value's words here have no peak, as Ruby writes them (built-moving-values
+  # is Ruby's own).
   MOVING_VALUES = JSON.parse(<<~JSON)
     {"shared": [["react", {"turn": "key", "key": "2", "toggle": true}, ["word", {"is": "spin", "every": 3}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
                 ["word", {"is": "orbit", "every": 2, "radius": 20}, ["draw", 0, 0], [-26, -26, 52, 52]]],
@@ -467,7 +483,7 @@ class CanvasCheckTest < Minitest::Test
 
   # The pictures behind some of the nodes written by hand above, and for a
   # band the react by(:music) makes, given one: canvas.rb writes them node
-  # for node, and a band's values (no Node needed).
+  # for node, and a band's values and a switch's key (no Node needed).
   def test_canvas_rb_writes_the_hand_written_nodes
     red = circle(6).colored(:crimson)
     spin = red.move(right: 20).spin(every: 7)
@@ -479,12 +495,15 @@ class CanvasCheckTest < Minitest::Test
       ["react", 2] => square(8).colored(:gold).pulse(every: 1, to: 1.2).while_hovered.sounding(:c4),
       ["react", 3] => red.bounce(every: 1, height: 20).when_pressed("a").sounding(:kick),
       ["react", 8] => red.flash(every: 0.25).on_beat(:mic), ["react", 11] => red.pulse(every: 1, to: 2).by(:mouse_y),
-      ["react", 14] => music.with(fields: music.fields.merge(band: 7)) }
+      ["react", 14] => music.with(fields: music.fields.merge(band: 7)),
+      ["values", 3] => red.move(right: 20).spin(every: 4).when_pressed("1", toggle: true),
+      ["values", 5] => red.move(right: 20).spin(every: 7).pulse(every: 1, to: 1.5).when_pressed("ArrowUp", toggle: true).sounding(:e4) }
       .each do |(name, at), picture|
         hand = by_hand[name]
         made = JSON.parse(Asobi::Reel.json(reel(picture)))
         assert_equal resolved(hand["scene"][1][at], hand), resolved(made["scene"], made), "#{name} #{at}"
         assert_equal hand["values"], made["values"], "#{name} #{at}" if made["scene"][1].key?("band")
+        assert_equal({ "toggles" => [made["scene"][1]["key"]] }, made["values"], "#{name} #{at}") if made["scene"][1]["toggle"]
       end
   end
 

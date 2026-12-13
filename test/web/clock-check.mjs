@@ -6,18 +6,25 @@
 //   node test/web/clock-check.mjs lib/asobi/web/paint.js lib/asobi/web/check.js < input.json
 //
 // input.json: { reel, width, height, clicks: { first, every }, values:
-// { from: seconds a turn } } (test/clock_test.rb). The reel goes through
-// check.js first, and its copy is drawn, as the player draws. Each react is driven
-// as the player drives it: a click starts at first and every so often and
-// rests after its length; a value goes 0 → 1 → 0 smoothly in its seconds.
+// { from: seconds a turn }, toggles: { first, every } } (test/clock_test.rb).
+// The reel goes through check.js first, and its copy is drawn, as the player
+// draws. Each react is driven as the player drives it: a click starts at first
+// and every so often and rests after its length; a value goes 0 → 1 → 0
+// smoothly in its seconds; a toggle (DESIGN.md section 16, "トグル") is
+// pressed at toggles.first and every so often, each key's once and each
+// click's toggle clicked, and goes on, off to the end of its loops (its halt)
+// and on again by the player's own rules (lib/asobi/web/player.js: flip and
+// settle; a value of a key's switch swings in half a second).
 // For each frame, what the painter drew is compared with what this file
 // works out on its own from the reel by the rules (the formulas written
-// again here): every shape's matrix within 1e-6, so the frame of each
-// frames node is floor(p × count), a millionth of a frame early (a frame's
-// own time shows that frame). Watched without the formulas: the most a
-// shape moves in a frame for the time it took, over the ten minutes, at
-// most 1.01 times that of the first 11 seconds; each shape inside the room
-// of every part around it (1e-3). Prints a summary of each way.
+// again here, a toggle's halt too): every shape's matrix within 1e-6, so
+// the frame of each frames node is floor(p × count), a millionth of a frame
+// early (a frame's own time shows that frame). Watched without the
+// formulas: the most a shape moves in a frame for the time it took, over
+// the ten minutes, at most 1.01 times that of the first 11 seconds; each
+// shape inside the room of every part around it (1e-3). Prints a summary
+// of each way, with how often the toggles were on, finishing their loops,
+// pressed again while finishing, at rest, and swinging.
 import fs from "node:fs";
 import { createRequire } from "node:module";
 
@@ -70,9 +77,9 @@ function number(n, frame) {
 }
 number(reel.scene, null);
 
-// What the reel draws at t with drive, in order: { m, look, shape, rooms }
+// What the reel draws at t with drive and halt, in order: { m, look, shape, rooms }
 // (rooms: [room, matrix to the canvas of where the part is put] of each part around it).
-function expected(t, drive, info) {
+function expected(t, drive, halt, info) {
   const out = [], k = Math.min(width / reel.view[2], height / reel.view[3]);
   const fit = [k, 0, 0, k, (width - reel.view[2] * k) / 2 - reel.view[0] * k, (height - reel.view[3] * k) / 2 - reel.view[1] * k];
   // s: { lag, react, rlag, holes, rooms }
@@ -81,6 +88,7 @@ function expected(t, drive, info) {
     if (s.react < 0) return t - s.lag;
     const v = drive[s.react], r = info[s.react];
     if (r.turn === "value") return { value: v * (peak || every) - L, open: !delay && !L };
+    if (r.toggle) return (v >= Math.ceil(halt[s.react] / every - 1e-9) * every ? 0 : v) - L; // on, or off to its loop's end
     return (r.turn === "hover" || v <= every ? v : 0) - L;
   };
   const where = (o, s) => {
@@ -120,6 +128,61 @@ function expected(t, drive, info) {
   return out;
 }
 
+// ---- the player's toggles (lib/asobi/web/player.js, the same rules)
+
+// For the reacts info: press(c), a press of every toggle's key and a click on
+// every click's toggle at c; at(i, c, halt), toggle i's drive at c (its halt
+// into halt[i]); count, the presses and how many came while a toggle finished.
+function togglePlayer(info) {
+  const playFrom = {}, halts = {}, switches = new Map(), count = { presses: 0, again: 0 };
+  const clamp01 = (x) => Math.min(1, Math.max(0, x));
+  const swing = (w, c) => (w ? clamp01(w[2] + (w[0] ? c - w[1] : w[1] - c) * 2) : 0);
+  // A toggle switched off ends every word's round, then rests (on again: goes on). Its halt.
+  const settle = (i, c) => {
+    const d = info[i], x = halts[i], s = playFrom[i];
+    if (!x) return Infinity;
+    let e = 0;
+    const h = x[0] - s;
+    for (const every of d.everys || []) e = Math.max(e, Math.ceil(h / every - 1e-9) * every);
+    if (c - s < e) return h;
+    delete halts[i];
+    if (x[1]) playFrom[i] = s + e; else delete playFrom[i];
+    return Infinity;
+  };
+  // Switches toggle i on or off (undefined: the other way).
+  const flip = (i, on, c) => {
+    settle(i, c);
+    const x = halts[i], p = playFrom[i] !== undefined;
+    if (on === undefined) on = !(p && (!x || x[1]));
+    if (x) count.again++; // pressed again while finishing
+    if (!p) { if (on) playFrom[i] = c; } else if (x) x[1] = on; else if (!on) halts[i] = [c, false];
+  };
+  return {
+    count,
+    press(c) {
+      const done = new Set();
+      count.presses++;
+      info.forEach((d, i) => {
+        if (!d.toggle) return;
+        if (d.turn === "click") return flip(i, undefined, c);
+        if (!done.has(d.key)) {
+          const w = switches.get(d.key);
+          done.add(d.key);
+          switches.set(d.key, [!(w && w[0]), c, swing(w, c)]);
+        }
+        if (d.turn !== "value") flip(i, switches.get(d.key)[0], c);
+      });
+    },
+    at(i, c, halt) {
+      const d = info[i];
+      if (d.turn === "value") { halt[i] = Infinity; return (1 - Math.cos(Math.PI * swing(switches.get(d.key), c))) / 2; }
+      halt[i] = settle(i, c);
+      const s = playFrom[i];
+      return s === undefined ? 0 : Math.max(0, c - s);
+    },
+  };
+}
+
 // ---- drawing and watching
 
 const css = (c) => "rgba(" + c + ")";
@@ -135,22 +198,32 @@ function steps(seed) {
 
 function run(name, start, next) { // next(k, t): the time of frame k, after frame k - 1 at t
   const picture = page.AsobiPaint.prepare(checked), canvas = Recorder(width, height), ctx = canvas.getContext();
-  const info = picture.reacts, drive = new Float64Array(info.length);
-  const result = { name, frames: 0, matrix: 0, frameIndex: 0, room: 0, ratio: 0, worst: null, failures: [] };
+  const info = picture.reacts, drive = new Float64Array(info.length), halt = new Float64Array(info.length).fill(Infinity);
+  const toggles = togglePlayer(info), pressing = input.toggles || { first: Infinity, every: Infinity };
+  const result = { name, frames: 0, matrix: 0, frameIndex: 0, room: 0, ratio: 0, worst: null, failures: [],
+    toggles: { on: 0, finishing: 0, resting: 0, swinging: 0 } };
+  let press = pressing.first;
   const fail = (t, what) => { if (result.failures.length < 5) result.failures.push(`${name} t ${t}: ${what}`); };
   const before = [], firstMost = [], most = [];
   const began = performance.now();
   for (let k = 0, t = start, last = null; t <= start + 600; k++, last = t, t = next(k, t)) {
     const since = t - start;
+    for (; press <= since; press += pressing.every) toggles.press(start + press); // as each press comes, before the frame
     info.forEach((r, i) => {
-      if (r.turn === "click") {
+      if (r.toggle) {
+        drive[i] = toggles.at(i, t, halt);
+        const tally = result.toggles;
+        if (r.turn === "value") { if (drive[i] > 0 && drive[i] < 1) tally.swinging++; } else if (drive[i] === 0) tally.resting++;
+        else if (halt[i] === Infinity) tally.on++;
+        else tally.finishing++;
+      } else if (r.turn === "click") {
         const at = since - input.clicks.first, k = Math.floor(at / input.clicks.every), go = at - k * input.clicks.every;
         drive[i] = at >= 0 && go <= r.length ? go : 0;
       } else if (r.turn === "value") drive[i] = swell(since / input.values[r.from]);
     });
-    picture.draw(ctx, width, height, { t, drive });
+    picture.draw(ctx, width, height, { t, drive, halt });
     result.frames++;
-    const drawn = canvas.shapes.slice(1), want = expected(t, drive, info);
+    const drawn = canvas.shapes.slice(1), want = expected(t, drive, halt, info);
     if (drawn.length !== want.length) { fail(t, `${drawn.length} shapes drawn, ${want.length} expected`); continue; }
     drawn.forEach((d, k) => {
       const w = want[k], [rx, ry] = size(w.shape);
@@ -179,6 +252,7 @@ function run(name, start, next) { // next(k, t): the time of frame k, after fram
     });
   }
   result.seconds = (performance.now() - began) / 1000;
+  Object.assign(result.toggles, toggles.count);
   most.forEach((v, k) => {
     const r = v ? v / (firstMost[k] || 0) : 0;
     if (r > result.ratio) { result.ratio = r; result.worst = k; }
