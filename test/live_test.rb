@@ -1324,7 +1324,8 @@ class LiveTest < Minitest::Test
 
     p = b["pause"]
     assert_operator p["flat"][0], :<=, 2, "P stops the live view's picture"
-    assert_operator p["stage"][0], :<=, 2, "and the stage's"
+    # The stage stops when the paused clock reaches it (a frame or two later), then draws once as it is; going on, it would draw about 40.
+    assert_operator p["stage"][0], :<=, 4, "and the stage's"
     assert p["badge"], "the live view says it is paused"
     refute p["stageBadge"], "the stage does not"
     assert_operator p["meterAdds"], :>, 0, "L brings the meter to the live view"
@@ -1343,7 +1344,7 @@ class LiveTest < Minitest::Test
     assert px["later"], "and 2 s later"
     px["draws"].each { assert_operator _1, :<=, 1, "paused: nothing is drawn" }
     rs = b["resume"]
-    rs["from"].each { assert_operator _1, :between?, 0, 0.5, "the clock goes on from where it stopped" }
+    rs["from"].each { assert_includes 0..0.5, _1, "the clock goes on from where it stopped" }
     assert_equal [true, true], rs["rising"]
     rs["clock"].each { assert_in_delta 1, _1, 0.1 }
     rs["step"].each { assert_operator _1, :<, 0.1, "no jump" }

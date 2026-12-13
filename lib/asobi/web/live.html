@@ -156,7 +156,7 @@
     say({ type: "hello" });
     setInterval(() => { say({ type: "hello" }); letGo(); }, 2000);
   } else if (channel) {
-    let stageUntil = 0, queued = false, watched = null, id = null;
+    let stageUntil = 0, queued = false, watched = null;
     const content = () => root.querySelector(".live svg.asobi-svg > g");
     const watcher = new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(picture); } });
     function picture() { // at most once per animation frame
@@ -168,12 +168,11 @@
     channel.onmessage = ({ data: m }) => {
       if (!m || m.type !== "hello") return;
       stageUntil = performance.now() + 5000;
-      if (flat.player) flat.player.lead((m) => { id = m.id || id; say(m); });
+      if (flat.player) flat.player.lead(say); // it says bye itself when the page goes
       const g = content();
       if (g && g !== watched) { watcher.disconnect(); watcher.observe(g, { subtree: true, childList: true, characterData: true }); watched = g; }
       picture();
     };
-    addEventListener("pagehide", () => id && say({ type: "bye", id }));
   }
   render();
 </script>

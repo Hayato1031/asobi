@@ -236,7 +236,7 @@ function hook() {
       __prepared++;
       pic.draw = function (ctx, w, h, o) {
         if (__draws.length > 3000) __draws.splice(0, 1500);
-        __draws.push({ at: performance.now(), t: o.t, drive: Array.from(o.drive || []), view: o.view && Array.from(o.view), seen: !!(ctx.canvas && ctx.canvas.isConnected) });
+        __draws.push(window.__lastDraw = { at: performance.now(), t: o.t, drive: Array.from(o.drive || []), view: o.view && Array.from(o.view), seen: !!(ctx.canvas && ctx.canvas.isConnected) });
         return draw.call(this, ctx, w, h, o);
       };
       return pic;
@@ -345,7 +345,8 @@ async function live(dir) {
   const pixels = (w) => ev(`(() => { const c = ${doc(w)}.document.querySelector("canvas.asobi-canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
     let h = 0; for (let i = 0; i < d.length; i++) h = (Math.imul(h, 31) + d[i]) | 0; return [c.width, c.height, h]; })()`);
   // The clock of a window's latest draw, moved to the same instant (the real time) as a given one.
-  const clockNow = (w) => ev(`(() => { const d = ${doc(w)}.__draws, x = d[d.length - 1]; return x ? { abs: ${doc(w)}.performance.timeOrigin + x.at, t: x.t } : null; })()`);
+  // (__lastDraw: watch empties __draws, and a paused window draws nothing.)
+  const clockNow = (w) => ev(`(() => { const x = ${doc(w)}.__lastDraw; return x ? { abs: ${doc(w)}.performance.timeOrigin + x.at, t: x.t } : null; })()`);
   const together = async (a, b) => {
     await sleep(300);
     const [x, y] = [await clockNow(a), await clockNow(b)];
@@ -505,10 +506,10 @@ async function live(dir) {
       const [f, s] = await Promise.all([watch(700), watch(700, "frame")]);
       const badge = await text("", "一時停止|paused");
       const stageBadge = await text("frame", "一時停止|paused");
+      await key("l"); await sleep(300); // L shows the meter, L again hides it (the player keeps its rows)
+      const meterFlat = await visible("", ".asobi-meter");
       await key("l"); await sleep(300);
-      const meterFlat = await nodes();
-      await key("l"); await sleep(300);
-      const gone = await nodes();
+      const gone = await visible("", ".asobi-meter");
       await key("p");
       const [f2, s2] = await Promise.all([watch(700), watch(700, "frame")]);
       return { flat: [f.draws, f.t], stage: [s.draws, s.t], badge, stageBadge, meterAdds: meterFlat - gone, stageNodes: [before, await nodes("frame")], resumed: [f2.draws, s2.draws] };
