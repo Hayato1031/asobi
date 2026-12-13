@@ -75,6 +75,75 @@ module Asobi
       bad_language: {
         en: "the language can be :en or :ja, like Asobi.language = :ja. You gave %{got}.",
         ja: "言語は :en か :ja を選んでください（いまは %{got}）。例：Asobi.language = :ja"
+      },
+
+      # Values, sliders and switches (0.4.0, DESIGN.md section 16: 値, トグル,
+      # 上限 and ③ の細部). All of them are here, also those the reel
+      # raises (too_many_sliders, too_many_toggles, svg_values).
+      value_in_class: {
+        en: "Inside a class that includes Asobi::Art, %{word} without a receiver is the picture's own reaction word, " \
+            "so to_art would wait for itself. Write a value with Asobi. in front, and a reaction right after a " \
+            "motion word, like %{example}",
+        ja: "Asobi::Art を include したクラスの中では、受け手なしの %{word} はその絵自身の反応の言葉なので、" \
+            "to_art が自分を待ち続けます。値は前に Asobi. を付けて、反応は動きの言葉のすぐ後ろに書いてください。例：%{example}"
+      },
+      value_math: {
+        en: "asobi 0.4.0 can't do sums with values (%{got}). Give each value to a motion with by, " \
+            "like flower.pulse(to: 3).by(by(:slider, :size))",
+        ja: "asobi 0.4.0 では値の計算はできません（いまは %{got}）。値は動きの後ろの by に渡してください。" \
+            "例：flower.pulse(to: 3).by(by(:slider, :size))"
+      },
+      value_as_number: {
+        en: "%{word} needs a number for %{name}; a value like %{got} can't stand in for one. To let a value move " \
+            "a motion, write it after the motion with by, like flower.pulse(to: 3).by(by(:slider, :size))",
+        ja: "%{word} の %{name} には数を渡してください。%{got} のような値は数の代わりになりません。" \
+            "値で動きを進めるときは、動きの後ろに by で付けます。例：flower.pulse(to: 3).by(by(:slider, :size))"
+      },
+      slider_needs_name: {
+        en: "A slider needs a name, which is also its label, like by(:slider, :size). You gave %{got}.",
+        ja: "つまみには名前を付けてください。名前がそのままラベルになります（いまは %{got}）。例：by(:slider, :size)"
+      },
+      bad_slider_name: {
+        en: "A slider's name starts with a letter and has up to 32 letters, digits, spaces, _ or -, " \
+            "like by(:slider, :size) or by(:slider, \"trail length\"). You gave %{got}.",
+        ja: "つまみの名前は文字で始め、文字・数字・空白・_・- で 32 字までにしてください（いまは %{got}）。" \
+            "例：by(:slider, :size)、by(:slider, :大きさ)"
+      },
+      too_many_sliders: {
+        en: "This picture has %{count} sliders, more than the 16 asobi can show. Use fewer, " \
+            "or give one slider to several motions, like knob = by(:slider, :size)",
+        ja: "この絵のつまみは %{count} 個で、出せる 16 個を超えています。減らすか、1つのつまみをいくつもの動きに" \
+            "使ってください。例：knob = by(:slider, :size)"
+      },
+      too_many_toggles: {
+        en: "This picture switches with %{count} keys (toggle: true), more than the 16 asobi can keep. " \
+            "Use fewer keys: one key can switch many motions, like [flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)",
+        ja: "この絵で toggle: true に使うキーは %{count} 個で、16 個を超えています。キーを減らしてください。" \
+            "1つのキーでいくつもの動きを入・切できます。例：[flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)"
+      },
+      bad_toggle: {
+        en: "toggle: can be true or false (true: each press switches it on or off), " \
+            "like flower.spin.when_pressed(\"1\", toggle: true). You gave %{got}.",
+        ja: "toggle: には true か false を渡してください（いまは %{got}）。true にすると、押すたびに入・切が変わります。" \
+            "例：flower.spin.when_pressed(\"1\", toggle: true)"
+      },
+      value_needs_key: {
+        en: "when_pressed needs its key here (as a value, or with toggle: true), " \
+            "like when_pressed(\"1\") or flower.spin.when_pressed(\"1\", toggle: true).",
+        ja: "値として使う when_pressed と、toggle: true の when_pressed には、キーを書いてください。" \
+            "例：when_pressed(\"1\")、flower.spin.when_pressed(\"1\", toggle: true)"
+      },
+      toggle_not_here: {
+        en: "%{word} has no toggle:. To switch a motion on and off, use when_pressed or when_clicked, " \
+            "like flower.spin.when_clicked(toggle: true).",
+        ja: "%{word} には toggle: はありません。押して入・切にするときは when_pressed か when_clicked を使います。" \
+            "例：flower.spin.when_clicked(toggle: true)"
+      },
+      svg_values: {
+        en: "Sliders, switches (toggle: true) and values from when_pressed and on_beat play only on the Canvas renderer. " \
+            "Leave out renderer: :svg, like show flower",
+        ja: "つまみ・入切（toggle: true）・when_pressed と on_beat の値は Canvas でだけ動きます。" \
+            "renderer: :svg を外してください。例：show flower"
       }
     }
 
