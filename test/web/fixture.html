@@ -12,6 +12,9 @@
           font: 12px sans-serif; background: rgba(255,255,255,.85); padding: 6px 8px; border-radius: 6px; }
   #fake.on { display: flex; flex-wrap: wrap; max-width: 560px; }
   #fake input[type=range] { width: 70px; }
+  #stageview { position: fixed; left: 8px; top: 130px; width: 34vw; height: 26vh; z-index: 5; outline: 1px solid #888; }
+  #stub { position: fixed; right: 8px; top: 50px; z-index: 10; font: 12px sans-serif; color: #fff; background: #a33;
+          padding: 4px 8px; border-radius: 6px; display: none; }
 </style>
 </head>
 <body>
@@ -24,7 +27,10 @@
   <button id="react">reactions</button>
   <button id="sound">sound</button>
   <button id="nosong">sound, no song</button>
+  <button id="hand">canvas: sliders, toggles</button>
+  <button id="stagebtn">stage view</button>
 </div>
+<div id="stub"></div>
 <div id="fake">
   <label><input type="checkbox" id="pretend"> pretend sound</label>
   <label>vol <input type="range" id="f-volume" min="0" max="1" step="0.01" value="0"></label>
@@ -35,11 +41,14 @@
   <button id="f-beat">beat</button>
   <span id="f-read"></span>
 </div>
+<script src="../../lib/asobi/web/check.js"></script>
+<script src="../../lib/asobi/web/paint.js"></script>
 <script src="../../lib/asobi/web/player.js"></script>
 <script>
   // Query: ?code=1 shows the code overlay, ?error=1 sends an error, ?swap=1 swaps reel, ?notools=1 hides buttons,
   // ?dark=1 uses a black background, ?pending=1 sends a one-frame preview ("pending": true) and keeps it.
   // ?react=1 starts with the reactions reel, ?controls=0 adds "controls": false to it.
+  // ?hand=1 starts with the Canvas reel of stage 3 (sliders, toggles, P, L), ?stage=1 adds the stage view.
   var q = new URLSearchParams(location.search);
 
   // 60 frames of a rotating ring of circles.
@@ -211,6 +220,121 @@
   document.getElementById("sound").onclick = function () { current = makeSoundReel(); player.update(current); };
   document.getElementById("nosong").onclick = function () { var r = makeSoundReel(); delete r.song; current = r; player.update(r); };
   if (q.get("sound")) { current = makeSoundReel(); player.update(current); }
+
+  // ---- stage 3 (手元, DESIGN.md section 16): sliders, toggles, P, L, a stage view ----
+  // A hand-written Canvas reel like the rehearsal sketch there: the white star (left) spins
+  // while 1 is on; the pink circle swells with the slider "size"; the gold dot swells on each
+  // beat of the mic; the cyan star fades in while 2 is on; the white square (right) spins while
+  // clicked on; the small square below drifts with the slider "ずれ".
+  function star(r) {
+    var p = [];
+    for (var i = 0; i < 10; i++) {
+      var a = -Math.PI / 2 + i * Math.PI / 5, d = i % 2 ? r * 0.45 : r;
+      p.push(i ? 1 : 0, +(d * Math.cos(a)).toFixed(3), +(d * Math.sin(a)).toFixed(3));
+    }
+    p.push(4);
+    return ["path", p, "nonzero"];
+  }
+  function makeHandReel() {
+    return { asobi: "canvas", v: 1, view: [-200, -70, 400, 140], background: [0, 0, 0, 1], fps: 60,
+      colors: [[255, 255, 255, 1], [255, 105, 180, 1], [255, 215, 0, 1], [0, 255, 255, 1]], gradients: [],
+      looks: [{ fill: 0 }, { fill: 1 }, { fill: 2 }, { fill: 3 }],
+      shapes: [star(40), ["circle", 20], ["circle", 10], star(30), ["rect", -10, -10, 20, 20], ["rect", -4, -4, 8, 8]],
+      fonts: [], shared: [],
+      scene: ["group", [
+        ["move", -160, 0, ["react", { turn: "key", key: "1", toggle: true }, ["word", { is: "spin", every: 4 }, ["draw", 0, 0], [-40, -40, 80, 80]]]],
+        ["move", -80, 0, ["react", { turn: "value", slider: "size" }, ["word", { is: "pulse", every: 1, peak: 0.5, to: 3 }, ["draw", 1, 1], [-60, -60, 120, 120]]]],
+        ["move", 0, 0, ["react", { turn: "value", beat: "mic" }, ["word", { is: "pulse", every: 1, peak: 0.5, to: 2 }, ["draw", 2, 2], [-20, -20, 40, 40]]]],
+        ["move", 80, 0, ["react", { turn: "value", key: "2", toggle: true }, ["word", { is: "fade", every: 1, peak: 0.5, from: 0, to: 1 }, ["draw", 3, 3], [-30, -30, 60, 60]]]],
+        ["move", 160, 0, ["react", { turn: "click", toggle: true }, ["word", { is: "spin", every: 2 }, ["draw", 4, 0], [-15, -15, 30, 30]]]],
+        ["move", -40, 55, ["react", { turn: "value", slider: "ずれ" }, ["word", { is: "drift", every: 1, peak: 0.5, dx: 80, dy: 0 }, ["draw", 5, 0], [-4, -4, 88, 8]]]]
+      ]],
+      values: { sliders: ["size", "ずれ"], toggles: ["1", "2"] },
+      code: "size = by(:slider, :size)\nshow [\n  star(radius: 40).colored(:white).spin(every: 4).when_pressed(\"1\", toggle: true),\n" +
+            "  circle(20).colored(:hotpink).pulse(to: 3).by(size),\n  circle(10).colored(:gold).pulse(to: 2).by(on_beat),\n" +
+            "  star(radius: 30).colored(:cyan).fade(from: 0, to: 1).by(when_pressed(\"2\", toggle: true)),\n" +
+            "  square(20).colored(:white).spin.when_clicked(toggle: true),\n  ...\n].to_art, on: :black", error: null };
+  }
+
+  // check.js and paint.js before their stage 3: this page alone steps in, and says so top right.
+  // The check sees the reel without the stage 3 fields; paint.js gets each react's stage 3
+  // fields, and for a toggle react a drive that loops its word (switched off: to the end of its
+  // round). It steps aside by itself once check.js and paint.js know stage 3.
+  (function () {
+    var checked = null, pic = null, said = [];
+    try { checked = AsobiCheck.reel(JSON.parse(JSON.stringify(makeHandReel()))); } catch (e) { checked = null; }
+    try { pic = AsobiPaint.prepare(checked || makeHandReel()); } catch (e) { pic = null; }
+    function reacts(n, list) { if (!Array.isArray(n)) return list; if (n[0] === "react") list.push(n); n.forEach(function (m) { reacts(m, list); }); return list; }
+    if (!checked) {
+      said.push("check.js");
+      var check = AsobiCheck.reel; // AsobiCheck is frozen: a new one in its place
+      window.AsobiCheck = Object.assign({}, AsobiCheck, { reel: function (r) {
+        var copy = JSON.parse(JSON.stringify(r));
+        if (copy.values) { delete copy.values.sliders; delete copy.values.toggles; if (!Object.keys(copy.values).length) delete copy.values; }
+        reacts(copy.scene, []).forEach(function (n) {
+          var f = n[1]; delete f.toggle;
+          if (f.turn === "value" && !f.from) { delete f.slider; delete f.key; delete f.beat; f.from = "mouse_x"; }
+        });
+        check(copy);
+        return JSON.parse(JSON.stringify(r));
+      } });
+    }
+    if (!(pic && pic.reacts.some(function (d) { return d.everys; }))) {
+      said.push("paint.js");
+      var prepare = AsobiPaint.prepare;
+      AsobiPaint.prepare = function (r) {
+        var p = prepare(r), nodes = reacts(r.scene, []), loop = new Float64Array(0), draw = p.draw;
+        if (nodes.length !== p.reacts.length) return p;
+        p.reacts.forEach(function (d, i) {
+          var f = nodes[i][1], e = [];
+          ["toggle", "slider", "key", "beat"].forEach(function (k) { if (f[k] !== undefined) d[k] = f[k]; });
+          (function words(n) { if (!Array.isArray(n)) return; if (n[0] === "word") e.push(n[1].every); n.forEach(words); })(nodes[i][2]);
+          if (f.toggle) d.everys = e;
+        });
+        p.draw = function (ctx, w, h, o) {
+          if (loop.length !== o.drive.length) loop = new Float64Array(o.drive.length);
+          for (var i = 0; i < loop.length; i++) {
+            var d = p.reacts[i], v = o.drive[i], e = d.everys && d.everys[0], x = o.halt ? o.halt[i] : Infinity;
+            loop[i] = d.toggle && d.turn !== "value" && e ? (v < Math.ceil(x / e - 1e-9) * e ? v % e : 0) : v;
+          }
+          return draw.call(p, ctx, w, h, Object.assign({}, o, { drive: loop }));
+        };
+        return p;
+      };
+    }
+    if (said.length) {
+      var box = document.getElementById("stub");
+      box.textContent = "stage 3 stub for " + said.join(" and ") + " (this page only)";
+      box.style.display = "block";
+    }
+  })();
+
+  // The stage view: a second player following this one, as the stage window does (lead and
+  // follow); the messages go over as copies a moment later instead of over a BroadcastChannel.
+  var stageView = null, handUpdate = player.update;
+  player.update = function (r) { var a = handUpdate(r); if (stageView) stageView.update(r); return a; };
+  function openStage() {
+    if (stageView) return;
+    var box = document.createElement("div");
+    box.id = "stageview";
+    document.body.appendChild(box);
+    stageView = AsobiPlayer.mount(box, { controls: false, keys: false, sound: false });
+    window.stageView = stageView;
+    stageView.update(current);
+    var send = function (m) { var copy = structuredClone(m); setTimeout(function () { stageView.follow(copy); }, 0); };
+    var hello = function () { player.lead(send); };
+    hello();
+    setInterval(hello, 2000);
+  }
+  function showHand() {
+    current = makeHandReel(); player.update(current);
+    var fake = document.getElementById("fake");
+    fake.className = "on"; fake.style.top = "40px"; // the paused badge sits top left
+  }
+  document.getElementById("hand").onclick = showHand;
+  document.getElementById("stagebtn").onclick = openStage;
+  if (q.get("hand")) showHand();
+  if (q.get("stage")) openStage();
 
   if (q.get("notools")) document.getElementById("tools").className = "hidden";
   if (q.get("swap")) setTimeout(function () { current = reelB; player.update(reelB); }, 500);
