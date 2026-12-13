@@ -1226,12 +1226,34 @@ module Asobi
             when HoleArt then Hole.new
             when Frames
               old = node.frame
-              node.with(child: node.child && holes(node.child, seen), frame: frame_lambda { |i, c| holes(old.call(i, c)) })
+              frame = frame_lambda do |i, c|
+                picture = old.call(i, c)
+                holeless?(picture) ? picture : holes(picture)
+              end
+              node.with(child: node.child && holes(node.child, seen), frame:)
             when Word, Later, React then node.with(child: holes(node.child, seen))
             when Hole then node
             else map(node) { holes(_1, seen) }
             end
         end
+      end
+
+      # Is holes(+node+) +node+ itself (nothing in it that holes makes
+      # again)? Most frames are plain pictures: asked this way, a frame
+      # costs no Hash and no new node (led_wall: 244,800 frames).
+      def holeless?(node)
+        case node
+        when HoleArt, Frames, Word, Later, React then false
+        when Many then node.items.all? { holeless?(_1) } && holeless_window?(node.style)
+        when Styled then holeless?(node.art) && holeless_window?(node.style)
+        when Transformed, Shared, Tiling then holeless?(node.art)
+        else true
+        end
+      end
+
+      def holeless_window?(style)
+        window = style[:effects]&.[](:clip)
+        !window.is_a?(Node) || holeless?(window)
       end
 
       # 型紙とまとめ: frames parts side by side in a group (only moves and
