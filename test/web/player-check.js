@@ -428,7 +428,9 @@ const hand = {};
                           { sliders: ["a"], toggles: ["1"] }, { moving: true, hit: () => [2] });
   h.player.update(reel);
   pg.run(0, 1000);
-  pg.now = 1000; pg.key("p"); // pause at 1 s
+  // P comes 10 ms after the frame at 1 s: the picture as it is on screen, 1 s. (A frame's time,
+  // Chrome's, can even be before a key handled ahead of that frame: the clock is the frames'.)
+  pg.frame(1000); pg.now = 1010; pg.key("p");
   const n = pg.draws.length;
   pg.frame(1000 + 1000 / 60);
   const frozen = pg.last();
@@ -444,7 +446,9 @@ const hand = {};
   h.player.update(reel); pg.frame(2200);
   const rebuilt = { t: pg.last().t, paused: !h.badge.hidden };
   pg.sb.AsobiPlayer._internals.feed("mic", null);
-  pg.now = 3000; pg.key("P"); // on again at 3 s: from 1 s
+  pg.frame(3000); pg.now = 3020; pg.key("P"); // on again 20 ms after the frame at 3 s, later than the next frame's time
+  pg.frame(3000 + 1000 / 60);
+  const next = pg.last().t; // that frame: one frame on from 1 s, never back
   pg.frame(3500);
   const after = pg.last(), badgeAfter = !h.badge.hidden;
   // on a slider, the arrows (and Home, End, Page) are the slider's; 1 and P are still the player's
@@ -455,7 +459,7 @@ const hand = {};
   pg.key("p", { target: knob });
   const knobPaused = !h.badge.hidden;
   const ja = page(1e12).mount({ language: "ja" }).badge.textContent;
-  hand.pause = { text: [h.badge.textContent, ja], badge: rebuilt.paused, frozenT: frozen.t, still, slid, rebuilt, after: { t: after.t, drive: after.drive },
+  hand.pause = { text: [h.badge.textContent, ja], badge: rebuilt.paused, frozenT: frozen.t, still, slid, rebuilt, next, after: { t: after.t, drive: after.drive },
                  badgeAfter, onKnob, knobPaused };
 }
 
@@ -653,8 +657,10 @@ const hand = {};
   answers.byeOther = st.player.follow({ type: "bye", id: "a" });  // not its lead any more
   answers.pause = clock("b", A - 50000, { paused: 77 });          // its lead paused at 77 s
   const t4 = t(); sp.frame(sp.now + 1000); const t5 = sp.last().t;
-  answers.bye = st.player.follow({ type: "bye", id: "b" });       // gone: goes on from 77 s by itself
-  sp.frame(sp.now + 1000);
+  const F = sp.now; sp.now = F + 20;                              // the bye comes 20 ms after the frame on screen:
+  answers.bye = st.player.follow({ type: "bye", id: "b" });       // gone: goes on from 77 s by itself, from that frame
+  sp.frame(F + 1000 / 60); const byeNext = sp.last().t;           // the next frame (its time before the bye's): never back
+  sp.frame(F + 1000);
   const left = sp.last();
   answers.again = clock("c", A);                                  // a new lead: its clock (one jump)
   const t6 = t();
@@ -667,7 +673,7 @@ const hand = {};
   h.player.lead(() => { tries++; throw new Error("closed"); });
   hp.run(0, 500);
   const drawn = hp.draws.length;
-  hand.leads = { answers, t1, t2, t3, t4, t5, attached, quiet, left: { t: left.t, drive: left.drive }, t6, closed: { drawn, tries } };
+  hand.leads = { answers, t1, t2, t3, t4, t5, byeNext, attached, quiet, left: { t: left.t, drive: left.drive }, t6, closed: { drawn, tries } };
 }
 
 out.hand = hand;

@@ -1024,6 +1024,8 @@ class SiteTest < Minitest::Test
     assert_equal({ "draws" => 1, "drive" => true, "t" => 1 }, pa["still"], "paused: the picture as it is; mouse, click, keys and a beat change nothing")
     assert_equal [0.6] + [0] * 8, pa["slid"], "only the slider moves it"
     assert_equal({ "t" => 1, "paused" => true }, pa["rebuilt"], "a new Reel while paused: at the paused moment, still paused")
+    assert_in_delta 1 + 1.0 / 60, pa["next"], 1e-9,
+                    "P again, the key later than the next frame's time: one frame on from where it stopped, never back"
     assert_equal({ "t" => 1.5, "drive" => [0.6, 1] + [0] * 7 }, pa["after"], "P again: on from where it stopped")
     refute pa["badgeAfter"]
     assert_equal [0.5, 1], pa["onKnob"], "on a slider, 1 still flips the switch"
@@ -1066,6 +1068,7 @@ class SiteTest < Minitest::Test
     near.([1.02, 1.04, 51.68, 77, 77, 3.72], l.values_at("t1", "t2", "t3", "t4", "t5", "t6"), "the lead's clock")
     near.([0.25, 0.02, 0.7, 0.12], l["attached"], "its slider, hover, sound and play")
     assert_equal 0, l["quiet"], "no sound for 0.5 s: 0"
+    assert_in_delta 77 + 1.0 / 60, l["byeNext"], 1e-6, "bye while paused, later than the next frame's time: one frame on, never back"
     assert_equal({ "t" => 78, "drive" => [0.25, 0, 0, 0] }, l["left"], "bye: on from 77 s by itself, hovers gone, the slider kept")
     assert_operator l["closed"]["drawn"], :>=, 30, "a send that throws (a closed channel) does not stop the hand"
     assert_operator l["closed"]["tries"], :<=, 3, "and it stops sending"
