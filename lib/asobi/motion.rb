@@ -611,7 +611,9 @@ module Asobi
       # frames of a value. Each frame's picture is asked once: the boxes
       # worked out for them are let go when the room is known (Memo.apart).
       # The frames a preview's guess measured (guessed_room) are not
-      # measured again: their boxes are taken, each in its place.
+      # measured again: their boxes are taken, each in its place. When a
+      # canvas build's frames part measures the room for its frames
+      # (Clock.keeping), the pictures are kept for them (Clock::Kept).
       def frames_room(motion, value)
         plan = motion.plan
         n = Reaction::VALUES
@@ -621,7 +623,9 @@ module Asobi
           count = (plan.every * 60).round.clamp(1, 3600)
           picked = motion.take_picked(count) # { frame number => box }, in order
           frames = picked ? (0...count).reject { picked.key?(_1) } : (0...count)
-          boxes, baked = frame_boxes(motion, frames.map { |i| plan.every * i / count })
+          kept = Clock.keeping(motion, count)
+          boxes, baked = frame_boxes(motion, frames.map { |i| plan.every * i / count }, kept, kept && frames.to_a)
+          kept&.clear if baked
           picked&.each { |i, box| boxes.insert(i, box) }
         end
         baked ? sampled_room(motion) : Box.union(boxes)
@@ -649,11 +653,19 @@ module Asobi
       end
 
       # [the box of +motion+'s picture at each of +moments+, whether a step
-      # looked inside a moving part] (Room.watching_bakes).
-      def frame_boxes(motion, moments)
+      # looked inside a moving part] (Room.watching_bakes). With +kept+
+      # (a Clock::Kept), the picture at moments[k] is kept as frame
+      # numbers[k].
+      def frame_boxes(motion, moments, kept = nil, numbers = nil)
         every = motion.plan.every
         Room.watching_bakes do
-          Memo.apart { moments.map { |t| motion.send(:frame_box, t, t >= every) } }
+          Memo.apart do
+            if kept
+              moments.each_with_index.map { |t, k| motion.send(:frame_box, t, t >= every, kept, numbers[k]) }
+            else
+              moments.map { |t| motion.send(:frame_box, t, t >= every) }
+            end
+          end
         end
       end
 
@@ -936,10 +948,15 @@ module Asobi
     end
 
     # The box of the picture at +t+ with its Rooms as they are (their
-    # rooms), for Motion.frames_room. +at_end+: the end of the loop.
-    def frame_box(t, at_end)
+    # rooms), for Motion.frames_room. +at_end+: the end of the loop. With
+    # +kept+ (a Clock::Kept), the picture is kept as frame +i+ when it is
+    # what at(t) answers: no Room was made (at would resolve it).
+    def frame_box(t, at_end, kept = nil, i = nil)
       Thread.current[LOOP_END] = true if at_end
-      Motion.quietly(@seed) { Motion.node_at(@function.call(t), t) }.box(IDENTITY)
+      made = Room.made if kept
+      picture = Motion.quietly(@seed) { Motion.node_at(@function.call(t), t) }
+      kept[i] = picture if kept && !at_end && Room.made == made
+      picture.box(IDENTITY)
     ensure
       Thread.current[LOOP_END] = nil if at_end
     end

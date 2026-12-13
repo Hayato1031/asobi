@@ -1066,11 +1066,16 @@ class CanvasTest < Minitest::Test
     refute moving.room_known?, "the guess is not the room"
     frames = 0
     whole = reel(moving)
-    after_preview = frames
     assert moving.room_known?
+    assert_equal 120, frames, "each frame once: the room keeps the 112 it measures for their frames, the guess's 8 are made again"
     frames = 0
     assert_equal json(reel(slide.call)), json(whole), "the whole reel is the one made without a preview"
-    assert_equal frames - 8, after_preview, "the 8 frames the guess measured are not measured again"
+    assert_equal 120, frames, "each frame once without a preview too"
+    guessed = slide.call
+    Asobi::Reel.preview(guessed, renderer: :canvas)
+    frames = 0
+    guessed.room
+    assert_equal 120 - 8, frames, "the 8 frames the guess measured are not measured again"
     assert_equal whole["frames"].map { [_1.first] }, preview["frames"]
     guess, room = [preview, whole].map { |r| frames_nodes(r).first[4] }
     assert_operator guess[2], :<, room[2], "8 frames do not reach the end of the slide"
@@ -1103,6 +1108,46 @@ class CanvasTest < Minitest::Test
       frames
     end
     assert_equal 3 * (120 - 8), counted.first - counted.last, "the 120 frames of each light once, its guess's 8 among them"
+  end
+
+  # A whole reel's frames take the pictures their rooms were measured from
+  # (Clock::Kept): the block runs once a moment, not twice, and the reel
+  # is the same as when the frames run it again (the rooms known before
+  # the build, nothing is kept).
+  def test_a_whole_reel_runs_the_block_once_a_moment
+    frames = 0
+    lights = lambda do
+      circle(2).repeat(3).in_row(gap: 4).change_each do |c, _, i|
+        c.animate(2) do |d, t|
+          frames += 1
+          d.move(down: (10 * t) + i).opacity(0.5 + (0.5 * t))
+        end
+      end
+    end
+    kept = json(reel(lights.call))
+    assert_equal 3 * 120, frames, "the 120 frames of each light, once each"
+
+    known = lights.call
+    known.room
+    assert known.plan.parts.all?(&:room_known?), "the lights' rooms are known before the build"
+    frames = 0
+    assert_equal kept, json(reel(known)), "nothing kept: the same reel"
+    assert_equal 3 * 120, frames, "the rooms known, the frames run the block"
+  end
+
+  # A frame takes its kept picture by its moment (the very same Float, at
+  # any frame rate), and lets it go with the ones before it; the last
+  # frame lets them all go.
+  def test_kept_pictures_are_taken_once_in_order
+    kept = Asobi::Clock::Kept.new(:motion, 2.0, 120)
+    120.times { kept[_1] = :"picture#{_1}" }
+    assert_equal :picture0, kept.take(0, 120)
+    assert_nil kept.take(0, 120), "taken: let go"
+    assert_equal :picture4, kept.take(2, 60), "30 frames a second: frame 2 is frame 4 of 120"
+    assert_nil kept.take(1, 60), "before the last one taken: let go"
+    assert_nil kept.take(7, 13), "a moment not kept"
+    assert_equal :picture118, kept.take(59, 60), "the last frame"
+    assert_nil kept.take(119, 120), "the last frame let all go"
   end
 
   # Where a guessed room would go into a frame (frames are in the reel as
