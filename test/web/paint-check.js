@@ -187,7 +187,179 @@ function load(paint, check, make = Canvas) {
 
 module.exports = { Canvas, Recorder, Path2D, load, inside, onLine };
 
-if (require.main === module) {
+// --- toggles (DESIGN.md section 16, "トグル"): a toggle's parts go round
+// while it is on; switched off (halt: its seconds then), each finishes its
+// own loop, q = (v < ceil(h / every - 1e-9) * every ? v : 0) - L, and rests.
+//
+//   node test/web/paint-check.js --toggles lib/asobi/web/paint.js lib/asobi/web/check.js REELS.json
+//
+// switches toggles by seeded random presses, as a player would (a press
+// while the parts finish is kept, and starts them again where they end; a
+// second one takes it back), and draws a frame at 60 fps and at each press
+// and end: "formula", a click's toggle over two orbits, a bounce and a
+// frames node of other everys, delays and laters (made here), each part
+// where the formula puts it at each frame of 1,000 presses; and each reel
+// of REELS.json ({ name: { reel, speed } }, Ruby's one_by_one and trail
+// under a toggle), each shape moving no faster than speed (view units a
+// second) from frame to frame, back where it was before the first press
+// once at rest; and "crowd", 300 toggles around the holes of a frames
+// table (one in each frame at its own place) over 50,000 everys, prepared
+// in time with 200,000 everys at most. Prints a JSON object of the answers.
+// test/paint_test.rb checks it.
+
+// A seeded random number in [0, 1).
+function seeded(seed) {
+  return () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+}
+
+// The press times, the times all the parts are done (stops) and the drive
+// and halt at time t of a player with one toggle over parts of these
+// everys: [presses, stops, at(t) -> [drive, halt]], t rising. Some presses
+// switch off when a part's loop ends, or just about then; done, the toggle
+// is driven on for up to half a second more before it rests (a player a
+// little late: the parts rest by the formula all the same).
+function player(everys, count, random) {
+  const presses = [], stops = [];
+  let s = 0, h = Infinity, on = false, kept = false, t = 0, i = 0;
+  const end = () => Math.max(...everys.map((e) => Math.ceil(h / e - 1e-9) * e));
+  const stop = () => { stops.push(s + end()); [s, h, on, kept] = kept ? [s + end(), Infinity, true, false] : [s, h, false, false]; };
+  for (let k = 0; k < count; k++) {
+    const e = everys[Math.floor(random() * everys.length)], r = random();
+    if (r < 0.15 && on && h === Infinity) t = s + Math.ceil((t - s) / e + 1) * e + [0, 1e-10, -1e-10, 1e-12][Math.floor(random() * 4)];
+    else t += r < 0.3 ? random() * 0.2 : random() * 4;
+    presses.push(t);
+    // the state just after this press (time only rises), to place the next one
+    while (on && h !== Infinity && t >= s + end()) stop();
+    if (!on) [on, s, h] = [true, t, Infinity];
+    else if (h === Infinity) h = t - s;
+    else kept = !kept;
+  }
+  while (on && h !== Infinity) stop();
+  s = 0; h = Infinity; on = kept = false; i = 0;
+  let late = null, j = 0;
+  return [presses, stops, (now) => {
+    for (;;) {
+      const next = i < presses.length ? presses[i] : Infinity, stop = on && h !== Infinity ? s + end() : Infinity;
+      if (stop <= now && stop <= next) {
+        if (!kept) late = [s, h, stop + (j * 7919 % 500) / 1000];
+        j++;
+        [s, h, on, kept] = kept ? [stop, Infinity, true, false] : [s, h, false, false];
+      } else if (next <= now) {
+        i++;
+        late = null;
+        if (!on) [on, s, h] = [true, next, Infinity];
+        else if (h === Infinity) h = next - s;
+        else kept = !kept;
+      } else break;
+    }
+    return on ? [now - s, h] : late && now < late[2] ? [now - late[0], late[1]] : [0, Infinity];
+  }];
+}
+
+// Times to draw at: 60 fps up to the last press and the parts' rest after
+// it, and each press and stop (and just before and after them).
+function moments(presses, stops, everys) {
+  const out = [], last = presses[presses.length - 1] + 2 * Math.max(...everys) + 1;
+  for (let f = 0; f / 60 <= last; f++) out.push(f / 60);
+  for (const t of presses.concat(stops)) out.push(t - 1e-9, t, t + 1e-9);
+  return [...new Set(out)].sort((a, b) => a - b);
+}
+
+function toggles(paintJs, checkJs, file) {
+  const sandbox = load(paintJs, checkJs, Recorder);
+  const { AsobiPaint, AsobiCheck } = sandbox;
+  const parse = vm.runInContext("JSON.parse", sandbox);
+  const prepare = (reel) => AsobiPaint.prepare(AsobiCheck.reel(parse(JSON.stringify(reel)))); // as the player does
+  const centres = (picture, W, H, drive, halt) => {
+    const c = Recorder(W, H), k = AsobiPaint.fit(picture.view, W, H);
+    picture.draw(c.getContext("2d"), W, H, { t: 0, drive: [drive], halt: Float64Array.of(halt) });
+    return c.shapes.filter((s) => s.path === "arc").map((s) => [(s.m[4] - k[1]) / k[0], (s.m[5] - k[2]) / k[0]]);
+  };
+  const out = {};
+
+  // formula: each part where the formula puts it
+  const word = (is, fields, room) => ["word", { is, ...fields }, ["draw", 0, 0], room];
+  const reel = {
+    asobi: "canvas", v: 1, view: [-100, -50, 200, 100], background: [255, 255, 255, 1], fps: 60, colors: [[0, 0, 0, 1]], gradients: [],
+    looks: [{ fill: 0 }], shapes: [["circle", 2]], fonts: [], shared: [],
+    frames: [[[["move", 0, 0, ["draw", 0, 0]]], [["move", 0, -5, ["draw", 0, 0]]], [["move", 0, -10, ["draw", 0, 0]]]]],
+    scene: ["react", { turn: "click", toggle: true }, ["group", [
+      ["move", -60, 0, word("orbit", { every: 2, radius: 20 }, [-22, -22, 44, 44])],
+      ["move", -20, 0, word("bounce", { every: 1.5, delay: 0.25, height: 10 }, [-2, -12, 4, 14])],
+      ["move", 20, 0, ["later", 0.4, word("orbit", { every: 0.7, radius: 10 }, [-12, -12, 24, 24])]],
+      ["move", 60, 0, ["frames", 0, 1.2, 0, [-2, -12, 4, 14]]]]]],
+    code: null, error: null
+  };
+  const phase = (q, delay, every) => { let x = (q - delay) / every; x -= Math.floor(x); return x >= 1e-9 && x <= 1 - 1e-9 ? x : 0; };
+  const cut = (v, h, e) => (v < Math.ceil(h / e - 1e-9) * e ? v : 0);
+  const orbit = (x, r, u) => { const s = 360 * u * Math.PI / 180; return [x + r * Math.sin(s), -r * Math.cos(s)]; };
+  const expected = (v, h) => {
+    const u = [phase(cut(v, h, 2), 0, 2), phase(cut(v, h, 1.5), 0.25, 1.5), phase(cut(v, h, 0.7) - 0.4, 0, 0.7), phase(cut(v, h, 1.2), 0, 1.2)];
+    return [orbit(-60, 20, u[0]), [-20, -10 * 4 * u[1] * (1 - u[1])], orbit(20, 10, u[2]), [60, -5 * Math.min(Math.floor(u[3] * 3 + 1e-6), 2)]];
+  };
+  const speeds = [2 * Math.PI * 20 / 2, 4 * 10 / 1.5, 2 * Math.PI * 10 / 0.7]; // the words' fastest, view units a second
+  {
+    const picture = prepare(reel), everys = [2, 1.5, 0.7, 1.2];
+    const [presses, stops, at] = player(everys, 1000, seeded(20261213));
+    const o = out.formula = { presses: presses.length, stops: stops.length, frames: 0, wrong: [], worst: 0, fastest: 0, rests: 0, late: 0,
+      everys: picture.reacts[0].everys };
+    let before = null, last = -1;
+    for (const t of moments(presses, stops, everys)) {
+      const [v, h] = at(t), got = centres(picture, 200, 100, v, h), want = expected(v, h);
+      o.frames++;
+      if (v === 0) o.rests++;
+      else if (everys.every((e) => v >= Math.ceil(h / e - 1e-9) * e)) o.late++; // done, still driven
+      got.forEach((p, i) => {
+        const d = Math.hypot(p[0] - want[i][0], p[1] - want[i][1]);
+        o.worst = Math.max(o.worst, d);
+        if (d > 1e-6 && o.wrong.length < 5) o.wrong.push({ t, v, h, part: i, got: p, want: want[i] });
+      });
+      if (got.length !== 4 && o.wrong.length < 5) o.wrong.push({ t, shapes: got.length });
+      if (before && Math.abs(t - last - 1 / 60) < 1e-9) { // a frame after the last: each word no faster than it goes
+        for (let i = 0; i < 3; i++) o.fastest = Math.max(o.fastest, Math.hypot(got[i][0] - before[i][0], got[i][1] - before[i][1]) * 60 / speeds[i]);
+      }
+      if (Math.abs(t * 60 - Math.round(t * 60)) < 1e-9) [before, last] = [got, t];
+    }
+  }
+
+  // Ruby's reels: continuous, and at rest as before the first press
+  const reels = JSON.parse(fs.readFileSync(file, "utf8"));
+  for (const [name, { reel, speed }] of Object.entries(reels)) {
+    const picture = prepare(reel), everys = picture.reacts[0].everys;
+    const [presses, stops, at] = player(everys, 200, seeded(name.length * 7919));
+    const o = out[name] = { presses: presses.length, stops: stops.length, frames: 0, fastest: 0, everys, shapes: 0, restAsBefore: true,
+      late: 0, shifted: false };
+    let first = null, before = null;
+    for (let f = 0; f / 60 <= presses[presses.length - 1] + 2 * Math.max(...everys) + 1; f++) {
+      const [v, h] = at(f / 60), got = centres(picture, 400, 300, v, h);
+      o.frames++;
+      first ||= got;
+      o.shapes = got.length;
+      if (before) got.forEach((p, i) => { o.fastest = Math.max(o.fastest, Math.hypot(p[0] - before[i][0], p[1] - before[i][1]) * 60 / speed); });
+      const done = v === 0 || everys.every((e) => v >= Math.ceil(h / e - 1e-9) * e);
+      if (done && got.some((p, i) => Math.hypot(p[0] - first[i][0], p[1] - first[i][1]) > 1e-9)) o.restAsBefore = false;
+      if (done && v > 0) o.late++;
+      before = got;
+    }
+    o.shifted = new Set(first.map((p) => p[1].toFixed(6))).size > 1; // the copies at rest not all at one height: each where it was
+  }
+
+  // crowd: everys enough for 15,000,000 if each toggle had them all
+  {
+    const toggle = { turn: "click", toggle: true }, n = 300, m = 50000;
+    const frames = Array.from({ length: n }, (_, i) => Array.from({ length: i + 1 }, (_, k) => ["react", toggle, k === i ? ["hole"] : ["draw", 0, 0]]));
+    const words = Array.from({ length: m }, (_, i) => word("spin", { every: 1 + i / m }, [0, 0, 1, 1]));
+    const crowd = { ...reel, frames: [frames], scene: ["frames", 0, 1, 0, [0, 0, 1, 1], ["group", words]] };
+    const checked = AsobiCheck.reel(parse(JSON.stringify(crowd))), t0 = process.hrtime.bigint(), picture = AsobiPaint.prepare(checked);
+    out.crowd = { ms: Number(process.hrtime.bigint() - t0) / 1e6, toggles: picture.reacts.length,
+      everys: picture.reacts.reduce((sum, r) => sum + r.everys.length, 0), longest: Math.max(...picture.reacts.map((r) => r.length)) };
+  }
+  return out;
+}
+
+if (require.main === module && process.argv[2] === "--toggles") {
+  process.stdout.write(JSON.stringify(toggles(process.argv[3], process.argv[4], process.argv[5])));
+} else if (require.main === module) {
   const sandbox = load(process.argv[2], process.argv[4]);
   const { AsobiPaint, AsobiCheck } = sandbox;
   const out = {};

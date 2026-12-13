@@ -12,10 +12,12 @@
 #   ruby -Ilib test/web/canvas-fuzz.rb OUT_DIR [COUNT] [SEED]
 #
 # writes OUT_DIR/bases/NAME.json (the reels the cases come from),
-# OUT_DIR/cases.jsonl (a case's JSON on each line) and OUT_DIR/moving.jsonl
-# (the same from the moving reels, with SEED + 1). test/canvas_check_test.rb
-# runs the same kind of cases through check.js (test/web/canvas-check.js);
-# a test of the painter can draw the ones check.js lets through.
+# OUT_DIR/cases.jsonl (a case's JSON on each line), OUT_DIR/moving.jsonl
+# (the same from the moving reels, with SEED + 1) and OUT_DIR/values.jsonl
+# (stage 3's sliders and toggles at random, with SEED + 3: [whether the
+# check passes it, the reel]). test/canvas_check_test.rb runs the same kind
+# of cases through check.js (test/web/canvas-check.js); a test of the
+# painter can draw the ones check.js lets through.
 require "json"
 
 module CanvasFuzz
@@ -153,6 +155,157 @@ module CanvasFuzz
     out = [value + 1, value - 1, -value, value * 1000, value + 0.5, value.to_s, Raw.new("1e999")][random.rand(7)]
     out.is_a?(Float) && !out.finite? ? Raw.new("1e999") : out
   end
+
+  # --- stage 3's fields (DESIGN.md section 16, "Canvas リール v1"): reacts of
+  # every turn with a few fields, good and now and then bad, and values
+  # declaring what they use (now and then one left out, one more or one
+  # twice), each with the answer of the rules written again here.
+
+  # A react's fields by its turn, as check.js copies them.
+  TURNS = { "click" => %w[toggle sound note], "hover" => %w[sound note], "key" => %w[key toggle sound note],
+            "beat" => %w[from sound note], "value" => %w[key from slider beat what band toggle] }.freeze
+  ORDER = %w[turn key from slider beat what band toggle sound note].freeze
+  SOURCES = %w[key from slider beat].freeze
+  # [good, bad] for each field.
+  FIELDS = {
+    "key" => [["1", "a", "ArrowUp", "Enter", " ", "😀", "F12"], ["", "ab-c", "a ", "1a", 1]],
+    "from" => [%w[mic music mouse_x mouse_y], ["MIC", "keyboard", nil]],
+    "slider" => [["size", "大きさ", "trail length", "a_b-c", "x1", "constructor", "toString", "a" * 32, "𠀋" * 16, "é"],
+                 ["", "1size", "_size", "-size", "size ", " size", "a<b", "a.b", "__proto__", "a" * 33, "𠀋" * 17, 1, ["size"]]],
+    "beat" => [%w[mic music], ["mouse_x", "MIC", true]],
+    "toggle" => [[true], [false, "true", 1, nil]],
+    "what" => [%w[low mid high pitch], %w[bass]],
+    "band" => [[0, 1, 3], [4, -1, 1.5, "0"]],
+    "sound" => [%w[pop kick bell], %w[boom]],
+    "note" => [[0, 60, 127], [128, -1]]
+  }.freeze
+  KEY = /\A(?:.|[A-Za-z][A-Za-z0-9]+)\z/m
+  SLIDER = /\A\p{L}[\p{L}\p{M}\p{Nd} _-]*\z/
+
+  # +count+ cases: [whether check.js passes it, the reel], as JSON. Now and
+  # then 14 to 18 sliders or toggles (around the 16 a picture may have), or
+  # one slider of any name.
+  def values_cases(count: COUNT, seed: SEED + 3)
+    random = Random.new(seed)
+    Array.new(count) do
+      reacts = case random.rand(16)
+               when 0 then crowd(random)
+               when 1 then [{ "turn" => "value", "slider" => copy(FIELDS["slider"].flatten(1).sample(random:)) }]
+               else Array.new(random.rand(1..(random.rand(10).zero? ? 18 : 4))) { values_react(random) }
+               end
+      values = values_of(reacts, random)
+      JSON.generate([values_pass?(reacts, values), values_reel(reacts, values, random)])
+    end
+  end
+
+  def crowd(random)
+    sliders = random.rand(2).zero?
+    Array.new(random.rand(14..18)) do |i|
+      sliders ? { "turn" => "value", "slider" => "knob #{i}" } : { "turn" => %w[key value].sample(random:), "key" => "F#{i + 1}", "toggle" => true }
+    end
+  end
+
+  def values_react(random)
+    turn = random.rand(30).zero? ? %w[slider toggle press].sample(random:) : TURNS.keys.sample(random:)
+    allowed = TURNS.fetch(turn, [])
+    react = { "turn" => turn }
+    sources = turn == "value" ? SOURCES.sample(random.rand(12).zero? ? [0, 2].sample(random:) : 1, random:) : []
+    sources.each { react[_1] = field(_1, random) }
+    heard = %w[mic music].include?(react["from"])
+    chance = { "key" => 14, "from" => 18, "toggle" => react.key?("key") || turn == "click" ? 10 : 1, "sound" => 4, "note" => 4,
+               "what" => heard ? 6 : 1, "band" => heard ? 5 : 1 } # in 20
+    ((turn == "key" ? ["key"] : []) + (turn == "beat" ? ["from"] : []) + (allowed - SOURCES)).each do |name|
+      react[name] = field(name, random) if random.rand(20) < chance.fetch(name)
+    end
+    react[(ORDER - allowed - ["turn"]).sample(random:)] = field(ORDER[1..].sample(random:), random) if random.rand(16).zero?
+    react.sort_by { ORDER.index(_1.first) || ORDER.size }.to_h
+  end
+
+  def field(name, random)
+    good, bad = FIELDS.fetch(name)
+    copy((random.rand(16).zero? ? bad : good).sample(random:))
+  end
+
+  # The values the reacts use, now and then changed, or nil.
+  def values_of(reacts, random)
+    values = {}
+    sliders = reacts.filter_map { _1["slider"] if _1.key?("slider") }.uniq
+    toggles = reacts.filter_map { _1["key"] if _1["toggle"] && _1.key?("key") }.uniq
+    { "sliders" => [sliders, FIELDS["slider"]], "toggles" => [toggles, FIELDS["key"]] }.each do |name, (used, (good, bad))|
+      next if used.empty? && random.rand(10).positive?
+
+      list = used.shuffle(random:)
+      case random.rand(20)
+      when 0 then list.delete_at(random.rand(list.size)) unless list.empty?
+      when 1 then list.insert(random.rand(list.size + 1), copy(good.sample(random:)))
+      when 2 then list << list.sample(random:) unless list.empty?
+      when 3 then list.insert(random.rand(list.size + 1), copy(bad.sample(random:)))
+      when 4 then next # used, not declared
+      end
+      values[name] = list
+    end
+    values["bands"] = [4, 8, 4, 8, 4, 8, 0, 65].sample(random:) if reacts.any? { _1.key?("band") } ? random.rand(12).positive? : random.rand(12).zero?
+    values.empty? && random.rand(20).positive? ? nil : values
+  end
+
+  # A small reel of the reacts, now and then one in a shared part, used or not.
+  def values_reel(reacts, values, random)
+    shared = []
+    nodes = reacts.map do |react|
+      child = random.rand(3).zero? ? ["draw", 0, 0] : ["word", { "is" => "spin", "every" => [0.5, 1, 2, 3].sample(random:) }, ["draw", 0, 0], [-1, -1, 2, 2]]
+      node = ["react", react, child]
+      next node unless random.rand(5).zero?
+
+      shared << node
+      random.rand(2).zero? ? ["use", shared.size - 1] : ["draw", 0, 0]
+    end
+    reel = { "asobi" => "canvas", "v" => 1, "view" => [0, 0, 10, 10], "background" => [255, 255, 255, 1], "fps" => 60,
+             "colors" => [[0, 0, 0, 1]], "gradients" => [], "looks" => [{ "fill" => 0 }], "shapes" => [["circle", 1]], "fonts" => [],
+             "shared" => shared, "scene" => nodes.size == 1 ? nodes[0] : ["group", nodes] }
+    reel["values"] = values if values
+    reel.merge("code" => nil, "error" => nil)
+  end
+
+  # The rules, once more: each react's fields by its turn, and the values
+  # exactly as they are used.
+  def values_pass?(reacts, values)
+    bands = values.is_a?(Hash) && values["bands"].is_a?(Integer) && values["bands"].between?(1, 64) ? values["bands"] : 0
+    reacts.all? { react_pass?(_1, bands) } && values_declared?(reacts, values)
+  end
+
+  def slider?(name) = name.is_a?(String) && name.match?(SLIDER) && !name.end_with?(" ") && name.encode("UTF-16LE").bytesize <= 64
+  def key?(key) = key.is_a?(String) && key.match?(KEY)
+
+  def react_pass?(react, bands)
+    turn = react["turn"]
+    good = { "key" => method(:key?), "slider" => method(:slider?), "toggle" => true.method(:equal?),
+             "from" => (turn == "beat" ? %w[mic music] : %w[mouse_x mouse_y mic music]).method(:include?),
+             "beat" => %w[mic music].method(:include?), "what" => %w[low mid high pitch].method(:include?),
+             "band" => ->(v) { v.is_a?(Integer) && v >= 0 && v < bands }, "sound" => %w[pop kick snare hat clap bell].method(:include?),
+             "note" => ->(v) { v.is_a?(Integer) && v.between?(0, 127) } }
+    return false unless TURNS.key?(turn) && (react.keys - ["turn"] - TURNS[turn]).empty?
+    return false unless react.all? { |name, v| name == "turn" || good.fetch(name).call(v) }
+
+    !(react.key?("sound") && react.key?("note")) && !(react.key?("what") && react.key?("band")) &&
+      (!(react.key?("what") || react.key?("band")) || %w[mic music].include?(react["from"])) &&
+      (turn != "beat" || react.key?("from")) && (turn != "value" || SOURCES.count { react.key?(_1) } == 1) &&
+      (!react.key?("toggle") || react.key?("key") || turn == "click")
+  end
+
+  def values_declared?(reacts, values)
+    used = { "sliders" => reacts.filter_map { _1["slider"] }.uniq, "toggles" => reacts.filter_map { _1["key"] if _1["toggle"] }.uniq }
+    banded = reacts.any? { _1.key?("band") }
+    return used.values.all?(&:empty?) && !banded if values.nil?
+    return false if values.empty? || banded != values.key?("bands")
+
+    used.all? do |name, names|
+      list = values[name]
+      next !values.key?(name) if names.empty?
+
+      list.is_a?(Array) && list.size.between?(1, 16) && list.all? { name == "sliders" ? slider?(_1) : key?(_1) } &&
+        list.uniq.size == list.size && list.sort == names.sort
+    end
+  end
 end
 
 if $PROGRAM_NAME == __FILE__
@@ -168,7 +321,8 @@ if $PROGRAM_NAME == __FILE__
   count = Integer(ARGV[1] || CanvasFuzz::COUNT)
   seed = Integer(ARGV[2] || CanvasFuzz::SEED)
   { "cases.jsonl" => CanvasFuzz.cases(bases, count:, seed:),
-    "moving.jsonl" => CanvasFuzz.cases(moving, count:, seed: seed + 1) }.each do |file, cases|
+    "moving.jsonl" => CanvasFuzz.cases(moving, count:, seed: seed + 1),
+    "values.jsonl" => CanvasFuzz.values_cases(count:, seed: seed + 3) }.each do |file, cases|
     File.write(File.join(out, file), cases.join("\n") << "\n")
     puts "#{cases.size} cases in #{File.join(out, file)}"
   end
