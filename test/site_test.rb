@@ -989,6 +989,88 @@ class SiteTest < Minitest::Test
                   { "id" => "a", "src" => "x.mp3", "volume" => 1 }, nil, nil], sound["songOf"]
   end
 
+  # Stage 3 (手元, DESIGN.md section 16) on pretend pages, without a browser:
+  # values, switches, P, sliders, the meter, takes, and lead -> follow
+  # (test/web/player-check.js; its painter is a stub, so paint.js is not needed).
+  def test_player_hand_values_switches_pause_sliders_meter_and_stage
+    hand = node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__))["hand"]
+    near = ->(want, got, what) { assert_equal want.size, got.size, what; want.zip(got) { |w, g| w.nil? ? assert_nil(g, what) : assert_in_delta(w, g, 1e-9, what) } }
+
+    v = hand["values"]
+    assert_equal [1, 0.25, 0, 0], v["pressed"], "a press: (1 - t / 0.5)^2 at 0, 0.25, 0.5, 0.6 s"
+    near.([0, 0.5, 1, 1], v["switched"], "a switch: (1 - cos(pi s)) / 2, s 0 to 1 in 0.5 s")
+    assert_equal [1, 0.25, 0, 0], v["beat"], "a beat falls like a press"
+    assert_operator v["back"]["step"], :<, 0.06, "switched back after 0.2 s: no jump"
+    assert_in_delta (1 - Math.cos(Math::PI * 0.4)) / 2, v["back"]["top"], 1e-6
+    assert_equal 0, v["back"]["end"]
+    assert_equal [0.7, 1], [v["slider"], v["clamped"]]
+
+    sw = hand["switches"]
+    near.([0.5, 1, 0.5, 0.5], sw["on"]["drive"], "one switch for key 1: its reacts go on together")
+    near.([0.6, 1, 0.6, 0.6, 0.1], sw["kept"]["drive"], "a new Reel: the switch stays on, a new react on key 1 starts")
+    near.([0.8, 1, 0.8, 0.8, 0.3], sw["held"], "a key held down is not a press")
+    near.([1, (1 + Math.cos(Math::PI * 0.2)) / 2, 0, 0.1, 0], sw["off"]["drive"], "off: each ends its round (2 s, 1 s, 0.5 s), then rests")
+    near.([0.9, nil, nil, nil, nil], sw["off"]["halt"], "the halt while it stops (null: Infinity)")
+    assert_equal [0] * 5, sw["rest"]
+
+    r = hand["repress"]
+    assert_equal 1000, r["presses"]
+    assert_equal [0, 0], [r["bad"], r["jumps"]], "1,000 seeded presses: every frame as the rules say, no jumps"
+    assert_operator r["rests"], :>, 100
+
+    pa = hand["pause"]
+    assert_equal ["paused", "一時停止"], pa["text"]
+    assert pa["badge"]
+    assert_equal({ "draws" => 1, "drive" => true, "t" => 1 }, pa["still"], "paused: the picture as it is; mouse, click, keys and a beat change nothing")
+    assert_equal [0.6] + [0] * 8, pa["slid"], "only the slider moves it"
+    assert_equal({ "t" => 1, "paused" => true }, pa["rebuilt"], "a new Reel while paused: at the paused moment, still paused")
+    assert_equal({ "t" => 1.5, "drive" => [0.6, 1] + [0] * 7 }, pa["after"], "P again: on from where it stopped")
+    refute pa["badgeAfter"]
+    assert_equal [0.5, 1], pa["onKnob"], "on a slider, 1 still flips the switch"
+    assert pa["knobPaused"], "and P still pauses"
+
+    sl = hand["sliders"]
+    assert_equal [0.3, 0.6], sl["first"]
+    assert_equal [0.6, 0], sl["swapped"], "a new Reel: by name"
+    assert_equal [["b", "b", "range", 1], ["c", "c", "range", 1]], sl["labels"], "the name as text and aria-label; a range 0..1"
+    assert_equal [[0.3], [0.9], [0]], sl.values_at("back", "kept", "forgotten"), "gone and back; 64 gone names kept, the 65th forgets the oldest"
+
+    assert_equal({ "reelOff" => { "knobs" => 1, "on" => true, "buttons" => false }, "pageOff" => { "knobs" => 0, "on" => false } }, hand["controls"],
+                 "the Reel's controls: false keeps the sliders; the page's hides them")
+
+    m = hand["meter"]
+    { "mic" => [["mic", 4]], "music" => [["music", 4]], "both" => [["mic", 4], ["music", 4]],
+      "none" => [["This picture doesn't listen to sound", 0]] }.each do |name, rows|
+      assert_equal({ "on" => true, "rows" => rows, "off" => true }, m[name], "the meter's rows: #{name}")
+    end
+    assert_equal "この絵は音を聞いていません", m["ja"]
+    assert_equal({ "before" => "click to listen", "afterL" => "click to listen", "afterX" => "No microphone: the picture will not hear the sound." },
+                 m["hint"], "L never starts the microphone")
+
+    assert_equal({ "takes" => [true, true, true, false, false], "paused" => false }, hand["takes"], "p is the code's when it names it")
+
+    st = hand["stage"]
+    assert_operator st["same"]["frames"], :>, 300
+    assert_equal 0, st["same"]["differ"], "lead -> follow: the same t, drive and halt every frame"
+    assert_equal %w[clock react sound values], st["same"]["types"]
+    assert_operator st["bad"], :>=, 50
+    assert_equal [st["bad"], 0], [st["dropped"], st["threw"]], "every bad message dropped"
+    assert st["unchanged"]
+    assert_equal [nil, nil, nil, 0], st["prototype"], "Object.prototype untouched"
+    assert_equal [true] * 4, st["good"]
+
+    l = hand["leads"]
+    assert_equal({ "hiddenFirst" => false, "first" => true, "other" => false, "values" => true, "sound" => true, "react" => true,
+                   "otherValues" => false, "hides" => true, "switch" => true, "byeOther" => false, "pause" => true, "bye" => true,
+                   "again" => true, "afterQuiet" => false }, l["answers"], "the first visible lead; another only while it hides")
+    near.([1.02, 1.04, 51.68, 77, 77, 3.72], l.values_at("t1", "t2", "t3", "t4", "t5", "t6"), "the lead's clock")
+    near.([0.25, 0.02, 0.7, 0.12], l["attached"], "its slider, hover, sound and play")
+    assert_equal 0, l["quiet"], "no sound for 0.5 s: 0"
+    assert_equal({ "t" => 78, "drive" => [0.25, 0, 0, 0] }, l["left"], "bye: on from 77 s by itself, hovers gone, the slider kept")
+    assert_operator l["closed"]["drawn"], :>=, 30, "a send that throws (a closed channel) does not stop the hand"
+    assert_operator l["closed"]["tries"], :<=, 3, "and it stops sending"
+  end
+
   # ---- the site's song (play "beat.wav") -----------------------------------------
 
   # A copy of the fixtures with one more word whose example is +code+, built
