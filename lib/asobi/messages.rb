@@ -193,14 +193,16 @@ module Asobi
   end
 
   # Checks for numbers given to the words. Each answers the value as a Float
-  # (or Integer for whole) or raises a teaching error.
+  # (or Integer for whole) or raises a teaching error. A value
+  # (by(:slider, :size) ...) where a number belongs is :value_as_number,
+  # which shows how a value moves a motion instead (DESIGN.md section 16).
   module Check
     module_function
 
     def number?(value) = value.is_a?(Numeric) && value.real? && value.finite?
 
     def number(value, word:, name:, example:, min: nil, max: nil)
-      raise Messages.error(TypeError, :need_number, **talk(value, word, name, example)) unless number?(value)
+      raise not_a_number(value, word, name, example) unless number?(value)
 
       if min && max && !(min <= value && value <= max)
         raise Messages.error(ArgumentError, :need_between, min:, max:, **talk(value, word, name, example))
@@ -214,11 +216,23 @@ module Asobi
 
     def whole(value, word:, name:, example:, min: 0)
       ok = number?(value) && value == value.round && value >= min
-      raise Messages.error(ArgumentError, :need_whole, min:, **talk(value, word, name, example)) unless ok
+      unless ok
+        raise not_a_number(value, word, name, example) if value.is_a?(Value)
+
+        raise Messages.error(ArgumentError, :need_whole, min:, **talk(value, word, name, example))
+      end
 
       value.round
     end
 
     def talk(value, word, name, example) = { word:, name:, example:, got: value.inspect }
+
+    # The error for +value+, which is no number: :need_number, or
+    # :value_as_number for a value.
+    def not_a_number(value, word, name, example)
+      return Messages.error(TypeError, :value_as_number, word:, name:, got: value.code) if value.is_a?(Value)
+
+      Messages.error(TypeError, :need_number, **talk(value, word, name, example))
+    end
   end
 end

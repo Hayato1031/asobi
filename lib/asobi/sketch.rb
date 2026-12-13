@@ -154,12 +154,14 @@ module Asobi
       attr_accessor :playground
 
       # Drop what the last sketch showed and played, the whole Reel still
-      # waiting to be made, and its tempo (back to 120 bpm).
+      # waiting to be made, its tempo (back to 120 bpm) and the sliders it
+      # made (Values.sliders).
       def forget
         @shown = nil
         @song = nil
         @waiting = nil
         Tempo.reset!
+        Values.reset!
       end
 
       def evaluating? = @evaluating
@@ -312,12 +314,14 @@ module Asobi
       private
 
       # Every run starts afresh: the random call counter at 0, the tempo at
-      # 120, nothing shown or played. (The tempo the sketch sets then stays,
-      # like what it showed, until the next run or forget: the Reel is made
-      # at that tempo, also later by finish.)
+      # 120, no sliders, nothing shown or played. (The tempo the sketch sets
+      # then stays, like what it showed and the order of the sliders it
+      # made, until the next run or forget: the Reel is made at that tempo,
+      # also later by finish.)
       def run_now(code, path, preview: false)
         Random.reset_calls!
         Tempo.reset!
+        Values.reset!
         @waiting = nil
         @shown = nil
         @song = nil

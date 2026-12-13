@@ -9,6 +9,14 @@ module Asobi
   #   flower.pulse.on_beat            each beat the microphone hears plays it once
   #   flower.spin.by(:mouse_x)        the pointer, left to right, picks the frame
   #   flower.pulse.by(:mic, :low)     the strength of the low sounds picks the frame
+  #   flower.pulse.by(knob)           a value picks it: knob = by(:slider, :size) (Asobi::Value)
+  #
+  # With toggle: true, each click or press switches the motion on or off
+  # (D6): on, it plays round and round; off, it ends the loop it is in and
+  # rests.
+  #
+  #   flower.spin.when_pressed("1", toggle: true)
+  #   flower.spin.when_clicked(toggle: true)
   #
   # After a reaction word (not after by), sounding makes a sound each time
   # the motion starts to play:
@@ -29,29 +37,39 @@ module Asobi
   #
   #   motion  the motion it plays
   #   turn    "click", "hover", "key", "beat" or "value"
-  #   key     for "key": the key, or nil for any key
+  #   key     for "key": the key, or nil for any key; for "value": the key
+  #           whose presses it follows (by(when_pressed("1"))), or nil
   #   from    for "beat": "mic" or "music"; for "value": "mouse_x",
-  #           "mouse_y", "mic" or "music"
+  #           "mouse_y", "mic" or "music" (nil for a slider, a key, a beat)
   #   what    for a sound value: "low", "mid", "high" or "pitch"
   #           (nil: how loud it is overall)
   #   sound   what it sounds each time it starts to play: one of
   #           Sounds::NAMES ("pop"), a MIDI note number (60 is c4), or nil
   #           for silence. Two reactions that sound different are two parts.
-  Reaction = Picture.define(:motion, :turn, :key, :from, :what, :sound) do
-    def initialize(motion:, turn:, key: nil, from: nil, what: nil, sound: nil) = super
+  #   slider  for "value": the name of the slider it follows ("size"), or nil
+  #   toggle  true when each click or press switches it on or off ("click"
+  #           and "key", or "value" with a key: by(when_pressed("1",
+  #           toggle: true))), else nil
+  #   beat    for "value": "mic" or "music" when it follows the beat
+  #           (by(on_beat)), or nil
+  Reaction = Picture.define(:motion, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat) do
+    def initialize(motion:, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil) = super
 
-    def inspect = "#<Asobi::Reaction #{[turn, key, from, what, sound].compact.join(" ")} #{motion.inspect}>"
+    def inspect
+      fields = [turn, key, from, what, beat && "beat #{beat}", slider && "slider #{slider.inspect}", toggle && "toggle", sound]
+      "#<Asobi::Reaction #{fields.compact.join(" ")} #{motion.inspect}>"
+    end
     alias_method :to_s, :inspect
 
     # The same reaction, with a sound each time it starts to play (a click,
-    # the pointer coming over it, a key, a beat). A second sounding
-    # replaces the first.
+    # the pointer coming over it, a key, a beat; a switch only as it goes
+    # on). A second sounding replaces the first.
     #   dot.pulse.when_clicked.sounding(:pop)       :pop :kick :snare :hat :clap :bell
     #   ring.pulse.when_pressed("a").sounding(:c4)  a note: :c4 :cs4 :db4, or "C#4"
     def sounding(sound = nil)
-      raise Messages.error(ArgumentError, :sounding_on_by, from: ":#{from}") if turn == "value"
+      raise Messages.error(ArgumentError, :sounding_on_by, from: Reactions.followed(self)) if turn == "value"
 
-      Reaction.new(motion:, turn:, key:, from:, what:, sound: Sounds.of(sound))
+      Reaction.new(motion:, turn:, key:, from:, what:, sound: Sounds.of(sound), slider:, toggle:, beat:)
     end
 
     # The picture it shows at rest (its first frame).
@@ -179,10 +197,35 @@ module Asobi
 
   module Reactions
     BEAT_SOURCES = %w[mic music].freeze
-    VALUE_SOURCES = %w[mouse_x mouse_y mic music].freeze
+    VALUE_SOURCES = %w[mouse_x mouse_y mic music slider].freeze
     SOUND_PARTS = %w[volume low mid high pitch].freeze
 
     module_function
+
+    # The toggle: of when_pressed and when_clicked: true or false, or a
+    # teaching error (as the all: of colored).
+    def toggle(value)
+      return value if value == true || value == false
+
+      raise Messages.error(ArgumentError, :bad_toggle, got: value.inspect)
+    end
+
+    # On a word that has no toggle: (while_hovered, on_beat, by), a toggle:
+    # teaches where it belongs, instead of Ruby's "unknown keyword".
+    def no_toggle(word, toggle)
+      raise Messages.error(ArgumentError, :toggle_not_here, word:) unless toggle.nil?
+    end
+
+    # What a value reaction (a Reaction or a Plan::React) follows, as by
+    # takes it, for a teaching error: :mic (0.3 named only the source),
+    # :slider, :size, or a value as it is written (on_beat(:music)).
+    def followed(reaction)
+      return ":#{reaction.from}" if reaction.from
+      return ":slider, #{reaction.slider.to_sym.inspect}" if reaction.slider
+      return Value.new(source: "beat", args: [reaction.beat]).code if reaction.beat
+
+      Value.new(source: reaction.toggle ? "toggle" : "key", args: [reaction.key]).code
+    end
 
     # A key as KeyboardEvent.key names it: one character ("a", "1", " ")
     # or a name ("Enter", "ArrowUp"). :space is the space bar.
@@ -242,35 +285,56 @@ module Asobi
   # reacts: at(t) is the picture t seconds in with the reacting words at
   # the start of their loops.
   class Motion
-    # A click (or tap) on it plays the motion once, then it rests.
-    #   flower.pulse.when_clicked
-    def when_clicked = Motion.react(self, turn: "click")
+    # A click (or tap) on it plays the motion once, then it rests. With
+    # toggle: true each click switches it on or off: on, it plays round and
+    # round; off, it ends the loop it is in, then rests (D6). Each copy of
+    # it switches on its own.
+    #   flower.pulse.when_clicked, flower.spin.when_clicked(toggle: true)
+    def when_clicked(toggle: false) = Motion.react(self, turn: "click", toggle: Reactions.toggle(toggle) || nil)
 
     # It plays round and round while the pointer is over it.
     #   flower.spin.while_hovered
-    def while_hovered = Motion.react(self, turn: "hover")
+    def while_hovered(toggle: nil)
+      Reactions.no_toggle(:while_hovered, toggle)
+      Motion.react(self, turn: "hover")
+    end
 
-    # A key plays the motion once: one key, or (without one) any key.
+    # A key plays the motion once: one key, or (without one) any key. With
+    # toggle: true each press of its key switches it on or off, as
+    # when_clicked(toggle: true) does; a switch needs its key.
     #   flower.spin.when_pressed("a"), flower.pulse.when_pressed
-    def when_pressed(key = nil) = Motion.react(self, turn: "key", key: Reactions.key(key))
+    #   flower.spin.when_pressed("1", toggle: true)
+    def when_pressed(key = nil, toggle: false)
+      switch = Reactions.toggle(toggle)
+      raise Messages.error(ArgumentError, :value_needs_key) if switch && key.nil?
+
+      Motion.react(self, turn: "key", key: Reactions.key(key), toggle: switch || nil)
+    end
 
     # Each beat heard plays the motion once. :mic is the microphone;
     # :music is the sound asobi itself plays.
     #   flower.pulse.on_beat
-    def on_beat(from = :mic) = Motion.react(self, turn: "beat", from: Reactions.beat_source(from))
+    def on_beat(from = :mic, toggle: nil)
+      Reactions.no_toggle(:on_beat, toggle)
+      Motion.react(self, turn: "beat", from: Reactions.beat_source(from))
+    end
 
     # A value from 0 to 1 picks the frame:
-    #   flower.spin.by(:mouse_x)       the pointer, left to right
-    #   flower.spin.by(:mouse_y)       the pointer, top to bottom
-    #   flower.pulse.by(:mic)          how loud the microphone is
-    #   flower.pulse.by(:mic, :low)    the low sounds (also :mid, :high)
-    #   flower.spin.by(:mic, :pitch)   how high the sound is
-    #   flower.pulse.by(:music)        the sound asobi itself plays
-    def by(from, what = nil)
+    #   flower.spin.by(:mouse_x)          the pointer, left to right
+    #   flower.spin.by(:mouse_y)          the pointer, top to bottom
+    #   flower.pulse.by(:mic)             how loud the microphone is
+    #   flower.pulse.by(:mic, :low)       the low sounds (also :mid, :high)
+    #   flower.spin.by(:mic, :pitch)      how high the sound is
+    #   flower.pulse.by(:music)           the sound asobi itself plays
+    #   flower.spin.by(:slider, :angle)   a slider named angle
+    # or a value (Asobi::Value), which can move many pictures:
+    #   knob = by(:slider, :size)         flower.pulse(to: 3).by(knob)
+    #   dot.pulse(to: 2).by(on_beat)      dust.fade(from: 0, to: 1).by(when_pressed("1", toggle: true))
+    def by(from, what = nil, toggle: nil)
+      Reactions.no_toggle(:by, toggle)
       raise Messages.error(ArgumentError, :flash_on_by) if flashes
 
-      source = Reactions.value_source(from)
-      Motion.react(self, turn: "value", from: source, what: Reactions.sound_part(source, what))
+      Motion.react(self, turn: "value", **Value.of(from, what).reaction)
     end
 
     # Right after a reaction word that leaves parts on the page clock
@@ -278,7 +342,7 @@ module Asobi
     # Reaction#sounding. Anywhere else it teaches where to write it.
     def sounding(sound = nil)
       return super unless plan.is_a?(Plan::React)
-      raise Messages.error(ArgumentError, :sounding_on_by, from: ":#{plan.from}") if plan.turn == "value"
+      raise Messages.error(ArgumentError, :sounding_on_by, from: Reactions.followed(plan)) if plan.turn == "value"
 
       react = Plan::React.new(**plan.to_h, sound: Sounds.of(sound))
       moving = react.targets.to_h { [_1, true] }.compare_by_identity
@@ -290,11 +354,15 @@ module Asobi
     # The reaction words need a picture in motion. On a still picture they
     # teach where to write them; on something that becomes a motion (a list
     # holding one) they work on that motion.
-    def when_clicked = Reactions.motion_of(self, :when_clicked).when_clicked
-    def while_hovered = Reactions.motion_of(self, :while_hovered).while_hovered
-    def when_pressed(key = nil) = Reactions.motion_of(self, :when_pressed).when_pressed(key)
-    def on_beat(from = :mic) = Reactions.motion_of(self, :on_beat).on_beat(from)
-    def by(from, what = nil) = Reactions.motion_of(self, :by).by(from, what)
+    #
+    # Inside a class that includes Art they are the picture's own words,
+    # as spin is: a bare by there is not a value (write Asobi.by for one,
+    # D15; see Reactions.motion_of).
+    def when_clicked(toggle: false) = Reactions.motion_of(self, :when_clicked).when_clicked(toggle:)
+    def while_hovered(toggle: nil) = Reactions.motion_of(self, :while_hovered).while_hovered(toggle:)
+    def when_pressed(key = nil, toggle: false) = Reactions.motion_of(self, :when_pressed).when_pressed(key, toggle:)
+    def on_beat(from = :mic, toggle: nil) = Reactions.motion_of(self, :on_beat).on_beat(from, toggle:)
+    def by(from, what = nil, toggle: nil) = Reactions.motion_of(self, :by).by(from, what, toggle:)
 
     # sounding belongs right after a reaction word (Reaction#sounding). On
     # any other picture, or on a motion, it teaches where to write it.
@@ -312,9 +380,39 @@ module Asobi
       by: "flower.spin.by(:mouse_x)"
     }.freeze
 
+    # How to write each word inside a class that includes Asobi::Art (D15):
+    # a value with Asobi. in front, a reaction right after a motion word.
+    IN_CLASS = {
+      by: "circle(20).pulse(to: 2).by(Asobi.by(:slider, :size))",
+      on_beat: "circle(20).pulse(to: 2).by(Asobi.on_beat)",
+      when_pressed: "circle(20).pulse(to: 2).by(Asobi.when_pressed(\"1\"))",
+      when_clicked: "circle(20).pulse.when_clicked", while_hovered: "circle(20).spin.while_hovered"
+    }.freeze
+
+    # The Thread.current slot (as Memo's and Parts'): the pictures whose
+    # motion a reaction word is finding right now, by identity.
+    FINDING = :asobi_finding
+
     # The motion +thing+ is, or a teaching error naming +word+.
+    #
+    # Inside a class that includes Asobi::Art a bare by (on_beat,
+    # when_pressed, when_clicked, while_hovered) is the picture's own
+    # reaction word. To find the picture's motion its to_art runs, meets
+    # the same word on the same picture, and would wait for itself until
+    # Ruby's stack ran out (SystemStackError). So each picture whose motion
+    # is being found is noted here (per thread, and taken off again
+    # however that ends), and one met a second time is that loop: the
+    # teaching error :value_in_class, which shows Asobi.by (D15).
     def self.motion_of(thing, word)
-      found = Motion.reach(thing)
+      finding = (Thread.current[FINDING] ||= {}.compare_by_identity)
+      raise Messages.error(ArgumentError, :value_in_class, word:, example: IN_CLASS.fetch(word)) if finding.key?(thing)
+
+      finding[thing] = true
+      begin
+        found = Motion.reach(thing)
+      ensure
+        finding.delete(thing)
+      end
       return found if found.is_a?(Motion)
 
       raise Messages.error(ArgumentError, :reaction_needs_motion, word:, example: EXAMPLES.fetch(word))
