@@ -357,6 +357,100 @@ class PaintTest < Minitest::Test
     assert_equal [20, 40, 40, 30], radii["after"], "a click done rests; a hover goes on; a value at 1 is at its peak"
   end
 
+  # --- stage 3: toggles (DESIGN.md section 16, "トグル"). pic.reacts carries
+  # the new fields, and a toggle's everys: each every of the first words and
+  # frames under it, through a shared part, a frames node's holes and laters.
+  def test_reacts_carry_stage_3_s_fields_and_a_toggle_s_everys
+    spin = ->(every, child = ["draw", 0, 0]) { ["word", { "is" => "spin", "every" => every }, child, [-20, -20, 40, 40]] }
+    room = [-20, -20, 40, 40]
+    toggle = ->(key = nil) { { "turn" => key ? "key" : "click", **(key ? { "key" => key } : {}), "toggle" => true } }
+    scene = ["group", [["react", { "turn" => "value", "slider" => "size" }, spin[1]],
+                       ["react", toggle["1"], ["group", [spin[2], spin[3], spin[2], ["use", 0], ["frames", 0, 1.5, 0, room], spin[4, spin[5]]]]],
+                       ["react", { "turn" => "value", "key" => "2", "toggle" => true }, spin[0.5]],
+                       ["react", { "turn" => "value", "key" => "a" }, spin[1]],
+                       ["react", { "turn" => "value", "beat" => "music" }, spin[1]],
+                       ["react", toggle[nil], ["group", [["later", 0.5, ["use", 0]], ["later", 0.25, ["use", 0]]]]],
+                       ["frames", 1, 2, 0, room, spin[7]]]]
+    frames = [[[["draw", 0, 0]], [["move", 1, 0, ["draw", 0, 0]]]],
+              [[["react", toggle[nil], ["hole"]]], [["move", 1, 0, ["react", toggle[nil], ["hole"]]]]]]
+    reel = moving(scene, shared: [spin[6]], frames:, values: { sliders: ["size"], toggles: %w[1 2] })
+    got = paint({ "fields" => [reel, {}, [[0, 0]]] }, check: true)["fields"]
+    assert_nil got["error"]
+    reacts = got["reacts"]
+    assert_equal [{ "turn" => "value", "slider" => "size" }, { "turn" => "key", "key" => "1", "toggle" => true },
+                  { "turn" => "value", "key" => "2", "toggle" => true }, { "turn" => "value", "key" => "a" },
+                  { "turn" => "value", "beat" => "music" }, { "turn" => "click", "toggle" => true }, { "turn" => "click", "toggle" => true }],
+                 reacts.map { _1.except("length", "everys") }
+    assert_equal [nil, [1.5, 2, 3, 4, 6], [0.5], nil, nil, [6], [7]], reacts.map { _1["everys"]&.sort },
+                 "a toggle's everys, each once: not the page clock's under a word, the child's of its holes"
+    assert_equal [1, 6, 0.5, 1, 1, 6, 7], reacts.map { _1["length"] }
+  end
+
+  # A toggle's parts go round while it is on (halt Infinity, or none);
+  # switched off at halt seconds, each finishes its own loop and rests.
+  def test_a_toggle_s_parts_finish_their_own_loop
+    pulse = ->(x, every) { at(x, 100, ["word", { "is" => "pulse", "every" => every, "to" => 2 }, ["draw", 0, 0], [-40, -40, 80, 80]]) }
+    scene = ["react", { "turn" => "click", "toggle" => true }, ["group", [pulse[100, 1], pulse[200, 2]]]]
+    radius = ->(v, every) { 20 * (1 + (1 - Math.cos(2 * Math::PI * ((v / every) % 1))) / 2) }
+    cases = { "on" => [moving(scene), { t: 0, drive: [3.5] }],
+              "on, halt far" => [moving(scene), { t: 0, drive: [3.5], halt: [1e300] }],
+              "off, both going" => [moving(scene), { t: 0, drive: [2.75], halt: [2.5] }],
+              "off, one done" => [moving(scene), { t: 0, drive: [3.5], halt: [2.5] }],
+              "off at a loop's end" => [moving(scene), { t: 0, drive: [3.25], halt: [3] }],
+              "off, both done" => [moving(scene), { t: 0, drive: [4], halt: [2.5] }] }
+    got = paint(cases, check: true).transform_values { |result| result["error"] || result["arcs"].map { _1[2].round(6) } }
+    assert_equal [radius[3.5, 1], radius[3.5, 2]].map { _1.round(6) }, got["on"]
+    assert_equal got["on"], got["on, halt far"]
+    assert_equal [radius[2.75, 1], radius[2.75, 2]].map { _1.round(6) }, got["off, both going"]
+    assert_equal [20, radius[3.5, 2].round(6)], got["off, one done"], "every 1 ends at 3, every 2 at 4"
+    assert_equal [20, radius[3.25, 2].round(6)], got["off at a loop's end"], "off at 3: every 1 is done then"
+    assert_equal [20, 20], got["off, both done"]
+  end
+
+  # Toggles switched by 1,000 seeded random presses (test/web/paint-check.js
+  # --toggles): each part where q = (v < ceil(h / every - 1e-9) * every ? v
+  # : 0) - L puts it at every frame, at each press and each end, and when
+  # the player rests the toggle a little late; Ruby's one_by_one bounce and
+  # trail orbit under a toggle move on without a jump when switched off, and
+  # rest as they were before the first press.
+  def test_toggles_switched_at_random_follow_the_formula
+    red = circle(6).colored(:crimson)
+    toggled = lambda do |picture, key|
+      r = reel(picture)
+      react = key ? { "turn" => "key", "key" => key, "toggle" => true } : { "turn" => "click", "toggle" => true }
+      r.merge("scene" => ["react", react, r["scene"]], **(key ? { "values" => { "toggles" => [key] } } : {}))
+    end
+    reels = { "one_by_one" => { reel: toggled[red.repeat(4).in_row(gap: 4).bounce(every: 1, height: 20).one_by_one, "1"], speed: 4 * 20 / 1.0 },
+              "trail" => { reel: toggled[red.orbit(radius: 20, every: 2).trail(4), nil], speed: 2 * Math::PI * 20 / 2 } }
+    got = Dir.mktmpdir("asobi-toggles") do |dir|
+      file = File.join(dir, "reels.json")
+      File.write(file, JSON.generate(reels))
+      out, err, status = Timeout.timeout(120) { capture3_utf8(node, File.expand_path("web/paint-check.js", __dir__), "--toggles", PAINT, CHECK, file) }
+      assert status.success?, err
+      JSON.parse(out)
+    end
+    formula = got["formula"]
+    assert_equal 1000, formula["presses"]
+    assert_operator formula["frames"], :>, 50_000
+    assert_operator formula["stops"], :>, 100, "switched off and done often"
+    assert_operator formula["rests"], :>, 1000
+    assert_operator formula["late"], :>, 1000, "done and still driven: the parts rest by the formula"
+    assert_empty formula["wrong"]
+    assert_operator formula["worst"], :<, 1e-9
+    assert_operator formula["fastest"], :<=, 1 + 1e-9, "no part faster than it goes: no jump"
+    assert_equal [0.7, 1.2, 1.5, 2], formula["everys"].sort
+    { "one_by_one" => [4, [1]], "trail" => [5, [2]] }.each do |name, (shapes, everys)|
+      result = got[name]
+      assert_equal shapes, result["shapes"], name
+      assert_equal everys, result["everys"], name
+      assert_operator result["stops"], :>, 10, name
+      assert_operator result["late"], :>, 0, name
+      assert_operator result["fastest"], :<=, 1 + 1e-9, "#{name}: no jump"
+      assert result["restAsBefore"], "#{name}: at rest as before the first press"
+      assert result["shifted"], "#{name}: each copy at rest where it was, not at its loop's start"
+    end
+  end
+
   # One colour shifting, as Ruby mixes it; a fade on one shape goes on its
   # alpha, on more on a layer; nothing at all at alpha 0.
   def test_colours_and_alphas_of_words
@@ -406,10 +500,12 @@ class PaintTest < Minitest::Test
   MORE = %w[corpus kinds].map { File.expand_path("../tmp/canvas/#{_1}", __dir__) } # rake canvas_fixtures, when made
   EXTRA_SEED = 7
   EXTRA_COUNT = 5000
+  VALUES_COUNT = 1000 # stage 3's sliders and toggles at random (CanvasFuzz.values_cases)
 
   # Every reel check.js accepts paints safely (test/web/paint-safe.js): the
   # reels broken at random that canvas_check_test.rb uses, more of them, its
-  # moving reels and those broken at random, reels with sizes that overflow,
+  # moving reels and those broken at random, stage 3's sliders and toggles
+  # at random, reels with sizes that overflow,
   # the strange moving reels above, and the reels asobi makes, each at 640 x 400
   # and 1 x 1, with ctx.filter and without, with grain and without: nothing
   # thrown, only finite numbers asked of the canvas, layers within the bounds.
@@ -429,7 +525,8 @@ class PaintTest < Minitest::Test
       require_relative "canvas_check_test"
       check_cases = CanvasCheckTest.new("moving reels")
       check_cases.moving_reels.each { |name, r| File.write(File.join(dir, "good", "moving-#{name}.json"), JSON.generate(r)) }
-      moving_cases = check_cases.moving_cases
+      moving_cases = check_cases.moving_cases +
+                     CanvasFuzz.values_cases(count: VALUES_COUNT, seed: CanvasFuzz::SEED + 5).map { JSON.generate(JSON.parse(_1)[1]) }
       File.write(File.join(dir, "moving.jsonl"), "#{moving_cases.join("\n")}\n")
       cases = CanvasFuzz.cases(bases) + CanvasFuzz.cases(bases, count: EXTRA_COUNT, seed: EXTRA_SEED)
       File.write(File.join(dir, "cases.jsonl"), "#{cases.join("\n")}\n")
