@@ -40,8 +40,8 @@
 <script type="module">
   // The live view (/) and its stage window (/stage), see lib/asobi/live.rb:
   // the picture flat (0) or beside its code (1, 3); C shows or hides the code.
-  // The stage has no buttons, hints or sound; its reacting parts show the live
-  // view's frames (BroadcastChannel) while that window is open and seen.
+  // The stage has no buttons, sliders, hints or sound; it plays on the live
+  // view's clock, values and reactions (BroadcastChannel) while that window is open.
   import { Flat } from "/web/flat.js";
   import { Subtitles } from "/web/subtitles.js";
   import { SideCode } from "/web/side.js";
@@ -133,19 +133,24 @@
     }, 2500);
   });
 
-  // The stage says hello every 2 s; the live view answers and, while it shows
-  // reacting parts, sends its frame whenever it changes.
+  // The stage says hello every 2 s. The live view answers through its player
+  // (player.lead: clock, values, sound, react) and, for an SVG reel's parts,
+  // with the picture; the stage hands everything it hears to player.follow.
+  // Nothing that arrives is put into the page: the player checks it, and the
+  // SVG picture goes through hold().
   let channel = null;
-  try { channel = new BroadcastChannel("asobi-live"); } catch { /* none: the stage plays the parts at rest */ }
+  try { channel = new BroadcastChannel("asobi-live"); } catch { /* none: the stage plays on its own */ }
   const say = (m) => { try { channel.postMessage(m); } catch { /* closed */ } };
   if (channel && stage) {
-    let mainUntil = 0, mainHidden = true;
-    const mirroring = () => performance.now() < mainUntil && !mainHidden && !!(flat.reel && flat.reel.parts);
+    let upTo = 0, hidden = true;
+    const mirroring = () => performance.now() < upTo && !hidden && !!(flat.reel && flat.reel.parts);
     const letGo = () => { if (!mirroring() && flat.player) flat.player.hold(null); };
     channel.onmessage = ({ data: m }) => {
-      if (m.type === "main") { mainUntil = performance.now() + 5000; mainHidden = m.hidden; }
-      else if (m.type === "bye") mainUntil = 0;
-      else if (m.type === "picture" && mirroring() && String(m.view) === String(flat.reel.view)) flat.player.hold(m.markup);
+      if (!m || typeof m !== "object") return;
+      if (flat.player) flat.player.follow(m);
+      if (m.type === "clock") { upTo = performance.now() + 5000; hidden = m.hidden !== false; }
+      else if (m.type === "bye") upTo = 0;
+      else if (m.type === "picture" && mirroring() && typeof m.markup === "string" && String(m.view) === String(flat.reel.view)) flat.player.hold(m.markup);
       letGo();
     };
     say({ type: "hello" });
@@ -160,17 +165,14 @@
       const g = content();
       if (g && flat.reel && flat.reel.parts) say({ type: "picture", markup: g.innerHTML, view: flat.reel.view });
     }
-    const tell = () => say({ type: "main", hidden: document.hidden });
     channel.onmessage = ({ data: m }) => {
-      if (m.type !== "hello") return;
+      if (!m || m.type !== "hello") return;
       stageUntil = performance.now() + 5000;
-      tell();
+      if (flat.player) flat.player.lead(say); // it says bye itself when the page goes
       const g = content();
       if (g && g !== watched) { watcher.disconnect(); watcher.observe(g, { subtree: true, childList: true, characterData: true }); watched = g; }
       picture();
     };
-    document.addEventListener("visibilitychange", () => { if (performance.now() < stageUntil) tell(); });
-    addEventListener("pagehide", () => say({ type: "bye" }));
   }
   render();
 </script>
