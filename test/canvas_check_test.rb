@@ -10,8 +10,9 @@ require_relative "web/canvas-fuzz"
 # (lib/asobi/web/check.js; DESIGN.md section 16, "安全の境界"), in plain
 # Node (test/web/canvas-check.js): every reel asobi makes passes as it is,
 # none of a long list of broken ones does, the limits are canvas.rb's,
-# counted its way, and reels broken a little at random
-# (test/web/canvas-fuzz.rb) are refused cleanly or pass whole.
+# counted its way, reels broken a little at random
+# (test/web/canvas-fuzz.rb) are refused cleanly or pass whole, and stage 3's
+# sliders and toggles, by a table and at random, are answered as its rules say.
 #
 # One Node run answers every test here. ASOBI_CHECK_CASES=DIR writes the
 # reels into DIR and keeps them (for a look, or for the painter's tests).
@@ -32,6 +33,17 @@ class CanvasCheckTest < Minitest::Test
                 "a/b", "a{b", "<b>", "a b", "a　b", "a‍b", "😀", "Ⅻ", "a+b", "a@b", "a#b", "a%b", "a*b",
                 "a!b", "a?b", "a=b", "a`b", "a~b", "a|b", "a^b", "a$b", "a&b", "a:b", "a[b]", "a(b)", "",
                 "x" * 101, "𝒜" * 50, "𝒜" * 51].freeze
+  # Slider names, [name, passes] (DESIGN.md section 16, "上限": a letter
+  # first, then letters, marks, digits, spaces, _ and -, no space at the end,
+  # 1 to 32 in UTF-16): the table values_test.rb holds Ruby to, then a few
+  # more the rule answers.
+  SLIDER_NAMES = [["size", true], ["大きさ", true], ["trail length", true], ["a_b-c", true], ["x1", true], ["constructor", true],
+                  ["toString", true], ["a" * 32, true], ["𠀋" * 16, true],
+                  ["", false], ["1size", false], ["_size", false], ["-size", false], ["size ", false], ["a<b", false], ["a.b", false],
+                  ["__proto__", false], ["a" * 33, false], ["𠀋" * 17, false],
+                  ["e\u0301", true], ["ｓｉｚｅ", true], ["a  b", true], ["x٣", true], ["Ünïcödé", true], [" size", false], ["a\tb", false],
+                  ["a\nb", false], ["😀", false], ["٣x", false], ["a/b", false], ["a'b", false], ["a&b", false]].freeze
+  VALUES_FUZZ = 3000
 
   def reel(picture, **options) = Asobi::Reel.of(picture, renderer: :canvas, **options)
 
@@ -254,9 +266,45 @@ class CanvasCheckTest < Minitest::Test
      "pending": true}
   JSON
 
+  # Stage 3's fields (DESIGN.md section 16, "Canvas リール v1"), each where
+  # it may be: sliders, toggles of a key (one key in two reacts, one in a
+  # shared part used twice, and a key's react that is no toggle) and of a
+  # click (in a frame, around its hole), a value of a key and of a beat, a
+  # trail switched by a toggle, and a band; values in the order canvas.rb
+  # writes them, a react's fields as check.js copies them (turn key from
+  # slider beat what band toggle sound note). canvas.rb does not write them
+  # yet: the test below holds no node of this one to it.
+  MOVING_VALUES = JSON.parse(<<~JSON)
+    {"shared": [["react", {"turn": "key", "key": "2", "toggle": true}, ["word", {"is": "spin", "every": 3}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+                ["word", {"is": "orbit", "every": 2, "radius": 20}, ["draw", 0, 0], [-26, -26, 52, 52]]],
+     "frames": [[[["move", 0, -1, ["react", {"turn": "click", "toggle": true}, ["hole"]]]], [["move", 0, -2, ["react", {"turn": "click", "toggle": true}, ["hole"]]]]]],
+     "scene": ["group", [
+       ["react", {"turn": "value", "slider": "size"}, ["word", {"is": "pulse", "every": 1, "to": 3}, ["draw", 0, 0], [-18, -18, 36, 36]]],
+       ["react", {"turn": "value", "slider": "大きさ"}, ["word", {"is": "fade", "every": 1, "peak": 1, "from": 0, "to": 1}, ["draw", 0, 1], [-6, -6, 12, 12]]],
+       ["react", {"turn": "value", "slider": "trail length"}, ["word", {"is": "orbit", "every": 4, "peak": 4, "radius": 10}, ["draw", 0, 0], [-16, -16, 32, 32]]],
+       ["react", {"turn": "key", "key": "1", "toggle": true}, ["word", {"is": "spin", "every": 4}, ["move", 20, 0, ["draw", 0, 0]], [-26, -26, 52, 52]]],
+       ["react", {"turn": "key", "key": "1", "sound": "kick"}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
+       ["react", {"turn": "key", "key": "ArrowUp", "toggle": true, "note": 64}, ["word", {"is": "pulse", "every": 1, "to": 1.5},
+         ["word", {"is": "spin", "every": 7}, ["move", 20, 0, ["draw", 0, 0]], [-26, -26, 52, 52]], [-39, -39, 78, 78]]],
+       ["react", {"turn": "value", "key": "2", "toggle": true}, ["word", {"is": "fade", "every": 1, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "value", "key": "a"}, ["word", {"is": "drift", "every": 1, "dx": 0, "dy": -10}, ["draw", 0, 0], [-6, -16, 12, 22]]],
+       ["react", {"turn": "value", "beat": "music"}, ["word", {"is": "pulse", "every": 0.5, "to": 1.4}, ["draw", 0, 0], [-8.4, -8.4, 16.8, 16.8]]],
+       ["react", {"turn": "value", "beat": "mic"}, ["word", {"is": "flash", "every": 0.25, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "click", "toggle": true, "sound": "pop"}, ["group", [
+         ["word", {"is": "spin", "every": 2}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]],
+         ["word", {"is": "pulse", "every": 3, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]]]],
+       ["react", {"turn": "click", "toggle": true}, ["group", [["use", 1], ["later", 0.1, ["use", 1]], ["look", {"alpha": 0.5}, ["later", 0.2, ["use", 1]]]]]],
+       ["react", {"turn": "value", "from": "music", "band": 3}, ["word", {"is": "pulse", "every": 1, "peak": 1, "to": 1.5}, ["draw", 0, 0], [-9, -9, 18, 18]]],
+       ["frames", 0, 2, 0, [-6, -8, 12, 14], ["word", {"is": "spin", "every": 7}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["use", 0],
+       ["move", 10, 0, ["use", 0]]]],
+     "values": {"sliders": ["size", "大きさ", "trail length"], "toggles": ["1", "ArrowUp", "2"], "bands": 4}}
+  JSON
+
   # A moving reel in the order canvas.rb writes it: { name => reel }.
   def moving_reels
-    { "words" => MOVING_WORDS, "react" => MOVING_REACT, "frames" => MOVING_FRAMES, "template" => MOVING_TEMPLATE }.transform_values do |parts|
+    { "words" => MOVING_WORDS, "react" => MOVING_REACT, "frames" => MOVING_FRAMES, "template" => MOVING_TEMPLATE,
+      "values" => MOVING_VALUES }.transform_values do |parts|
       reel = { "asobi" => "canvas", "v" => 1, "view" => [-40, -40, 80, 80], "background" => [255, 255, 255, 1], "fps" => 60 }
       reel.merge!(MOVING_TABLES, "shared" => parts.fetch("shared", []))
       reel["frames"] = parts["frames"] if parts["frames"]
@@ -273,9 +321,12 @@ class CanvasCheckTest < Minitest::Test
   MOVING_ODD = ["hole", "frames", "word", "react", "later", "shift_color", "spin", "click", "key", "beat", "value", "mic",
                 "music", "mouse_x", "low", "pitch", "pop", "ArrowUp", "😀", 3_600, 3_601, 64, 65, 127, 128, 1e-9, ["hole"],
                 ["later", 1, ["draw", 0, 0]], ["frames", 0, 1, 0, [0, 0, 1, 1]], { "is" => "spin", "every" => 1 },
-                { "turn" => "value", "from" => "mic", "band" => 0 }, { "bands" => 8 }].freeze
+                { "turn" => "value", "from" => "mic", "band" => 0 }, { "bands" => 8 },
+                true, "size", "大きさ", "1", ["size"], ["1", "ArrowUp"], { "turn" => "value", "slider" => "size" },
+                { "turn" => "key", "key" => "1", "toggle" => true }, { "turn" => "click", "toggle" => true },
+                { "turn" => "value", "beat" => "music" }, { "sliders" => ["size"] }, { "toggles" => ["1"] }].freeze
   MOVING_KEYS = %w[fill_shift stroke_shift is every delay peak clockwise turn key from what band sound note values pending
-                   frames].freeze
+                   frames slider toggle beat sliders toggles].freeze
 
   # Moving reels broken at random: half by CanvasFuzz, half with one of the
   # above put in somewhere (and now and then one of CanvasFuzz's changes).
@@ -302,8 +353,10 @@ class CanvasCheckTest < Minitest::Test
     moving_reels.each { |name, r| File.write(File.join(dir, "good", "moving-#{name}.json"), JSON.generate(r)) }
     File.write(File.join(dir, "base.json"), Asobi::Reel.json(base_reel))
     File.write(File.join(dir, "fonts.json"), JSON.generate(FONT_NAMES.map { [_1, font_name?(_1)] }))
+    File.write(File.join(dir, "sliders.json"), JSON.generate(SLIDER_NAMES))
     File.write(File.join(dir, "cases.jsonl"), "#{CanvasFuzz.cases(CanvasFuzz.bases).join("\n")}\n")
     File.write(File.join(dir, "moving.jsonl"), "#{moving_cases.join("\n")}\n")
+    File.write(File.join(dir, "values.jsonl"), "#{CanvasFuzz.values_cases(count: VALUES_FUZZ).join("\n")}\n")
   end
 
   def run_check(node_path)
@@ -385,7 +438,7 @@ class CanvasCheckTest < Minitest::Test
               "a frames part of 3,600", "7,200 frames in all", "200,000 nodes by the biggest frame", "200,000 nodes with holes",
               "199,999 nodes in frames used twice", "an unused frame of 200,000 nodes", "frames 1,000 deep",
               "a hole's child 1,000 deep", "words, reacts and laters 1,000 deep", "200,000 nodes with laters",
-              "20,000,000 to draw with holes", "64 bands"]
+              "20,000,000 to draw with holes", "64 bands", "16 sliders", "16 toggles", "16 sliders and 16 toggles"]
     edges = answers["edges"]
     assert_equal passed.sort, edges.select { |_, a| a == "passed" }.keys.sort
     assert_equal ["refused"], (edges.values - ["passed"]).uniq, edges.inspect
@@ -439,6 +492,26 @@ class CanvasCheckTest < Minitest::Test
     fonts = answers["fonts"]
     assert_equal FONT_NAMES.size, fonts["count"]
     assert_empty fonts["differ"]
+  end
+
+  def test_slider_names_follow_the_table
+    sliders = answers["sliders"]
+    assert_equal SLIDER_NAMES.size, sliders["count"]
+    assert_empty sliders["differ"]
+  end
+
+  # Stage 3's fields at random (CanvasFuzz.values_cases): check.js answers
+  # each as the rules written again in Ruby do, and what passes passes again.
+  def test_sliders_and_toggles_at_random_answer_as_the_rules
+    fuzz = answers["valuesFuzz"]
+    assert_equal VALUES_FUZZ, fuzz["count"]
+    assert_empty fuzz["differ"].first(5), "check.js answers as the rules in canvas-fuzz.rb"
+    assert_empty fuzz["odd"], "refused with AsobiCheckError, nothing else"
+    assert_empty fuzz["again"], "what passes passes again, the same"
+    assert_empty fuzz["wrong"], "what passes declares exactly what it uses"
+    assert_operator fuzz["passed"], :>, VALUES_FUZZ / 5
+    assert_operator fuzz["refused"], :>, VALUES_FUZZ / 5
+    assert_operator fuzz["slowest"], :<, 200, "ms"
   end
 
   def test_reels_broken_at_random_are_refused_cleanly_or_pass_whole

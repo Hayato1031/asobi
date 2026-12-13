@@ -15,10 +15,13 @@
 //                   many ways (ATTACKS), as the moving reels are
 //                   (MOVING_ATTACKS): none passes, and nothing else breaks
 //   fonts.json      [[name, Ruby's answer]]: check.js answers the same
+//   sliders.json    [[name, passes]]: slider names, as DESIGN.md's table
 //   cases.jsonl     reels broken a little at random (test/web/canvas-fuzz.rb):
 //                   each passes or is refused with the check's own error,
 //                   soon; what passes passes again and draws safely (wrong)
 //   moving.jsonl    the same from the moving reels
+//   values.jsonl    [passes, reel]: stage 3's fields at random, answered by
+//                   its rules written again in Ruby: check.js answers the same
 // and each MORE_DIR (tmp/canvas/corpus, kinds and moving: rake
 // canvas_fixtures) more reels asobi made, NAME.canvas.json, checked as
 // good/ is.
@@ -528,6 +531,84 @@ const MOVING_ATTACKS = [
     .map(([name, v]) => [`a react's fields ${name}`, "react", (r) => { node(r, "react")[1] = v; }]),
   ["a react node of 2", "react", (r) => { node(r, "react").pop(); }],
   ["a react node of 4", "react", (r) => { node(r, "react").push(["draw", 0, 0]); }],
+  // stage 3 (the values reel): values exactly as the reacts use them
+  ["no values", "values", (r) => { delete r.values; }],
+  ["empty values", "values", (r) => { r.values = {}; }],
+  ...fields("values", "values with", (r) => [r.values, "sliders"], [["no sliders", undefined], ["sliders empty", []],
+    ["sliders as a string", "size"], ["sliders as an object", { 0: "size", 1: "大きさ", 2: "trail length" }], ["sliders null", null],
+    ["sliders true", true], ["a slider twice", ["size", "大きさ", "trail length", "size"]], ["a slider left out", ["size", "大きさ"]],
+    ["a slider no react uses", ["size", "大きさ", "trail length", "speed"]], ["a slider of 1", ["size", "大きさ", "trail length", 1]],
+    ["a slider null", ["size", "大きさ", "trail length", null]], ["a slider as a list", [["size"], "大きさ", "trail length"]],
+    ["a toggle's key as a slider", ["size", "大きさ", "trail length", "ArrowUp"]], ["a slider in another case", ["Size", "大きさ", "trail length"]]]),
+  ...fields("values", "values with", (r) => [r.values, "toggles"], [["no toggles", undefined], ["toggles empty", []],
+    ["toggles as a string", "1"], ["toggles null", null], ["a toggle twice", ["1", "ArrowUp", "2", "1"]], ["a toggle left out", ["1", "ArrowUp"]],
+    ["a toggle no react uses", ["1", "ArrowUp", "2", "3"]], ["a key that is no toggle", ["1", "ArrowUp", "2", "a"]],
+    ["a slider as a toggle", ["1", "ArrowUp", "2", "size"]], ["a toggle of 2", ["1", "ArrowUp", 2]], ["a toggle in another case", ["1", "arrowup", "2"]]]),
+  ...fields("values", "values with", (r) => [r.values, "bands"], [["no bands", undefined]]),
+  ["values with a slider as a toggle instead", "values", (r) => {
+    r.values.sliders = ["大きさ", "trail length"];
+    r.values.toggles.push("size");
+  }],
+  ["17 sliders", "values", (r) => {
+    for (let i = 0; i < 14; i++) push(r, ["react", { turn: "value", slider: `s${i}` }, ["draw", 0, 0]]);
+    r.values.sliders.push(...Array.from({ length: 14 }, (_, i) => `s${i}`));
+  }],
+  ["17 toggles", "values", (r) => {
+    for (let i = 0; i < 14; i++) push(r, ["react", { turn: "key", key: `F${i + 1}`, toggle: true }, ["draw", 0, 0]]);
+    r.values.toggles.push(...Array.from({ length: 14 }, (_, i) => `F${i + 1}`));
+  }],
+  // a toggle: true, with a key (but a click's)
+  ...fields("values", "a toggle", (r) => [reactOf(r, "key", (f) => f.key === "1" && f.toggle), "toggle"], [["false", false],
+    ["as a string", "true"], ["1", 1], ["null", null], ["as a list", [true]], ["as an object", {}]]),
+  ...fields("values", "a click's toggle", (r) => [reactOf(r, "click", (f) => f.sound === "pop"), "toggle"], [["false", false], ["0", 0]]),
+  ["a key's toggle without a key", "values", (r) => {
+    delete reactOf(r, "key", (f) => f.key === "ArrowUp").key;
+    r.values.toggles = ["1", "2"];
+  }],
+  ["a value's toggle without a key", "values", (r) => {
+    const f = reactOf(r, "value", (f) => f.key === "2");
+    delete f.key;
+    f.slider = "size";
+  }],
+  ...[["a slider's", "slider", "size"], ["a beat's", "beat", "mic"], ["a band's", "band", 3]]
+    .map(([name, k, v]) => [`${name} value toggled`, "values", (r) => { reactOf(r, "value", (f) => f[k] === v).toggle = true; }]),
+  ["a hover toggled", "values", (r) => push(r, ["react", { turn: "hover", toggle: true }, ["draw", 0, 0]])],
+  ["a beat toggled", "values", (r) => push(r, ["react", { turn: "beat", from: "mic", toggle: true }, ["draw", 0, 0]])],
+  ["a click with a key toggled", "values", (r) => { reactOf(r, "click", (f) => f.sound === "pop").key = "1"; }],
+  // a value's one source
+  ["a value without a source", "values", (r) => { delete reactOf(r, "value", (f) => f.beat === "music").beat; }],
+  ...[["slider", "size", "beat", "mic"], ["slider", "size", "key", "b"], ["slider", "size", "from", "mic"], ["beat", "music", "from", "music"],
+    ["beat", "music", "key", "b"], ["beat", "mic", "slider", "size"], ["key", "a", "from", "mouse_y"], ["key", "2", "beat", "music"]]
+    .map(([k, v, more, w]) => [`a value with a ${k} and a ${more}`, "values", (r) => { reactOf(r, "value", (f) => f[k] === v)[more] = w; }]),
+  ...fields("values", "a value's beat", (r) => [reactOf(r, "value", (f) => f.beat === "mic"), "beat"], [["MIC", "MIC"],
+    ["mouse_x", "mouse_x"], ["keyboard", "keyboard"], ["true", true], ["null", null], ["as a list", ["mic"]], ["''", ""]]),
+  ...[["beat", "mic", "what", "low"], ["beat", "mic", "band", 0], ["slider", "size", "what", "low"], ["slider", "size", "band", 0],
+    ["key", "a", "what", "pitch"], ["key", "2", "band", 1], ["slider", "size", "sound", "pop"], ["key", "2", "note", 60]]
+    .map(([k, v, more, w]) => [`a value of a ${k} with a ${more}`, "values", (r) => { reactOf(r, "value", (f) => f[k] === v)[more] = w; }]),
+  // stage 3's fields where they may not be
+  ...[["click", "slider", "size"], ["click", "beat", "mic"], ["hover", "slider", "size"], ["hover", "key", "1"], ["key", "slider", "size"],
+    ["key", "beat", "mic"], ["beat", "slider", "size"], ["beat", "beat", "mic"], ["beat", "key", "1"]]
+    .map(([turn, k, v]) => [`a ${turn} with a ${k} (stage 3)`, "values", (r) => {
+      push(r, ["react", { turn, ...(turn === "beat" ? { from: "mic" } : {}), [k]: v }, ["draw", 0, 0]]);
+    }]),
+  ["a slider on a word", "values", (r) => { wordOf(r, "pulse").slider = "size"; }],
+  ["a toggle on a word", "values", (r) => { wordOf(r, "spin").toggle = true; }],
+  ["a react with __proto__ for a slider", "values", (r) => text(JSON.stringify(r).replace('{"turn":"value","slider":"size"}',
+    '{"turn":"value","__proto__":{"slider":"size"}}'))],
+  // slider names and toggles' keys, where they are used and declared
+  ...[["''", ""], ["'1size'", "1size"], ["'_size'", "_size"], ["'-size'", "-size"], ["'size '", "size "], ["' size'", " size"],
+    ["'a<b'", "a<b"], ["'a.b'", "a.b"], ["__proto__", "__proto__"], ["of 33", "a".repeat(33)], ["of 17 𠀋", "𠀋".repeat(17)],
+    ["'a\\tb'", "a\tb"], ["'a\\nb'", "a\nb"], ["of an emoji", "😀"], ["as a number", 1], ["null", null], ["as a list", ["size"]]]
+    .map(([name, v]) => [`a slider named ${name}`, "values", (r) => {
+      reactOf(r, "value", (f) => f.slider === "size").slider = v;
+      r.values.sliders[0] = v;
+    }]),
+  ...[["''", ""], ["'ab-c'", "ab-c"], ["'1a'", "1a"], ["'a '", "a "], ["'Arrow Up'", "Arrow Up"], ["'_a'", "_a"],
+    ["of two emoji", "😀😀"], ["as a number", 1], ["null", null]]
+    .map(([name, v]) => [`a toggle's key ${name}`, "values", (r) => {
+      reactOf(r, "key", (f) => f.key === "1" && f.toggle).key = v;
+      r.values.toggles[0] = v;
+    }]),
   // laters
   ...[["0", 0], ["-1", -1], ["as a string", "1"], ["NaN", NaN], ["null", null]]
     .map(([name, v]) => [`later ${name}`, "react", (r) => { node(r, "later")[1] = v; }]),
@@ -714,6 +795,22 @@ Object.assign(result.edges, {
   "65 bands": answer(banded(65))
 });
 
+// Stage 3's: sliders and toggles' keys, 16 each (one key in two reacts counted once).
+const declared = (turns, names) => Object.assign(tiny(turns.length > 1 ? ["group", turns] : turns[0]), { values: names });
+const knobs = (n) => Array.from({ length: n }, (_, i) => `s${i}`);
+const switches = (n) => Array.from({ length: n }, (_, i) => String.fromCharCode(97 + i));
+const sliding = (names) => names.map((slider) => ["react", { turn: "value", slider }, ["draw", 0, 0]]);
+const toggled = (keys) => keys.flatMap((key) => [["react", { turn: "key", key, toggle: true }, ["draw", 0, 0]],
+  ["react", { turn: "value", key, toggle: true }, ["draw", 0, 0]]]);
+Object.assign(result.edges, {
+  "16 sliders": answer(declared(sliding(knobs(16)), { sliders: knobs(16) })),
+  "17 sliders": answer(declared(sliding(knobs(17)), { sliders: knobs(17) })),
+  "16 toggles": answer(declared(toggled(switches(16)), { toggles: switches(16) })),
+  "17 toggles": answer(declared(toggled(switches(17)), { toggles: switches(17) })),
+  "16 sliders and 16 toggles": answer(declared(sliding(knobs(16)).concat(toggled(switches(16))), { sliders: knobs(16), toggles: switches(16) })),
+  "16 sliders and 17 toggles": answer(declared(sliding(knobs(16)).concat(toggled(switches(17))), { sliders: knobs(16), toggles: switches(17) }))
+});
+
 // (d2) frames counted by the biggest frame for each child: parts of random
 // frames (holes and draws) and children, two frames nodes and a used part
 // making 200,000 nodes by counting every frame (passes), and 1 more (refused).
@@ -747,14 +844,26 @@ for (const [name, ruby] of JSON.parse(fs.readFileSync(path.join(dir, "fonts.json
   if (js !== ruby) result.fonts.differ.push({ name, ruby, js });
 }
 
+// (e2) slider names: sliders.json, [[name, passes]] (DESIGN.md section 16,
+// "上限"), each used by a value and declared
+result.sliders = { count: 0, differ: [] };
+for (const [name, passes] of JSON.parse(fs.readFileSync(path.join(dir, "sliders.json"), "utf8"))) {
+  const js = run(declared(sliding([name]), { sliders: [name] })).ok;
+  result.sliders.count++;
+  if (js !== passes) result.sliders.differ.push({ name, passes, js });
+}
+
 // (f) reels broken at random
 
 // Every number finite, every kind known and every index into its table,
-// and each node drawn as the painter draws it (a use or frames inside
-// itself, a hole with no child, a shift look outside shift_color): a second
-// opinion, simpler than check.js (recursive: these are small; within a budget).
+// each node drawn as the painter draws it (a use or frames inside itself, a
+// hole with no child, a shift look outside shift_color), and stage 3's
+// sliders and toggles' keys declared exactly as the reacts use them, a
+// value with one source: a second opinion, simpler than check.js
+// (recursive: these are small; within a budget).
 function wrong(r) {
   const problems = [];
+  const values = r.values || {}, used = { sliders: new Set(), toggles: new Set() };
   const within = (i, size, what) => {
     if (!(Number.isInteger(i) && i >= 0 && i < size)) problems.push(`${what} ${i}`);
   };
@@ -793,8 +902,13 @@ function wrong(r) {
       if (n[1].is === "shift_color") [n[1].from, n[1].to].forEach((c) => within(c, r.colors.length, "colour"));
       go(n[2], shifted || n[1].is === "shift_color");
     } else if (n[0] === "react") {
-      if ("note" in n[1]) within(n[1].note, 128, "note");
-      if ("band" in n[1]) within(n[1].band, r.values ? r.values.bands : 0, "band");
+      const f = n[1];
+      if ("note" in f) within(f.note, 128, "note");
+      if ("band" in f) within(f.band, values.bands || 0, "band");
+      if ("slider" in f) used.sliders.add(f.slider);
+      if ("toggle" in f && (f.toggle !== true || !("key" in f) && f.turn !== "click")) problems.push(`a toggle ${f.toggle} on ${f.turn}`);
+      if (f.toggle && "key" in f) used.toggles.add(f.key);
+      if (f.turn === "value" && ["from", "slider", "key", "beat"].filter((k) => k in f).length !== 1) problems.push("a value's sources");
       go(n[2]);
     } else if (n[0] === "use") {
       within(n[1], parts, "use");
@@ -821,16 +935,27 @@ function wrong(r) {
   frames.forEach((part, m) => part.flat().forEach((c) => walk(c, r.shared.length, null, true, [`frames ${m}`])));
   walk(r.scene, r.shared.length, false, false, []);
   if (budget < 0) problems.push("too big to look through");
+  for (const k of ["sliders", "toggles"]) {
+    const list = values[k] || [];
+    if (list.length > 16 || new Set(list).size !== list.length || list.length !== used[k].size || !list.every((x) => used[k].has(x))) {
+      problems.push(`${k} declared ${JSON.stringify(list)}, used ${JSON.stringify([...used[k]])}`);
+    }
+  }
   return problems;
 }
 
+// A line of file: a reel, or [whether it passes, the reel] (differ: the
+// check answers otherwise).
 const fuzz = (file) => {
-  const out = { count: 0, passed: 0, refused: 0, odd: [], again: [], wrong: [], slowest: 0 };
+  const out = { count: 0, passed: 0, refused: 0, odd: [], again: [], wrong: [], differ: [], slowest: 0 };
   const lines = fs.readFileSync(path.join(dir, file), "utf8").split("\n").filter((line) => line);
   lines.forEach((line, i) => {
-    const r = run(JSON.parse(line));
+    let value = JSON.parse(line), passes;
+    if (Array.isArray(value)) [passes, value] = value;
+    const r = run(value);
     out.count++;
     out.slowest = Math.max(out.slowest, r.ms);
+    if (passes !== undefined && passes !== r.ok) out.differ.push(`case ${i + 1}: ${r.ok ? "passed" : r.message}`);
     if (!r.ok) {
       if (r.name === "AsobiCheckError") out.refused++;
       else out.odd.push(`case ${i + 1}: ${r.name}: ${r.message}`);
@@ -846,6 +971,7 @@ const fuzz = (file) => {
 };
 result.fuzz = fuzz("cases.jsonl");
 result.movingFuzz = fuzz("moving.jsonl");
+result.valuesFuzz = fuzz("values.jsonl");
 
 // (g) how long the check takes
 const time = (value, times) => {
