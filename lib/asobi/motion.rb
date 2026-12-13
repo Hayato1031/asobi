@@ -63,7 +63,9 @@ module Asobi
       # A reaction word that leaves parts on the page clock (D1, the Motion
       # case: flower.spin.pulse.when_clicked). +targets+ are the motions it
       # moves (Motion.targets); the rest of +source+ keeps the page clock.
-      React = Data.define(:source, :targets, :turn, :key, :from, :what, :sound)
+      # The other fields are those of Asobi::Reaction (slider, toggle and
+      # beat too: flower.spin.pulse.when_pressed("1", toggle: true)).
+      React = Data.define(:source, :targets, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat)
     end
 
     # The plan of this motion (a Plan::...). Internal: for a canvas build.
@@ -776,7 +778,7 @@ module Asobi
 
       # A reaction word on +motion+ (when_clicked ...): a Reaction when
       # nothing is left on the page clock, else a Motion (D1).
-      def react(motion, turn:, key: nil, from: nil, what: nil, sound: nil)
+      def react(motion, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil)
         moved = targets(motion)
         if moved.empty?
           raise Messages.error(ArgumentError, :reaction_needs_motion, word: Reactions::WORDS.fetch(turn),
@@ -784,9 +786,9 @@ module Asobi
         end
 
         moving = moved.to_h { [_1, true] }.compare_by_identity
-        return Reaction.new(motion:, turn:, key:, from:, what:, sound:) unless page_clock?(motion, moving)
+        return Reaction.new(motion:, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:) unless page_clock?(motion, moving)
 
-        plan = Plan::React.new(source: motion, targets: moved.freeze, turn:, key:, from:, what:, sound:)
+        plan = Plan::React.new(source: motion, targets: moved.freeze, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:)
         build(lcm_period(page_loops(motion, moving)), plan:, seed: motion.seed) { |t| motion.moment(t, moving) }
       end
 

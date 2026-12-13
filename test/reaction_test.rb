@@ -162,6 +162,62 @@ class ReactionTest < Minitest::Test
     end
   end
 
+  # --- 0.4.0: a slider to follow, and switches (values: test/values_test.rb) ---
+
+  def test_by_can_follow_a_slider
+    part = dot.spin.by(:slider, :angle)
+    assert_kind_of Asobi::Reaction, part
+    assert_equal ["value", "angle", nil, nil], [part.turn, part.slider, part.from, part.what]
+    e = assert_raises(ArgumentError) { dot.pulse.by(:volume) }
+    assert_includes e.message, ":mouse_x, :mouse_y, :mic, :music, :slider"
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { dot.pulse.by(:volume) }
+      assert_includes e.message, ":music, :slider"
+    end
+  end
+
+  def test_switch_words_remember_that_they_switch
+    pulse = dot.pulse
+    [
+      [pulse.when_clicked(toggle: true), "click", nil],
+      [pulse.when_pressed("1", toggle: true), "key", "1"],
+      [pulse.when_pressed(:space, toggle: true), "key", " "],
+      [[dot, pulse].to_art.when_clicked(toggle: true), "click", nil]
+    ].each do |part, turn, key|
+      assert_kind_of Asobi::Reaction, part
+      assert_equal [turn, key, true], [part.turn, part.key, part.toggle], part.inspect
+      assert_includes part.inspect, " toggle "
+    end
+    assert_equal pulse.when_clicked, pulse.when_clicked(toggle: false), "toggle: false is the word as it was"
+    assert_equal pulse.when_pressed("a"), pulse.when_pressed("a", toggle: false)
+    assert_nil pulse.when_clicked.toggle
+    refute_equal pulse.when_clicked, pulse.when_clicked(toggle: true)
+    refute_equal pulse.when_pressed("1"), pulse.when_pressed("1", toggle: true)
+    assert_equal pulse.when_pressed("1", toggle: true), pulse.when_pressed("1", toggle: true)
+  end
+
+  def test_parts_of_old_read_as_before
+    pulse = dot.pulse
+    assert_match(/\A#<Asobi::Reaction click #<Asobi::Motion /, pulse.when_clicked.inspect)
+    assert_match(/\A#<Asobi::Reaction value mic low #<Asobi::Motion /, pulse.by(:mic, :low).inspect)
+    assert_match(/\A#<Asobi::Reaction key a pop #<Asobi::Motion /, pulse.when_pressed("a").sounding(:pop).inspect)
+    assert_equal %i[motion turn key from what sound slider toggle beat], pulse.when_clicked.to_h.keys
+  end
+
+  def test_colored_all_keeps_what_a_part_follows
+    blue = dot.colored(:blue)
+    [
+      [blue.pulse.when_pressed("1", toggle: true), { key: "1", toggle: true }],
+      [blue.pulse.by(Asobi.by(:slider, :size)), { slider: "size" }],
+      [blue.pulse.by(Asobi.on_beat(:music)), { beat: "music" }]
+    ].each do |part, fields|
+      repainted = part.colored(:red, all: true).art
+      assert_kind_of Asobi::Reaction, repainted
+      refute_same part, repainted, "its frames were painted again"
+      fields.each { |name, want| assert_equal want, repainted.public_send(name), name }
+    end
+  end
+
   # --- which way a motion goes ---------------------------------------------
 
   def test_motions_know_whether_they_go_out_and_come_back
