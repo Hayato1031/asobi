@@ -133,7 +133,7 @@ module Asobi
     def number(value, word:, name:, example:, min: nil, max: nil)
       raise Messages.error(TypeError, :need_number, **talk(value, word, name, example)) unless number?(value)
 
-      if min && max && !(min..max).cover?(value)
+      if min && max && !(min <= value && value <= max)
         raise Messages.error(ArgumentError, :need_between, min:, max:, **talk(value, word, name, example))
       end
       if min && value < min

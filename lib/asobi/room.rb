@@ -518,6 +518,57 @@ module Asobi
     # Thread.current: how many frames are being made, one inside another
     # (see Clock.frame_lambda): nil or 0 outside every frame.
     FRAMING = :asobi_clock_framing
+    # Thread.current: the Kept of the frames part whose room is being
+    # measured (see Builder#frames_of).
+    KEEPING = :asobi_clock_keeping
+
+    # The pictures a whole canvas build measured a frames part's room from
+    # (Motion.frames_room), kept for the part's frames, so your block runs
+    # once a moment and not twice (galaxy: 528,000 runs fewer). A frame
+    # takes its picture and lets it go with the ones before it (frames are
+    # made in order); the last frame lets all go. They are kept from the
+    # room to the frames of one build only: a preview keeps none, and the
+    # frames part (with its Kept) goes with the build. One build keeps at
+    # most AT_MOST pictures (galaxy: 1,100 parts of 480 frames).
+    class Kept
+      AT_MOST = 600_000
+
+      attr_reader :motion, :count
+
+      def initialize(motion, every, count)
+        @motion = motion
+        @every = every
+        @count = count
+        @pictures = nil
+        @from = 0
+      end
+
+      # Keep +picture+ as frame +i+ (every * i / count seconds).
+      def []=(i, picture)
+        (@pictures ||= Array.new(@count))[i] = picture
+      end
+
+      # Let all go.
+      def clear = @pictures = nil
+
+      # The kept picture of frame +i+ of +c+ (every * i / c seconds, the
+      # very same Float), or nil. Taken, it is let go with the ones before
+      # it.
+      def take(i, c)
+        pictures = @pictures
+        return nil unless pictures
+
+        k, rest = (i * @count).divmod(c)
+        found = nil
+        if rest.zero? && k >= @from && (c == @count || @every * k / @count == @every * i / c)
+          found = pictures[k]
+          pictures.fill(nil, @from..k)
+          @from = k + 1
+        end
+        @pictures = nil if i == c - 1
+        found
+      end
+    end
 
     # ["word", {is, every, delay?, peak?, params}, child, room]
     #   is      "spin" "pulse" "sway" "orbit" "fade" "flash" "bounce" "drift"
@@ -816,6 +867,13 @@ module Asobi
       # Is a frame being made (see frame_lambda)?
       def framing? = (Thread.current[FRAMING] || 0).positive?
 
+      # The Kept that +motion+'s frames room of +count+ frames goes into
+      # (Motion.frames_room), or nil.
+      def keeping(motion, count)
+        kept = Thread.current[KEEPING]
+        kept if kept && kept.motion.equal?(motion) && kept.count == count
+      end
+
       # The frames a preview measures of +count+ (frame i is the moment
       # every * i / count): Reel::PREVIEW_MOMENTS of them, evenly over the
       # loop, the first among them (all of them when there are fewer), as
@@ -884,6 +942,8 @@ module Asobi
       #   :guessed  a Frames part whose room a preview guessed (Clock.of's
       #             guesses)
       #   :changed  a Frames part's parts changed from it (Clock.each_frame)
+      #   :kept     a Frames part's Kept (Builder#frames_of)
+      #   :budget   under :kept, how many more pictures the build may keep
       # Outside Clock.of, a new empty Hash (nothing is kept).
       def note(kind) = Thread.current[NOTE]&.[](kind) || {}.compare_by_identity
 
@@ -1226,12 +1286,34 @@ module Asobi
             when HoleArt then Hole.new
             when Frames
               old = node.frame
-              node.with(child: node.child && holes(node.child, seen), frame: frame_lambda { |i, c| holes(old.call(i, c)) })
+              frame = frame_lambda do |i, c|
+                picture = old.call(i, c)
+                holeless?(picture) ? picture : holes(picture)
+              end
+              node.with(child: node.child && holes(node.child, seen), frame:)
             when Word, Later, React then node.with(child: holes(node.child, seen))
             when Hole then node
             else map(node) { holes(_1, seen) }
             end
         end
+      end
+
+      # Is holes(+node+) +node+ itself (nothing in it that holes makes
+      # again)? Most frames are plain pictures: asked this way, a frame
+      # costs no Hash and no new node (led_wall: 244,800 frames).
+      def holeless?(node)
+        case node
+        when HoleArt, Frames, Word, Later, React then false
+        when Many then node.items.all? { holeless?(_1) } && holeless_window?(node.style)
+        when Styled then holeless?(node.art) && holeless_window?(node.style)
+        when Transformed, Shared, Tiling then holeless?(node.art)
+        else true
+        end
+      end
+
+      def holeless_window?(style)
+        window = style[:effects]&.[](:clip)
+        !window.is_a?(Node) || holeless?(window)
       end
 
       # 型紙とまとめ: frames parts side by side in a group (only moves and
@@ -1653,19 +1735,26 @@ module Asobi
         return staggered_frames(motion, plan) if plan.stagger
         return live_frames(motion, plan) if plan.kind == :animate && plan.source.is_a?(Motion)
 
-        frames_of(motion, plan.every) { |t, at_end| picture(motion, t, at_end) }
+        frames_of(motion, plan.every, keep: true) { |t, at_end| picture(motion, t, at_end) }
       end
 
       # A frames part of +every+ seconds whose frame at +t+ is the block's.
       # Its room is the motion's (Motion#room) unless one is given, or a
-      # guess in a preview (guessed_room).
-      def frames_of(motion, every, child: nil, room: :motion, delay: 0.0, key: nil, peak: nil, &moment)
+      # guess in a preview (guessed_room). +keep+: the frame at +t+ is
+      # picture(motion, t, false), so a whole build may keep the pictures
+      # its room is measured from for it (Kept).
+      def frames_of(motion, every, child: nil, room: :motion, delay: 0.0, key: nil, peak: nil, keep: false, &moment)
         guess = room == :motion && guessed_room(motion)
-        room = guess || motion.room if room == :motion
         count = Clock.count_for(every)
-        frame = Clock.frame_lambda { |i, c| moment.call(every * i / c, false) }
+        kept = Kept.new(motion, every, count) if keep && room == :motion && !guess && keeps?(motion, count)
+        room = guess || measured_room(motion, kept) if room == :motion
+        frame = Clock.frame_lambda do |i, c|
+          found = kept&.take(i, c)
+          found ? still(found, resolved: true) : moment.call(every * i / c, false)
+        end
         node = Frames.new(every: every.to_f, delay: delay.to_f, room:, child:, count:, frame:, value: false, key:)
         Clock.note(:guessed)[node] = true if guess
+        Clock.note(:kept)[node] = kept if kept
         own(node, motion, moment:, peak:)
       end
 
@@ -1678,6 +1767,33 @@ module Asobi
       # says whether the part is drawn at all).
       def guessed_room(motion)
         Clock.guessing? && !motion.room_known? ? Motion.guessed_room(motion) : nil
+      end
+
+      # Does a frames part of +motion+ (+count+ frames) keep the pictures
+      # its room is measured from (Kept)? Only in a whole build's Clock.of,
+      # outside every frame, when the room is still to measure and the
+      # build may keep +count+ more (Kept::AT_MOST in all).
+      def keeps?(motion, count)
+        return false unless Thread.current[BUILDING] && !Thread.current[GUESSING] && !Clock.framing?
+        return false if motion.room_known?
+
+        budget = Clock.note(:budget)
+        left = budget.fetch(:kept, Kept::AT_MOST) - count
+        return false if left.negative?
+
+        budget[:kept] = left
+        true
+      end
+
+      # motion.room, the pictures it is measured from kept in +kept+.
+      def measured_room(motion, kept)
+        return motion.room unless kept
+
+        saved = Thread.current[KEEPING]
+        Thread.current[KEEPING] = kept
+        motion.room
+      ensure
+        Thread.current[KEEPING] = saved if kept
       end
 
       # 0.3's picture of +motion+ at +t+, its reacting parts as Reacts.
@@ -1866,6 +1982,7 @@ module Asobi
         end
 
         moment = Clock.note(:moments)[node]
+        Clock.note(:kept)[node]&.clear # its frames are the values' now
         to = peak || node.every
         every = node.every
         frame = Clock.frame_lambda do |i, count|
