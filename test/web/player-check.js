@@ -660,7 +660,14 @@ const hand = {};
   const t6 = t();
   sp.frame(sp.now + 5100);                                        // 5 s without a word: let go
   answers.afterQuiet = st.player.follow({ type: "values", id: "c", sliders: { s: 0.5 }, mouse: null });
-  hand.leads = { answers, t1, t2, t3, t4, t5, attached, quiet, left: { t: left.t, drive: left.drive }, t6 };
+  // a closed channel throws on send: the hand goes on drawing, and stops sending
+  const hp = page(A), h = hp.mount();
+  h.player.update(canvasReel([{ turn: "value", slider: "s" }], { sliders: ["s"] }, { moving: true }));
+  let tries = 0;
+  h.player.lead(() => { tries++; throw new Error("closed"); });
+  hp.run(0, 500);
+  const drawn = hp.draws.length;
+  hand.leads = { answers, t1, t2, t3, t4, t5, attached, quiet, left: { t: left.t, drive: left.drive }, t6, closed: { drawn, tries } };
 }
 
 out.hand = hand;

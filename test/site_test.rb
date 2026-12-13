@@ -1067,6 +1067,8 @@ class SiteTest < Minitest::Test
     near.([0.25, 0.02, 0.7, 0.12], l["attached"], "its slider, hover, sound and play")
     assert_equal 0, l["quiet"], "no sound for 0.5 s: 0"
     assert_equal({ "t" => 78, "drive" => [0.25, 0, 0, 0] }, l["left"], "bye: on from 77 s by itself, hovers gone, the slider kept")
+    assert_operator l["closed"]["drawn"], :>=, 30, "a send that throws (a closed channel) does not stop the hand"
+    assert_operator l["closed"]["tries"], :<=, 3, "and it stops sending"
   end
 
   # ---- the site's song (play "beat.wav") -----------------------------------------
