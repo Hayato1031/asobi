@@ -54,7 +54,8 @@ module Asobi
     # what it cannot draw (D13: a reaction word that leaves other motion
     # words on the clock, heart.spin.pulse.when_clicked; a reaction that
     # moves parts each in its own loop, (a.spin(every: 2) + b.pulse(every:
-    # 3)).when_clicked). Without renderer:, Reel.default_renderer: :canvas
+    # 3)).when_clicked; ③: a slider, a switch, a value of a key or of the
+    # beat, :svg_values). Without renderer:, Reel.default_renderer: :canvas
     # (the default) makes every picture a Canvas reel, moving and reacting
     # ones too (CANVAS_MOVES_BY_DEFAULT); :svg, the reel below. A motion
     # that is your own object with every and at(t) is the reel below
@@ -217,6 +218,7 @@ module Asobi
       # join the end of the list and are built in their turn.
       def work_on_part(reaction)
         unless @part
+          Reel.svg_values!(reaction)
           Reel.svg_reacts!(reaction)
           seconds, fps = reaction.moments(@part_fps)
           @part = { seconds:, fps:, pictures: [], svgs: [] }
@@ -355,22 +357,48 @@ module Asobi
 
     # D13 (DESIGN.md section 16): the SVG reel cannot draw a reaction word
     # that leaves other motion words of +motion+ on the page clock (D1:
-    # heart.spin.pulse.when_clicked; the Motion's plan has a Plan::React).
+    # heart.spin.pulse.when_clicked; the Motion's plan has a Plan::React);
+    # nor one with a slider, a switch or a value of a key or of the beat
+    # (svg_values!): when one of those is such a word, :svg_values is the
+    # error (leaving out renderer: :svg is the way for both).
     def svg_draws!(motion)
-      raise Messages.error(ArgumentError, :svg_reaction_clock) if clock_reaction?(motion, {}.compare_by_identity)
+      found = []
+      clock_reactions(motion, {}.compare_by_identity, found)
+      return if found.empty?
+
+      raise Messages.error(ArgumentError, found.any? { svg_values?(_1) } ? :svg_values : :svg_reaction_clock)
     end
 
-    def clock_reaction?(motion, seen)
-      return false if seen[motion] || !motion.respond_to?(:plan)
+    # The Plan::React of +motion+ and of the motions it is made of, into
+    # +found+.
+    def clock_reactions(motion, seen, found)
+      return if seen[motion] || !motion.respond_to?(:plan)
 
       seen[motion] = true
-      case (plan = motion.plan)
-      when Motion::Plan::React then true
-      when Motion::Plan::Word, Motion::Plan::Frames, Motion::Plan::Trail
-        plan.source.is_a?(Motion) && clock_reaction?(plan.source, seen)
-      when Motion::Plan::Combine then plan.parts.any? { _1.is_a?(Motion) && clock_reaction?(_1, seen) }
-      else false
+      plan = motion.plan
+      case plan
+      when Motion::Plan::React then found << plan
+      when Motion::Plan::Combine then plan.parts.each { clock_reactions(_1, seen, found) if _1.is_a?(Motion) }
       end
+      source = plan.respond_to?(:source) ? plan.source : nil
+      clock_reactions(source, seen, found) if source.is_a?(Motion)
+    end
+
+    # ③ (DESIGN.md section 16, "③ の細部"): the SVG reel, 0.3's, cannot
+    # play a slider, a switch (toggle: true: a click's, a key's, or a
+    # value's) or a value of a key or of the beat (by(when_pressed("1")),
+    # by(on_beat)): its parts would only rest, and nothing would say why.
+    # A teaching error says to leave out renderer: :svg. A still picture
+    # saved as .svg draws them at rest, as always (no reel).
+    def svg_values!(reaction)
+      raise Messages.error(ArgumentError, :svg_values) if svg_values?(reaction)
+    end
+
+    # Does +reaction+ (a Reaction or a Plan::React) use a slider, a switch,
+    # or a value of a key or of the beat?
+    def svg_values?(reaction)
+      !reaction.slider.nil? || reaction.toggle == true || !reaction.beat.nil? ||
+        (reaction.turn == "value" && !reaction.key.nil?)
     end
 
     # D13: nor a reaction (a click, a key, a beat or a value) that moves

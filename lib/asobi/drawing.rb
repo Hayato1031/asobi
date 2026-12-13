@@ -161,7 +161,9 @@ module Asobi
   #
   #   Drawing.turn(reaction)     who turns the frames: { turn: "click" },
   #                              { turn: "key", key: "a" },
-  #                              { turn: "value", from: "mic", what: "low" } ...
+  #                              { turn: "value", from: "mic", what: "low" },
+  #                              { turn: "value", slider: "size" },
+  #                              { turn: "key", key: "1", toggle: true } ...
   #                              and what it sounds when it starts to play:
   #                              { turn: "click", sound: "pop" },
   #                              { turn: "key", key: "a", note: 60 }
@@ -362,12 +364,21 @@ module Asobi
 
     # Who turns the frames of a reacting part, and what it sounds: a named
     # sound (sound:) or a MIDI note number (note:), never both, nothing
-    # when it is silent (see "Reacting parts" above).
+    # when it is silent (see "Reacting parts" above). A value has one source:
+    # from: (with what:), slider: (a slider's name), key: or beat: ("mic" or
+    # "music"); toggle: true is a switch (a click's, a key's, or a value of
+    # a key's). Only the fields it has, in this order (the order the
+    # browser's check copies a react in: DESIGN.md section 16, "Canvas リール
+    # v1"); none of slider:, beat: and toggle: is in a reel of SVG frames
+    # (it cannot play them: Reel.svg_values!).
     def turn(reaction)
       out = { turn: reaction.turn }
       out[:key] = reaction.key if reaction.key
       out[:from] = reaction.from if reaction.from
+      out[:slider] = reaction.slider if reaction.slider
+      out[:beat] = reaction.beat if reaction.beat
       out[:what] = reaction.what if reaction.what
+      out[:toggle] = true if reaction.toggle
       case reaction.sound
       when String then out[:sound] = reaction.sound
       when Integer then out[:note] = reaction.sound

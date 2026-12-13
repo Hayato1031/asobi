@@ -520,6 +520,81 @@ class ReelTest < Minitest::Test
     Asobi::Sketch.forget
   end
 
+  # Sliders, switches and the values of a key or of the beat play only on
+  # the Canvas renderer (DESIGN.md section 16, "③ の細部"): renderer: :svg
+  # teaches :svg_values when such a picture is shown or saved, in English
+  # and in Japanese, wherever the part is and before the D13 errors (taking
+  # renderer: :svg away is the way for both). 0.3's reactions are SVG reels
+  # as before.
+  def test_renderer_svg_teaches_about_sliders_switches_and_values_of_keys_and_beats
+    size = Asobi.by(:slider, :size)
+    star = Asobi.star(radius: 10)
+    stage3 = [star.pulse(to: 3).by(size), star.spin(every: 4).when_pressed("1", toggle: true), star.spin.when_clicked(toggle: true),
+              star.fade(from: 0, to: 1).by(Asobi.when_pressed("2", toggle: true)), star.pulse.by(Asobi.when_pressed("a")),
+              star.pulse.by(Asobi.on_beat(:music)), star.spin.pulse.when_pressed("1", toggle: true),
+              [Asobi.circle, star.pulse.by(size)].to_art.spin(every: 2),
+              (star.spin(every: 2) + Asobi.circle.pulse(every: 3)).when_pressed("1", toggle: true)]
+    text = "Sliders, switches (toggle: true) and values from when_pressed and on_beat play only on the Canvas renderer. " \
+           "Leave out renderer: :svg"
+    stage3.each do |picture|
+      assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }.message, text, picture.inspect
+      assert_equal "canvas", Asobi::Reel.of(picture)["asobi"], picture.inspect
+    end
+    assert_raises(ArgumentError) { Asobi::Reel.preview(stage3[6], renderer: :svg) }
+    assert_raises(ArgumentError) { Asobi::Reel.steps(stage3[6], renderer: :svg) }
+    in_language(:ja) do
+      assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(stage3[0], renderer: :svg) }.message,
+                      "つまみ・入切（toggle: true）・when_pressed と on_beat の値は Canvas でだけ動きます。renderer: :svg を外してください"
+      assert_includes Asobi::Sketch.run("show circle.spin.when_clicked(toggle: true), renderer: :svg\n", name: "s.rb")["error"],
+                      "Canvas でだけ動きます"
+    end
+    assert_includes Asobi::Sketch.run("show circle.pulse.by(by(:slider, :size)), renderer: :svg\n", name: "s.rb")["error"], text
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "x.html")
+      assert_includes assert_raises(ArgumentError) { stage3[3].save(path, renderer: :svg) }.message, text
+      refute File.exist?(path)
+      assert_includes Asobi::Sketch.run("circle.pulse.by(on_beat).save(#{path.inspect}, renderer: :svg)\n", name: "s.rb")["error"], text
+      stage3[3].save(path)
+      assert_includes File.read(path, encoding: "UTF-8"), '"toggles":["2"]', "the Canvas reel plays it"
+    end
+    [star.spin.when_pressed("a"), star.pulse.on_beat, star.pulse.by(:mouse_x), star.pulse.when_clicked, star.spin.while_hovered,
+     star.pulse.by(:mic, :low)].each do |picture|
+      assert Asobi::Reel.of(picture, renderer: :svg)["parts"], picture.inspect
+    end
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # Saved as .svg, a picture with sliders, switches and values of a key or
+  # of the beat is a pure vector, as before: each part at rest, exactly as
+  # the same picture with one of 0.3's reactions saves it.
+  def test_a_saved_svg_draws_sliders_switches_and_values_at_rest
+    star = Asobi.star(radius: 10).colored(:gold)
+    rest = Asobi.circle(4).colored(:teal)
+    pairs = [[star.pulse(to: 3).by(Asobi.by(:slider, :size)), star.pulse(to: 3).by(:mouse_x)],
+             [star.spin(every: 4).when_pressed("1", toggle: true), star.spin(every: 4).when_pressed("1")],
+             [star.spin.when_clicked(toggle: true), star.spin.when_clicked],
+             [star.fade(from: 0, to: 1).by(Asobi.when_pressed("2", toggle: true)), star.fade(from: 0, to: 1).by(:mouse_y)],
+             [star.pulse.by(Asobi.when_pressed("a")), star.pulse.by(:mouse_x)],
+             [star.pulse.by(Asobi.on_beat), star.pulse.by(:mic)]]
+    Dir.mktmpdir do |dir|
+      new_path = File.join(dir, "new.svg")
+      old_path = File.join(dir, "old.svg")
+      pairs.each do |stage3, before|
+        [stage3, rest + stage3].zip([before, rest + before]).each do |a, b|
+          a.save(new_path)
+          b.save(old_path)
+          svg = File.read(new_path, encoding: "UTF-8")
+          assert_equal File.read(old_path, encoding: "UTF-8"), svg, a.inspect
+          assert svg.start_with?("<svg"), a.inspect
+          refute_match(/<script|asobi-part/, svg)
+        end
+      end
+    end
+  ensure
+    Asobi::Sketch.forget
+  end
+
   # A saved page of a Canvas reel brings the check and the painter; the page
   # of an SVG reel is 0.3.0's, byte for byte (only the player in it is newer).
   def test_a_saved_still_picture_has_the_check_the_painter_and_the_canvas_reel
