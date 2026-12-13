@@ -1188,19 +1188,36 @@ class LiveTest < Minitest::Test
 
   # The live page itself in headless Chrome (test/web/stage-check.mjs --live)
   # with a moving Canvas reel: the flat view, the side view and the stage
-  # window each draw every frame on their own page clock; only the flat view
-  # reacts (DESIGN.md section 16, 別ウィンドウと3D舞台). Skipped without node or Chrome.
-  def test_the_live_view_side_view_and_stage_play_a_moving_canvas_reel
+  # window each draw every frame on their own page clock (DESIGN.md section 16,
+  # 別ウィンドウと3D舞台). Skipped without node or Chrome. One run answers the
+  # three tests below.
+  def live_check
     path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
     node = path.map { File.join(_1, "node") }.find { File.executable?(_1) }
     skip "node is not installed" unless node
     chrome = ENV["CHROME"] ? File.executable?(ENV["CHROME"]) : File.executable?("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") ||
       %w[google-chrome google-chrome-stable chromium chromium-browser].any? { |n| path.any? { File.executable?(File.join(_1, n)) } }
     skip "Chrome is not installed (set CHROME=/path/to/chrome)" unless chrome
-    out, err, status = capture3_utf8(node, File.expand_path("web/stage-check.mjs", __dir__), "--live", WEB)
-    skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
-    assert status.success?, err
-    r = JSON.parse(out)
+    self.class.live_answer ||= begin
+      out, err, status = capture3_utf8(node, File.expand_path("web/stage-check.mjs", __dir__), "--live", WEB)
+      skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
+      assert status.success?, err
+      JSON.parse(out)
+    end
+  end
+
+  class << self
+    attr_accessor :live_answer
+  end
+
+  # The windows' messages (DESIGN.md section 16, 窓どうしのメッセージ): every
+  # type and its fields.
+  MESSAGES = { "hello" => %w[type], "clock" => %w[type id origin paused hidden], "values" => %w[type id sliders mouse],
+               "sound" => %w[type id mic music], "react" => %w[type id n plays hovers switches presses],
+               "picture" => %w[type markup view], "bye" => %w[type id] }.freeze
+
+  def test_the_live_view_side_view_and_stage_play_a_moving_canvas_reel
+    r = live_check
     assert_nil r["failed"]
     assert_empty r["errors"]
     windows = r["flat"].merge(r["stage"].transform_keys { "stage #{_1}" }).merge("side" => r["side"], "alone" => r["alone"], "alone later" => r["alone"]["later"])
@@ -1225,8 +1242,115 @@ class LiveTest < Minitest::Test
     assert_operator again["first"][0], :>, 0.15, "the click goes on"
     assert_operator r["stage"]["again"]["t"][0], :>, r["stage"]["hover"]["t"][1]
     assert_operator r["side"]["view"][2], :>, 200, "the side view: drawn out to the window's edges"
-    r["stage"].each { |k, w| assert_equal [0, 0, 0, 0], w["max"], "the stage: #{k}, nothing mirrored" if w.is_a?(Hash) }
+    if r["wiring"]["native"]
+      stage = r["stage"]
+      assert_operator stage["click"]["last"][0], :>, 0.4, "the stage shows the click the live view got"
+      assert_operator stage["key"]["last"][2], :>, 0.4, "and the key"
+      assert_operator stage["hover"]["last"][1], :>, 0.4, "and the pointer over the hover react"
+    else
+      r["stage"].each { |k, w| assert_equal [0, 0, 0, 0], w["max"], "the stage: #{k}, nothing mirrored (no lead / follow yet)" if w.is_a?(Hash) }
+    end
     assert_equal [0, 0, 0, 0], r["alone"]["max"], "the stage alone: its reacts rest under the pointer and keys"
     assert_equal [0, 0, 0, 0], r["alone"]["later"]["max"], "and its mouse_x is 0"
+  end
+
+  # The wiring of live.html: hello every 2 s, the live view leads for 5 s after
+  # each, the stage hands everything to player.follow, bye when the live view
+  # closes, the stage's player without controls, keys and sound, and a message
+  # is one of the table's types, only a picture carrying long strings. It runs
+  # on the player's own lead / follow once they are there (B1) and on a
+  # stand-in kept in test/web/stage-check.mjs until then.
+  def test_the_live_view_leads_and_the_stage_follows_over_the_channel
+    w = live_check["wiring"]
+    assert_operator w["hello"]["count"], :>=, 3, "hello when it opens, then every 2 s"
+    assert_operator w["hello"]["first"], :<, 1500
+    w["hello"]["gaps"].each { assert_includes 1500..2600, _1, "every 2 s" }
+    assert_operator w["leads"]["flat"], :>=, w["hello"]["count"] - 1, "the live view leads at each hello"
+    assert_equal 0, w["leads"]["stage"], "the stage never leads"
+    assert_equal 0, w["follows"]["flat"], "the live view never follows"
+    assert_operator w["follows"]["stage"], :>, 3, "the stage follows what it hears"
+    assert_empty w["follows"]["stageTypes"] - %w[clock values sound react bye picture], "hello is not for the stage"
+    assert_equal [{ "controls" => false, "keys" => false, "sound" => false }], w["mounts"]["stage"], "the stage's player: no buttons, keys or sound"
+    assert_nil w["mounts"]["flat"][0]["controls"]
+    assert_nil w["mounts"]["flat"][0]["keys"]
+    assert_equal 0, w["stageInputs"], "no slider (no input at all) on the stage"
+    w["seen"].each do |seen|
+      seen.each do |type, s|
+        assert MESSAGES.key?(type), "#{type.inspect} is a type of the table"
+        assert_equal MESSAGES[type].sort, s["keys"].sort, "#{type}: its fields"
+        assert s["ofObject"], "#{type}: a message is an object"
+        assert_operator s["idLongest"], :<=, 32, "#{type}: an id of 32 characters or less"
+        assert_empty s["long"], "#{type}: no long string" unless type == "picture"
+      end
+    end
+    assert_equal %w[clock hello react values], (w["seen"][1].keys & %w[clock hello react values]).sort, "the stage heard the first answer of the live view"
+    assert_operator w["within"]["sent"], :>=, 1, "1 s after a hello the live view still sends what changes (#{w["within"]["ms"]} ms)"
+    assert_equal 0, w["after"]["sent"], "5 s after the last hello it sends nothing (#{w["after"]["ms"]} ms)"
+    assert_equal 0, w["alone"]["sent"], "no stage window: nothing is sent"
+    assert_operator w["aloneHello"], :>=, 1, "a stage with no live view says hello"
+    assert_equal 0, w["aloneFollows"], "and hears nobody"
+
+    c = w["closing"]
+    assert_equal 1, c["ids"].size, "one live view: one id on every message"
+    assert_equal c["ids"], c["bye"], "bye carries that id when the live view closes"
+    assert_equal c["heard"], c["followed"], "every message but hello went to player.follow"
+    [c["stage"], c["later"]].each do |s|
+      assert_operator s["draws"], :>=, 40, "the stage goes on after the live view closed"
+      assert s["rising"]
+      assert_in_delta 1, s["clock"], 0.1
+    end
+  end
+
+  # What needs the player's lead / follow (B1) and check.js's fields for values
+  # (B2) both merged: the hand-written reel with a slider, a toggle, a click and
+  # a hover, on the live view with its stage window. Until then stage-check.mjs
+  # says ready: false and this test is skipped, not passed.
+  def test_the_stage_follows_the_live_views_hands_and_pause
+    b = live_check["b3"]
+    skip "waiting for player.lead / follow (B1) and the stage-3 fields in check.js (B2)" unless b["ready"]
+    %w[sliders slider arrows click\ and\ hover pause no\ controls recording pixels resume two\ controllers closing].each { assert_nil b[_1]["failed"], "#{_1}: #{b[_1]["failed"]}" }
+
+    assert_equal 1, b["sliders"]["flat"].size, "one slider on the live view"
+    assert_match(/size/, b["sliders"]["flat"][0].values_at("label", "text").join, "named size")
+    assert_equal [], b["sliders"]["stage"], "none on the stage"
+    assert_equal 0, b["sliders"]["stageInputs"]
+    assert_in_delta 0.8, b["slider"]["flat"], 0.05
+    assert_in_delta 0.8, b["slider"]["stage"], 0.05, "the slider reaches the stage"
+    assert_operator b["arrows"]["moved"], :>, 0.5, "an arrow moves the slider"
+    assert_operator b["arrows"]["toggleFlat"], :>, 0, "1 starts the toggle's react (the key goes to the player)"
+    assert_operator b["arrows"]["toggleStage"], :>, 0, "and the stage shows it"
+    assert_operator b["click and hover"]["click"].min, :>, 0.4, "a click on the live view reaches the stage"
+    assert_operator b["click and hover"]["hover"].min, :>, 0.4, "and the pointer over the hover react"
+
+    p = b["pause"]
+    assert_operator p["flat"][0], :<=, 2, "P stops the live view's picture"
+    assert_operator p["stage"][0], :<=, 2, "and the stage's"
+    assert p["badge"], "the live view says it is paused"
+    refute p["stageBadge"], "the stage does not"
+    assert_operator p["meterAdds"], :>, 0, "L brings the meter to the live view"
+    assert_equal p["stageNodes"][0], p["stageNodes"][1], "and none of it to the stage's page"
+    assert_operator p["resumed"].min, :>=, 20, "P again: both move"
+    nc = b["no controls"]
+    assert_operator nc["sliders"], :>=, 1, "controls: false: the mouse brings the slider"
+    assert_equal 0, nc["buttons"], "and no button"
+    assert_operator nc["buttonsWithControls"], :>=, 1, "(with controls the buttons do come)"
+    assert_equal 0, nc["stageButtons"], "the stage shows neither"
+    assert_operator b["recording"]["detached"], :>, 0, "the recording is drawn on a canvas that is not on the page, so no slider, meter or badge is in it"
+
+    px = b["pixels"]
+    assert_equal px["size"][0], px["size"][1], "the same size"
+    assert px["same"], "paused: the canvases match in pixels"
+    assert px["later"], "and 2 s later"
+    px["draws"].each { assert_operator _1, :<=, 1, "paused: nothing is drawn" }
+    rs = b["resume"]
+    rs["from"].each { assert_operator _1, :between?, 0, 0.5, "the clock goes on from where it stopped" }
+    assert_equal [true, true], rs["rising"]
+    rs["clock"].each { assert_in_delta 1, _1, 0.1 }
+    rs["step"].each { assert_operator _1, :<, 0.1, "no jump" }
+    assert_operator rs["together"], :<, 0.1, "the two windows show the same moment"
+    assert_in_delta 0.9, b["two controllers"]["first"], 0.05, "with two live views the stage stays with the first"
+    assert_in_delta 0.9, b["two controllers"]["later"], 0.05
+    assert b["closing"]["stage"]["rising"]
+    assert_in_delta 1, b["closing"]["stage"]["clock"], 0.1, "both closed: the stage goes on"
   end
 end
