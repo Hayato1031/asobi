@@ -322,6 +322,7 @@ module Asobi
       def reach(object, as: nil)
         return object if object.is_a?(Motion)
         return combine([as]) { |(shape)| reach(object, as: shape) } if as.is_a?(Motion)
+        return object if object.is_a?(Node)
 
         original = object
         16.times do
@@ -340,6 +341,8 @@ module Asobi
 
       # The picture +thing+ shows at +seconds+.
       def node_at(thing, seconds)
+        return thing if thing.is_a?(Node)
+
         found = reach(thing)
         found.is_a?(Motion) ? found.at(seconds) : found
       end
@@ -350,9 +353,9 @@ module Asobi
       # and the arrangement never changes while they play (D11). A motion
       # if any part is one.
       def combine(parts, &block)
-        motions = parts.grep(Motion).uniq(&:__id__)
-        return block.call(parts) if motions.empty?
+        return block.call(parts) unless parts.any?(Motion)
 
+        motions = parts.grep(Motion).uniq(&:__id__)
         staggerable = motions.select(&:staggerable?)
         stagger =
           if staggerable.size == 1
@@ -1156,6 +1159,8 @@ module Asobi
     # The doors of art.rb, widened: when a picture meets a motion, the
     # answer is a motion that does the same at every moment.
     def pair(a, b, &block)
+      return block.call(a, b) if a.is_a?(Node) && b.is_a?(Node) # still pictures: no motion to make
+
       Motion.combine([Motion.reach(a), Motion.reach(b)]) { |(x, y)| block.call(x, y) }
     end
 
@@ -1167,6 +1172,8 @@ module Asobi
     end
 
     def change(thing, &block)
+      return block.call(thing) if thing.is_a?(Node) # a still picture: no motion to make
+
       Motion.combine([Motion.reach(thing)]) { |(art)| block.call(art) }
     end
   end

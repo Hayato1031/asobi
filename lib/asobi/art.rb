@@ -540,9 +540,10 @@ module Asobi
     module_function
 
     def clean(style)
-      kept = style.slice(*ORDER)
+      kept = {}
+      ORDER.each { |key| kept[key] = style[key] if style.key?(key) }
       kept.delete(:spread) unless kept[:fill].is_a?(Gradient) || kept[:stroke].is_a?(Gradient)
-      kept.sort_by { ORDER.index(_1.first) }.to_h.freeze
+      kept.freeze
     end
 
     # A picture that is only a line: no fill, but a line.
@@ -611,6 +612,8 @@ module Asobi
     # A name from POINTS (a Symbol or a String) or a point [x, y] of two
     # numbers (answered as Floats). Anything else is a teaching error.
     def check(anchor, word:, name:, example:)
+      return anchor if anchor.is_a?(Symbol) && POINTS.include?(anchor)
+
       if anchor.is_a?(Array)
         return anchor.map(&:to_f).freeze if anchor.size == 2 && anchor.all? { Check.number?(_1) }
       elsif POINTS.include?(key = name_of(anchor))
