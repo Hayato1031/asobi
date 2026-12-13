@@ -96,6 +96,12 @@ of the nested Reels in `frames.json` is drawn:
 
     node test/web/stage-check.mjs _site/assets/stage/svgframe.js frames.json
 
+With `--saved` (run by `test/live_test.rb`), it opens a page that `save("x.html")` wrote, from the disk,
+in headless Chrome: the page's sliders show once the mouse moves, and moving one (set, or clicked on
+its track) drives the part it turns; the area in the given colour shows how far the part moved:
+
+    node test/web/stage-check.mjs --saved rehearsal.html 255,105,180
+
 Headless example:
 
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \

@@ -1355,4 +1355,50 @@ class LiveTest < Minitest::Test
     assert b["closing"]["stage"]["rising"]
     assert_in_delta 1, b["closing"]["stage"]["clock"], 0.1, "both closed: the stage goes on"
   end
+
+  # The rehearsal sketch of DESIGN.md section 16 (③), saved as .html and
+  # opened from the disk in headless Chrome (test/web/stage-check.mjs
+  # --saved): its slider shows, named as in the sketch, and moving it (set,
+  # or clicked on its track) moves the hot pink circle it turns, and nothing
+  # else. The circle's area follows pulse(to: 3): (2 - cos(pi v))^2 times its
+  # area at rest. Skipped without node or Chrome.
+  def test_a_saved_page_shows_its_slider_and_the_slider_moves_its_part
+    path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
+    node = path.map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+    chrome = ENV["CHROME"] ? File.executable?(ENV["CHROME"]) : File.executable?("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") ||
+      %w[google-chrome google-chrome-stable chromium chromium-browser].any? { |n| path.any? { File.executable?(File.join(_1, n)) } }
+    skip "Chrome is not installed (set CHROME=/path/to/chrome)" unless chrome
+    size = Asobi.by(:slider, :size)
+    picture = [Asobi.star(radius: 40).colored(:white).spin(every: 4).when_pressed("1", toggle: true),
+               Asobi.circle(20).colored(:hotpink).pulse(to: 3).by(size),
+               Asobi.circle(10).colored(:gold).pulse(to: 2).by(Asobi.on_beat),
+               Asobi.star(radius: 30).colored(:cyan).fade(from: 0, to: 1).by(Asobi.when_pressed("2", toggle: true)),
+               Asobi.square(20).colored(:white).spin.when_clicked(toggle: true)].to_art
+    file = File.join(@dir, "rehearsal.html")
+    picture.save(file, on: :black, renderer: :canvas)
+    reacts = File.read(file, encoding: "UTF-8").scan(/\["react",(\{[^}]*\})/).map { JSON.parse(_1[0]) }
+    knob = reacts.index { _1["slider"] == "size" }
+    assert_equal 1, knob, "the second react, depth first"
+    out, err, status = capture3_utf8(node, File.expand_path("web/stage-check.mjs", __dir__), "--saved", file, "255,105,180")
+    skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
+    assert status.success?, err
+    got = JSON.parse(out)
+    assert_nil got["failed"]
+    assert_empty got["errors"]
+    assert_equal [{ "label" => "size", "text" => "size", "max" => "1", "step" => "any", "value" => "0" }],
+                 got["sliders"].map { _1.except("min") }, "one slider, named as in the sketch, at 0"
+    assert got["hidden"], "out of the way until the mouse moves"
+    assert got["shown"], "the mouse brings it"
+    rest = got["steps"][0]["area"]
+    assert_operator rest, :>, 1000, "the circle at rest"
+    (got["steps"] + [got["click"]]).each do |step|
+      v = step["slider"]
+      assert_in_delta step["value"], v, 1e-9 unless step["value"] == "click"
+      assert_equal [0] * reacts.size, step["drive"].each_with_index.map { |d, i| i == knob ? 0 : d }, "only the slider's part is driven"
+      assert_in_delta v, step["drive"][knob], 1e-9, "the painter gets the slider's place"
+      assert_in_delta (2 - Math.cos(Math::PI * v))**2, step["area"].fdiv(rest), 0.05 * (2 - Math.cos(Math::PI * v))**2, "at #{v}"
+    end
+    assert_operator got["click"]["slider"], :>, 0.6, "a click on the track's three quarters moves it there"
+  end
 end

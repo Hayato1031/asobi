@@ -18,11 +18,20 @@
 // are 0). Prints a JSON object, test/live_test.rb checks it; exits 2 without Chrome.
 //
 //   node test/web/stage-check.mjs --live lib/asobi/web
+//
+// With --saved, a page that save("x.html") wrote, opened from the disk
+// (file://) in headless Chrome: its sliders show, and moving one moves the
+// part it turns, as the painter is asked to draw it and in the pixels
+// (DESIGN.md section 16, ③). Prints a JSON object, test/live_test.rb checks
+// it; exits 2 without Chrome.
+//
+//   node test/web/stage-check.mjs --saved FILE.html R,G,B
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 if (process.argv[2] === "--live") process.exit(await live(process.argv[3] || "lib/asobi/web"));
+if (process.argv[2] === "--saved") process.exit(await saved(process.argv[3], process.argv[4]));
 const [lib, data] = process.argv.slice(2);
 const { stripGrain, restFrame, frameSvg, withoutBackground, withoutGrainAtEnd, reelWithoutGrain, withViewBox, withBackgroundBox } = await import(pathToFileURL(lib).href);
 const { grainAtEnd } = await import(new URL("./grain.js", pathToFileURL(lib)).href);
@@ -188,7 +197,7 @@ function liveReel() {
   };
 }
 
-// The same, with the stage-3 fields written by hand (until Ruby writes them):
+// The same, with the stage-3 fields written by hand (as canvas.rb writes them):
 // a slider "size", a toggle key "1", a click and a hover, in that order
 // (reacts 0 to 3), and the turning circle. It plays only where check.js knows
 // the new fields (B2) and the player has them (B1).
@@ -261,7 +270,7 @@ function hook() {
     realP = { ...v, mount(el, opts) {
       const p = v.mount(el, opts), native = typeof p.lead === "function" && typeof p.follow === "function";
       __native = native;
-      __mounts.push({ controls: opts.controls, keys: opts.keys, sound: opts.sound });
+      __mounts.push({ controls: opts && opts.controls, keys: opts && opts.keys, sound: opts && opts.sound }); // a saved page gives none
       if (!native) standIn(p);
       const lead = p.lead, follow = p.follow;
       p.lead = (send) => { __leads.push(performance.now()); return lead.call(p, send); };
@@ -575,4 +584,67 @@ async function live(dir) {
       return { stage: await watch(1500), same: (await pixels())[2] !== undefined };
     });
   }
+}
+
+// ---- --saved -----------------------------------------------------------------
+
+// The saved page FILE: what its sliders are ({ label, text, min, max, step,
+// value }), whether they show once the mouse moves, and for each place the
+// first slider is put at (0, 0.5, 1, 0.25, then 0 again; last, a click at
+// three quarters of its track) the slider's value, the drive of every react
+// in the last draw, and the area of the canvas in the colour COLOUR ("r,g,b",
+// each channel within 8: the part the slider turns, its edges left out).
+async function saved(file, colour) {
+  const { launch, findChrome } = await import("./chrome-lib.mjs");
+  if (!findChrome()) { console.error("Chrome not found (set CHROME=/path/to/chrome)"); return 2; }
+  if (typeof WebSocket === "undefined") { console.error("this node has no WebSocket (Node 22 or later)"); return 2; }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const chrome = await launch({ width: 800, height: 600 });
+  const errors = [];
+  chrome.on((m) => {
+    if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+    if (m.method === "Runtime.consoleAPICalled" && /error|warning/.test(m.params.type)) errors.push(JSON.stringify(m.params.args.map((a) => a.value ?? a.description)));
+    if (m.method === "Log.entryAdded" && m.params.entry.level === "error") errors.push("log: " + m.params.entry.text);
+  });
+  await chrome.send("Log.enable");
+  await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: hook() });
+  const ev = chrome.evaluate;
+  const until = async (expr, n = 100) => { for (let i = 0; i < n && !(await ev(expr)); i++) await sleep(50); };
+  const rgb = JSON.stringify((colour || "0,0,0").split(",").map(Number));
+  const area = () => ev(`(() => { const c = document.querySelector("canvas.asobi-canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data, [r, g, b] = ${rgb};
+    let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - r) <= 8 && Math.abs(d[i + 1] - g) <= 8 && Math.abs(d[i + 2] - b) <= 8) n++; return n; })()`);
+  const slider = `document.querySelector("input[type=range]")`;
+  const step = async (value) => {
+    await sleep(400); // a few frames
+    const last = await ev("__lastDraw");
+    return { value, slider: +(await ev(`${slider}.value`)), drive: last.drive, area: await area() };
+  };
+  const out = {};
+  try {
+    await chrome.goto(pathToFileURL(path.resolve(file)).href);
+    await until("__draws.length > 0 && !!document.querySelector('canvas.asobi-canvas')");
+    out.sliders = await ev(`[...document.querySelectorAll("input[type=range]")].map((i) => ({ label: i.getAttribute("aria-label") || "", text: (i.parentElement || i).textContent, min: i.min, max: i.max, step: i.step, value: i.value }))`);
+    out.hidden = await ev(`!document.querySelector(".asobi-knobs.asobi-on")`);
+    await chrome.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 400, y: 300, button: "none" });
+    await chrome.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 420, y: 310, button: "none" });
+    await until(`!!document.querySelector(".asobi-knobs.asobi-on input[type=range]")`);
+    out.shown = await ev(`!!document.querySelector(".asobi-knobs.asobi-on input[type=range]")`);
+    out.steps = [];
+    for (const value of [0, 0.5, 1, 0.25, 0]) {
+      await ev(`(() => { const i = ${slider}; i.value = ${JSON.stringify(String(value))}; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      out.steps.push(await step(value));
+    }
+    await sleep(500); // the knobs fade in again (a mouse move, the click's own)
+    const [x, y] = await ev(`(() => { const r = ${slider}.getBoundingClientRect(); return [r.left + r.width * 0.75, r.top + r.height / 2]; })()`);
+    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
+      await chrome.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+    }
+    out.click = await step("click");
+  } catch (e) {
+    out.failed = String(e && e.stack || e);
+  }
+  out.errors = errors;
+  console.log(JSON.stringify(out, null, 1));
+  chrome.close();
+  return 0;
 }
