@@ -29,13 +29,14 @@ module Asobi
   #   args    what the source needs: a slider's name ("size"), the part of
   #           a sound ("low", "mid", "high" or "pitch"; none for how loud),
   #           where a beat is heard ("mic" or "music"), a key ("1"); for
-  #           one band of a sound, the band and how many bands there are
-  #           ([3, 32]: the fourth of by(:music, bands: 32))
+  #           one band of a sound (source "band"), the sound, the band and
+  #           how many bands there are (["music", 3, 32]: the fourth of
+  #           by(:music, bands: 32))
   Value = Data.define(:source, :args) do
     def initialize(source:, args: []) = super(source: -source.to_s, args: args.map { _1.is_a?(String) ? -_1 : _1 }.freeze)
 
     # #<asobi value: slider "size">, #<asobi value: mic low>
-    def inspect = "#<asobi value: #{[source, *shown_args].join(" ")}>"
+    def inspect = "#<asobi value: #{(banded? ? shown_args : [source, *shown_args]).join(" ")}>"
     alias_method :to_s, :inspect
 
     # How it is written: by(:slider, :size), on_beat(:music),
@@ -47,12 +48,13 @@ module Asobi
       when "beat" then name == "mic" ? "on_beat" : "on_beat(:#{name})"
       when "key" then "when_pressed(#{name.inspect})"
       when "toggle" then "when_pressed(#{name.inspect}, toggle: true)"
-      else banded? ? "by(:#{source}, bands: #{args.last})[#{name}]" : "by(#{[source, *args].map { ":#{_1}" }.join(", ")})"
+      when "band" then "by(:#{args[0]}, bands: #{args[2]})[#{args[1]}]"
+      else "by(#{[source, *args].map { ":#{_1}" }.join(", ")})"
       end
     end
 
     # Is it one band of a sound (an element of by(:music, bands: 32))?
-    def banded? = %w[mic music].include?(source) && args.size == 2 && args.all?(Integer)
+    def banded? = source == "band"
 
     # The fields of the reaction it makes after a motion (Motion#by, and
     # the react of a reel): { slider: "size" }, { beat: "mic" },
@@ -61,7 +63,7 @@ module Asobi
     # { from: "music", band: 3, bands: 32 }.
     def reaction
       name = args.first
-      return { from: source, band: name, bands: args.last } if banded?
+      return { from: args[0], band: args[1], bands: args[2] } if banded?
 
       case source
       when "slider" then { slider: name }
@@ -87,7 +89,7 @@ module Asobi
 
     # Names and keys as written (in quotes); the other arguments are words.
     def shown_args
-      return ["band #{args.first} of #{args.last}"] if banded?
+      return ["#{args[0]} band #{args[1]} of #{args[2]}"] if banded?
 
       %w[slider key toggle].include?(source) ? args.map(&:inspect) : args
     end
@@ -120,7 +122,7 @@ module Asobi
 
       # The bands of a sound: by(+from+, bands: +n+), a frozen Array of +n+
       # values (1 to 64), the lowest sound first. Band j is the value
-      # Value.new(source: "music", args: [j, n]), also a mic's. +from+ must
+      # Value.new(source: "band", args: ["music", j, n]), also a mic's. +from+ must
       # be :mic or :music, with no +what+ (the part of the sound): the
       # bands are the parts. Teaching errors: :bands_need_sound, and
       # need_whole or need_between for +n+.
@@ -134,7 +136,7 @@ module Asobi
         example = "by(:music, bands: 32)"
         count = Check.whole(n, word: :by, name: :bands, example:, min: 1)
         Check.number(count, word: :by, name: :bands, example:, min: 1, max: MAX_BANDS)
-        Array.new(count) { new(source:, args: [_1, count]) }.freeze
+        Array.new(count) { new(source: "band", args: [source, _1, count]) }.freeze
       end
 
       # What Motion#by follows: +thing+ itself when it is a value (alone),

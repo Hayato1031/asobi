@@ -88,7 +88,7 @@ module Asobi
         toggles << strength.args.first if strength.source == "toggle"
         next unless strength.banded?
 
-        n = strength.args.last
+        n = strength.args.last # args: sound, band, bands
         raise Messages.error(ArgumentError, :bands_differ, a: bands, b: n) if bands && bands != n
 
         bands = n

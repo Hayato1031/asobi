@@ -234,7 +234,7 @@ module Asobi
     # takes it, for a teaching error: :mic (0.3 named only the source),
     # :slider, :size, or a value as it is written (on_beat(:music)).
     def followed(reaction)
-      return Value.new(source: reaction.from, args: [reaction.band, reaction.bands]).code if reaction.band
+      return Value.new(source: "band", args: [reaction.from, reaction.band, reaction.bands]).code if reaction.band
       return ":#{reaction.from}" if reaction.from
       return ":slider, #{reaction.slider.to_sym.inspect}" if reaction.slider
       return Value.new(source: "beat", args: [reaction.beat]).code if reaction.beat

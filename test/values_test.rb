@@ -448,7 +448,7 @@ class ValuesTest < Minitest::Test
     assert bands.frozen?
     assert_equal 32, bands.size
     assert(bands.all? { _1.is_a?(Asobi::Value) && _1.frozen? && _1.args.frozen? })
-    assert_equal [["music", [0, 32]], ["music", [1, 32]], ["music", [31, 32]]], [bands[0], bands[1], bands[-1]].map { [_1.source, _1.args] }
+    assert_equal [["band", ["music", 0, 32]], ["band", ["music", 1, 32]], ["band", ["music", 31, 32]]], [bands[0], bands[1], bands[-1]].map { [_1.source, _1.args] }
     assert_equal by(:music, bands: 32), bands, "the same writing is the same list"
     assert_equal bands[3], by(:music, bands: 32)[3], "the same band is =="
     refute_equal bands[3], by(:music, bands: 32)[4]
