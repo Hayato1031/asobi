@@ -862,7 +862,13 @@ const fx = {};
   const r2 = T.resets;
   h.player.follow({ type: "clock", id: "lead", origin: 1e12 - 60000, paused: null, hidden: false }); // a lead's clock, a minute on
   pg.run(1120, 1300);
-  fx.reset = { first: r0, newReel: r1 - r0, pause: r2 - r1, jump: T.resets - r2 };
+  // A stage's clock set a little back (as when its lead pauses a frame behind it): kept. A second back: forgotten.
+  const r3 = T.resets, t3 = pg.lastFx().t;
+  const lead = (ms) => h.player.follow({ type: "clock", id: "lead", origin: 1e12 - 60000 + ms, paused: null, hidden: false });
+  lead(40); pg.run(1320, 1500);
+  const r4 = T.resets, t4 = pg.fx.find((d, i) => i > 0 && d.t < pg.fx[i - 1].t).t - t3; // how far back it went
+  lead(1040); pg.run(1520, 1700);
+  fx.reset = { first: r0, newReel: r1 - r0, pause: r2 - r1, jump: r3 - r2, littleBack: r4 - r3, secondBack: T.resets - r4, back: Math.round(t4 * 1000) };
 }
 
 // ---- a stage: the lead's strengths and steps, from its messages -----------------

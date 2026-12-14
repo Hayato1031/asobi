@@ -1136,7 +1136,9 @@ class SiteTest < Minitest::Test
     assert_equal [true, true], rec["destroyed"], "and the player's on destroy"
     assert_equal ["Recording is not available in this browser.", "このブラウザでは録画できません。"], rec["unavailable"]
 
-    assert_equal({ "first" => 0, "newReel" => 1, "pause" => 0, "jump" => 1 }, fx["reset"], "a new reel or a jump: the feedback forgotten")
+    assert_includes(-249..-1, fx["reset"]["back"], "the stage's clock went a little back (ms)")
+    assert_equal({ "first" => 0, "newReel" => 1, "pause" => 0, "jump" => 1, "littleBack" => 0, "secondBack" => 1 }, fx["reset"].except("back"),
+                 "a new reel or a jump (a second on, over 0.25 s back): the feedback forgotten; a stage set a little back to its lead's pause keeps it")
 
     st = fx["stage"]
     assert_operator st["frames"], :>=, 150
