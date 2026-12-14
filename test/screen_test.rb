@@ -232,6 +232,17 @@ class ScreenTest < Minitest::Test
     in_language(:ja) { assert_equal ja, assert_raises(ArgumentError) { Asobi::Reel.of(dot, renderer: :svg, crt: true) }.message }
   end
 
+  def test_the_svg_file_error_in_both_languages
+    en = "Screen effects (crt:, chromatic:, glitch:, pixelated:, feedback:) never go into SVG. " \
+         "Save an .html to keep them, or leave the effect out, like flower.save(\"flower.html\", crt: true)"
+    ja = "画面効果（crt:・chromatic:・glitch:・pixelated:・feedback:）は SVG には入りません。" \
+         "効果ごと残すなら .html で保存するか、効果を外してください。例：flower.save(\"flower.html\", crt: true)"
+    assert_equal en, Asobi::Messages.text(:svg_file_screen)
+    assert_equal ja, in_language(:ja) { Asobi::Messages.text(:svg_file_screen) }
+    assert_equal en, assert_raises(ArgumentError) { dot.to_svg(crt: true) }.message
+    in_language(:ja) { assert_equal ja, assert_raises(ArgumentError) { dot.to_svg(crt: true) }.message }
+  end
+
   def test_an_unknown_keyword_is_rubys_own_complaint
     assert_equal "unknown keyword: :crtt", assert_raises(ArgumentError) { Asobi::Reel.of(dot, crtt: true) }.message
     assert_equal "unknown keywords: :a, :b", assert_raises(ArgumentError) { Asobi::Reel.of(dot, a: 1, b: 2) }.message
@@ -272,7 +283,7 @@ class ScreenTest < Minitest::Test
   end
 
   def test_an_svg_file_and_to_svg_with_an_effect_teach_and_false_and_nil_pass
-    message = svg_screen_message
+    message = Asobi::Messages.text(:svg_file_screen)
     Dir.mktmpdir do |dir|
       path = File.join(dir, "x.svg")
       EFFECTS.each do |name|

@@ -103,13 +103,13 @@ module Asobi
     end
 
     # +options+ of to_svg and save("x.svg") without the screen keywords: an
-    # effect that is on is :svg_screen, and false and nil pass (SVG.document
-    # never sees them).
+    # effect that is on is :svg_file_screen (save an .html, or leave it out),
+    # and false and nil pass (SVG.document never sees them).
     def for_svg(options)
       screen = options.slice(*EFFECTS)
       return options if screen.empty?
+      raise Messages.error(ArgumentError, :svg_file_screen) if screen.any? { |_, given| !given.nil? && given != false }
 
-      no_svg!(screen.reject { |_, given| given.nil? || given == false })
       options.except(*EFFECTS)
     end
   end

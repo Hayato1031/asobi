@@ -1822,7 +1822,7 @@ react の欄(太字が ③ で足すもの):
 - **強さ**:`nil` と `false` は効果なし(リールに書かない)。`true` は効果ごとの数(下の案)。0〜1 の数(0 と 1 も)。値は ③ の値ぜんぶ(つまみ・トグル・キー・拍・マウス・マイクと曲の大きさ)。
   0〜1 の外の数、帯(`by(:music, bands: n)` の配列)、ほかの物は教えるエラー(英日。文に効果の名前と例)。
 - **効果だけが使う値**:つまみとトグルも `values` に入る(つまみは ③ と同じく作った順。トグルは絵のぶんのあとに `show` に書いた順)。16 個の上限は絵のぶんと合わせて数える。拍とマイクの値を使えば、絵と同じく音を聞く。
-- **SVG**:`renderer: :svg` と一緒に書くと教えるエラー `:svg_screen`。`:svg_values` と D13 より先に出す(同じ `show` に書いた物を名指しする)。`save("x.svg", crt: true)` と `to_svg(crt: true)` も同じエラー(D13 と同じ考え)。`false` と `nil` は通す。
+- **SVG**:`renderer: :svg` と一緒に書くと教えるエラー `:svg_screen`。`:svg_values` と D13 より先に出す(同じ `show` に書いた物を名指しする)。`save("x.svg", crt: true)` と `to_svg(crt: true)` は `:svg_file_screen`(D13 と同じ考え。renderer は書いていないので、文は「.html で保存するか、効果を外す」と言う)。`false` と `nil` は通す。
   遊び場は ⑥ まで SVG なので、画面効果は `:svg_screen` になる(③ の `:svg_values` と同じく ⑥ で消える)。
 - **リールの欄**:`screen` は効果の名前から強さへのオブジェクトで、効果が1つでもあるときだけ書く。名前はかかる順(feedback・pixelated・glitch・chromatic・crt)に並べる。
   強さは 0〜1 の数(`true` は Ruby が数にしてから)か、値の react ノードの頭と同じオブジェクト(`{"turn":"value","slider":"pixels"}`、`{"turn":"value","beat":"mic"}`、`{"turn":"value","key":"c","toggle":true}`、`{"turn":"value","from":"mouse_x"}` など)。手元は react の値と同じ計算で強さを出す。
@@ -1875,10 +1875,10 @@ react の欄(太字が ③ で足すもの):
   check.js は `test/canvas_check_test.rb`(Node だけ。`test/web/canvas-check.js`)。asobi が作るリール(すべての種類・書体・4つの曲の形・20 万ノード・1,000 段・描く量 2000 万・上限ちょうどの文字と書体)は全部そのまま通る。悪いリール 200 あまりは全部 `AsobiCheckError` で止まり、`Object.prototype` は変わらない。少しずつ壊したリール 3,000 個(`test/web/canvas-fuzz.rb`、種は固定)は、止まるか、通ってもう一度同じに通り、番号が全部表の中を指す。描き手のテストも同じ壊したリールを使える(`ruby -Ilib test/web/canvas-fuzz.rb 出力先`)。
 
 - **Ruby で作りながら決めたこと**(2026-12-14):`lib/asobi/screen.rb`(`Asobi::Screen`)に、かかる順(`EFFECTS`)・`true` の数(`STRENGTH`)・強さの読み・リールの欄・`values` への足し方・SVG の確かめを置いた。
-  - 強さの教えるエラーは3つ(英日):`:screen_strength`(0〜1の外・文字・ほかの物。効果の名前と `0.5` と `by(:slider, ...)` の例)、`:screen_bands`(帯の配列。`by(:music, :low)` の例)、`:svg_screen`。数 0 と 1 はそのまま Float(`0.0`・`1.0`)で欄に書く(0 の効果も「書いた」ので欄に出る)。効果でないキーワードは Ruby の `unknown keyword: :foo` のまま。
+  - 強さの教えるエラーは3つ(英日):`:screen_strength`(0〜1の外・文字・ほかの物。効果の名前と `0.5` と `by(:slider, ...)` の例)、`:screen_bands`(帯の配列。`by(:music, :low)` の例)、`:svg_screen`、`:svg_file_screen`(私が足した。`.svg` の保存と `to_svg`)。数 0 と 1 はそのまま Float(`0.0`・`1.0`)で欄に書く(0 の効果も「書いた」ので欄に出る)。効果でないキーワードは Ruby の `unknown keyword: :foo` のまま。
   - 書いた順は、`show` が `**screen` で受けて保つ(名前つき引数にすると順が消える)。使うのはトグルのキーの並びだけ(絵のぶんのあとに書いた順)。欄の名前はいつもかかる順。
   - `screen` はリールの `grain` のすぐあと、`code` の前。`Canvas.react_fields`(react の欄の書き方)を値の頭にも使う。
-  - `:svg_screen` を出す所:`Reel.of`・`steps`・`html`・`preview`(= 全部 `renderer: :svg` か、ふだんの描き手が `:svg`)、`show`(書いた行で)、`save("x.html")`、`save("x.svg")`、`to_svg`。自分で作った `every` と `at(t)` の物(0.3 のまま SVG のリール)も同じ。`false` と `nil` は通る。`svg.rb` は変えていない(`to_svg` と `save("x.svg")` は効果のキーワードを外してから渡す)。
+  - `:svg_screen` を出す所:`Reel.of`・`steps`・`html`・`preview`(= 全部 `renderer: :svg` か、ふだんの描き手が `:svg`)、`show`(書いた行で)、`save("x.html")`。`save("x.svg")` と `to_svg` は `:svg_file_screen`。自分で作った `every` と `at(t)` の物(0.3 のまま SVG のリール)も同じ。`false` と `nil` は通る。`svg.rb` は変えていない(`to_svg` と `save("x.svg")` は効果のキーワードを外してから渡す)。
   - 単体 HTML は、`paint.js` のあと・描き出しの文の前に `screen.js` を入れる(`screen` のあるときだけ)。
   - 拍・マイク・曲・キーの値を効果が使うとき、音を聞くかどうかは、いまの player.js では絵の react の頭だけから決めている(`prepare` の `has`)。`screen` の頭も同じ決まりで読む必要がある(ブラウザの係の仕事)。
 

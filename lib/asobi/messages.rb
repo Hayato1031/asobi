@@ -164,6 +164,12 @@ module Asobi
             "never in an .svg file. Leave out renderer: :svg, or the effect, like show flower, crt: true",
         ja: "画面効果（crt:・chromatic:・glitch:・pixelated:・feedback:）は Canvas でだけ効き、.svg には入りません。" \
             "renderer: :svg か効果を外してください。例：show flower, crt: true"
+      },
+      svg_file_screen: {
+        en: "Screen effects (crt:, chromatic:, glitch:, pixelated:, feedback:) never go into SVG. " \
+            "Save an .html to keep them, or leave the effect out, like flower.save(\"flower.html\", crt: true)",
+        ja: "画面効果（crt:・chromatic:・glitch:・pixelated:・feedback:）は SVG には入りません。" \
+            "効果ごと残すなら .html で保存するか、効果を外してください。例：flower.save(\"flower.html\", crt: true)"
       }
     }
 
