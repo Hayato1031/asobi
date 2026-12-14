@@ -257,3 +257,43 @@ long frames over 1.5x the display interval, estimated dropped frames, time in th
 player's whole rAF callback, JS heap after a collection). The full numbers are written to
 `tmp/bench/results-headless.json` / `results-visible.json`. For `--visible`, leave the window in front and
 the machine quiet while it runs. `--rebuild` makes the reels again; `--warm S` and `--seconds S` change the times.
+
+# Screen effects (`screen.js`)
+
+The five screen effects of a Canvas reel (DESIGN.md section 16, "④ の細部") run on one WebGL context
+per page. The tools open a page under the site's Content-Security-Policy (`screen-page.mjs`: no eval, no
+inline script, no blob: worker) in headless Chrome through `chrome-lib.mjs`.
+
+## Checks: `screen-check.mjs` (`test/screen_effects_test.rb`)
+
+    node test/web/screen-check.mjs [path/to/screen.js]
+
+Each effect at 0.25, 0.6 and 1 on a smooth test pattern (with a transparent border, to show the background
+laid under it) against a reference written in plain JS (the formulas of "④ の細部", sampled as WebGL's
+LINEAR filter does, rounded to 8 bits after each pass): every pixel within 2/255. Also: drawing twice gives
+the same pixels; all strengths 0 copy the source with no WebGL call; a strength 0 skips its pass; the fixed
+order; glitch's pattern from the step only; two targets of different sizes with their own feedback;
+`reset()`; a lost context (`WEBGL_lose_context`: `draw` answers false, then works once restored);
+`prefers-reduced-motion` (glitch a quarter as strong, its pattern changing at most twice a second); without
+WebGL, `AsobiScreen.ok` is false. Exit code 0 when all pass, 1 on a failure, 2 without Chrome, 3 without
+WebGL (the Ruby test skips on 2 and 3).
+
+## Looks: `screen-look.mjs`
+
+    node test/web/screen-look.mjs REEL.json T "crt=0.6,glitch=0.5" OUT.png [WIDTH HEIGHT]
+
+The frame at T seconds painted by `paint.js` (with grain, as a recording has it) at WIDTH x HEIGHT (default
+1280 x 720), with the effects named, as a PNG. With feedback the second before T is drawn first at 60 fps.
+Make a reel with `Asobi::Reel.json(Asobi::Reel.of(picture, renderer: :canvas))`, or a sketch's with
+`Asobi::Reel.json(Asobi::Sketch.evaluate("sketch.rb"))`.
+
+## Speed: `screen-bench.mjs`
+
+    node test/web/screen-bench.mjs              # headless Chrome
+    node test/web/screen-bench.mjs --visible    # a real Chrome window: the one for real numbers
+
+All five effects on a new 1920 x 1080 picture every frame, 600 frames at `true` and at 1, then each effect
+alone: `draw()` until its WebGL work is done (a one-pixel readPixels), the GPU's own time
+(`EXT_disjoint_timer_query`) and the frame interval, p50 / p95 / max; then the time a frame costs when
+frames are drawn back to back. `--size WxH` and `--frames N` change the picture and the count. For
+`--visible`, leave the window in front and the machine quiet while it runs (about a minute).
