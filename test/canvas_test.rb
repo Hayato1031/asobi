@@ -1414,6 +1414,81 @@ class CanvasTest < Minitest::Test
     assert_equal [-200, -100, 400, 200], reel(spin, paper: [400, 200])["view"]
   end
 
+  # --- stage 5: picking, while it moves (DESIGN.md section 16) -------------------
+
+  # The fields of each word in +node+ (a scene, a shared part), depth first.
+  def words_in(node, out = [])
+    return out unless node.is_a?(Array)
+
+    out << node[1] if node[0] == "word"
+    node.each { words_in(_1, out) }
+    out
+  end
+
+  def picking_ring = star(radius: 6).repeat(12).in_ring
+
+  # Picked pictures in motion, and the words their reels hold.
+  def picked_reels
+    ring = picking_ring
+    turning = ring.spin(every: 8)
+    {
+      turning.take(6) => %w[spin] * 6, turning[0..5] => %w[spin] * 6, turning.drop(9) => %w[spin] * 3,
+      turning.select.with_index { |_, i| i.even? } => %w[spin] * 6, turning.first => %w[spin],
+      turning.reject { _1.bounds.cx > 1e-9 } => %w[spin] * 7, ring.pulse(every: 1).one_by_one.take(6) => %w[pulse] * 6,
+      star.spin.repeat(3).in_row.take(2) => %w[spin] * 2, [circle(4).spin, square(5).pulse].to_art.drop(1) => %w[pulse],
+      ring.pulse.when_clicked.take(3) => %w[pulse] * 3, turning.pulse(every: 1).when_clicked.take(2) => %w[pulse spin] * 2,
+      turning.trail(count: 2).take(3) => %w[spin] * 3
+    }.to_h { |picked, words| [picked, [reel(picked), words]] }
+  end
+
+  # What is picked keeps its clock parts, one for each picture picked: no
+  # table of frames is made, and a reaction or a trail is made again on
+  # them. Frames (animate) are picked frame by frame: a table of frames.
+  def test_picked_pictures_stay_word_parts_and_make_no_table_of_frames
+    picked_reels.each do |picked, (r, words)|
+      assert_order(r)
+      refute r.key?("frames"), "#{picked.inspect}: no table of frames"
+      assert_equal words, words_in([r["scene"], r["shared"]]).map { _1["is"] }, picked.inspect
+    end
+    ring = picking_ring
+    turning = ring.spin(every: 8)
+    delays = words_in(reel(ring.pulse(every: 1).one_by_one.drop(6))["scene"]).map { _1.fetch("delay", 0) * 12 }
+    assert_equal [6, 7, 8, 9, 10, 11], delays.map(&:round), "each keeps its delay: the second half of the wave"
+    assert_equal [{ "turn" => "click" }], reacts_in(reel(ring.pulse.when_clicked.take(3))["scene"])
+    assert_equal [{ "turn" => "key", "key" => "1", "toggle" => true }],
+                 reacts_in(reel(turning.pulse(every: 1).when_pressed("1", toggle: true).last(2))["scene"])
+    trailed = reel(turning.trail(count: 2).take(3))
+    assert_equal 2, json(trailed["scene"]).scan('["later",').size, "the trail made again: 2 copies"
+    assert_equal 1, trailed["shared"].size, "of the three stars, written once"
+    framed = reel(star.repeat(4).in_row.animate(2) { |s, t| s.rotate(90 * t) }.take(2))
+    assert framed.key?("frames"), "your own block: picked in every frame"
+  end
+
+  # The reels of picked pictures pass the browser's check as they are
+  # (lib/asobi/web/check.js, in Node): picking adds nothing to the reel.
+  # Skipped without node.
+  def test_picked_reels_pass_the_check_as_they_are
+    node_path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node_path
+    reels = picked_reels.values.map(&:first)
+    reels << reel(star.repeat(4).in_row.animate(2) { |s, t| s.rotate(90 * t) }.take(2))
+    Dir.mktmpdir("asobi-picking") do |dir|
+      reels.each_with_index { |r, i| File.write(File.join(dir, format("%02d.json", i)), Asobi::Reel.json(r)) }
+      script = <<~JS
+        const fs = require("fs"), path = require("path"), Check = require(process.argv[1]), out = {};
+        for (const file of fs.readdirSync(process.argv[2]).sort()) {
+          const value = JSON.parse(fs.readFileSync(path.join(process.argv[2], file), "utf8"));
+          try { out[file] = JSON.stringify(Check.reel(value)) === JSON.stringify(value) ? "same" : "changed"; }
+          catch (e) { out[file] = e.name + ": " + e.message; }
+        }
+        process.stdout.write(JSON.stringify(out));
+      JS
+      out, err, status = capture3_utf8(node_path, "-e", script, File.expand_path("../lib/asobi/web/check.js", __dir__), dir)
+      assert status.success?, err
+      assert_equal Array.new(reels.size) { [format("%02d.json", _1), "same"] }.to_h, JSON.parse(out)
+    end
+  end
+
   def test_the_tables_are_in_the_order_the_check_reads_them
     stars = star(5, 6).repeat(3).in_row.animate(1) { |s, t| s.rotate(90 * t) }.one_by_one
     sparks = circle(2).colored(:gold).move(right: 6).spin(every: 1).trail(3).kaleidoscope(4)
