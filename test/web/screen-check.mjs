@@ -301,10 +301,10 @@ function image(data, w, h) {
   return im;
 }
 
-// One effect (or several) drawn as frames (each { phase, t, step }) on a fresh target,
-// against the reference: each frame (the worst of them). With feedback alone, the
-// page's last frame is the history the reference starts from (one step at a time:
-// GPU rounding does not add up over the frames).
+// One effect (or several) drawn as frames (each { phase, t, step, w, h }) on a fresh
+// target (or the one given, with the reference's state for it), against the reference:
+// each frame (the worst of them). With feedback alone, the page's last frame is the
+// history the reference goes on from (one step at a time: GPU rounding does not add up).
 function check(levels, frames, frame, calm, target, state) {
   var own = !target, res = { ok: true, max: 0, edges: 0, at: null }, alone = Object.keys(levels).every(function (k) { return k === "feedback" || !levels[k]; });
   target = target || AsobiScreen.target();
