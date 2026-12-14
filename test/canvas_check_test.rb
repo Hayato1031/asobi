@@ -152,7 +152,14 @@ class CanvasCheckTest < Minitest::Test
                   circle(6).repeat(5).in_row.bounce(every: 7).one_by_one, circle(6).orbit(radius: 15, every: 11).trail(3),
                   ellipse(8, 4).move(right: 15).spin(every: 7).by(:mouse_x), ellipse(8, 4).pulse(every: 11, to: 2).by(:mouse_y),
                   circle(6).pulse(every: 7, to: 1.8).when_clicked].to_art.in_grid(3, gap: 10)
-    CanvasFuzz.moving_bases.merge("moving-clock-test" => reel(clock_test), "moving-values" => reel(values)).transform_keys { "built-#{_1}" }
+    # the screen effects (DESIGN.md section 16, ④): numbers, and values of every source
+    screen = { "screen-numbers" => reel(red.pulse, crt: true, chromatic: 0.35, feedback: 0, pixelated: 1, glitch: 0.5),
+               "screen-values" => reel(red.spin.when_pressed("c", toggle: true), crt: true, pixelated: Asobi.by(:slider, :pix),
+                                       feedback: 0.25, glitch: Asobi.on_beat(:music), chromatic: Asobi.when_pressed("c", toggle: true)),
+               "screen-sources" => reel(dot, feedback: Asobi.by(:mouse_x), crt: Asobi.by(:mic, :low), glitch: Asobi.when_pressed("g"),
+                                        chromatic: Asobi.when_pressed("x", toggle: true), pixelated: Asobi.by(:music, :pitch)),
+               "screen-still" => reel(red, grain: true, glitch: Asobi.on_beat, crt: Asobi.by(:slider, :scan)) }
+    CanvasFuzz.moving_bases.merge("moving-clock-test" => reel(clock_test), "moving-values" => reel(values), **screen).transform_keys { "built-#{_1}" }
   end
 
   # A reel with every kind of thing in it, for test/web/canvas-check.js to break.
@@ -317,15 +324,28 @@ class CanvasCheckTest < Minitest::Test
      "values": {"sliders": ["size", "大きさ", "trail length"], "toggles": ["1", "ArrowUp", "2"], "bands": 4}}
   JSON
 
+  # The screen effects (DESIGN.md section 16, ④ の細部), each of the five:
+  # a number, a slider only an effect uses, a beat, a switch only an effect
+  # uses, and a sound's part; the picture's own slider and switch besides.
+  MOVING_SCREEN = JSON.parse(<<~JSON)
+    {"scene": ["group", [
+       ["react", {"turn": "value", "slider": "size"}, ["word", {"is": "pulse", "every": 1, "to": 3}, ["draw", 0, 0], [-18, -18, 36, 36]]],
+       ["react", {"turn": "key", "key": "1", "toggle": true}, ["word", {"is": "spin", "every": 4}, ["move", 20, 0, ["draw", 0, 0]], [-26, -26, 52, 52]]]]],
+     "values": {"sliders": ["size", "pix"], "toggles": ["1", "c"]},
+     "screen": {"feedback": 0.25, "pixelated": {"turn": "value", "slider": "pix"}, "glitch": {"turn": "value", "beat": "music"},
+                "chromatic": {"turn": "value", "key": "c", "toggle": true}, "crt": {"turn": "value", "from": "mic", "what": "low"}}}
+  JSON
+
   # A moving reel in the order canvas.rb writes it: { name => reel }.
   def moving_reels
     { "words" => MOVING_WORDS, "react" => MOVING_REACT, "frames" => MOVING_FRAMES, "template" => MOVING_TEMPLATE,
-      "values" => MOVING_VALUES }.transform_values do |parts|
+      "values" => MOVING_VALUES, "screen" => MOVING_SCREEN }.transform_values do |parts|
       reel = { "asobi" => "canvas", "v" => 1, "view" => [-40, -40, 80, 80], "background" => [255, 255, 255, 1], "fps" => 60 }
       reel.merge!(MOVING_TABLES, "shared" => parts.fetch("shared", []))
       reel["frames"] = parts["frames"] if parts["frames"]
       reel["scene"] = parts["scene"]
       reel["values"] = parts["values"] if parts["values"]
+      reel["screen"] = parts["screen"] if parts["screen"]
       reel.merge!("code" => nil, "error" => nil)
       reel["pending"] = true if parts["pending"]
       reel
@@ -340,9 +360,10 @@ class CanvasCheckTest < Minitest::Test
                 { "turn" => "value", "from" => "mic", "band" => 0 }, { "bands" => 8 },
                 true, "size", "大きさ", "1", ["size"], ["1", "ArrowUp"], { "turn" => "value", "slider" => "size" },
                 { "turn" => "key", "key" => "1", "toggle" => true }, { "turn" => "click", "toggle" => true },
-                { "turn" => "value", "beat" => "music" }, { "sliders" => ["size"] }, { "toggles" => ["1"] }].freeze
+                { "turn" => "value", "beat" => "music" }, { "sliders" => ["size"] }, { "toggles" => ["1"] },
+                { "crt" => 0.6 }, { "glitch" => { "turn" => "value", "beat" => "mic" } }, 0.5, 1.5, -0.5].freeze
   MOVING_KEYS = %w[fill_shift stroke_shift is every delay peak clockwise turn key from what band sound note values pending
-                   frames slider toggle beat sliders toggles].freeze
+                   frames slider toggle beat sliders toggles screen feedback pixelated glitch chromatic crt].freeze
 
   # Moving reels broken at random: half by CanvasFuzz, half with one of the
   # above put in somewhere (and now and then one of CanvasFuzz's changes).

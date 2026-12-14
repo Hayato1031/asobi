@@ -1212,6 +1212,17 @@ class LiveTest < Minitest::Test
     attr_accessor :live_answer
   end
 
+  # node, when it and Chrome are installed; skips the test otherwise.
+  def node_with_chrome
+    path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
+    node = path.map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+    chrome = ENV["CHROME"] ? File.executable?(ENV["CHROME"]) : File.executable?("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") ||
+      %w[google-chrome google-chrome-stable chromium chromium-browser].any? { |n| path.any? { File.executable?(File.join(_1, n)) } }
+    skip "Chrome is not installed (set CHROME=/path/to/chrome)" unless chrome
+    node
+  end
+
   # The windows' messages (DESIGN.md section 16, 窓どうしのメッセージ): every
   # type and its fields.
   MESSAGES = { "hello" => %w[type], "clock" => %w[type id origin paused hidden], "values" => %w[type id sliders mouse],
@@ -1355,6 +1366,77 @@ class LiveTest < Minitest::Test
     assert_in_delta 0.9, b["two controllers"]["later"], 0.05
     assert b["closing"]["stage"]["rising"]
     assert_in_delta 1, b["closing"]["stage"]["clock"], 0.1, "both closed: the stage goes on"
+  end
+
+  # Stage 4 (DESIGN.md section 16, ④ の細部): the live view and its stage
+  # window load /web/screen.js with the first reel that has a screen, once,
+  # and draw with its effects from then on, the picture painted on a canvas
+  # off the page; before it, and for a reel without one after it, the picture
+  # as it is, on the page's canvas. ([requests, typeof AsobiScreen] per window.)
+  def test_the_live_view_loads_the_screen_effects_only_for_a_reel_with_a_screen
+    r = live_check
+    assert_nil r["failed"]
+    s = r["screen"]
+    assert_equal [[0, "undefined"]] * 2, s["without"].values_at("flat", "stage"), "no screen: no screen.js, on the live view nor the stage"
+    assert_equal [[1, "object"]] * 2, s["with"].values_at("flat", "stage"), "a reel with a screen brings it to both"
+    assert_equal [[1, "object"]] * 2, s["again"].values_at("flat", "stage"), "once: the next reel with a screen asks for nothing"
+    # (draws in half a second: a few at least, also where WebGL is SwiftShader's, slow)
+    s["with"]["draws"].each do |n, off|
+      assert_operator n, :>=, 3, "it goes on drawing"
+      assert_equal s["with"]["ok"] ? n : 0, off, s["with"]["ok"] ? "every draw on the canvas off the page" : "no WebGL: the picture as it is"
+    end
+    (s["without"]["draws"] + s["after"]["draws"]).each do |n, off|
+      assert_operator n, :>=, 3
+      assert_equal 0, off, "without a screen: on the page's canvas"
+    end
+  end
+
+  # A saved page with screen effects (DESIGN.md section 16, ④ の細部), opened
+  # from the disk in headless Chrome (test/web/stage-check.mjs --looks) on a
+  # Retina-like screen (a canvas of 3024 x 1964): the same picture without
+  # them has no screen.js and is painted at the canvas's size; with them, at
+  # most at 1920 x 1080's pixel count, in the canvas's proportions, and drawn
+  # up over the canvas with the effects, its colours otherwise. A click finds
+  # the part under it either way. Without WebGL, the picture as it is and a
+  # note. Skipped without node or Chrome.
+  def test_a_saved_page_draws_its_screen_effects
+    node = node_with_chrome
+    picture = [Asobi.circle(60).colored(:deeppink),
+               Asobi.square(30).colored(:gold).pulse(to: 2).when_clicked.move(right: 70, down: 40)].to_art
+    plain = File.join(@dir, "plain.html")
+    fx = File.join(@dir, "effects.html")
+    picture.save(plain, on: :black, renderer: :canvas)
+    picture.save(fx, on: :black, renderer: :canvas, crt: true, chromatic: 0.35)
+    # each page at W x H CSS pixels and a scale, clicked where the first shows gold
+    looks = lambda do |width, height, scale, *files|
+      out, err, status = capture3_utf8(node, File.expand_path("web/stage-check.mjs", __dir__), "--looks", width, height, scale, "255,215,0", *files)
+      skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
+      assert status.success?, err
+      got = JSON.parse(out)
+      assert_nil got["failed"]
+      assert_empty got["errors"]
+      got["looks"]
+    end
+    pink = [255, 20, 147]
+    without, with = looks.call("1512", "982", "2", plain, fx)
+    assert_equal [[3024, 1964]] * 2, [without["canvas"], with["canvas"]]
+    assert_equal ["undefined", "", [3024, 1964], pink, 1], without.values_at("screen", "note", "painted", "mean", "colours"),
+                 "no effects: no screen.js, the picture as it is at the canvas's size"
+    assert_operator without["clicked"], :>, 0, "a click on the gold square starts it"
+    nogl, = looks.call("800", "600", "1", "--no-webgl", fx)
+    assert_equal ["object", false, [800, 600], pink], nogl.values_at("screen", "ok", "painted", "mean"), "no WebGL: the picture as it is"
+    assert_match(/WebGL/, nogl["note"], "and a note")
+    assert_operator nogl["clicked"], :>, 0
+    assert_equal "object", with["screen"]
+    skip "this Chrome has no WebGL" unless with["ok"]
+    assert_equal "", with["note"]
+    w, h = with["painted"]
+    assert_operator w * h, :<=, 1920 * 1080, "painted at 1920 x 1080's pixel count at most"
+    assert_operator w * h, :>, 1920 * 1080 * 0.99, "and no fewer"
+    assert_in_delta 3024.0 / 1964, w.fdiv(h), 0.002, "in the canvas's proportions"
+    assert_operator with["colours"], :>, 1, "the effects' lines in the pink"
+    assert_operator with["mean"].zip(pink).sum { |a, b| (a - b).abs }, :>, 20, "its colours otherwise"
+    assert_operator with["clicked"], :>, 0, "a click finds the gold square through the smaller picture"
   end
 
   # The rehearsal sketch of DESIGN.md section 16 (③), saved as .html and

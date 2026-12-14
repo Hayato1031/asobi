@@ -26,12 +26,26 @@
 // it; exits 2 without Chrome.
 //
 //   node test/web/stage-check.mjs --saved FILE.html R,G,B
+//
+// With --looks, pages that save("x.html") wrote, each opened from the disk in
+// headless Chrome at W x H CSS pixels and SCALE (the canvas is SCALE times as
+// many pixels, 2 at most), for the screen effects (DESIGN.md section 16, ④):
+// the canvas's size and the size the picture was painted at, how many colours
+// a small square at the canvas's centre holds and their mean, whether the page
+// has screen.js and WebGL, the note shown, and, after a click
+// where the first page shows the colour R,G,B (the middle of that area, each
+// channel within 8), the largest drive the painter was given there.
+// With --no-webgl, in a Chrome without WebGL. Prints a JSON object ({ looks:
+// [...], errors }); exits 2 without Chrome.
+//
+//   node test/web/stage-check.mjs --looks W H SCALE R,G,B [--no-webgl] FILE.html...
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 if (process.argv[2] === "--live") process.exit(await live(process.argv[3] || "lib/asobi/web"));
 if (process.argv[2] === "--saved") process.exit(await saved(process.argv[3], process.argv[4]));
+if (process.argv[2] === "--looks") process.exit(await looks(process.argv.slice(3)));
 const [lib, data] = process.argv.slice(2);
 const { stripGrain, restFrame, frameSvg, withoutBackground, withoutGrainAtEnd, reelWithoutGrain, withViewBox, withBackgroundBox } = await import(pathToFileURL(lib).href);
 const { grainAtEnd } = await import(new URL("./grain.js", pathToFileURL(lib)).href);
@@ -245,7 +259,7 @@ function hook() {
       __prepared++;
       pic.draw = function (ctx, w, h, o) {
         if (__draws.length > 3000) __draws.splice(0, 1500);
-        __draws.push(window.__lastDraw = { at: performance.now(), t: o.t, drive: Array.from(o.drive || []), view: o.view && Array.from(o.view), seen: !!(ctx.canvas && ctx.canvas.isConnected) });
+        __draws.push(window.__lastDraw = { at: performance.now(), t: o.t, drive: Array.from(o.drive || []), view: o.view && Array.from(o.view), seen: !!(ctx.canvas && ctx.canvas.isConnected), size: [w, h] });
         return draw.call(this, ctx, w, h, o);
       };
       return pic;
@@ -287,7 +301,7 @@ async function live(dir) {
   if (typeof WebSocket === "undefined") { console.error("this node has no WebSocket (Node 22 or later)"); return 2; }
   const web = path.resolve(dir), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const page = fs.readFileSync(path.join(web, "live.html"), "utf8").replace("/*ASOBI_PLAYER_JS*/", () => fs.readFileSync(path.join(web, "player.js"), "utf8"));
-  const FILES = ["flat.js", "flat.css", "grain.js", "code.js", "subtitles.js", "side.js", "tint.js", "check.js", "paint.js"];
+  const FILES = ["flat.js", "flat.css", "grain.js", "code.js", "subtitles.js", "side.js", "tint.js", "check.js", "paint.js", "screen.js"];
   // ASOBI_CHECK_PORT=n: this server listens on n (otherwise any free port).
   const base0 = +process.env.ASOBI_CHECK_PORT || 0;
   const streams = new Set();
@@ -309,7 +323,8 @@ async function live(dir) {
   });
   await new Promise((r) => server.listen(base0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const chrome = await launch({ width: 1280, height: 800 });
+  // WebGL for the screen effects (stage 4) where there is no GPU: SwiftShader, as Chrome no longer falls back to it alone
+  const chrome = await launch({ width: 1280, height: 800, extraArgs: ["--enable-unsafe-swiftshader"] });
   const errors = [];
   chrome.on((m) => {
     if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
@@ -462,6 +477,7 @@ async function live(dir) {
     const b3 = out.b3 = {};
     b3.ready = !!(await ev("__native")) && await ev(`(() => { try { AsobiCheck.reel(${JSON.stringify(liveReel3())}); return true; } catch { return false; } })()`);
     if (b3.ready) await stage3(b3);
+    out.screen = await screen4();
   } catch (e) {
     out.failed = String(e && e.stack || e);
   }
@@ -471,6 +487,42 @@ async function live(dir) {
   server.closeAllConnections?.();
   server.close();
   return 0;
+
+  // Stage 4: screen.js comes to the live view and its stage window with the first
+  // reel that has a screen, once (DESIGN.md section 16, ④ の細部); from then on the
+  // picture is painted on a hidden canvas (a draw on no canvas of the page) and the
+  // effects drawn over the page's. Per window: [requests for /web/screen.js, typeof
+  // AsobiScreen], and the draws in 500 ms with how many were on a hidden canvas.
+  async function screen4() {
+    const r = {}, fx = { crt: 0.6, chromatic: 0.35 };
+    const asked = (w) => ev(`${doc(w)}.performance.getEntriesByType("resource").filter((e) => e.name.endsWith("/web/screen.js")).length`);
+    const state = async (w) => [await asked(w), await ev(`typeof ${doc(w)}.AsobiScreen`)];
+    const hidden = async (w) => {
+      await ev(`${doc(w)}.__draws.length = 0`);
+      await sleep(500);
+      const d = await ev(`${doc(w)}.__draws.splice(0)`);
+      return [d.length, d.filter((x) => !x.seen).length];
+    };
+    const both = async () => ({ flat: await state(), stage: await state("frame"), draws: await Promise.all([hidden(), hidden("frame")]) });
+    push(liveReel());
+    await chrome.goto(base + "/");
+    await until("__draws.length > 5");
+    await addFrame("/stage", small);
+    await until("(document.querySelector('iframe').contentWindow.__draws || []).length > 5");
+    await sleep(1500);
+    r.without = await both();
+    push({ ...liveReel(), screen: fx });
+    await until("typeof AsobiScreen === 'object' && typeof document.querySelector('iframe').contentWindow.AsobiScreen === 'object'");
+    await sleep(500);
+    r.with = { ...(await both()), ok: await ev("AsobiScreen.ok") };
+    push({ ...liveReel(), screen: { ...fx, crt: 0.3 } }); // another reel with a screen: screen.js is there already
+    await sleep(800);
+    r.again = { flat: await state(), stage: await state("frame") };
+    push(liveReel()); // none: the picture as it is again
+    await sleep(800);
+    r.after = await both();
+    return r;
+  }
 
   // The hand-written stage-3 reel on the live view and its stage window.
   async function stage3(b3) {
@@ -584,6 +636,63 @@ async function live(dir) {
       return { stage: await watch(1500), same: (await pixels())[2] !== undefined };
     });
   }
+}
+
+// ---- --looks -----------------------------------------------------------------
+
+async function looks([W, H, S, colour, ...files]) {
+  const { launch, findChrome } = await import("./chrome-lib.mjs");
+  if (!findChrome()) { console.error("Chrome not found (set CHROME=/path/to/chrome)"); return 2; }
+  if (typeof WebSocket === "undefined") { console.error("this node has no WebSocket (Node 22 or later)"); return 2; }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // SwiftShader where Chrome has no GPU (as for --live): the effects need WebGL.
+  const nogl = files[0] === "--no-webgl" && files.shift();
+  const chrome = await launch({ width: +W, height: +H, scale: +S, extraArgs: nogl ? ["--disable-webgl", "--disable-3d-apis"] : ["--enable-unsafe-swiftshader"] });
+  const errors = [];
+  chrome.on((m) => {
+    if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+    if (m.method === "Runtime.consoleAPICalled" && /error|warning/.test(m.params.type)) errors.push(JSON.stringify(m.params.args.map((a) => a.value ?? a.description)));
+    if (m.method === "Log.entryAdded" && m.params.entry.level === "error") errors.push("log: " + m.params.entry.text);
+  });
+  await chrome.send("Log.enable");
+  await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: hook() });
+  const ev = chrome.evaluate;
+  const until = async (expr, n = 100) => { for (let i = 0; i < n && !(await ev(expr)); i++) await sleep(50); };
+  const rgb = JSON.stringify(colour.split(",").map(Number));
+  const out = { looks: [] };
+  let x, y;
+  try {
+    for (const file of files) {
+      await chrome.goto(pathToFileURL(path.resolve(file)).href);
+      await until("__draws.length > 0 && !!document.querySelector('canvas.asobi-canvas')");
+      await sleep(700);
+      const look = await ev(`(() => {
+        const c = document.querySelector("canvas.asobi-canvas"), k = 24, d = c.getContext("2d").getImageData(c.width / 2 - k / 2 | 0, c.height / 2 - k / 2 | 0, k, k).data, seen = new Set(), mean = [0, 0, 0];
+        for (let i = 0; i < d.length; i += 4) { seen.add(d[i] + "," + d[i + 1] + "," + d[i + 2]); for (let j = 0; j < 3; j++) mean[j] += d[i + j] / (k * k); }
+        return { canvas: [c.width, c.height], painted: __lastDraw.size, colours: seen.size, mean: mean.map(Math.round), screen: typeof AsobiScreen,
+                 ok: typeof AsobiScreen === "object" && AsobiScreen.ok, note: document.querySelector(".asobi-note").textContent };
+      })()`);
+      // where the first page shows the colour, on the page
+      if (x === undefined) [x, y] = await ev(`(() => { const c = document.querySelector("canvas.asobi-canvas"), r = c.getBoundingClientRect(), [R, G, B] = ${rgb};
+        const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+        let n = 0, sx = 0, sy = 0;
+        for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - R) <= 8 && Math.abs(d[i + 1] - G) <= 8 && Math.abs(d[i + 2] - B) <= 8) n++, sx += i / 4 % c.width, sy += i / 4 / c.width | 0;
+        return [r.left + (sx / n + 0.5) * r.width / c.width, r.top + (sy / n + 0.5) * r.height / c.height]; })()`);
+      await ev("__draws.length = 0");
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
+        await chrome.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+      }
+      await until("__draws.some((d) => d.drive.some((x) => x > 0))", 60); // a draw the click drives (3 s at most)
+      look.clicked = Math.max(0, ...(await ev("__draws.splice(0)")).map((d) => Math.max(0, ...d.drive)));
+      out.looks.push(look);
+    }
+  } catch (e) {
+    out.failed = String(e && e.stack || e);
+  }
+  out.errors = errors;
+  console.log(JSON.stringify(out, null, 1));
+  chrome.close();
+  return 0;
 }
 
 // ---- --saved -----------------------------------------------------------------
