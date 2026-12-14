@@ -117,7 +117,7 @@ window.overlap = function (levels, n) {
 window.READY = true;
 `;
 
-const TRUE = { feedback: 0.5, pixelated: 0.4, glitch: 0.5, chromatic: 0.35, crt: 0.6 };
+const TRUE = { feedback: 0.5, pixelated: 0.4, glitch: 0.5, chromatic: 0.5, crt: 0.5 };
 const ONE = { feedback: 1, pixelated: 1, glitch: 1, chromatic: 1, crt: 1 };
 const page = await open({ "/screen.js": path.join(WEB, "screen.js"), "/bench-page.js": { body: PAGE, type: "text/javascript" } },
   { visible: opt.visible, width: 1280, height: 720 });

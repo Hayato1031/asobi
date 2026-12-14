@@ -25,7 +25,7 @@ class ScreenTest < Minitest::Test
 
   def test_the_effects_are_laid_on_in_a_fixed_order_and_true_has_one_number_each
     assert_equal %i[feedback pixelated glitch chromatic crt], Asobi::Screen::EFFECTS
-    assert_equal({ crt: 0.6, chromatic: 0.35, glitch: 0.5, pixelated: 0.4, feedback: 0.5 }, Asobi::Screen::STRENGTH)
+    assert_equal({ crt: 0.5, chromatic: 0.5, glitch: 0.5, pixelated: 0.4, feedback: 0.5 }, Asobi::Screen::STRENGTH)
     assert_equal Asobi::Screen::EFFECTS.sort, Asobi::Screen::STRENGTH.keys.sort
     assert Asobi::Screen::EFFECTS.frozen?
     assert Asobi::Screen::STRENGTH.frozen?
@@ -91,7 +91,7 @@ class ScreenTest < Minitest::Test
     knob = Asobi.by(:slider, :pixels)
     got = screen_of(crt: true, chromatic: 0.3, glitch: Asobi.on_beat, pixelated: knob, feedback: nil)
     assert_equal({ "pixelated" => { "turn" => "value", "slider" => "pixels" }, "glitch" => { "turn" => "value", "beat" => "mic" },
-                   "chromatic" => 0.3, "crt" => 0.6 }, got)
+                   "chromatic" => 0.3, "crt" => 0.5 }, got)
   end
 
   # --- the field --------------------------------------------------------------
@@ -101,7 +101,7 @@ class ScreenTest < Minitest::Test
     assert_equal APPLIED, screen_of(**written).keys
     assert_equal APPLIED, screen_of(**written.to_a.reverse.to_h).keys
     assert_equal %w[glitch crt], screen_of(crt: true, glitch: true).keys
-    assert_equal '{"feedback":0.5,"pixelated":0.1,"glitch":0.2,"chromatic":1.0,"crt":0.6}',
+    assert_equal '{"feedback":0.5,"pixelated":0.1,"glitch":0.2,"chromatic":1.0,"crt":0.5}',
                  JSON.generate(screen_of(**written))
   end
 
@@ -125,7 +125,7 @@ class ScreenTest < Minitest::Test
   def test_the_preview_of_a_motion_has_the_field_too
     reel = Asobi::Reel.preview(dot.animate(1) { |c, t| c.scale(1 + t) }, crt: true, glitch: Asobi.on_beat)
     assert reel["pending"]
-    assert_equal({ "glitch" => { "turn" => "value", "beat" => "mic" }, "crt" => 0.6 }, reel["screen"])
+    assert_equal({ "glitch" => { "turn" => "value", "beat" => "mic" }, "crt" => 0.5 }, reel["screen"])
   end
 
   def test_steps_make_the_same_reel_as_of
@@ -359,7 +359,7 @@ class ScreenTest < Minitest::Test
 
   def test_a_sketch_makes_the_reel_the_live_view_sends
     reel = Asobi::Sketch.run("knob = by(:slider, :pixels)\nshow circle.spin, crt: true, pixelated: knob\n", name: "s.rb")
-    assert_equal({ "pixelated" => { "turn" => "value", "slider" => "pixels" }, "crt" => 0.6 }, reel["screen"])
+    assert_equal({ "pixelated" => { "turn" => "value", "slider" => "pixels" }, "crt" => 0.5 }, reel["screen"])
     assert_equal({ "sliders" => ["pixels"] }, reel["values"])
     plain = Asobi::Sketch.run("show circle.spin\n", name: "s.rb")
     refute plain.key?("screen")
