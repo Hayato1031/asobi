@@ -1078,27 +1078,34 @@ module Asobi
       # reacting picture ...), turns with it, as in a word. So does a
       # radial gradient on still round pictures (a box of the same size
       # around the same centre at every turn, within ROUND).
-      def respread?(node)
+      def respread?(node, stretch: false)
         case node
-        when Many then turned_sheet?(node) || node.items.any? { respread?(_1) }
-        when Word, Later then respread?(node.child)
-        when React then d1?(node) && respread?(node.child)
-        when Frames then [node.child, node.frame.call(0, node.count)].any? { _1 && respread?(_1) }
-        when HoleArt then node.children.any? { respread?(_1) }
-        when Room, Shared then respread?(node.art)
+        when Many then turned_sheet?(node, stretch) || node.items.any? { respread?(_1, stretch:) }
+        when Word, Later then respread?(node.child, stretch:)
+        when React then d1?(node) && respread?(node.child, stretch:)
+        when Frames then [node.child, node.frame.call(0, node.count)].any? { _1 && respread?(_1, stretch:) }
+        when HoleArt then node.children.any? { respread?(_1, stretch:) }
+        when Room, Shared then respread?(node.art, stretch:)
         # a moving part's picture at a moment is turned inside, as a group
-        when Transformed, Styled then node.art.is_a?(Ticking) && respread?(node.art)
+        when Transformed, Styled then node.art.is_a?(Ticking) && respread?(node.art, stretch:)
         else false
         end
       end
 
+      # A pulse that stretches (height:) or grows from a point other than
+      # the centre of each picture of a one_by_one group (from:).
+      def off_centre?(plan)
+        plan.is == :pulse && (plan.params.key?(:height) || (plan.params.key?(:from) && plan.params[:from] != :center))
+      end
+
       # A gradient on +group+ that a turn spreads again: a linear one always
       # stretches (its length goes across the turned box), a radial one
-      # unless the pictures are still and round.
-      def turned_sheet?(group)
+      # unless the pictures are still and round. Stretched more one way
+      # than the other (+stretch+: a pulse with height:), any gradient.
+      def turned_sheet?(group, stretch = false)
         gradients = group.style.values_at(:fill, :stroke).grep(Gradient)
         return false if gradients.empty?
-        return true if gradients.any? { !_1.around } || group.style.key?(:spread) || moving?(group)
+        return true if stretch || gradients.any? { !_1.around } || group.style.key?(:spread) || moving?(group)
 
         box = Box.union(group.items.map { _1.box(IDENTITY) })
         return false unless box
@@ -1659,20 +1666,34 @@ module Asobi
       # paints its child with SHIFT; a fade with from: and a flash take the
       # child's own opacity off, as they replace it; a fade or a flash goes
       # inside the moves and effects around its child, where 0.3 put the
-      # opacity.
-      def word_on(motion, plan, child, delay)
+      # opacity. A pulse that grows from a point other than the origin is
+      # moved there, pulsed and moved back (the reel's word has no point;
+      # +alone+: one picture of a one_by_one group, on its own at the
+      # origin, grows from its own point). A sway with an ease starts its
+      # swings x*/2 of its loop early (Ease.sway), which the reel writes in
+      # its delay.
+      def word_on(motion, plan, child, delay, alone: false)
         params = plan.params
+        point = nil
         case plan.is
         when :shift_color
           child = Clock.paint(child, [SHIFT], params[:all], nil)
           params = params.except(:all)
         when :flash then child = Clock.strip_opacity(child)
         when :fade then child = Clock.strip_opacity(child) if params.key?(:from)
+        when :pulse
+          point = alone ? Motion.anchor_point(params[:from]) { child.box(IDENTITY) } : params[:point]
+          params = params.except(:from, :point)
+          raise Unexpressible if params.key?(:height) && Clock.respread?(child, stretch: true) # 0.3 spread it again as it stretched
+        when :sway
+          delay = (delay + plan.every * (1 - Ease.half(params[:ease]) / 2)) % plan.every if params[:ease]
         end
         raise Unexpressible if TURNING.include?(plan.is.to_s) && Clock.respread?(child) # 0.3 spread it again as it turned
+        child = Asobi.transform(child, Affine.translate(-point[0], -point[1])) if point
         node = Word.new(is: plan.is.to_s, every: plan.every, delay: delay.to_f, peak: nil, params:, child:, room: nil)
         own(node, motion, peak: plan.farthest && !plan.stagger ? plan.every * plan.farthest : nil)
-        SEE_THROUGH.include?(node.is) ? sink(node) : Clock.reroom(node)
+        made = SEE_THROUGH.include?(node.is) ? sink(node) : Clock.reroom(node)
+        point ? Asobi.transform(made, Affine.translate(*point)) : made
       end
 
       def sink(word)
@@ -1701,10 +1722,10 @@ module Asobi
         unit = plan.stagger == :even ? plan.every / group.size : plan.stagger
         group.items.each_with_index.map do |item, i|
           box = item.box(IDENTITY)
-          next word_on(motion, plan, still(item), i * unit) unless box
+          next word_on(motion, plan, still(item), i * unit, alone: true) unless box
 
           alone = still(Asobi.transform(item, Affine.translate(-box.cx, -box.cy)))
-          Asobi.transform(word_on(motion, plan, alone, i * unit), Affine.translate(box.cx, box.cy))
+          Asobi.transform(word_on(motion, plan, alone, i * unit, alone: true), Affine.translate(box.cx, box.cy))
         end
       end
 
@@ -1723,6 +1744,9 @@ module Asobi
           bottom = inner.source
         end
         return word(motion, plan) unless bottom.is_a?(Many) && bottom.size > 1
+        # at(t) measures each picture turned: a pulse that stretches, or
+        # grows from a point other than its centre, comes out otherwise
+        raise Unexpressible if Clock.off_centre?(plan) && chain.any? { TURNING.include?(_1.plan.is.to_s) }
 
         node = Many.new(staggered_items(motion, plan, bottom), bottom.style)
         chain.reverse_each { |m| node = word_on(m, m.plan, node, 0.0) }
@@ -2048,32 +2072,46 @@ module Asobi
         Motion.phase(drive - later - node.delay, node.every)
       end
 
+      # The word's formula at its phase, as the browser's painter works it
+      # out from the reel: with an ease, its way (Asobi::Ease) where 0.3
+      # went evenly (spin, orbit), by swell, by 4p(1 - p) (bounce) or by
+      # (1 - p)² (flash); a pulse +height+ times as high; a shift_color of
+      # three colours or more round them all; a sway with an ease swings
+      # by its trip, its x*/2 already in its delay (Builder#word_on).
       def word(node, t, react)
         p = phase(node, t, react)
         inner = at(node.child, t, nil)
         q = node.params
+        e = q[:ease]
         case node.is
-        when "spin" then Asobi.transform(inner, Affine.rotate((q[:clockwise] == false ? -1 : 1) * 360.0 * p))
-        when "pulse" then Asobi.transform(inner, Affine.scale(1 + (q[:to] - 1) * Asobi.swell(p)))
-        when "sway" then Asobi.transform(inner, Affine.rotate(q[:by] * Math.sin(2 * Math::PI * p)))
-        when "orbit" then Asobi.transform(inner, Affine.translate(*Geometry.polar(q[:radius], 360.0 * p)))
-        when "bounce" then Asobi.transform(inner, Affine.translate(0, -q[:height] * 4 * p * (1 - p)))
-        when "drift" then Asobi.transform(inner, Affine.translate(q[:dx] * Asobi.swell(p), q[:dy] * Asobi.swell(p)))
-        when "fade" then fade(inner, q, p)
+        when "spin" then Asobi.transform(inner, Affine.rotate((q[:clockwise] == false ? -1 : 1) * 360.0 * (e ? Ease.at(e, p) : p)))
+        when "pulse"
+          Asobi.transform(inner, Motion.pulse_matrix(q[:to], q[:height] || q[:to], Ease.there_and_back(e, p), nil))
+        when "sway"
+          Asobi.transform(inner, Affine.rotate(e ? q[:by] * (2 * Ease.trip(e, p) - 1) : q[:by] * Math.sin(2 * Math::PI * p)))
+        when "orbit" then Asobi.transform(inner, Affine.translate(*Geometry.polar(q[:radius], 360.0 * (e ? Ease.at(e, p) : p))))
+        when "bounce"
+          Asobi.transform(inner, Affine.translate(0, e ? -q[:height] * Ease.trip(e, p) : -q[:height] * 4 * p * (1 - p)))
+        when "drift"
+          s = Ease.there_and_back(e, p)
+          Asobi.transform(inner, Affine.translate(q[:dx] * s, q[:dy] * s))
+        when "fade" then fade(inner, q, Ease.there_and_back(e, p))
         when "flash"
-          amount = (p.zero? ? q[:from] : q[:from] + (q[:to] - q[:from]) * (1 - p)**2).round(9)
+          fall = e ? 1 - Ease.at(e, p) : (1 - p)**2
+          amount = (p.zero? ? q[:from] : q[:from] + (q[:to] - q[:from]) * fall).round(9)
           Asobi.restyle(inner) { |s| s.merge(opacity: amount) }
-        when "shift_color" then unshift(inner, Color.mix(q[:from], q[:to], Asobi.swell(p)))
+        when "shift_color" then unshift(inner, Motion.shift_mix([q[:from], q[:to], *q[:more]], p, e))
         end
       end
 
-      def fade(inner, q, p)
+      # +s+: how far out (0 to 1).
+      def fade(inner, q, s)
         if q.key?(:from)
-          amount = (q[:from] + (q[:to] - q[:from]) * Asobi.swell(p)).round(9)
-          return Asobi.restyle(inner) { |s| s.merge(opacity: amount) }
+          amount = (q[:from] + (q[:to] - q[:from]) * s).round(9)
+          return Asobi.restyle(inner) { |style| style.merge(opacity: amount) }
         end
-        amount = (1 - (1 - q[:to]) * Asobi.swell(p)).round(9)
-        amount == 1 ? inner : Asobi.restyle(inner) { |s| s.merge(opacity: (s[:opacity] || 1.0) * amount) }
+        amount = (1 - (1 - q[:to]) * s).round(9)
+        amount == 1 ? inner : Asobi.restyle(inner) { |style| style.merge(opacity: (style[:opacity] || 1.0) * amount) }
       end
 
       def frames(node, t, react)

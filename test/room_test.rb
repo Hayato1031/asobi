@@ -75,7 +75,8 @@ class RoomTest < Minitest::Test
   def test_clock_parts_turn_within_the_same_reach
     turn = Asobi::Affine.rotate(30)
     [circle(10).pulse(to: 2), dot.pulse(to: 2).spin, star.shift_color(:red, :blue), square(20).pulse(to: 2),
-     dot.orbit(radius: 10).sway(by: 20)].each do |motion|
+     dot.orbit(radius: 10).sway(by: 20), rect(6, 40).pulse(height: 4), circle(10).pulse(width: 0.5, height: 3).spin(every: 3),
+     dot.sway(by: 20, ease: :snap).spin(ease: :bounce)].each do |motion|
       part = Asobi::Clock.of(motion)
       assert_box [motion.room.x0, motion.room.y0, motion.room.x1, motion.room.y1], part.room, motion.plan.is
       expected = Asobi::Room.make(motion, motion.at(0)).box(turn)
@@ -91,7 +92,11 @@ class RoomTest < Minitest::Test
       "one_by_one" => row.spin.pulse(to: 2).one_by_one,
       "animate" => star.animate(2) { |s, t| s.rotate(t * 90).scale(1 + t) },
       "trail" => dot.orbit(radius: 20).trail,
-      "together" => [dot.spin, square(5).bounce].to_art
+      "together" => [dot.spin, square(5).bounce].to_art,
+      "eased sway" => square(8).move(right: 20).sway(by: 30, ease: :bounce),
+      "pulse from its foot, turned" => rect(6, 40).pulse(height: 4, from: :bottom).spin(every: 3),
+      "pulse from a moving room" => dot.spin(every: 3).pulse(height: 2, from: :top),
+      "pulse one_by_one" => rect(4, 20).repeat(3).in_row(gap: 2).pulse(height: 3, from: :bottom, ease: :bounce).one_by_one
     }
     motions.each do |name, motion|
       room = motion.room
@@ -112,6 +117,60 @@ class RoomTest < Minitest::Test
     assert_in_delta(-5.0, out.y0, 0.01, "a value turns the square one way only: its top stays where it was")
     assert_operator out.height, :<, whole.height - 10
     assert out.x0 >= whole.x0 && out.x1 <= whole.x1 && out.y0 >= whole.y0 && out.y1 <= whole.y1
+  end
+
+  # --- stage 5's words (DESIGN.md section 16, "⑤ の細部") --------------------------
+
+  # No ease goes outside 0 to 1, so the rooms, the reaches and scale_bound
+  # are the same with any ease.
+  def test_an_ease_changes_no_room
+    words = { spin: {}, pulse: { to: 2 }, sway: { by: 30 }, orbit: { radius: 20 }, fade: {}, flash: {}, bounce: { height: 20 },
+              drift: { right: 30, down: 10 }, shift_color: {} }
+    [dot, square(8).move(right: 20), row].each do |picture|
+      words.each do |word, options|
+        plain = picture.public_send(word, **options)
+        Asobi::Ease::NAMES.each do |ease|
+          eased = picture.public_send(word, **options, ease:)
+          said = "#{word} #{ease} on #{picture.inspect}"
+          assert_equal plain.room, eased.room, said
+          assert_equal plain.room(:peak), eased.room(:peak), said
+          assert_equal [plain.room_reach, plain.scale_bound, plain.item_rooms],
+                       [eased.room_reach, eased.scale_bound, eased.item_rooms], said
+          assert_equal plain.spin(every: 3).room, eased.spin(every: 3).room, said
+          assert_equal Asobi::Clock.of(plain).box(ID), Asobi::Clock.of(eased).box(ID), said
+        end
+      end
+    end
+  end
+
+  # A pulse across and down takes its box and the box grown (w, h) times
+  # about its point; its reach is worked out at both ends.
+  def test_a_pulse_across_and_down_takes_its_box_grown_about_its_point
+    bar = rect(6, 40)
+    assert_box [-3, -140, 3, 20], bar.pulse(height: 4, from: :bottom).room, "up from its foot"
+    assert_box [-3, -80, 3, 80], bar.pulse(height: 4).room, "about the origin"
+    assert_box [-6, -20, 6, 20], bar.pulse(width: 2).room
+    assert_box [-3, -20, 9, 20], bar.pulse(width: 2, from: :left).room
+    assert_box [-3, -20, 3, 60], bar.pulse(to: 0.5, height: 2, from: :top).room, "both ends: narrower and taller"
+    assert_box [5, -14, 27, 6], dot.pulse(to: 2, from: [3, 4]).room, "about a point"
+    assert_box [-15, -15, 15, 45], dot.spin(every: 3).pulse(height: 2, from: :top).room, "from its room's top"
+    bars = rect(4, 20).repeat(3).in_row(gap: 2)
+    rooms = bars.pulse(height: 3, from: :bottom).one_by_one.item_rooms
+    bars.items.zip(rooms).each do |item, room|
+      b = item.box(ID)
+      assert_box [b.x0, b.y1 - 60, b.x1, b.y1], room, "one by one, each from its own foot"
+    end
+    assert_equal [4.0, 1.0, 2.0, 3.0], [bar.pulse(height: 4), bar.pulse(to: 0.5), bar.pulse(to: 2, height: 0.5),
+                                        bar.pulse(width: 3, from: :left)].map(&:scale_bound)
+    tall = circle(10).pulse(height: 3, from: :bottom)
+    assert_box [-10, -50, 10, 10], tall.room
+    assert_in_delta 30, tall.room_reach, 1e-9, "the ellipse at its tallest reaches 30 from the room's centre, as the circle"
+    assert_box [-50, -50, 50, 50], tall.spin.room, "turned: 20 to the room's centre, and 30"
+    assert_in_delta 20, circle(10).pulse(to: 2, from: :bottom).room_reach, 1e-9
+    [bar.pulse(height: 4, from: :bottom), tall, dot.pulse(to: 2, from: [3, 4]), bars.pulse(height: 3, from: :bottom),
+     dot.spin(every: 3).pulse(height: 2, from: :top)].each do |motion|
+      assert_box motion.room.to_a.then { |x, y, w, h| [x, y, x + w, y + h] }, Asobi::Clock.of(motion).box(ID), motion.plan.params
+    end
   end
 
   # --- D11: parts placed by their rooms ------------------------------------------
@@ -320,7 +379,8 @@ class RoomTest < Minitest::Test
     {
       "spin" => stripes.spin(every: 6), "sway" => stripes.sway(by: 20), "inside a moving part" => stripes.pulse.spin(every: 3),
       "clipped" => stripes.spin(every: 6).clipped_by(heart(30)), "radial on dots" => ring_of_dots.spin,
-      "turned moving part" => stripes.pulse.rotate(30)
+      "turned moving part" => stripes.pulse.rotate(30),
+      "stretched" => stripes.pulse(height: 3, from: :bottom), "stretched round" => ring_of_dots.pulse(width: 2)
     }.each do |name, motion|
       tree = Asobi::Clock.of(motion)
       frames = tree
@@ -335,7 +395,9 @@ class RoomTest < Minitest::Test
     fan = petal(20, 8).repeat(10).in_fan.colored(from: :white, to: :gold, around: true) # within 1.2 % at every turn
     {
       "one picture" => rect(4, 30).colored(from: :crimson, to: :gold).spin, "round" => fan.spin(every: 6),
-      "no gradient" => rect(4, 30).repeat(5).in_row.spin, "a pulse" => stripes.pulse, "moved" => stripes.pulse.move(right: 10)
+      "no gradient" => rect(4, 30).repeat(5).in_row.spin, "a pulse" => stripes.pulse, "moved" => stripes.pulse.move(right: 10),
+      "a pulse from its foot" => stripes.pulse(to: 2, from: :bottom),
+      "one picture stretched" => rect(4, 30).colored(from: :crimson, to: :gold).pulse(height: 3)
     }.each do |name, motion|
       tree = Asobi::Clock.of(motion)
       tree = tree.art while tree.is_a?(Asobi::Transformed)
@@ -367,6 +429,40 @@ class RoomTest < Minitest::Test
       "on" => square(30).on(dot.spin), "clip" => square(40).clipped_by(dot.orbit(radius: 10)),
       "scale from" => dot.pulse(to: 2).scale(2, from: :top), "opacity on flash" => dot.flash.opacity(0.5),
       "loops" => [dot.spin(every: 7), square(5).pulse(every: 11)].to_art
+    }.merge(fifth_corpus)
+  end
+
+  # Stage 5's words (DESIGN.md section 16, "⑤ の細部"): every ease, three
+  # colours or more, and a pulse across, down and from a point.
+  def fifth_corpus
+    bar = rect(6, 40).move(right: 12)
+    bars = rect(4, 20).repeat(4).in_row(gap: 3)
+    {
+      "spin snap" => dot.spin(every: 2, ease: :snap), "spin bounce back" => dot.spin(clockwise: false, ease: :bounce),
+      "spin smooth" => square(8).spin(every: 3, ease: :smooth), "pulse bounce" => dot.pulse(to: 2, ease: :bounce),
+      "pulse linear" => dot.pulse(to: 0.5, every: 3, ease: :linear), "sway snap" => square(8).sway(by: 30, ease: :snap),
+      "sway bounce" => square(8).sway(by: 30, every: 3, ease: :bounce), "sway linear" => bar.sway(by: 20, ease: :linear),
+      "orbit smooth" => dot.orbit(radius: 20, ease: :smooth), "orbit snap" => dot.orbit(radius: 20, every: 3, ease: :snap),
+      "fade linear" => dot.fade(ease: :linear), "fade from snap" => dot.opacity(0.5).fade(from: 0.2, to: 0.9, ease: :snap),
+      "flash snap" => dot.flash(ease: :snap), "flash smooth" => dot.flash(every: 1.5, from: 0.2, ease: :smooth),
+      "bounce bounce" => dot.bounce(ease: :bounce), "bounce snap" => dot.bounce(height: 30, every: 2, ease: :snap),
+      "drift snap" => dot.drift(right: 30, ease: :snap), "drift bounce" => dot.drift(down: 20, every: 3, ease: :bounce),
+      "shift linear" => dot.shift_color(:navy, :gold, ease: :linear),
+      "eased inside" => dot.pulse(ease: :bounce).sway(by: 20, ease: :snap).shift_color(:navy, :gold, ease: :linear),
+      # three colours or more
+      "three colours" => dot.shift_color(:magenta, :cyan, :gold, every: 3),
+      "four colours snap" => row.colored(:red).shift_color(:red, :lime, :blue, :gold, ease: :snap, all: true),
+      "colours inside" => dot.sway(by: 20, ease: :bounce).shift_color(:navy, :gold, :teal, ease: :linear),
+      # a pulse across, down and from a point
+      "pulse down" => bar.pulse(height: 4), "pulse across" => dot.pulse(width: 2, every: 3),
+      "pulse from bottom" => bar.pulse(height: 4, from: :bottom), "pulse from a point" => dot.pulse(to: 2, from: [3, 4]),
+      "pulse both from" => bar.pulse(to: 2, height: 0.5, from: :top_left, ease: :snap),
+      "pulse from a moving room" => dot.spin(every: 3).pulse(height: 2, from: :top),
+      "pulse of a group" => bars.pulse(height: 3, from: :bottom),
+      "pulse one_by_one" => bars.pulse(height: 3, from: :bottom).one_by_one,
+      "pulse one_by_one moving" => bars.drift(right: 10).pulse(height: 3, from: :bottom).one_by_one,
+      "pulse one_by_one turning" => bars.spin(every: 3).pulse(height: 2, from: :bottom).one_by_one,
+      "pulse inside" => bar.pulse(height: 3, from: :bottom).spin(every: 3)
     }
   end
 

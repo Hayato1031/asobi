@@ -213,6 +213,252 @@ class MotionTest < Minitest::Test
     end
   end
 
+  # --- ease:, three colours or more, a pulse across and down --------------------
+  # (DESIGN.md section 16, "ease:" and "⑤ の細部")
+
+  EASED = { smooth: [0.006156, 0.038060, 0.146447, 0.5, 0.853553, 1], linear: [0.05, 0.125, 0.25, 0.5, 0.75, 1],
+            snap: [0.488, 0.875, 1, 1, 1, 1], bounce: [0.018906, 0.118164, 0.472656, 0.765625, 0.972656, 1] }.freeze
+  EASED_WORDS = %i[spin pulse sway orbit fade flash bounce drift shift_color].freeze
+
+  def test_each_ease_has_the_numbers_of_its_table
+    assert_equal EASED.keys, Asobi::Ease::NAMES
+    EASED.each do |name, numbers|
+      [0.05, 0.125, 0.25, 0.5, 0.75, 1].zip(numbers).each do |x, e|
+        assert_in_delta e, Asobi::Ease.at(name, x), 5e-7, "#{name} at #{x}"
+      end
+      assert_equal 0, Asobi::Ease.at(name, 0)
+      [0.1, 0.3, 0.45].each do |p|
+        assert_in_delta Asobi::Ease.at(name, 2 * p), Asobi::Ease.trip(name, p), 1e-15, "#{name} out"
+        assert_in_delta 1 - Asobi::Ease.at(name, 2 * p), Asobi::Ease.trip(name, p + 0.5), 1e-15, "#{name} back, from its start"
+      end
+      assert_in_delta 0.5, Asobi::Ease.at(name, Asobi::Ease.half(name)), 1e-12, "x*: #{name} halfway"
+    end
+    assert_equal [0.5, 0.5], [Asobi::Ease.half(:smooth), Asobi::Ease.half(:linear)]
+    assert_in_delta 0.0515749, Asobi::Ease.half(:snap), 5e-8
+    assert_in_delta 0.2571297, Asobi::Ease.half(:bounce), 5e-8
+    1001.times do |i|
+      p = i / 1000.0
+      assert_in_delta Asobi.swell(p), Asobi::Ease.trip(:smooth, p), 1e-15, "smooth there and back is swell"
+      assert_in_delta Math.sin(2 * Math::PI * p), Asobi::Ease.sway(:smooth, p), 1e-14, "a smooth sway is 0.3's sine"
+    end
+  end
+
+  def test_no_ease_goes_outside_zero_to_one
+    Asobi::Ease::NAMES.each do |name|
+      values = (0..40_000).flat_map do |i|
+        x = i / 40_000.0
+        [Asobi::Ease.at(name, x), Asobi::Ease.trip(name, x), (Asobi::Ease.sway(name, x) + 1) / 2]
+      end
+      assert_operator values.min, :>=, 0.0, name
+      assert_operator values.max, :<=, 1.0, name
+    end
+  end
+
+  def test_each_word_takes_its_ease_by_its_formula
+    e = Asobi::Ease
+    Asobi::Ease::NAMES.each do |name|
+      [0.0, 0.3, 1.1, 2.6, 3.7, 5.2].each do |t|
+        p4 = Asobi::Motion.phase(t, 4)
+        p2 = Asobi::Motion.phase(t, 2)
+        p1 = Asobi::Motion.phase(t, 1)
+        said = "#{name} at #{t}"
+        assert_matrix Asobi::Affine.rotate(360.0 * e.at(name, p4)), square.spin(every: 4, ease: name).at(t), said
+        assert_matrix Asobi::Affine.rotate(-360.0 * e.at(name, p4)), square.spin(every: 4, clockwise: false, ease: name).at(t), said
+        assert_matrix Asobi::Affine.translate(*Asobi::Geometry.polar(20, 360.0 * e.at(name, p4))),
+                      circle.orbit(radius: 20, every: 4, ease: name).at(t), said
+        assert_matrix Asobi::Affine.scale(1 + e.trip(name, p2)), square.pulse(to: 2, every: 2, ease: name).at(t), said
+        sway = 10 * (2 * e.trip(name, (p2 + e.half(name) / 2) % 1) - 1)
+        assert_matrix Asobi::Affine.rotate(sway), square.sway(by: 10, every: 2, ease: name).at(t), said
+        assert_matrix Asobi::Affine.translate(0, -20 * e.trip(name, p1)), circle.bounce(height: 20, every: 1, ease: name).at(t), said
+        assert_matrix Asobi::Affine.translate(30 * e.trip(name, p4), 10 * e.trip(name, p4)),
+                      square.drift(right: 30, down: 10, every: 4, ease: name).at(t), said
+        assert_in_delta 1 - 0.8 * e.trip(name, p2), opacity_of(circle.fade(to: 0.2, every: 2, ease: name).at(t)), 1e-9, said
+        assert_in_delta 0.2 + 0.7 * e.trip(name, p2),
+                        opacity_of(circle.fade(from: 0.2, to: 0.9, every: 2, ease: name).at(t)), 1e-9, said
+        flash = p1.zero? ? 0.1 : 0.1 + 0.8 * (1 - e.at(name, p1))
+        assert_in_delta flash, opacity_of(circle.flash(every: 1, from: 0.1, to: 0.9, ease: name).at(t)), 1e-9, said
+        assert_equal Asobi::Color.mix(:navy, :gold, e.trip(name, p4)),
+                     circle.shift_color(:navy, :gold, every: 4, ease: name).at(t).style[:fill], said
+      end
+    end
+  end
+
+  def test_the_examples_of_the_ease_bounce
+    grow = circle(10).pulse(to: 2, beats: 1, ease: :bounce) # half a second at 120 bpm
+    widths = (0..5000).map { |i| grow.at(0.5 * i / 5000).width / 20 }
+    out, back = widths.each_slice(2501).to_a
+    assert_in_delta 2.0, out.max, 1e-3, "out to twice the size"
+    lows = out.each_cons(3).select { |a, b, c| b < a && b < c && b > 1.5 }.map { _1[1] }
+    assert_equal [1.75, 1.94, 1.98], lows.map { _1.round(2) }, "bouncing back to 1.75, 1.94 and 1.98 times"
+    highs = back.each_cons(3).select { |a, b, c| b > a && b > c }.map { _1[1] }
+    assert_equal [1.25, 1.06, 1.02], highs.map { _1.round(2) }, "and at 1 after the off-beat, to 1.25, 1.06 and 1.02"
+    swing = square.sway(by: 10, ease: :bounce)
+    angles = (0..8000).map { |i| turn_of(swing.at(2.0 * i / 8000)) }
+    assert_in_delta 10.0, angles.max, 1e-3
+    assert_in_delta(-10.0, angles.min, 1e-3)
+    turns = angles.each_cons(3).select { |a, b, c| b < a && b < c && b.positive? }.map { _1[1].round(2) }
+    assert_equal [5.0, 8.75, 9.69], turns, "it bounces at +10 degrees back to 5, 8.75 and 9.69"
+    assert_equal square, swing.at(0), "upright at 0 seconds"
+  end
+
+  def test_an_ease_that_is_the_words_own_way_is_as_if_not_written
+    { spin: :linear, orbit: :linear, pulse: :smooth, sway: :smooth, fade: :smooth, drift: :smooth,
+      shift_color: :smooth }.each do |word, name|
+      plain = circle(5).move(right: 8).public_send(word)
+      [name, name.to_s, name.to_s.upcase, nil].each do |ease|
+        eased = circle(5).move(right: 8).public_send(word, ease:)
+        assert_equal plain.plan.params, eased.plan.params, "#{word} #{ease.inspect}"
+        assert_equal [plain.peak], [eased.peak], "#{word} #{ease.inspect}"
+        [0.0, 0.7, 1.3, 2.9].each { |t| assert_equal plain.at(t), eased.at(t), "#{word} #{ease.inspect} at #{t}" }
+      end
+    end
+    assert_equal({ ease: :snap }, circle.spin(ease: "Snap").plan.params, "a String, any case")
+    assert_equal({ to: 1.2, ease: :linear }, circle.pulse(ease: :linear).plan.params)
+    # bounce and flash have shapes of their own: every name changes them
+    %i[bounce flash].each do |word|
+      Asobi::Ease::NAMES.each do |name|
+        eased = circle.public_send(word, ease: name)
+        assert_equal name, eased.plan.params[:ease], "#{word} #{name}"
+        refute_equal circle.public_send(word).at(0.15), eased.at(0.15), "#{word} #{name}"
+      end
+    end
+  end
+
+  def test_an_ease_sets_where_a_value_runs_a_sway_to
+    assert_equal 0.5, square.sway(by: 10).peak
+    { snap: 0.4742126, bounce: 0.3714351 }.each do |name, peak|
+      swing = square.sway(by: 10, ease: name)
+      assert_in_delta peak * 2, swing.peak, 1e-7, name
+      assert_matrix Asobi::Affine.rotate(10), swing.at(swing.peak), "#{name}: at +10 degrees there"
+    end
+    grow = flower.pulse(to: 3, ease: :linear)
+    [0.25, 0.5, 0.75].each do |v|
+      assert_in_delta 1 + 2 * v, grow.at(v * grow.peak).width / flower.width, 1e-9, "in step with the value"
+    end
+  end
+
+  def test_a_bad_ease_teaches_the_four_names
+    EASED_WORDS.each do |word|
+      message = assert_raises(ArgumentError) { circle.public_send(word, ease: :wobbly) }.message
+      assert_includes message, "#{word} can move with ease: :smooth, :linear, :snap, :bounce, like #{word}("
+      assert_includes message, "You gave :wobbly."
+      in_language(:ja) do
+        message = assert_raises(ArgumentError) { circle.public_send(word, ease: :wobbly) }.message
+        assert_includes message, "#{word} の ease: には :smooth, :linear, :snap, :bounce のどれかを渡してください（いまは :wobbly）。例：#{word}("
+      end
+    end
+    assert_equal "spin can move with ease: :smooth, :linear, :snap, :bounce, like spin(every: 2, ease: :snap). " \
+                 "You gave :snappy (did you mean :snap?).",
+                 assert_raises(ArgumentError) { circle.spin(beats: 8, ease: :snappy) }.message
+    assert_includes assert_raises(ArgumentError) { circle.pulse(ease: 3) }.message, "You gave 3."
+    assert_includes assert_raises(ArgumentError) { circle.sway(ease: :elastic) }.message, "You gave :elastic."
+    assert_raises(ArgumentError) { circle.animate(2, ease: :snap) { |picture, _| picture } } # no ease: for your own block
+    in_language(:ja) do
+      assert_equal "spin の ease: には :smooth, :linear, :snap, :bounce のどれかを渡してください（いまは :snappy）" \
+                   "（:snap のことですか？）。例：spin(every: 2, ease: :snap)",
+                   assert_raises(ArgumentError) { circle.spin(beats: 8, ease: :snappy) }.message
+    end
+  end
+
+  def test_shift_color_goes_round_three_colours_or_more
+    three = circle.shift_color(:magenta, :cyan, :gold, every: 3)
+    assert_equal({ from: "magenta", to: "cyan", more: ["gold"], all: false }, three.plan.params)
+    assert_equal %w[#ff00ff #00ffff #ffd700 #ff00ff], [0, 1, 2, 3].map { three.at(_1).style[:fill] }, "a colour a third of the loop"
+    assert_equal Asobi::Color.mix(:magenta, :cyan, Asobi::Ease.at(:smooth, 0.25)), three.at(0.25).style[:fill]
+    assert_equal Asobi::Color.mix(:gold, :magenta, 0.5), three.at(2.5).style[:fill], "the last back to the first"
+    assert_equal 2.0, three.peak, "a value runs it to the last colour"
+    four = circle.shift_color(:red, :lime, :blue, :gold, every: 4, ease: :linear)
+    assert_equal Asobi::Color.mix(:blue, :gold, 0.3), four.at(2.3).style[:fill], "linear: on and on"
+    assert_equal({ from: "red", to: "lime", more: %w[blue gold], ease: :linear, all: false }, four.plan.params)
+    assert_in_delta 3.0, four.peak, 1e-12
+    snap = circle.shift_color(:magenta, :cyan, :gold, every: 3, ease: :snap)
+    assert_equal "#00ffff", snap.at(0.25).style[:fill], "snap: there a quarter of the way, then it waits"
+    painted = circle(5).colored(:red).repeat(3).in_row.shift_color(:navy, :gold, :teal, every: 3, all: true)
+    assert_equal circle(5).colored(:red).repeat(3).in_row.colored("#ffd700", all: true), painted.at(1)
+    # none, one or two colours, and from: and to:, are as they were
+    assert_equal({ from: "black", to: "crimson", all: false }, circle.shift_color.plan.params)
+    assert_equal({ from: "black", to: "gold", all: false }, circle.shift_color(:gold).plan.params)
+    assert_equal({ from: "navy", to: "gold", all: false }, circle.shift_color(:gold, from: :navy).plan.params)
+    assert_equal({ from: "navy", to: "teal", all: false }, circle.shift_color(:navy, :gold, to: :teal).plan.params)
+    two = circle.shift_color(:navy, :gold, every: 4)
+    [0.3, 1.7, 2.9].each { |t| assert_equal Asobi::Color.mix(:navy, :gold, Asobi.swell(t / 4)), two.at(t).style[:fill] }
+    assert_equal 2.0, two.peak
+    assert_raises(ArgumentError) { circle.shift_color(:navy, :gold, :not_a_colour) }
+  end
+
+  def test_three_colours_or_more_take_no_from_or_to
+    text = "shift_color goes round the colours in the order you list them, so with three or more it takes no from: or to:. " \
+           "List them all in order, like shift_color(:magenta, :cyan, :gold, every: 6)"
+    assert_equal text, assert_raises(ArgumentError) { circle.shift_color(:navy, :gold, :teal, from: :red) }.message
+    assert_equal text, assert_raises(ArgumentError) { circle.shift_color(:navy, :gold, :teal, :red, to: :red) }.message
+    in_language(:ja) do
+      assert_equal "shift_color は並べた順に色を巡るので、3色以上のときは from: と to: は書けません。色を全部、順に並べてください。" \
+                   "例：shift_color(:magenta, :cyan, :gold, every: 6)",
+                   assert_raises(ArgumentError) { circle.shift_color(:navy, :gold, :teal, from: :red) }.message
+    end
+  end
+
+  def test_pulse_across_down_and_from_a_point_is_scale_at_every_moment
+    bar = rect(6, 40)
+    [0.0, 0.2, 0.5, 0.8, 1.3].each do |t|
+      s = Asobi.swell(Asobi::Motion.phase(t, 1))
+      {
+        bar.pulse(height: 4, from: :bottom) => bar.scale(width: 1, height: 1 + 3 * s, from: :bottom),
+        bar.pulse(to: 2, height: 4) => bar.scale(width: 1 + s, height: 1 + 3 * s),
+        bar.pulse(width: 2) => bar.scale(width: 1 + s, height: 1),
+        bar.pulse(to: 3, width: 0.5, from: :top_left) => bar.scale(width: 1 - 0.5 * s, height: 1 + 2 * s, from: :top_left),
+        bar.pulse(to: 2, from: [3, 4]) => bar.scale(1 + s, from: [3, 4])
+      }.each { |pulse, scale| assert_equal scale, pulse.at(t), "#{pulse.plan.params} at #{t}" }
+    end
+    assert_equal({ to: 1.0, height: 4.0, from: :bottom, point: [0.0, 20.0] }, bar.pulse(height: 4, from: :bottom).plan.params)
+    assert_equal({ to: 2.0 }, bar.pulse(width: 2, height: 2).plan.params, "the same both ways: to alone, as before")
+    assert_equal({ to: 1.2 }, bar.pulse(from: :origin).plan.params)
+    assert_equal({ to: 1.0, height: 3.0, ease: :snap }, bar.pulse(height: 3, from: [0, 0], ease: :snap).plan.params)
+    # a picture in motion grows from its room's point, found once
+    spin = circle(5).move(right: 10).spin(every: 3)
+    grow = spin.pulse(height: 2, from: :top, every: 2)
+    assert_equal({ to: 1.0, height: 2.0, from: :top, point: [0.0, -15.0] }, grow.plan.params)
+    [0.3, 1.1, 2.6].each do |t|
+      s = Asobi.swell(Asobi::Motion.phase(t, 2))
+      assert_equal spin.at(t).scale(width: 1, height: 1 + s, from: [0, -15]), grow.at(t), "at #{t}"
+    end
+    # one by one, each picture grows from its own point
+    bars = rect(4, 20).repeat(3).in_row(gap: 2)
+    wave = bars.pulse(height: 3, from: :bottom, every: 3).one_by_one
+    [0.4, 1.3, 2.2].each do |t|
+      wave.at(t).items.each_with_index do |item, i|
+        s = Asobi.swell(Asobi::Motion.phase(t - i, 3))
+        b = box_of(bars.items[i])
+        assert_box box_of(item), b.x0, b.y1 - 20 * (1 + 2 * s), b.x1, b.y1, 1e-9
+      end
+    end
+  end
+
+  def test_a_pulse_teaches_its_sizes_and_its_point
+    [-> { circle.pulse(height: -1) }, -> { circle.pulse(width: -0.5) }].each do |bad|
+      assert_includes assert_raises(ArgumentError) { bad.call }.message, "pulse(height: 4, from: :bottom)"
+    end
+    assert_raises(TypeError) { circle.pulse(height: "tall") }
+    message = assert_raises(ArgumentError) { circle.pulse(height: 4, from: :botom) }.message
+    assert_includes message, "pulse(height: 4, from: :bottom)"
+    assert_includes message, "(did you mean :bottom?)"
+    in_language(:ja) do
+      message = assert_raises(ArgumentError) { circle.pulse(height: 4, from: :botom) }.message
+      assert_includes message, "例：pulse(height: 4, from: :bottom)"
+    end
+  end
+
+  # The matrix +node+ is drawn with (the identity for a picture as it is).
+  def assert_matrix(expected, node, message = nil)
+    actual = node.is_a?(Asobi::Transformed) ? node.matrix : Asobi::IDENTITY
+    expected.to_h.each { |key, value| assert_in_delta value, actual.to_h[key], 1e-9, "#{message}: #{key}" }
+  end
+
+  def opacity_of(node) = node.is_a?(Asobi::Styled) ? node.style.fetch(:opacity, 1.0) : 1.0
+
+  # The degrees +node+ is turned by (0 for a picture as it is).
+  def turn_of(node) = node.is_a?(Asobi::Transformed) ? Math.atan2(node.matrix.b, node.matrix.a) * 180 / Math::PI : 0.0
+
   def test_animate
     a = star.animate(2) { |pic, t| pic.rotate(t * 360) }
     assert_equal 2.0, a.every

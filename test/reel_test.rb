@@ -595,6 +595,42 @@ class ReelTest < Minitest::Test
     Asobi::Sketch.forget
   end
 
+  # Stage 5's words (DESIGN.md section 16, "⑤ の細部" and D13): saved as
+  # .svg, a picture is at rest, exactly as without them (every ease starts
+  # at 0, three colours at the first, a pulse across and down at its own
+  # size); the SVG renderer's frames are at(t)'s.
+  def test_stage_5_s_words_save_their_picture_at_rest_and_play_as_at_does
+    star = Asobi.star(radius: 10).colored(:gold)
+    bar = Asobi.rect(6, 40).colored(:hotpink)
+    pairs = [[star.spin(beats: 8, ease: :snap).when_clicked, star.spin(beats: 8).when_clicked],
+             [star.pulse(to: 1.6, ease: :bounce).by(:mouse_x), star.pulse(to: 1.6).by(:mouse_x)],
+             [star.sway(by: 10, ease: :bounce).when_clicked, star.sway(by: 10).when_clicked]]
+    pairs << [star.shift_color(:magenta, :cyan, :gold).when_clicked, star.shift_color(:magenta, :cyan).when_clicked]
+    Dir.mktmpdir do |dir|
+      new_path = File.join(dir, "new.svg")
+      old_path = File.join(dir, "old.svg")
+      pairs.each do |stage5, before|
+        stage5.save(new_path)
+        before.save(old_path)
+        assert_equal File.read(old_path, encoding: "UTF-8"), File.read(new_path, encoding: "UTF-8"), stage5.inspect
+      end
+      bar.pulse(height: 4, from: :bottom).when_clicked.save(new_path)
+      svg = File.read(new_path, encoding: "UTF-8")
+      assert svg.start_with?("<svg"), "a pure vector"
+      assert svg.end_with?(%(<g fill="hotpink"><rect x="-3" y="-20" width="6" height="40"/></g></svg>\n)), "the bar at rest"
+      refute_match(/<script|transform/, svg)
+    end
+    motions = [star.spin(every: 2, ease: :snap), star.sway(by: 20, ease: :bounce)]
+    motions << star.shift_color(:magenta, :cyan, :gold, every: 3)
+    motions << bar.pulse(height: 4, from: :bottom, ease: :bounce)
+    motions.each do |motion|
+      reel = Asobi::Reel.of(motion, renderer: :svg)
+      assert_equal motion.frames(fps: reel["fps"]).map(&:svg).to_a, reel["frames"]
+    end
+  ensure
+    Asobi::Sketch.forget
+  end
+
   # A saved page of a Canvas reel brings the check and the painter; the page
   # of an SVG reel is 0.3.0's, byte for byte (only the player in it is newer).
   def test_a_saved_still_picture_has_the_check_the_painter_and_the_canvas_reel

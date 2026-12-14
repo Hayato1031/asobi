@@ -744,6 +744,86 @@ class CanvasTest < Minitest::Test
     assert_equal [{ "stroke_shift" => true, "width" => 2.5 }], r["looks"]
   end
 
+  # Stage 5 (DESIGN.md section 16, "⑤ の細部"): a word's ease is written
+  # only when it is not the word's own way, where the check reads it
+  # ("is every delay? peak? ease?", then the word's own numbers). A sway
+  # with an ease starts x*/2 of its loop early: Ruby writes it in its
+  # delay (0 is not written, as ever).
+  def test_an_ease_is_written_only_when_used
+    dot = circle(2)
+    r = clock_reel(group_of(clock_word("spin", 4, dot, ease: :snap),
+                            clock_word("pulse", 0.5, dot, delay: 0.25, peak: 9.0, to: 1.6, ease: :bounce),
+                            clock_word("sway", 2, dot, by: 10.0)))
+    spin, pulse, sway = r["scene"][1]
+    assert_equal({ "is" => "spin", "every" => 4, "ease" => "snap" }, spin[1])
+    assert_equal({ "is" => "pulse", "every" => 0.5, "delay" => 0.25, "peak" => 0.5, "ease" => "bounce", "to" => 1.6 }, pulse[1])
+    assert_equal %w[is every delay peak ease to], pulse[1].keys
+    assert_equal({ "is" => "sway", "every" => 2, "by" => 10 }, sway[1])
+    scene = ->(motion) { Asobi::Reel.of(motion, renderer: :canvas)["scene"] }
+    assert_equal({ "is" => "spin", "every" => 4, "ease" => "snap" }, scene.(circle(8).spin(beats: 8, ease: :snap))[1])
+    assert_equal({ "is" => "pulse", "every" => 0.5, "ease" => "bounce", "to" => 1.6 },
+                 scene.(circle(8).pulse(to: 1.6, beats: 1, ease: :bounce))[1])
+    sway = scene.(square(8).sway(by: 10, ease: :bounce))[1]
+    assert_equal %w[is every delay ease by], sway.keys
+    assert_in_delta 2 * (1 - Asobi::Ease.half(:bounce) / 2), sway["delay"], 1e-12
+    wave = scene.(rect(4, 20).repeat(4).in_row.sway(by: 10, ease: :linear).one_by_one)
+    assert_equal [1.5, nil, 0.5, 1.0], words_in(wave).map { _1["delay"] }, "one by one: each picture's delay too"
+    {
+      circle(5).spin(ease: :linear) => circle(5).spin, circle(5).orbit(radius: 9, ease: "LINEAR") => circle(5).orbit(radius: 9),
+      square.sway(ease: :smooth) => square.sway, circle(5).pulse(to: 2, ease: nil) => circle(5).pulse(to: 2),
+      circle(5).shift_color(:navy, :gold, ease: :smooth) => circle(5).shift_color(:navy, :gold)
+    }.each do |written, plain|
+      assert_equal Asobi::Reel.of(plain, renderer: :canvas), Asobi::Reel.of(written, renderer: :canvas), written.plan.params
+    end
+  end
+
+  # shift_color's colours from the third on are more, numbers in the
+  # colour table (only with three colours or more).
+  def test_more_holds_the_third_colour_on
+    shift = clock_word("shift_color", 3, in_fill(circle(2), CLOCK::SHIFT), from: "magenta", to: "cyan", more: %w[gold #00808080],
+                                                                           ease: :linear)
+    r = clock_reel(shift)
+    assert_equal %w[is every ease from to more], r["scene"][1].keys
+    assert_equal [[255, 0, 255, 1], [0, 255, 255, 1], [255, 215, 0, 1], [0, 128, 128, 0.502]],
+                 [r["scene"][1]["from"], r["scene"][1]["to"], *r["scene"][1]["more"]].map { r["colors"][_1] }
+    three = Asobi::Reel.of(circle(30).shift_color(:magenta, :cyan, :gold, beats: 3), renderer: :canvas)
+    assert_equal({ "is" => "shift_color", "every" => 1.5, "from" => 0, "to" => 1, "more" => [2] }, three["scene"][1])
+    assert_equal [[255, 0, 255, 1], [0, 255, 255, 1], [255, 215, 0, 1]], [0, 1, 2].map { three["colors"][_1] }
+    two = Asobi::Reel.of(circle(30).shift_color(:magenta, :cyan, beats: 3), renderer: :canvas)
+    assert_equal %w[is every from to], two["scene"][1].keys, "two colours: as before"
+  end
+
+  # A pulse writes height only when it differs from to (across); one that
+  # grows from a point is moved there, pulsed and moved back (one by one,
+  # each picture to its own point), the reel as before otherwise.
+  def test_a_pulse_writes_its_height_and_is_moved_to_its_point
+    tall = clock_reel(clock_word("pulse", 1, circle(2), to: 1.0, height: 4.0))
+    assert_equal({ "is" => "pulse", "every" => 1, "to" => 1, "height" => 4 }, tall["scene"][1])
+    scene = ->(motion) { Asobi::Reel.of(motion, renderer: :canvas)["scene"] }
+    assert_equal ["move", 0, 20, ["word", { "is" => "pulse", "every" => 1, "to" => 1, "height" => 4 },
+                                  ["move", 0, -20, ["draw", 0, 0]], [-3, -160, 6, 160]]],
+                 scene.(rect(6, 40).pulse(height: 4, from: :bottom))
+    bars = scene.(rect(4, 20).repeat(3).in_row(gap: 2).pulse(height: 3, from: :bottom).one_by_one)
+    assert_equal [[-6, 10], [0, 10], [6, 10]], bars[1].map { _1[1, 2] }, "one by one: each picture's own foot"
+    assert(bars[1].all? { _1[3][2] == ["move", 0, -10, ["draw", 0, 0]] })
+    {
+      circle(5).pulse(to: 2, height: 2) => circle(5).pulse(to: 2),
+      circle(5).pulse(width: 2, height: 2, from: [0, 0]) => circle(5).pulse(to: 2),
+      circle(5).pulse(to: 2, from: :center) => circle(5).pulse(to: 2)
+    }.each do |written, plain|
+      assert_equal Asobi::Reel.of(plain, renderer: :canvas), Asobi::Reel.of(written, renderer: :canvas), written.plan.params
+    end
+  end
+
+  # The fields of every word node under +node+, in order.
+  def words_in(node, found = [])
+    return found unless node.is_a?(Array)
+
+    found << node[1] if node[0] == "word"
+    node.each { words_in(_1, found) }
+    found
+  end
+
   def test_a_react_writes_its_fields_in_order_and_a_band_says_how_many_bands
     pulse = clock_word("pulse", 1, circle(2), to: 2)
     r = clock_reel(group_of(CLOCK::React.new(turn: "key", fields: { sound: "kick", key: "a", turn: "key" }, child: pulse),
