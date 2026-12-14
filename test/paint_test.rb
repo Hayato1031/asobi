@@ -477,6 +477,43 @@ class PaintTest < Minitest::Test
     assert_equal 0, got["flash at rest"]["count"]["arc"].to_i, "nothing drawn at alpha 0"
   end
 
+  # Under prefers-reduced-motion (DESIGN.md section 16, ④ の細部), a flash
+  # never fades out: it swings a quarter as far, kept on its bright side (the
+  # higher of from and to). The page's own setting, as the browser keeps it
+  # (matchMedia); without one, or off, a flash as before. A fade as it is.
+  def test_a_flash_swings_a_quarter_under_reduced_motion
+    script = <<~JS
+      const fs = require("fs"), vm = require("vm"), { Recorder, Path2D } = require(process.argv[1]);
+      const reels = JSON.parse(fs.readFileSync(0, "utf8"));
+      const alphas = (calm, reel) => {
+        const sb = { Path2D, document: { createElement: () => Recorder() } };
+        if (calm !== null) sb.matchMedia = (q) => ({ matches: calm && q === "(prefers-reduced-motion: reduce)" });
+        sb.window = sb;
+        vm.createContext(sb);
+        vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), sb);
+        const pic = sb.AsobiPaint.prepare(reel), c = Recorder(400, 300);
+        return [0, 0.25, 0.5, 0.75].map((t) => { pic.draw(c.getContext(), 400, 300, { t }); return c.shapes.filter((s) => s.path === "arc").map((s) => s.alpha)[0] ?? 0; });
+      };
+      const out = {};
+      for (const k in reels) out[k] = { none: alphas(null, reels[k]), off: alphas(false, reels[k]), calm: alphas(true, reels[k]) };
+      console.log(JSON.stringify(out));
+    JS
+    word = ->(is, **o) { moving(["word", { "is" => is, "every" => 1, **o.transform_keys(&:to_s) }, at(100, 100, ["draw", 0, 0]), [80, 80, 40, 40]]) }
+    reels = { "flash" => word["flash", from: 0, to: 1], "dims" => word["flash", from: 0.8, to: 0.2], "fade" => word["fade", to: 0.2] }
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, stdin_data: JSON.generate(reels))
+    assert status.success?, err
+    got = JSON.parse(out)
+    flash = [0.0, 0.75**2, 0.5**2, 0.25**2]
+    near = ->(want, got, what) { want.zip(got) { |w, g| assert_in_delta w, g, 1e-9, what } }
+    near.(flash, got["flash"]["none"], "no matchMedia: as before")
+    near.(flash, got["flash"]["off"], "the setting off: as before")
+    near.(flash.map { 1 - (1 - _1) / 4.0 }, got["flash"]["calm"], "calm: from 0.75 up to 1, never out")
+    dims = [0.8, 0.8 - 0.6 * 0.75**2, 0.8 - 0.6 * 0.5**2, 0.8 - 0.6 * 0.25**2]
+    near.(dims, got["dims"]["off"], "a flash from 0.8 down to 0.2")
+    near.(dims.map { 0.8 - (0.8 - _1) / 4.0 }, got["dims"]["calm"], "calm: a quarter of it, from 0.8 (its bright side)")
+    assert_equal got["fade"]["off"], got["fade"]["calm"], "a fade as it is"
+  end
+
   # Moving reels made to cost much or to break the numbers, within check.js's
   # rules (paint-safe.js draws them after the check, at 10⁶ seconds and more).
   def strange_moving_reels
