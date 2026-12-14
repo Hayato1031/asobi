@@ -424,4 +424,48 @@ class ScreenTest < Minitest::Test
     assert status.success?, err
     assert_includes out, "crt"
   end
+
+  # --- the bands of a sound in a screen effect (stage 5) -----------------------------
+
+  def test_a_band_of_a_sound_in_an_effect_declares_the_bands
+    bands = Asobi.by(:music, bands: 32)
+    got = Asobi::Reel.of(dot, glitch: bands.first)
+    assert_equal({ "bands" => 32 }, got["values"])
+    assert_equal({ "glitch" => { "turn" => "value", "from" => "music", "band" => 0 } }, got["screen"])
+    both = Asobi::Reel.of(dot, crt: bands[31], glitch: bands.first)
+    assert_equal({ "bands" => 32 }, both["values"])
+    assert_equal({ "turn" => "value", "from" => "music", "band" => 31 }, both["screen"]["crt"])
+  end
+
+  def test_a_picture_and_its_effects_share_one_number_of_bands
+    bands = Asobi.by(:music, bands: 8)
+    bar = dot.pulse(to: 2).by(bands[2])
+    got = Asobi::Reel.of(bar, crt: bands.last, glitch: Asobi.by(:mic, bands: 8).first)
+    assert_equal({ "bands" => 8 }, got["values"], "the same number in the picture and in the effects")
+    assert_equal({ "bands" => 8 }, Asobi::Reel.of(dot.pulse.by(:mic, :low), crt: bands.last)["values"], "the picture's own bands are kept")
+    {
+      "picture and effect" => -> { Asobi::Reel.of(bar, crt: Asobi.by(:music, bands: 32).first) },
+      "two effects" => -> { Asobi::Reel.of(dot, crt: bands.first, glitch: Asobi.by(:mic, bands: 16).first) }
+    }.each do |name, write|
+      e = assert_raises(ArgumentError, name, &write)
+      assert_includes e.message, "one picture uses one number of bands. Make the bands once and use them again, like bands = by(:music, bands: 32)"
+    end
+    e = assert_raises(ArgumentError) { Asobi::Reel.of(bar, crt: Asobi.by(:music, bands: 32).first) }
+    assert_includes e.message, "This picture listens in 8 bands and in 32 bands"
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { Asobi::Reel.of(bar, crt: Asobi.by(:music, bands: 32).first) }
+      assert_includes e.message, "この絵は 8 本の帯と 32 本の帯を使っています。"
+    end
+  end
+
+  def test_a_whole_list_of_bands_is_still_the_screen_bands_error
+    error = assert_raises(ArgumentError) { Asobi::Reel.of(dot, crt: Asobi.by(:music, bands: 4)) }
+    assert_includes error.message, "crt: follows one value, not the bands of a sound"
+  end
+
+  def test_bands_in_an_effect_are_canvas_only_like_every_effect
+    band = Asobi.by(:music, bands: 4).first
+    assert_equal svg_screen_message, assert_raises(ArgumentError) { Asobi::Reel.of(dot, renderer: :svg, crt: band) }.message
+    assert_equal svg_screen_message, assert_raises(ArgumentError) { Asobi::Reel.of(dot, renderer: :svg, crt: true) }.message
+  end
 end

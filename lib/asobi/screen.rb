@@ -72,16 +72,28 @@ module Asobi
     # sliders in the order they were made, keys after the picture's, in the
     # order the effects were written. Counted with the picture's against
     # Canvas::MAX_SLIDERS and Canvas::MAX_TOGGLES.
-    def values(read, base)
+    #
+    # A band of a sound (glitch: by(:music, bands: 32).first) declares the
+    # bands too: how many the picture's values said (+declared+, or nil)
+    # and the effects' must be one number (:bands_differ), and the reel
+    # listens to as many as they say.
+    def values(read, base, declared = nil)
       sliders = []
       toggles = []
+      bands = declared
       read.each_value do |strength|
         next unless strength.is_a?(Value)
 
         sliders << strength.args.first if strength.source == "slider"
         toggles << strength.args.first if strength.source == "toggle"
+        next unless strength.banded?
+
+        n = strength.args.last
+        raise Messages.error(ArgumentError, :bands_differ, a: bands, b: n) if bands && bands != n
+
+        bands = n
       end
-      return base if sliders.empty? && toggles.empty?
+      return base if sliders.empty? && toggles.empty? && bands == declared
 
       base ||= {}
       sliders = Values.in_order((base["sliders"] || []) | sliders)
@@ -92,7 +104,8 @@ module Asobi
       out = {}
       out["sliders"] = sliders unless sliders.empty?
       out["toggles"] = toggles unless toggles.empty?
-      out["bands"] = base["bands"] if base.key?("bands")
+      listened = [base.fetch("bands", 0), bands || 0].max
+      out["bands"] = listened if listened.positive?
       out
     end
 
