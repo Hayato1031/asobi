@@ -1090,6 +1090,11 @@ class SiteTest < Minitest::Test
     assert_in_delta ps["live"]["heard"], ps["live"]["hand"], 1e-9, "P again: the sound as heard now"
     assert_operator ps["same"]["frames"], :>, 150
     assert_equal 0, ps["same"]["differ"], "the stage draws what the hand draws, every frame, paused too (worst #{ps["same"]["worst"]})"
+
+    # A beat's frame on a stage of another timeOrigin: its clock a hair under the hand's
+    bf = hand["beatFrame"]
+    assert_operator bf["beats"], :>, 500
+    assert_equal({ "beats" => bf["beats"], "both" => bf["beats"], "differ" => 0 }, bf, "the stage shows every hit on the hand's frame")
   end
 
   # Stage 4 (画面効果, DESIGN.md section 16, ④ の細部) on pretend pages with

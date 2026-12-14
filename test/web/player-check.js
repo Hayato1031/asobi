@@ -11,10 +11,10 @@
 // Stage 3 (手元, DESIGN.md section 16) runs players on pretend pages (out.hand):
 // values and their speeds, switches, toggles stopping after their round, P, the
 // sliders' places, the meter's rows, takes(), follow() refusing bad messages and
-// lead -> follow drawing the same (also paused, the sound moving every frame). The
-// painter there is a stub standing in for paint.js (it hands over the reel's own
-// `reacts` and writes down each draw's t, drive and halt, its size and canvas), so
-// these checks need nothing of paint.js's stage 3.
+// lead -> follow drawing the same (also paused, the sound moving every frame, and on
+// a beat's frame). The painter there is a stub standing in for paint.js (it hands over
+// the reel's own `reacts` and writes down each draw's t, drive and halt, its size and
+// canvas), so these checks need nothing of paint.js's stage 3.
 //
 // Stage 4 (画面効果, DESIGN.md section 16, ④ の細部) loads screen.js (beside
 // player.js) on such pages (out.screen): the strengths from values, glitch's step,
@@ -740,6 +740,26 @@ const hand = {};
   step(30);
   hand.pausedSound = { onScreen: { t: onScreen.t, drive: onScreen.drive }, paused: { t: paused.t, drive: paused.drive }, still, slid,
                        rebuilt, eight, back, live, same: { frames, differ, worst } };
+}
+
+// ---- a beat's frame on a stage of another timeOrigin (opened 0.7 s before the hand's):
+// its clock there may be a hair (1e-16 s) under the hand's. A since within 1e-9 s under 0
+// counts as 0, as the part clock's phase does (DESIGN.md section 16), so both show the hit.
+{
+  const A = 1e12, hp = page(A), sp = page(A - 700), FR = 1000 / 60;
+  const h = hp.mount(), st = sp.mount({ controls: false, keys: false, sound: false });
+  const reel = () => canvasReel([{ turn: "value", beat: "mic" }], {}, { moving: true });
+  h.player.update(reel()); st.player.update(reel());
+  let beats = 0, both = 0, differ = 0;
+  for (let f = 0; f < 3600; f++) {
+    if (f % 120 === 0) h.player.lead((m) => st.player.follow(structuredClone(m))); // hello every 2 s
+    hp.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, low: 0.5, mid: 0.5, high: 0.5, pitch: 0.5, bands: [], beat: f % 7 === 3 });
+    hp.frame(f * FR); sp.frame(f * FR + 700);
+    const a = hp.last().drive[0], b = sp.last().drive[0];
+    if (a === 1) beats++, both += b > 1 - 1e-9;
+    differ += Math.abs(a - b) > 1e-9;
+  }
+  hand.beatFrame = { beats, both, differ };
 }
 
 out.hand = hand;
