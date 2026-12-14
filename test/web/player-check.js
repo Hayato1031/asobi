@@ -13,9 +13,15 @@
 // sliders' places, the meter's rows, takes(), follow() refusing bad messages and
 // lead -> follow drawing the same. The painter there is a stub standing in for
 // paint.js (it hands over the reel's own `reacts` and writes down each draw's t,
-// drive and halt), so these checks need nothing of paint.js's stage 3.
+// drive and halt, its size and canvas), so these checks need nothing of paint.js's stage 3.
+//
+// Stage 4 (画面効果, DESIGN.md section 16, ④ の細部) loads screen.js (beside
+// player.js) on such pages (out.screen): the strengths from values, glitch's step,
+// when it draws again, the size it works at, the fallback and its notice, a
+// recording's own target, lead -> follow giving the same strengths and steps.
 "use strict";
 const fs = require("fs");
+const path = require("path");
 const vm = require("vm");
 
 const sandbox = {};
@@ -260,7 +266,8 @@ function page(timeOrigin) {
       setAttribute(k, v) { node.attributes[k] = String(v); }, getAttribute(k) { return k in node.attributes ? node.attributes[k] : null; },
       removeAttribute(k) { delete node.attributes[k]; },
       matches() { return false; }, querySelector() { return null; }, querySelectorAll() { return []; },
-      getContext() { return {}; }, getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; },
+      getContext(kind) { return kind === "webgl" ? null : node.ctx || (node.ctx = { canvas: node }); }, // no WebGL here
+      captureStream: (fps) => ({ fps, addTrack() {} }), getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; },
       addEventListener(type, fn) { (table[type] = table[type] || []).push(fn); },
       removeEventListener(type, fn) { table[type] = (table[type] || []).filter((f) => f !== fn); },
       fire(type, e) { (table[type] || []).forEach((fn) => fn(e)); },
@@ -282,10 +289,14 @@ function page(timeOrigin) {
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}
   });
   sb.window = sb;
-  // The painter stub: the reel's own reacts; every draw written down.
+  // The painter stub: the reel's own reacts; every draw written down (hit takes
+  // the pixels of the last draw, W by H, as paint.js's does).
   sb.AsobiCheck = { reel: (r) => r };
   sb.AsobiPaint = { prepare: (r) => ({ moving: !!r.moving, reacts: r.reacts, hit: (x) => (r.hit ? r.hit(x) : []),
-    draw(ctx, w, h, o) { pg.draws.push({ t: o.t, drive: Array.from(o.drive), halt: Array.from(o.halt || []), at: pg.now }); } }) };
+    draw(ctx, w, h, o) {
+      this.W = w; this.H = h;
+      pg.draws.push({ t: o.t, drive: Array.from(o.drive || []), halt: Array.from(o.halt || []), at: pg.now, w, h, canvas: ctx.canvas });
+    } }) };
   vm.createContext(sb);
   vm.runInContext(SOURCE, sb);
   pg.sb = sb; pg.document = document; pg.element = element;
@@ -677,4 +688,218 @@ const hand = {};
 }
 
 out.hand = hand;
+
+// ==== stage 4: the screen effects (画面効果) on pretend pages ======================
+// screen.js on the page; its targets are stand-ins writing down each draw (the
+// source's size, the canvas filled, the strengths, t, glitch's step, the frame)
+// and answering pg.ok (screen-check.mjs checks the effects' pixels in Chrome).
+const SCREEN = fs.readFileSync(path.join(path.dirname(process.argv[2]), "screen.js"), "utf8");
+function screenPage(timeOrigin, standIns) {
+  const pg = page(timeOrigin);
+  vm.runInContext(SCREEN, pg.sb);
+  pg.fx = []; pg.targets = []; pg.ok = true;
+  if (standIns !== false) pg.sb.AsobiScreen.target = () => {
+    const T = { id: pg.targets.length, resets: 0, freed: false, reset() { T.resets++; }, free() { T.freed = true; },
+      draw(src, out, L, t, step, frame) {
+        pg.fx.push({ id: T.id, w: src.width, h: src.height, out: out.canvas, L: Object.assign({}, L), t, step, frame });
+        return pg.ok;
+      } };
+    pg.targets.push(T);
+    return T;
+  };
+  pg.lastFx = () => pg.fx[pg.fx.length - 1];
+  return pg;
+}
+const fxReel = (screen, values, extra) => canvasReel([], values, Object.assign({ screen }, extra));
+const HEADS = { feedback: { turn: "value", from: "mouse_x" }, pixelated: { turn: "value", slider: "pix" }, glitch: { turn: "value", beat: "mic" },
+                chromatic: { turn: "value", key: "c", toggle: true }, crt: { turn: "value", key: "v" } };
+const fx = {};
+
+// ---- strengths from values, glitch's step, what the heads make the player hear --
+{
+  const pg = screenPage(1e12), h = pg.mount();
+  h.player.update(fxReel(HEADS, { sliders: ["pix"], toggles: ["c"] }));
+  pg.frame(0); // all 0: no effects, the picture as it is
+  const first = { targets: pg.fx.length, painted: pg.draws.length, onPaper: pg.draws.every((d) => d.canvas === h.paper && d.w === 800) };
+  const L = (name, ms) => (pg.frame(ms), pg.lastFx().L[name]);
+  const taus = [0, 250, 500];
+  h.knob(0, 0.42);
+  const slider = L("pixelated", 500);
+  pg.now = 1000; pg.key("v");
+  const pressed = taus.map((ms) => L("crt", 1000 + ms));
+  pg.now = 2000; pg.key("c");
+  const switched = taus.map((ms) => L("chromatic", 2000 + ms));
+  h.root.fire("pointermove", { clientX: 600, clientY: 10 });
+  const mouse = L("feedback", 3100);
+  pg.frame(3900); pg.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, beat: true });
+  const beat = taus.map((ms) => L("glitch", 4000 + ms));
+  const steps = [];
+  pg.frame(4000 + 1000 / 60); steps.push(pg.lastFx().step);
+  pg.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, beat: true });
+  pg.frame(4600); steps.push(pg.lastFx().step);
+  pg.sb.AsobiPlayer._internals.feed("mic", null);
+  pg.key("l"); pg.frame(4700);
+  const rows = h.meter.children.map((r) => [r.textContent, r.children.length]);
+  const takes = ["c", "C", "v", "x"].map((k) => h.player.takes(k));
+  const last = pg.lastFx();
+  // glitch by a number: 12 patterns a second, from the clock
+  const pg2 = screenPage(1e12), h2 = pg2.mount();
+  h2.player.update(fxReel({ glitch: 0.5 }));
+  const clockSteps = [0, 500, 1000, 1040, 2500].map((ms) => (pg2.frame(ms), pg2.lastFx().step));
+  fx.values = { first, pressed, switched, slider, mouse, beat, steps, rows, takes,
+                frame: { under: last.frame.under, side: last.frame.side, size: [last.w, last.h], paper: last.out === h.paper }, clockSteps };
+}
+
+// ---- when it draws: a still picture; glitch and feedback; paused ----------------
+{
+  const count = (screen, values, run) => {
+    const pg = screenPage(1e12), h = pg.mount();
+    h.player.update(fxReel(screen, values));
+    pg.frame(0);
+    const n = pg.fx.length;
+    run = run || ((pg) => pg.run(1000 / 60, 1000));
+    run(pg, h);
+    return { first: n, then: pg.fx.length - n, painted: pg.draws.length };
+  };
+  fx.redraw = {
+    crt: count({ crt: 0.6 }),
+    glitch: count({ glitch: 0.5, crt: 0.6 }),
+    feedback: count({ feedback: 0.3 }),
+    zero: count({ crt: 0 }),
+    paused: count({ glitch: 0.5 }, null, (pg) => { pg.frame(100); pg.key("p"); pg.run(120, 1100); }),
+    pausedSlider: count({ crt: { turn: "value", slider: "k" }, feedback: 0.4 }, { sliders: ["k"] }, (pg, h) => {
+      pg.frame(100); pg.key("p"); pg.run(120, 600);
+      h.knob(0, 0.5); pg.run(620, 1100);
+    }),
+    slider: count({ crt: { turn: "value", slider: "k" } }, { sliders: ["k"] }, (pg, h) => { pg.run(20, 500); h.knob(0, 0.5); pg.run(520, 1000); })
+  };
+  // paused at the same t: drawn again only when a strength moves, at that t
+  const pg = screenPage(1e12), h = pg.mount();
+  h.player.update(fxReel({ crt: { turn: "value", slider: "k" }, feedback: 0.4 }, { sliders: ["k"] }));
+  pg.run(0, 500); pg.key("p"); pg.run(520, 700);
+  const n = pg.fx.length;
+  h.knob(0, 0.7); pg.run(720, 900);
+  fx.redraw.pausedAt = { draws: pg.fx.length - n, t: pg.fx.slice(n).map((d) => d.t), crt: pg.lastFx().L.crt };
+}
+
+// ---- the size the effects work at: at most 1920 x 1080's pixels ----------------
+{
+  const pg = screenPage(1e12), S = pg.sb.AsobiScreen;
+  const reel = fxReel({ crt: 0.6 }, {}, { view: [0, 0, 200, 100], background: [10, 20, 30, 1] });
+  const pic = pg.sb.AsobiPaint.prepare(reel), out = pg.element("canvas");
+  const at = (w, h, view) => {
+    out.width = w; out.height = h;
+    S.player(() => 0, {}, "en").paint(out.getContext("2d"), w, h, pic, { t: 1, view }, reel, true, true);
+    const d = pg.lastFx(), p = pg.draws[pg.draws.length - 1];
+    return { source: [d.w, d.h], painted: [p.w, p.h], side: +d.frame.side.toFixed(3), out: d.out === out };
+  };
+  fx.size = { uhd: at(3840, 2160), retina: at(3024, 1964), small: at(1280, 720), wide: at(1600, 600, [-50, 0, 300, 100]) };
+}
+
+// ---- no WebGL, or a draw that fails: the picture as it is, a notice once ---------
+{
+  const fallback = (options, standIns) => {
+    const pg = screenPage(1e12, standIns), h = pg.mount(options);
+    pg.ok = false;
+    h.player.update(fxReel({ glitch: 0.5 }));
+    pg.run(0, 300);
+    const note = h.controls.children[0], first = note.textContent;
+    note.textContent = "";
+    pg.run(320, 600);
+    return { note: first, again: note.textContent, tried: pg.fx.length, painted: pg.draws.length,
+             onPaper: pg.draws.filter((d) => d.canvas === h.paper && d.w === 800).length };
+  };
+  fx.fallback = { failed: fallback(), noWebgl: fallback(undefined, false), ja: fallback({ language: "ja" }).note };
+  // the page without screen.js: the picture as it is, no notice
+  const pg = page(1e12), h = pg.mount();
+  h.player.update(fxReel({ glitch: 0.5 }));
+  pg.run(0, 300);
+  fx.fallback.noScript = { painted: pg.draws.length, note: h.controls.children[0].textContent };
+}
+
+// ---- a recording: its own target, freed when it stops; the player's on destroy ---
+{
+  const pg = screenPage(1e12), h = pg.mount(), recorders = [];
+  pg.sb.MediaRecorder = class {
+    constructor(stream, o) { this.stream = stream; this.state = "inactive"; recorders.push(this); }
+    start() { this.state = "recording"; }
+    stop() { this.state = "inactive"; }
+    static isTypeSupported(m) { return m === "video/webm"; }
+  };
+  h.player.update(fxReel({ crt: 0.6 }, {}, { view: [0, 0, 160, 90] }));
+  pg.run(0, 200);
+  pg.key("r");
+  const from = pg.fx.length;
+  pg.run(220, 1220);
+  const film = pg.fx.slice(from).filter((d) => d.id === 1);
+  pg.key("r");
+  const freed = pg.targets.map((T) => T.freed);
+  h.player.destroy();
+  fx.recording = { fps: recorders[0].stream.fps, frames: film.length, sizes: [...new Set(film.map((d) => d.w + "x" + d.h))],
+                   notPaper: film.every((d) => d.out !== h.paper), screen: pg.fx.slice(from).filter((d) => d.id === 0).length,
+                   freed, destroyed: pg.targets.map((T) => T.freed) };
+  // no MediaRecorder: the note says so (in its language)
+  const q = page(1e12), g = q.mount(), j = q.mount({ language: "ja" });
+  g.player.update(fxReel({ crt: 0.6 })); j.player.update(fxReel({ crt: 0.6 }));
+  q.key("r");
+  fx.recording.unavailable = [g.controls.children[0].textContent, j.controls.children[0].textContent];
+}
+
+// ---- a new reel, a jump in the clock: the feedback forgotten -------------------
+{
+  const pg = screenPage(1e12), h = pg.mount(), reel = fxReel({ feedback: 0.5 });
+  h.player.update(reel);
+  pg.run(0, 500);
+  const T = pg.targets[0], r0 = T.resets;
+  h.player.update(fxReel({ feedback: 0.5 }));
+  pg.run(520, 700);
+  const r1 = T.resets;
+  pg.key("p"); pg.run(720, 900); pg.key("p"); pg.run(920, 1100); // P twice: the clock goes on, never jumps
+  const r2 = T.resets;
+  h.player.follow({ type: "clock", id: "lead", origin: 1e12 - 60000, paused: null, hidden: false }); // a lead's clock, a minute on
+  pg.run(1120, 1300);
+  fx.reset = { first: r0, newReel: r1 - r0, pause: r2 - r1, jump: T.resets - r2 };
+}
+
+// ---- a stage: the lead's strengths and steps, from its messages -----------------
+{
+  const A = 1e12, B = A + 2500;
+  const hp = screenPage(A), sp = screenPage(B);
+  const hand = hp.mount(), stage = sp.mount({ controls: false, keys: false, sound: false });
+  const reel = () => fxReel(HEADS, { sliders: ["pix"], toggles: ["c"] });
+  hand.player.update(reel()); stage.player.update(reel());
+  const deliver = (m) => stage.player.follow(structuredClone(m));
+  const FR = 1000 / 60, OPEN = 150;
+  let f = 0, frames = 0, differ = 0, worst = 0;
+  const step = (n) => {
+    for (const end = f + n; f < end; f++) {
+      if (f >= OPEN && (f - OPEN) % 120 === 0) hand.player.lead(deliver);
+      hp.frame(f * FR); if (f >= OPEN) sp.frame(f * FR - 2500);
+      const a = hp.lastFx(), b = sp.lastFx();
+      if (f >= OPEN + 1 && a && b) {
+        frames++;
+        const d = Math.max(Math.abs(a.t - b.t), Math.abs(a.step - b.step), ...Object.keys(HEADS).map((k) => Math.abs(a.L[k] - b.L[k])));
+        worst = Math.max(worst, d);
+        if (d > 1e-6) differ++;
+      }
+    }
+  };
+  const now = () => (hp.now = (f - 0.5) * FR);
+  step(180);
+  now(); hp.key("v");
+  step(20); now(); hp.key("c");
+  step(20); hand.knob(0, 0.6);
+  hand.root.fire("pointermove", { clientX: 500, clientY: 10 });
+  hp.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, beat: true });
+  step(30);
+  hp.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, beat: true });
+  step(40);
+  hp.sb.AsobiPlayer._internals.feed("mic", null);
+  step(10); now(); hp.key("c");
+  step(60);
+  const seen = new Set(sp.fx.map((d) => d.step)).size;
+  fx.stage = { frames, differ, worst, steps: seen, levels: Object.keys(HEADS).filter((k) => sp.fx.some((d) => d.L[k] > 0)) };
+}
+
+out.screen = fx;
 console.log(JSON.stringify(out));

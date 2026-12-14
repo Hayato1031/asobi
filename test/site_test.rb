@@ -1074,6 +1074,76 @@ class SiteTest < Minitest::Test
     assert_operator l["closed"]["tries"], :<=, 3, "and it stops sending"
   end
 
+  # Stage 4 (画面効果, DESIGN.md section 16, ④ の細部) on pretend pages with
+  # screen.js, its targets stand-ins that write down each draw: the strengths
+  # from numbers and values, glitch's step, when the player draws again, the
+  # size the effects work at, the fallback and its notice, a recording's own
+  # target, the feedback forgotten, and a stage drawing what its lead draws
+  # (test/web/player-check.js).
+  def test_player_screen_effects_strengths_redraws_size_fallback_recording_and_stage
+    fx = node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__))["screen"]
+    near = ->(want, got, what) { assert_equal want.size, got.size, what; want.zip(got) { |w, g| assert_in_delta w, g, 1e-9, what } }
+
+    v = fx["values"]
+    assert_equal({ "targets" => 0, "painted" => 1, "onPaper" => true }, v["first"], "all at 0: no effects, the picture as it is")
+    near.([1, 0.25, 0], v["pressed"], "crt by a key: (1 - t / 0.5)^2 at 0, 0.25, 0.5 s")
+    near.([0, 0.5, 1], v["switched"], "chromatic by a switch: half a second to 1")
+    assert_in_delta 0.42, v["slider"], 1e-9, "pixelated by the slider"
+    assert_in_delta 600.0 / 720, v["mouse"], 1e-9, "feedback by the pointer, as a react's mouse_x"
+    near.([1, 0.25, 0], v["beat"], "glitch by the mic's beat")
+    assert_equal [(4.0 * 12).floor, (4.6 * 12).floor], v["steps"], "glitch's step: the latest beat's time, 12 a second"
+    assert_equal [0, 6, 12, 12, 30], v["clockSteps"], "a number's: the clock's, 12 a second"
+    assert_equal [["mic", 4]], v["rows"], "a beat heard by an effect brings the mic (its meter row)"
+    assert_equal [true, true, true, false], v["takes"], "the effects' keys are the player's (c, C, v), others not (x)"
+    assert_equal({ "under" => [0, 0, 0, 1], "side" => 600, "size" => [800, 600], "paper" => true }, v["frame"],
+                 "the reel's background under it, the view's shorter side in pixels, the page's canvas filled")
+
+    r = fx["redraw"]
+    assert_equal({ "first" => 1, "then" => 0, "painted" => 1 }, r["crt"], "a still picture with crt: drawn once")
+    assert_equal({ "first" => 1, "then" => 60, "painted" => 61 }, r["glitch"], "glitch: every frame")
+    assert_equal({ "first" => 1, "then" => 60, "painted" => 61 }, r["feedback"], "feedback: every frame")
+    assert_equal({ "first" => 0, "then" => 0, "painted" => 1 }, r["zero"], "crt 0: no effects")
+    assert_equal({ "first" => 1, "then" => 1, "painted" => 2 }, r["paused"], "P: glitch stops")
+    assert_equal({ "first" => 1, "then" => 2, "painted" => 3 }, r["pausedSlider"], "paused, a slider moved: drawn once more")
+    assert_equal({ "first" => 0, "then" => 1, "painted" => 2 }, r["slider"], "a still picture: drawn when its strength moves")
+    assert_equal 1, r["pausedAt"]["draws"]
+    assert_in_delta 0.5, r["pausedAt"]["t"][0], 1e-9, "at the paused moment"
+    assert_in_delta 0.7, r["pausedAt"]["crt"], 1e-9
+
+    size = fx["size"]
+    assert_equal({ "source" => [1920, 1080], "painted" => [1920, 1080], "side" => 960, "out" => true }, size["uhd"], "3840 x 2160: at 1920 x 1080")
+    assert_equal [1786, 1160], size["retina"]["source"], "3024 x 1964 (a Retina screen): at 1920 x 1080's pixel count, its proportions"
+    assert_operator size["retina"]["source"].inject(:*), :<=, 1920 * 1080
+    assert_equal 893, size["retina"]["side"]
+    assert_equal({ "source" => [1280, 720], "painted" => [1280, 720], "side" => 640, "out" => true }, size["small"], "smaller: as it is")
+    assert_in_delta 1600.0 / 300 * 100, size["wide"]["side"], 1e-3, "the view shown (the stage's) for the side"
+
+    f = fx["fallback"]
+    en = "No WebGL: the picture is drawn without its screen effects."
+    assert_equal({ "note" => en, "again" => "", "tried" => 36, "painted" => 72, "onPaper" => 36 }, f["failed"],
+                 "a draw that fails: the picture as it is each frame, the note once")
+    assert_equal({ "note" => en, "again" => "", "tried" => 0, "painted" => 36, "onPaper" => 36 }, f["noWebgl"], "no WebGL: the same, nothing painted twice")
+    assert_equal "WebGL が使えないため、画面効果なしで描いています。", f["ja"]
+    assert_equal({ "painted" => 1, "note" => "" }, f["noScript"], "no screen.js on the page (an old page): the picture, no note")
+
+    rec = fx["recording"]
+    assert_equal 60, rec["fps"], "a reel with effects is recorded as a moving one"
+    assert_equal 61, rec["frames"], "its own target draws each frame of the video"
+    assert_equal ["1080x608"], rec["sizes"], "at the recording's size"
+    assert rec["notPaper"]
+    assert_equal [false, true], rec["freed"], "freed when the recording stops"
+    assert_equal [true, true], rec["destroyed"], "and the player's on destroy"
+    assert_equal ["Recording is not available in this browser.", "このブラウザでは録画できません。"], rec["unavailable"]
+
+    assert_equal({ "first" => 0, "newReel" => 1, "pause" => 0, "jump" => 1 }, fx["reset"], "a new reel or a jump: the feedback forgotten")
+
+    st = fx["stage"]
+    assert_operator st["frames"], :>=, 150
+    assert_equal 0, st["differ"], "the stage's strengths, step and time are the lead's"
+    assert_equal 3, st["steps"]
+    assert_equal %w[feedback pixelated glitch chromatic crt], st["levels"], "each effect seen on"
+  end
+
   # ---- the site's song (play "beat.wav") -----------------------------------------
 
   # A copy of the fixtures with one more word whose example is +code+, built
