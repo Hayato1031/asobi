@@ -1060,12 +1060,30 @@ module Asobi
       n.negative? ? picture.outlined : picture
     end
 
+    # A list, a range or a Hash laid out with +gap+ and +align+ (both
+    # given or not, as to_art(gap:, align:) has them: see core_ext), in
+    # in_row's meaning: +gap+ between the pictures (between the columns
+    # and between the rows of a table), +align+ where they meet across a
+    # row (:top, :center, :bottom; the cells of a table across their row).
+    # They lay out this list only: a list inside it, a cell of a table,
+    # is a picture by the plain rules.
+    def laid_out(object, as, gap: nil, align: nil)
+      example = "[circle, square].to_art(gap: 10, align: :bottom)"
+      gap = gap.nil? ? GAP : Check.number(gap, word: :to_art, name: :gap, example:)
+      side = align.nil? ? :center : Anchor.align(align, word: :to_art, along: :row, example:)
+      case object
+      when Hash then table(object, as, gap, side)
+      when Range then sequence(range_items(object), as, gap, side)
+      else sequence(object.to_a, as, gap, side)
+      end
+    end
+
     # Side by side with a small gap. A list with lists in it is a table
     # (see grid).
-    def sequence(items, as)
-      return grid(items, as) if items.any?(Array)
+    def sequence(items, as, gap = GAP, align = :center)
+      return grid(items, as, gap, align) if items.any?(Array)
 
-      Asobi.gather(items, as:) { |arts| Many.new(arts).in_row(gap: GAP) }
+      Asobi.gather(items, as:) { |arts| Many.new(arts).in_row(gap:, align:) }
     end
 
     # A list of lists is a table: each inner list is a row, each thing in
@@ -1074,7 +1092,7 @@ module Asobi
     # small table). Something in the list that is not a list is a row of
     # its own, centred across the table. The answer is a Many of rows, each
     # a Many of its cells, so colours given to it go row by row.
-    def grid(items, as)
+    def grid(items, as, gap = GAP, align = :center)
       counts = items.map { _1.is_a?(Array) ? _1.size : nil }
       cells = items.flat_map { _1.is_a?(Array) ? _1 : [_1] }
       Asobi.gather(cells, as:) do |arts|
@@ -1084,26 +1102,27 @@ module Asobi
           at += n || 1
           row
         end
-        lay_out(rows, [:center])
+        lay_out(rows, [:center], gap, align)
       end
     end
 
     # One row per pair: the keys in one column, each flush right against
     # its value, and the values in the next, flush left.
-    def table(hash, as)
-      Asobi.gather(hash.to_a.flatten(1), as:) { |arts| lay_out(arts.each_slice(2).to_a, %i[right left]) }
+    def table(hash, as, gap = GAP, align = :center)
+      Asobi.gather(hash.to_a.flatten(1), as:) { |arts| lay_out(arts.each_slice(2).to_a, %i[right left], gap, align) }
     end
 
     # Rows of cells set as a table: +rows+ holds, for each row, a list of
     # its cell pictures, or one picture that is a row of its own. Every
     # column is as wide as its widest cell and every row as tall as its
-    # tallest, GAP apart, and the whole table is centred on the origin.
+    # tallest, +gap+ apart, and the whole table is centred on the origin.
     # +aligns+ says, column by column, where a cell sits across its column:
     # :left, :center or :right (the last one goes on for further columns).
-    # Across its row a cell sits in the middle. A column or row with nothing
-    # to measure takes no room, as in in_row.
-    def lay_out(rows, aligns)
-      rows = flush(rows, aligns)
+    # +align+ says where a cell sits across its row: in the middle, or at
+    # the row's :top or :bottom. A column or row with nothing to measure
+    # takes no room, as in in_row.
+    def lay_out(rows, aligns, gap = GAP, align = :center)
+      rows = flush(rows, aligns, align)
       boxes = rows.map { |row| row.is_a?(Array) ? row.map { _1.box(IDENTITY) } : row.box(IDENTITY) }
       widths = []
       boxes.each do |row|
@@ -1112,8 +1131,8 @@ module Asobi
         row.each_with_index { |b, j| widths[j] = [widths[j] || 0.0, b.width].max if b }
       end
       heights = boxes.map { |row| row.is_a?(Array) ? row.compact.map(&:height).max : row&.height }
-      lefts = starts(widths)
-      tops = starts(heights)
+      lefts = starts(widths, gap)
+      tops = starts(heights, gap)
       placed = rows.each_with_index.map do |row, i|
         b = boxes[i]
         next row.is_a?(Array) ? Many.new(row) : row unless heights[i]
@@ -1131,7 +1150,13 @@ module Asobi
             when :right then left + widths[j] - c.x1
             else left + widths[j] / 2.0 - c.cx
             end
-          cell.move(right:, down: middle - c.cy)
+          down =
+            case align
+            when :top then tops[i] - c.y0
+            when :bottom then tops[i] + heights[i] - c.y1
+            else middle - c.cy
+            end
+          cell.move(right:, down:)
         end
         Many.new(cells)
       end
@@ -1140,27 +1165,28 @@ module Asobi
 
     # Words in a cell keep to the side their column lines up by, so a
     # column flush left or right is exact (see Text.flush); across their
-    # row they sit in the middle, as every cell does.
-    def flush(rows, aligns)
+    # row they keep to the side the cells meet by (+align+), the middle
+    # unless said.
+    def flush(rows, aligns, align = :center)
       rows.map do |row|
         next Text.flush(row, x: :center, y: :center) unless row.is_a?(Array)
 
-        row.each_with_index.map { |cell, j| Text.flush(cell, x: aligns[j] || aligns.last, y: :center) }
+        row.each_with_index.map { |cell, j| Text.flush(cell, x: aligns[j] || aligns.last, y: align) }
       end
     end
 
-    # Where each of these sizes starts when they are laid end to end, GAP
+    # Where each of these sizes starts when they are laid end to end, +gap+
     # apart and centred on 0 (nil for a size that is nil: it takes no room).
-    def starts(sizes)
+    def starts(sizes, gap = GAP)
       at = 0.0
       found = sizes.map do |size|
         next nil unless size
 
         start = at
-        at += size + GAP
+        at += size + gap
         start
       end
-      half = [at - GAP, 0.0].max / 2.0
+      half = [at - gap, 0.0].max / 2.0
       found.map { _1 && _1 - half }
     end
 

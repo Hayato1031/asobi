@@ -141,6 +141,34 @@ module Asobi
 
   Reaction.prepend(Memo::Boxes)
 
+  class Reaction
+    # The picking words go through the reaction (D1) to its motion, and
+    # the same reaction goes on what is picked (all its fields, sounding
+    # too): ring.pulse.when_clicked.take(3) is ring.pulse.take(3).when_clicked,
+    # three stars that pulse when clicked, not the whole ring as one
+    # picture (0.3). One picture that is not there at 0 seconds is nil, as
+    # in Motion#[] (see Motion, "picking, while it moves").
+    def [](*where) = reacting_on(motion[*where])
+    alias_method :slice, :[]
+
+    def first(*count) = reacting_on(motion.first(*count))
+    def last(*count) = reacting_on(motion.last(*count))
+    def take(count) = reacting_on(motion.take(count))
+    def drop(count) = reacting_on(motion.drop(count))
+
+    # Without a block, an Enumerator whose answer is still the reaction:
+    #   ring.pulse.when_clicked.select.with_index { |_, i| i.even? }
+    def select(&block) = block ? reacting_on(motion.select(&block)) : enum_for(:select)
+    def filter(&block) = block ? reacting_on(motion.filter(&block)) : enum_for(:filter)
+    def reject(&block) = block ? reacting_on(motion.reject(&block)) : enum_for(:reject)
+
+    private
+
+    # The same reaction on the motion +picked+ (nil stays nil): a Reaction
+    # again, as nothing of it plays on the page clock (Motion.react).
+    def reacting_on(picked) = picked && Motion.react(picked, **to_h.except(:motion))
+  end
+
   # Collecting the reacting parts while a reel's frames are written.
   #
   # Inside Parts.during, the SVG writer does not draw a reacting part:

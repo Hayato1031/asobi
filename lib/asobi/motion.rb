@@ -232,6 +232,88 @@ module Asobi
       end
     end
 
+    # --- picking, while it moves (DESIGN.md section 16) ----------------------
+    # The picking words of Asobi::Many, on a picture in motion. They go
+    # through the motion words to the pictures inside and pick some of
+    # them; the motion goes on as it was, each part on its own clock. The
+    # answer is as Many's: the pictures stay where they were, in their
+    # order (section 6).
+    #
+    #   ring = star.repeat(12).in_ring.spin(every: 8)
+    #   ring.take(6)                                 half of the ring, turning
+    #   ring[0..5], ring.first(6), ring.drop(6), ring.last(2)
+    #   ring.select.with_index { |_, i| i.even? }
+    #
+    # Some pictures are a Motion (also none). One picture (ring[0], first,
+    # last) is that picture's Motion, or nil when there is none at 0
+    # seconds. The block of select, filter and reject is asked once, as the
+    # word is written, about each picture at 0 seconds (ring.at(0)), and the
+    # pictures it picks stay picked: the same numbers at every moment, in
+    # every renderer. Frames (animate) are picked by number in every frame;
+    # a frame without that picture draws none of it.
+    #
+    # A reaction word (D1) and trail go through too, and are put back as
+    # they were on what is picked:
+    #   ring.pulse.when_clicked.take(3)   is ring.pulse.take(3).when_clicked
+    #   ring.spin.trail.take(3)           is ring.spin.take(3).trail
+
+    def [](*where) = picking(:[], where)
+    alias_method :slice, :[]
+
+    def first(*count) = picking(:first, count)
+    def last(*count) = picking(:last, count)
+    def take(count) = picking(:take, [count])
+    def drop(count) = picking(:drop, [count])
+
+    # Without a block, an Enumerator whose answer is still a Motion:
+    #   ring.select.with_index { |_, i| i.even? }
+    def select(&block) = block ? picking(:select, [], &block) : enum_for(:select)
+    def filter(&block) = block ? picking(:filter, [], &block) : enum_for(:filter)
+    def reject(&block) = block ? picking(:reject, [], &block) : enum_for(:reject)
+
+    # The picking +word+ with +args+ (a block for select, filter, reject):
+    # through a reaction or a trail to what it is on, picked there and the
+    # same reaction or trail put back; anything else by Motion.combine,
+    # which hands the block each moving part as a Room (Room#many splits a
+    # part that moves the pictures of a group alike into one Room each, so
+    # what is picked keeps its clock part).
+    def picking(word, args, &block)
+      case (plan = @plan)
+      when Plan::React
+        picked = plan.source.public_send(word, *args, &block)
+        picked && Motion.react(picked, **plan.to_h.except(:source, :targets))
+      when Plan::Trail
+        picked = plan.source.public_send(word, *args, &block)
+        picked&.trail(count: plan.count, gap: plan.tidy ? nil : plan.gap)
+      else
+        now = Many.of(at(0)) # the pictures at 0 seconds
+        return by_numbers(picked_numbers(now, word, &block)) if block
+        return nil if now.public_send(word, *args).nil? # (a wrong count says so here, now)
+
+        Motion.combine([self]) { |(node)| Many.of(node).public_send(word, *args) }
+      end
+    end
+
+    # The numbers of the pictures of +group+ that the block of select or
+    # filter keeps, or that the block of reject does not (asked once each,
+    # in order, as Many#select asks: with_index counts along).
+    def picked_numbers(group, word, &block)
+      group.each_with_index.filter_map do |picture, i|
+        kept = block.call(picture)
+        i if word == :reject ? !kept : kept
+      end
+    end
+
+    # The pictures +numbers+ of the group at every moment, each where it
+    # stands, with the group's style (as Many's picking keeps it).
+    def by_numbers(numbers)
+      Motion.combine([self]) do |(node)|
+        group = Many.of(node)
+        Many.new(numbers.filter_map { group.items[_1] }, group.style)
+      end
+    end
+    private :picking, :picked_numbers, :by_numbers
+
     # Each one, in turn, on its own. The last motion word is done by each
     # picture of the group separately, around that picture's own centre
     # (the middle of its box before the word moves it), and each starts

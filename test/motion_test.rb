@@ -515,6 +515,170 @@ class MotionTest < Minitest::Test
     end
   end
 
+  # --- picking, while it moves (0.4.0, DESIGN.md section 16) ---------------
+
+  def turning_ring = star(radius: 6).repeat(12).in_ring.spin(every: 8)
+  MOMENTS = [0, 0.7, 2.5, 4, 7.9].freeze
+
+  def test_picking_takes_pictures_from_inside_and_they_go_on_moving
+    ring = turning_ring
+    half = ring.take(6)
+    assert_instance_of Asobi::Motion, half
+    assert_equal 8.0, half.every
+    MOMENTS.each do |t|
+      whole = ring.at(t)
+      assert_equal whole.items.take(6), half.at(t).items, "take(6) at #{t}"
+      assert_equal whole.style, half.at(t).style
+      assert_equal whole.items.drop(6), ring.drop(6).at(t).items, "drop(6) at #{t}"
+      assert_equal whole.items.last(2), ring.last(2).at(t).items, "last(2) at #{t}"
+    end
+    [ring[0..5], ring[0, 6], ring.slice(0...6), ring.first(6)].each do |same|
+      assert_instance_of Asobi::Motion, same
+      assert_equal half.at(2.5), same.at(2.5)
+    end
+    # Some pictures are a Motion, even none at all.
+    [ring.take(0), ring[20..25], ring.drop(12)].each do |none|
+      assert_instance_of Asobi::Motion, none
+      assert_empty none.at(1).items
+    end
+  end
+
+  def test_one_picture_is_its_motion_or_nil_when_there_is_none
+    ring = turning_ring
+    { ring[0] => 0, ring[-1] => 11, ring.first => 0, ring.last => 11, ring.slice(3) => 3 }.each do |one, i|
+      assert_instance_of Asobi::Motion, one
+      MOMENTS.each { |t| assert_equal ring.at(t).items[i], one.at(t), "picture #{i} at #{t}" }
+    end
+    assert_nil ring[12]
+    assert_nil ring[-13]
+    assert_nil ring.take(0).first
+    assert_nil ring.take(0).last
+  end
+
+  def test_a_single_picture_in_motion_is_a_group_of_one
+    dot = circle(5)
+    pulse = dot.pulse
+    assert_equal Asobi::Many.new([pulse.at(0.5)]), pulse.take(3).at(0.5)
+    assert_equal pulse.at(0.5), pulse.first.at(0.5)
+    assert_equal pulse.at(0.25), pulse[0].at(0.25)
+    assert_nil pulse[1]
+    assert_empty pulse.drop(1).at(0.5).items
+  end
+
+  def test_the_block_sees_each_picture_at_0_seconds_once_and_what_it_picks_stays_picked
+    ring = turning_ring
+    seen = []
+    right = ring.select { |star| seen << star; star.bounds.cx > 1e-9 }
+    assert_equal ring.at(0).items, seen, "once, the pictures at 0 seconds, in order"
+    assert_instance_of Asobi::Motion, right
+    numbers = (1..5).to_a # the stars on the right at 0 seconds
+    MOMENTS.each { |t| assert_equal ring.at(t).items.values_at(*numbers), right.at(t).items, "at #{t}" }
+    assert_equal 12, seen.size, "playing asks the block nothing more"
+    assert_operator right.at(4).items.map { _1.bounds.cx }.max, :<, 0, "half a turn on: the same stars, now on the left"
+
+    odd = ring.select.with_index { |_, i| i.odd? }
+    assert_instance_of Asobi::Motion, odd
+    assert_equal ring.at(1).items.values_at(1, 3, 5, 7, 9, 11), odd.at(1).items
+    assert_equal odd.at(1), ring.filter.with_index { |_, i| i.odd? }.at(1)
+    assert_equal odd.at(1), ring.reject.with_index { |_, i| i.even? }.at(1)
+    assert_equal right.at(3), ring.filter { _1.bounds.cx > 1e-9 }.at(3)
+    assert_equal ring.at(3).items.values_at(0, *(6..11)), ring.reject { _1.bounds.cx > 1e-9 }.at(3).items
+    %i[select filter reject].each do |word|
+      found = ring.public_send(word)
+      assert_instance_of Enumerator, found, "#{word} without a block (not Kernel#select)"
+      assert_nil found.size, "the size is not counted"
+    end
+  end
+
+  def test_one_by_one_keeps_its_delays_when_picked
+    dots = star(radius: 6).repeat(12).in_ring
+    wave = dots.pulse(every: 1, to: 2).one_by_one
+    [0.1, 0.3, 0.55].each do |t|
+      assert_equal wave.at(t).items.take(6), wave.take(6).at(t).items, "half the wave at #{t}"
+      assert_equal wave.at(t).items.drop(6), wave.drop(6).at(t).items
+      assert_equal wave.take(6).at(t), dots.pulse(every: 1, to: 2).take(6).one_by_one.at(t), "the same wave either way"
+    end
+  end
+
+  def test_pictures_put_together_are_picked_part_by_part
+    row = star.spin.repeat(3).in_row
+    [0, 1, 2.5].each { |t| assert_equal row.at(t).items.take(2), row.take(2).at(t).items }
+    both = [circle(4).spin(every: 2), square(5).pulse(every: 3)].to_art
+    assert_equal 6.0, both.every
+    [0.5, 1.5].each do |t|
+      assert_equal both.at(t).items[0], both.first.at(t)
+      assert_equal both.at(t).items.drop(1), both.drop(1).at(t).items
+    end
+  end
+
+  # Frames (animate, Asobi.motion) are picked by number in every frame: a
+  # frame without that picture draws none of it.
+  def test_frames_are_picked_by_number_in_every_frame
+    shrinking = Asobi.motion(2) { |s| circle(2).repeat(s < 1 ? 3 : 1).in_row(gap: 2) }
+    last = shrinking[2]
+    assert_instance_of Asobi::Motion, last, "there is a third circle at 0 seconds"
+    assert_equal shrinking.at(0.5).items[2], last.at(0.5)
+    assert_equal Asobi.nothing, last.at(1.5)
+    assert_equal 1, shrinking.take(2).at(1.5).size
+    kept = shrinking.select.with_index { |_, i| i.positive? }
+    assert_equal 2, kept.at(0.5).size
+    assert_empty kept.at(1.5).items
+    turning = star.repeat(4).in_row.animate(2) { |pic, t| pic.rotate(t * 90) }
+    assert_equal turning.at(0.5).items.take(2), turning.take(2).at(0.5).items
+  end
+
+  def test_trail_and_reactions_go_through_and_are_put_back
+    ring = turning_ring
+    trailed = ring.trail.take(3)
+    assert_instance_of Asobi::Motion::Plan::Trail, trailed.plan
+    MOMENTS.each { |t| assert_equal ring.take(3).trail.at(t), trailed.at(t), "trail at #{t}" }
+    slow = ring.trail(count: 3, gap: 0.2).drop(9)
+    assert_equal [3, 0.2, false], slow.plan.to_h.values_at(:count, :gap, :tidy)
+    assert_equal ring.drop(9).trail(count: 3, gap: 0.2).at(1.1), slow.at(1.1)
+    seen = 0
+    ring.trail.select { seen += 1 }
+    assert_equal 12, seen, "the block sees the stars, not the copies"
+
+    pulsing = ring.pulse(every: 1).when_pressed("1", toggle: true).sounding(:pop)
+    picked = pulsing.take(3)
+    assert_instance_of Asobi::Motion::Plan::React, picked.plan
+    fields = ->(m) { m.plan.to_h.except(:source, :targets) }
+    assert_equal fields.(pulsing), fields.(picked), "the same fields"
+    assert_equal({ turn: "key", key: "1", toggle: true, sound: "pop" }, fields.(picked).compact)
+    again = ring.pulse(every: 1).take(3).when_pressed("1", toggle: true)
+    MOMENTS.each { |t| assert_equal again.at(t), picked.at(t), "the reaction at #{t}" }
+    assert_nil pulsing[12]
+    assert_instance_of Asobi::Motion::Plan::React, pulsing.select.with_index { |_, i| i.even? }.plan
+    valued = ring.pulse(every: 1, to: 2).by(:mic, :low).last(4)
+    assert_equal ["value", "mic", "low"], [valued.plan.turn, valued.plan.from, valued.plan.what]
+  end
+
+  def test_picking_keeps_what_a_reaction_would_follow_and_takes_the_room_of_what_it_picks
+    dots = circle(3).repeat(12).in_ring(radius: 30)
+    half = dots.pulse(every: 2, to: 2).take(6)
+    assert_equal 1.0, half.peak, "a reaction by value still goes to the farthest point"
+    assert_kind_of Asobi::Reaction, half.by(:mic)
+    expected = Asobi::Box.union(dots.items.first(6).map { Asobi::Box.union([_1.bounds, _1.scale(2).bounds]) })
+    assert_box half.bounds, expected.x0, expected.y0, expected.x1, expected.y1
+  end
+
+  def test_picking_teaches_a_wrong_count_as_many_does
+    ring = turning_ring
+    { -> { ring.take(-1) } => "take(3)", -> { ring.take("3") } => "take(3)", -> { ring.first(1.5) } => "first(3)",
+      -> { ring.drop(-2) } => "drop(3)", -> { ring.spin.trail.last(-1) } => "last(3)",
+      -> { ring.pulse.when_clicked.take(-1) } => "take(3)" }.each do |pick, example|
+      e = assert_raises(ArgumentError) { pick.call }
+      assert_includes e.message, "a whole number of count (0 or more)"
+      assert_includes e.message, "like dots.#{example}"
+    end
+    assert_raises(TypeError) { ring["a"] }
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { ring.take(-1) }
+      assert_includes e.message, "take の count には 0 以上の整数を渡してください（いまは -1）"
+      assert_includes e.message, "例：dots.take(3)"
+    end
+  end
+
   # --- randomness ----------------------------------------------------------
 
   def test_scatter_before_the_motion_happens_once

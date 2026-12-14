@@ -74,6 +74,89 @@ class ReactionTest < Minitest::Test
     assert_kind_of Asobi::Reaction, part
   end
 
+  # --- picking goes through the reaction (0.4.0, DESIGN.md section 16) ---------
+  # 0.3 took a reacting picture as a group of one (the whole ring); now the
+  # picking words pick from its motion and put the same reaction back.
+
+  def stars = Asobi.star(radius: 6).repeat(12).in_ring
+
+  def test_picking_from_a_reacting_picture_picks_from_its_motion_and_reacts_the_same
+    pulse = stars.pulse(every: 0.5, to: 1.5)
+    part = pulse.when_clicked.take(3)
+    assert_kind_of Asobi::Reaction, part
+    assert_equal "click", part.turn
+    again = pulse.take(3).when_clicked
+    assert_equal again.rest, part.rest
+    assert_equal again.pictures, part.pictures
+    assert_equal stars.items.first(3), part.rest.items, "three stars, where they stood"
+    room = Asobi::Box.union(stars.items.first(3).map { Asobi::Box.union([_1.bounds, _1.scale(1.5).bounds]) })
+    assert_box part.bounds, room.x0, room.y0, room.x1, room.y1
+    { pulse.when_clicked[0..2] => 3, pulse.when_clicked.slice(9, 3) => 3, pulse.when_clicked.first(4) => 4,
+      pulse.when_clicked.last(2) => 2, pulse.when_clicked.drop(10) => 2 }.each do |picked, size|
+      assert_kind_of Asobi::Reaction, picked
+      assert_equal size, picked.rest.items.size
+    end
+    one = pulse.when_clicked.first
+    assert_kind_of Asobi::Reaction, one
+    assert_equal stars.items.first, one.rest
+    assert_equal stars.items.last, pulse.when_clicked[-1].rest
+    assert_nil pulse.when_clicked[12]
+    assert_nil pulse.when_clicked.take(0).first
+  end
+
+  def test_picking_keeps_every_field_of_the_reaction
+    pulse = stars.pulse(every: 0.5, to: 2)
+    [pulse.when_pressed("1", toggle: true).sounding(:c4), pulse.when_clicked(toggle: true), pulse.while_hovered,
+     pulse.on_beat(:music).sounding(:kick), pulse.by(:mic, :low), pulse.by(Asobi.by(:slider, :size)),
+     pulse.by(Asobi.on_beat(:music)), pulse.by(Asobi.when_pressed("2", toggle: true))].each do |part|
+      picked = part.drop(6)
+      assert_kind_of Asobi::Reaction, picked, part.inspect
+      assert_equal part.to_h.except(:motion), picked.to_h.except(:motion), part.inspect
+      assert_equal 6, picked.rest.items.size
+    end
+    valued = pulse.by(:mic).last(4)
+    assert_equal [61, nil], [valued.moments.first.size, valued.moments.last]
+    assert_equal 0.25, valued.moments.first.last, "still to the farthest point of the pulse"
+  end
+
+  def test_the_block_sees_the_pictures_at_rest_once
+    part = stars.spin(every: 2).when_pressed("a")
+    seen = []
+    right = part.select { |star| seen << star; star.bounds.cx > 1e-9 }
+    assert_equal stars.items, seen
+    assert_kind_of Asobi::Reaction, right
+    assert_equal ["key", "a"], [right.turn, right.key]
+    assert_equal stars.items.values_at(1, 2, 3, 4, 5), right.rest.items
+    assert_equal stars.spin(every: 2).at(0.5).items.values_at(1, 2, 3, 4, 5), right.picture_at(0.5).items
+    even = part.select.with_index { |_, i| i.even? }
+    assert_kind_of Asobi::Reaction, even
+    assert_equal stars.items.values_at(0, 2, 4, 6, 8, 10), even.rest.items
+    assert_equal even.rest, part.filter.with_index { |_, i| i.even? }.rest
+    assert_equal even.rest, part.reject.with_index { |_, i| i.odd? }.rest
+    %i[select filter reject].each { assert_instance_of Enumerator, part.public_send(_1) }
+  end
+
+  def test_parts_put_together_are_picked_part_by_part
+    both = [Asobi.circle(4).spin, Asobi.square(5).pulse].to_art.when_clicked
+    assert_kind_of Asobi::Reaction, both
+    circle_only = both.take(1)
+    assert_kind_of Asobi::Reaction, circle_only
+    assert_equal 1, circle_only.rest.items.size
+    assert_equal both.rest.items.first, circle_only.rest.items.first, "where it stood in the row"
+    assert_equal both.rest.items.last, both.last.rest
+  end
+
+  def test_picking_teaches_a_wrong_count_through_the_reaction
+    part = stars.pulse.when_clicked
+    e = assert_raises(ArgumentError) { part.take(-1) }
+    assert_includes e.message, "take needs a whole number of count (0 or more), like dots.take(3)"
+    assert_raises(ArgumentError) { part.first("2") }
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { part.drop(1.5) }
+      assert_includes e.message, "drop の count には 0 以上の整数を渡してください（いまは 1.5）"
+    end
+  end
+
   # --- teaching errors ---------------------------------------------------
 
   def test_a_reaction_word_on_a_still_picture_teaches_where_to_write_it
