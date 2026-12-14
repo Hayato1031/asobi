@@ -43,14 +43,28 @@ const turn = (deg) => { const r = deg * Math.PI / 180; return [Math.cos(r), Math
 const swell = (p) => (1 - Math.cos(2 * Math.PI * p)) / 2;
 const loop = (q) => { const f = q - Math.floor(q); return f < 1e-9 || f > 1 - 1e-9 ? 0 : f; };
 
+// A way of going from 0 to 1 over x in [0, 1] (DESIGN.md section 16, "⑤ の細部", "ease:"),
+// and out and back (round trip: p < 1/2 goes out by e(2p), the rest comes back by 1 - e(2p - 1)).
+const EASE = {
+  smooth: (x) => (1 - Math.cos(Math.PI * x)) / 2,
+  linear: (x) => x,
+  snap: (x) => 1 - (1 - Math.min(4 * x, 1)) ** 3,
+  bounce: (x) => { // a ball dropped on the floor: 2.75 x on four parabolas
+    const y = 2.75 * x, [c, h] = y < 1 ? [0, 0] : y < 2 ? [1.5, 0.75] : y < 2.5 ? [2.25, 0.9375] : [2.625, 0.984375];
+    return (y - c) ** 2 + h;
+  }
+};
+const roundTrip = (name, p) => (p < 0.5 ? EASE[name](2 * p) : 1 - EASE[name](2 * p - 1));
+const shape = (o, p) => (o.ease ? roundTrip(o.ease, p) : swell(p)); // how far out a word that goes out and back is
+
 function wordMatrix(o, p) {
   switch (o.is) {
-    case "spin": return turn((o.clockwise === false ? -360 : 360) * p);
-    case "sway": return turn(o.by * Math.sin(2 * Math.PI * p));
-    case "pulse": { const s = 1 + (o.to - 1) * swell(p); return [s, 0, 0, s, 0, 0]; }
-    case "orbit": { const r = 360 * p * Math.PI / 180; return [1, 0, 0, 1, o.radius * Math.sin(r), -o.radius * Math.cos(r)]; }
-    case "bounce": return [1, 0, 0, 1, 0, -o.height * 4 * p * (1 - p)];
-    case "drift": { const s = swell(p); return [1, 0, 0, 1, o.dx * s, o.dy * s]; }
+    case "spin": return turn((o.clockwise === false ? -360 : 360) * (o.ease ? EASE[o.ease](p) : p));
+    case "sway": return turn(o.by * (o.ease ? 2 * roundTrip(o.ease, p) - 1 : Math.sin(2 * Math.PI * p))); // the reel's delay has the start x*/2 early
+    case "pulse": { const s = shape(o, p); return [1 + (o.to - 1) * s, 0, 0, 1 + ((o.height ?? o.to) - 1) * s, 0, 0]; }
+    case "orbit": { const r = 360 * (o.ease ? EASE[o.ease](p) : p) * Math.PI / 180; return [1, 0, 0, 1, o.radius * Math.sin(r), -o.radius * Math.cos(r)]; }
+    case "bounce": return [1, 0, 0, 1, 0, -o.height * (o.ease ? roundTrip(o.ease, p) : 4 * p * (1 - p))];
+    case "drift": { const s = shape(o, p); return [1, 0, 0, 1, o.dx * s, o.dy * s]; }
     default: return [1, 0, 0, 1, 0, 0]; // fade, flash, shift_color: no move
   }
 }

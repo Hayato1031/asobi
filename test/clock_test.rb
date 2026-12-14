@@ -58,6 +58,51 @@ class ClockTest < Minitest::Test
       .reduce(:+)
   end
 
+  # Stage 5's words (DESIGN.md section 16, "⑤ の細部"), in the same plain
+  # shapes: a ring of 12 that pulse with a bounce, turning with a snap, as a
+  # whole and picked (take, select), a sway with each ease (its delay puts
+  # it upright at 0 seconds), bars that grow upwards from their own feet,
+  # an ease on a key's switch and on a value. clock-check.mjs has the ease
+  # formulas written again of its own.
+  def eased_picture
+    ring = ellipse(8, 5).colored(:gold).pulse(to: 1.6, beats: 1, ease: :bounce).repeat(12).in_ring(radius: 70)
+             .spin(beats: 8, ease: :snap)
+    sways = %i[snap bounce linear].map.with_index do |ease, i|
+      ellipse(5, 18).colored(:crimson).move(down: 18).sway(by: 30, every: 3 + i, ease:).move(right: 30 * i)
+    end.reduce(:+)
+    bars = ellipse(3, 10).colored(:navy).repeat(5).in_row(gap: 4).pulse(height: 3, from: :bottom, ease: :linear).one_by_one
+    [ring.move(right: 90, down: 90), ring.take(6).move(right: 300, down: 90),
+     ring.select.with_index { |_, i| i.odd? }.move(right: 500, down: 90),
+     sways.move(right: 60, down: 220), bars.move(right: 250, down: 240),
+     ellipse(16, 8).colored(:teal).pulse(to: 2, height: 3, every: 5, ease: :snap).when_pressed("1", toggle: true).move(right: 400, down: 240),
+     ellipse(16, 8).colored(:seagreen).move(right: 15).spin(every: 7, ease: :bounce).by(:mouse_x).move(right: 500, down: 240)].reduce(:+)
+  end
+
+  def test_ten_minutes_of_eased_words_draw_without_a_jump
+    node_path = node
+    reel = Asobi::Reel.of(eased_picture, renderer: :canvas)
+    json = Asobi::Reel.json(reel)
+    %w[snap bounce linear].each { assert_includes json, %("ease":"#{_1}"), "an ease #{_1}" }
+    assert_includes json, '"height":3', "a pulse's height"
+    input = { reel:, width: 800, height: 600, clicks: { first: 1, every: 13 }, values: { mouse_x: 5, mouse_y: 3 },
+              toggles: { first: 1.5, every: 3.3 } }
+    out, err, status = capture3_utf8(node_path, CHECK, PAINT, REEL_CHECK, stdin_data: JSON.generate(input, max_nesting: false))
+    assert status.success?, err
+    runs = JSON.parse(out)
+    assert_equal ["1/60", "random", "from 10^6"], runs.map { _1["name"] }
+    runs.each do |run|
+      assert_empty run["failures"], run["name"]
+      assert_operator run["frames"], :>=, 600 * 30, run["name"]
+      assert_operator run["matrix"], :<=, 1e-6, "#{run["name"]}: matrices as the formulas written again in clock-check.mjs"
+      assert_operator run["room"], :<=, 1e-3, "#{run["name"]}: each shape inside its rooms"
+      # 1.01 for the words of 0.3; a snap or a bounce is quick for a short while, and at random steps the first
+      # 11 seconds don't see its quickest (a jump is far more than a tenth)
+      assert_operator run["ratio"], :<=, 1.1, "#{run["name"]}: shape #{run["worst"]} moves faster than in the first 11 seconds"
+      assert_operator run["toggles"]["on"], :>, 1000, run["name"]
+    end
+    puts "\neased clock: #{runs.map { format("%s %.1e %.2fs", _1["name"], _1["matrix"], _1["seconds"]) }.join(", ")}" if ENV["VERBOSE"]
+  end
+
   def test_ten_minutes_of_the_clock_draw_without_a_jump
     node_path = node
     reel = Asobi::Reel.of(picture, renderer: :canvas)
