@@ -461,8 +461,21 @@ const MOVING_ATTACKS = [
   ...fields("words", "a shift_color's", (r) => [wordOf(r, "shift_color"), "to"], [["to left out", undefined],
     ["to out of range", 5], ["to 0.5", 0.5], ["to -1", -1], ["to as a string", "1"], ["to as a colour", [0, 0, 0, 1]]]),
   ...fields("words", "a shift_color's", (r) => [wordOf(r, "shift_color"), "from"], [["from left out", undefined], ["from 1e20", 1e20]]),
+  // stage 5: ease (one of four names), a pulse's height, a shift_color's more (colours 3 and on)
+  ...["spin", "pulse", "sway", "orbit", "fade", "flash", "bounce", "drift", "shift_color"].flatMap((is) =>
+    fields("words", `a ${is}'s ease`, (r) => [wordOf(r, is), "ease"], [["Smooth", "Smooth"], ["elastic", "elastic"], ["empty", ""],
+      ["with a space", "snap "], ["a number", 1], ["null", null], ["true", true], ["in a list", ["snap"]], ["__proto__", "__proto__"],
+      ["constructor", "constructor"], ["BOUNCE", "BOUNCE"], ["a long name", "snap".repeat(10000)]])),
+  ...fields("words", "a pulse's", (r) => [wordOf(r, "pulse"), "height"], [["height -1", -1], ["height as a string", "2"],
+    ["height Infinity", INF], ["height NaN", NaN], ["height null", null], ["height as a list", [2]], ["height true", true]]),
+  ...fields("words", "a shift_color's", (r) => [wordOf(r, "shift_color"), "more"], [["more out of the table", [5]],
+    ["more with a good and a bad colour", [4, 5]], ["more -1", [-1]], ["more 0.5", [0.5]], ["more as strings", ["0"]],
+    ["more as a number", 1], ["more as a string", "1"], ["more null", null], ["more as an object", { 0: 1 }],
+    ["more of lists", [[0]]], ["more with null", [null]], ["more with Infinity", [INF]], ["more with a colour", [[0, 0, 0, 1]]]]),
+  ["a more with __proto__", "words", (r) => text(JSON.stringify(r).replace('"from":4,"to":1}', '"from":4,"to":1,"more":{"__proto__":[0]}}'))],
   ...[["clockwise", "pulse", false], ["to", "spin", 1], ["radius", "pulse", 1], ["height", "drift", 1], ["dx", "bounce", 1],
-    ["from", "pulse", 0], ["by", "orbit", 1], ["ease", "pulse", "linear"], ["x", "spin", 1], ["band", "spin", 0]]
+    ["from", "pulse", 0], ["by", "orbit", 1], ["easing", "pulse", "linear"], ["x", "spin", 1], ["band", "spin", 0],
+    ["height", "spin", 1], ["height", "shift_color", 1], ["more", "spin", [0]], ["more", "pulse", [0]], ["more", "fade", [0]]]
     .map(([key, is, v]) => [`a ${key} on a ${is}`, "words", (r) => { wordOf(r, is)[key] = v; }]),
   ["a word with __proto__", "words", (r) => text(JSON.stringify(r).replace('{"is":"spin"', '{"__proto__":{"polluted":1},"is":"spin"'))],
   ["a word with constructor", "words", (r) => text(JSON.stringify(r).replace('{"is":"spin"', '{"constructor":{"prototype":{"polluted":1}},"is":"spin"'))],
@@ -954,7 +967,7 @@ function wrong(r) {
     else if (n[0] === "move") go(n[3]);
     else if (n[0] === "place" || n[0] === "later") go(n[2]);
     else if (n[0] === "word") {
-      if (n[1].is === "shift_color") [n[1].from, n[1].to].forEach((c) => within(c, r.colors.length, "colour"));
+      if (n[1].is === "shift_color") [n[1].from, n[1].to, ...(n[1].more || [])].forEach((c) => within(c, r.colors.length, "colour"));
       go(n[2], shifted || n[1].is === "shift_color");
     } else if (n[0] === "react") {
       head(n[1]);
