@@ -52,11 +52,17 @@ module Asobi
   #           toggle: true))), else nil
   #   beat    for "value": "mic" or "music" when it follows the beat
   #           (by(on_beat)), or nil
-  Reaction = Picture.define(:motion, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat) do
-    def initialize(motion:, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil) = super
+  #   band    for "value" with from "mic" or "music": which band of the sound
+  #           it follows, 0 (the lowest) up (an element of by(:music,
+  #           bands: 32)), else nil
+  #   bands   how many bands the sound is split into (1 to 64), with band
+  Reaction = Picture.define(:motion, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands) do
+    def initialize(motion:, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil,
+                   band: nil, bands: nil) = super
 
     def inspect
-      fields = [turn, key, from, what, beat && "beat #{beat}", slider && "slider #{slider.inspect}", toggle && "toggle", sound]
+      fields = [turn, key, from, what, band && "band #{band} of #{bands}", beat && "beat #{beat}",
+                slider && "slider #{slider.inspect}", toggle && "toggle", sound]
       "#<Asobi::Reaction #{fields.compact.join(" ")} #{motion.inspect}>"
     end
     alias_method :to_s, :inspect
@@ -69,7 +75,7 @@ module Asobi
     def sounding(sound = nil)
       raise Messages.error(ArgumentError, :sounding_on_by, from: Reactions.followed(self)) if turn == "value"
 
-      Reaction.new(motion:, turn:, key:, from:, what:, sound: Sounds.of(sound), slider:, toggle:, beat:)
+      Reaction.new(motion:, turn:, key:, from:, what:, sound: Sounds.of(sound), slider:, toggle:, beat:, band:, bands:)
     end
 
     # The picture it shows at rest (its first frame).
@@ -216,10 +222,19 @@ module Asobi
       raise Messages.error(ArgumentError, :toggle_not_here, word:) unless toggle.nil?
     end
 
+    # A motion follows one value, not a list: bands: written after a motion,
+    # or the whole Array of by(:music, bands: 32) given to it, teaches
+    # :bands_on_motion.
+    def no_bands(bands, from)
+      listed = from.is_a?(Array) && !from.empty? && from.all?(Value)
+      raise Messages.error(ArgumentError, :bands_on_motion) unless bands.nil? && !listed
+    end
+
     # What a value reaction (a Reaction or a Plan::React) follows, as by
     # takes it, for a teaching error: :mic (0.3 named only the source),
     # :slider, :size, or a value as it is written (on_beat(:music)).
     def followed(reaction)
+      return Value.new(source: reaction.from, args: [reaction.band, reaction.bands]).code if reaction.band
       return ":#{reaction.from}" if reaction.from
       return ":slider, #{reaction.slider.to_sym.inspect}" if reaction.slider
       return Value.new(source: "beat", args: [reaction.beat]).code if reaction.beat
@@ -330,8 +345,11 @@ module Asobi
     # or a value (Asobi::Value), which can move many pictures:
     #   knob = by(:slider, :size)         flower.pulse(to: 3).by(knob)
     #   dot.pulse(to: 2).by(on_beat)      dust.fade(from: 0, to: 1).by(when_pressed("1", toggle: true))
-    def by(from, what = nil, toggle: nil)
+    # (bands: makes a list of values, not one: give each picture its band,
+    # by(:music, bands: 32).map { |band| bar.by(band) }.)
+    def by(from, what = nil, toggle: nil, bands: nil)
       Reactions.no_toggle(:by, toggle)
+      Reactions.no_bands(bands, from)
       raise Messages.error(ArgumentError, :flash_on_by) if flashes
 
       Motion.react(self, turn: "value", **Value.of(from, what).reaction)
@@ -362,7 +380,7 @@ module Asobi
     def while_hovered(toggle: nil) = Reactions.motion_of(self, :while_hovered).while_hovered(toggle:)
     def when_pressed(key = nil, toggle: false) = Reactions.motion_of(self, :when_pressed).when_pressed(key, toggle:)
     def on_beat(from = :mic, toggle: nil) = Reactions.motion_of(self, :on_beat).on_beat(from, toggle:)
-    def by(from, what = nil, toggle: nil) = Reactions.motion_of(self, :by).by(from, what, toggle:)
+    def by(from, what = nil, toggle: nil, bands: nil) = Reactions.motion_of(self, :by).by(from, what, toggle:, bands:)
 
     # sounding belongs right after a reaction word (Reaction#sounding). On
     # any other picture, or on a motion, it teaches where to write it.
