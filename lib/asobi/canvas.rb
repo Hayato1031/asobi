@@ -103,9 +103,12 @@ module Asobi
     # The reel declares the sliders and the keys of the switches its reacts
     # use, and only those (values.sliders in the order they were made,
     # Values.in_order; values.toggles in the order the picture first has
-    # them), as it declares the bands.
-    def reel(art, view:, background: "white", grain: nil, code: nil, controls: true, song: nil, preview: false)
-      build = Build.new(art, view:, background:, grain:, code:, controls:, song:, preview:)
+    # them), as it declares the bands. +screen+ is what Asobi::Screen.read
+    # made of the screen effects: the reel's "screen" field, and the sliders
+    # and keys they use go into values too (Screen.values).
+    def reel(art, view:, background: "white", grain: nil, code: nil, controls: true, song: nil, preview: false,
+             screen: {})
+      build = Build.new(art, view:, background:, grain:, code:, controls:, song:, preview:, screen:)
       build.step until build.done?
       build.reel
     end
@@ -117,6 +120,21 @@ module Asobi
       return text.length if text.ascii_only?
 
       text.length + text.b.count(FOUR_BYTES)
+    end
+
+    # A react's fields (REACT_FIELDS, as Drawing.turn names them): names
+    # and keys as text, a band and a note as whole numbers, toggle as
+    # true (only true is written: it is no switch without). Also the head
+    # of a value in the reel's "screen" field (Asobi::Screen.field).
+    def react_fields(fields)
+      out = {}
+      REACT_FIELDS.each do |name|
+        value = fields.fetch(name) { fields[name.to_s] }
+        next if value.nil? || value == false
+
+        out[name.to_s] = value.is_a?(Integer) || value == true ? value : value.to_s
+      end
+      out
     end
 
     # A number as the reel writes it: rounded like SVG (Asobi.fmt), and an
@@ -228,7 +246,7 @@ module Asobi
     # with the real rooms has.
     class Build
       def initialize(art, view: nil, paper: nil, clock: false, background: "white", grain: nil, code: nil,
-                     controls: true, song: nil, preview: false)
+                     controls: true, song: nil, preview: false, screen: {})
         @art = art
         @given_view = view
         @view = view
@@ -240,6 +258,7 @@ module Asobi
         @controls = controls
         @song = song
         @preview = preview
+        @screen = screen
         @guesses = preview ? {}.compare_by_identity : nil # the frames parts whose rooms it guessed (see unguess)
         @rates = RATES.dup
         @share = nil
@@ -320,9 +339,10 @@ module Asobi
                  "background" => Canvas.rgba(@background) || NOWHERE, "fps" => FPS }
         reel.merge!(@builder.tables)
         reel["scene"] = scene
-        values = @builder.values
+        values = Screen.values(@screen, @builder.values)
         reel["values"] = values if values
         reel["grain"] = Canvas.num(@grain) if @grain
+        reel["screen"] = Screen.field(@screen) unless @screen.empty?
         reel["code"] = @code
         reel["error"] = nil
         reel["controls"] = false unless @controls
@@ -1030,19 +1050,8 @@ module Asobi
         fields
       end
 
-      # A react's fields (REACT_FIELDS, as Drawing.turn names them): names
-      # and keys as text, a band and a note as whole numbers, toggle as
-      # true (only true is written: it is no switch without).
-      def react_fields(fields)
-        out = {}
-        REACT_FIELDS.each do |name|
-          value = fields.fetch(name) { fields[name.to_s] }
-          next if value.nil? || value == false
-
-          out[name.to_s] = value.is_a?(Integer) || value == true ? value : value.to_s
-        end
-        out
-      end
+      # A react's fields (Canvas.react_fields).
+      def react_fields(fields) = Canvas.react_fields(fields)
 
       # --- clock parts: the frames table -------------------------------------------
 

@@ -25,7 +25,7 @@ module Asobi
     # Where save sends each kind of file. Later parts of asobi add more
     # (".html" for motion), as  Asobi::Art::SAVERS[".html"] = ->(art, path, **options) { ... }
     SAVERS = {
-      ".svg" => ->(art, path, **options) { File.write(path, SVG.document(Asobi.art(art), **options)) }
+      ".svg" => ->(art, path, **options) { File.write(path, SVG.document(Asobi.art(art), **Screen.for_svg(options))) }
     }
 
     # --- combining ---------------------------------------------------------
@@ -269,7 +269,7 @@ module Asobi
 
     # --- leaving Ruby ------------------------------------------------------
 
-    def to_svg(**options) = SVG.document(Asobi.art(self), **options)
+    def to_svg(**options) = SVG.document(Asobi.art(self), **Screen.for_svg(options))
 
     # The SVG of this picture alone, without the page around it (what one
     # frame of a reel is). Asobi::SVG writes it; the picture only asks.
