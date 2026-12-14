@@ -225,14 +225,14 @@ class CanvasCheckTest < Minitest::Test
        ["word", {"is": "spin", "every": 1e-9}, ["draw", 1, 1], [0, 0, 0, 0]],
        ["word", {"is": "spin", "every": 4, "ease": "snap"}, ["draw", 0, 0], [-6, -6, 12, 12]],
        ["word", {"is": "spin", "every": 4, "delay": 1, "peak": 2, "ease": "bounce", "clockwise": false}, ["draw", 0, 0], [-6, -6, 12, 12]],
-       ["word", {"is": "pulse", "every": 1, "ease": "linear", "to": 2, "height": 4}, ["draw", 0, 6], [-18, -18, 36, 36]],
-       ["word", {"is": "pulse", "every": 1, "to": 1, "height": 0}, ["draw", 0, 6], [-9, -9, 18, 18]],
+       ["word", {"is": "pulse", "every": 1, "ease": "linear", "to": 2, "height": 4}, ["draw", 0, 0], [-12, -24, 24, 48]],
+       ["word", {"is": "pulse", "every": 1, "to": 1, "height": 0}, ["draw", 0, 0], [-6, -6, 12, 12]],
        ["word", {"is": "pulse", "every": 1, "ease": "smooth", "to": 0.5}, ["draw", 0, 6], [-9, -9, 18, 18]],
-       ["word", {"is": "sway", "every": 2, "ease": "snap", "by": 20}, ["draw", 1, 2], [-8, -8, 16, 16]],
+       ["word", {"is": "sway", "every": 2, "delay": 1.948425131496025, "ease": "snap", "by": 20}, ["draw", 0, 0], [-6, -6, 12, 12]],
        ["word", {"is": "orbit", "every": 4, "ease": "bounce", "radius": 10}, ["draw", 0, 0], [-16, -16, 32, 32]],
-       ["word", {"is": "fade", "every": 2, "ease": "linear", "to": 0.2}, ["draw", 3, 2], [-1, -1, 12, 2]],
-       ["word", {"is": "flash", "every": 0.5, "ease": "bounce", "from": 0.15, "to": 1}, ["draw", 0, 1], [-6, -6, 12, 12]],
-       ["word", {"is": "bounce", "every": 1, "ease": "bounce", "height": 20}, ["draw", 0, 0], [-6, -6, 12, 32]],
+       ["word", {"is": "fade", "every": 2, "ease": "linear", "to": 0.2}, ["draw", 0, 0], [-6, -6, 12, 12]],
+       ["word", {"is": "flash", "every": 0.5, "ease": "bounce", "from": 0.15, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]],
+       ["word", {"is": "bounce", "every": 1, "ease": "bounce", "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]],
        ["word", {"is": "drift", "every": 4, "ease": "snap", "dx": 10, "dy": 5}, ["draw", 0, 0], [-6, -6, 22, 17]],
        ["word", {"is": "shift_color", "every": 4, "ease": "bounce", "from": 4, "to": 1}, ["group", [["draw", 0, 3], ["draw", 1, 4]]], [-6, -6, 12, 12]],
        ["word", {"is": "shift_color", "every": 6, "from": 0, "to": 1, "more": [2]}, ["draw", 0, 3], [-6, -6, 12, 12]],
@@ -512,6 +512,9 @@ class CanvasCheckTest < Minitest::Test
     in ["draw", shape, look]
       ["draw", reel["shapes"][shape], reel["looks"][look].to_h { |k, v| [k, %w[fill stroke].include?(k) ? reel["colors"][v] : v] }]
     in ["use", part] then ["use", resolved(reel["shared"][part], reel)]
+    in ["word", Hash => word, *rest] if word["is"] == "shift_color" # its colours, by value (the tables differ)
+      colours = %w[from to].map { word[_1] } + word.fetch("more", [])
+      ["word", word.except("from", "to", "more").merge("colours" => colours.map { reel["colors"][_1] }), *rest.map { resolved(_1, reel) }]
     in Array then node.map { resolved(_1, reel) }
     else node
     end
@@ -527,6 +530,16 @@ class CanvasCheckTest < Minitest::Test
     by_hand = moving_reels
     { ["words", 0] => spin, ["words", 6] => red.orbit(radius: 40, every: 4),
       ["words", 9] => circle(6).colored(:gold).flash(every: 0.5, from: 0.15), ["words", 15] => spin.pulse(every: 1, to: 1.2),
+      # stage 5's: an ease, a height, a delay of a sway's ease, more colours. Not these three: a word with
+      # delay and peak (only react makes them), the ease a word has of its own (canvas.rb leaves it out), and
+      # more: [] (shift_color has two colours at least). Nor the shift_color of two colours written with a group
+      ["words", 17] => red.spin(every: 4, ease: :snap), ["words", 19] => red.pulse(every: 1, to: 2, height: 4, ease: :linear),
+      ["words", 20] => red.pulse(every: 1, to: 1, height: 0), ["words", 22] => red.sway(every: 2, by: 20, ease: :snap),
+      ["words", 23] => red.orbit(radius: 10, every: 4, ease: :bounce), ["words", 24] => red.fade(every: 2, to: 0.2, ease: :linear),
+      ["words", 25] => red.flash(every: 0.5, from: 0.15, ease: :bounce), ["words", 26] => red.bounce(every: 1, height: 20, ease: :bounce),
+      ["words", 27] => red.drift(right: 10, down: 5, every: 4, ease: :snap),
+      ["words", 29] => red.shift_color(:crimson, :gold, :navy, every: 6),
+      ["words", 30] => red.shift_color(:black, :gold, :navy, :teal, :crimson, :black, every: 8, ease: :snap),
       ["react", 0] => spin.pulse(every: 1, to: 1.5).when_clicked.sounding(:pop),
       ["react", 2] => square(8).colored(:gold).pulse(every: 1, to: 1.2).while_hovered.sounding(:c4),
       ["react", 3] => red.bounce(every: 1, height: 20).when_pressed("a").sounding(:kick),

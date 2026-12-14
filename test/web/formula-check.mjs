@@ -24,6 +24,7 @@ const { frames: count, groups } = JSON.parse(fs.readFileSync(0, "utf8"));
 const table = [Array.from({ length: count }, (_, i) => [["move", i, 0, ["draw", 0, 0]]])];
 
 function reel(g) {
+  if (g.reel) return page.AsobiCheck.reel(g.reel); // a reel Ruby wrote (the word's ease, delay and point in it)
   const scene = g.word === "frames" ? ["frames", 0, g.every, g.delay, [0, 0, count, 1]]
     : ["word", { is: g.word, every: g.every, ...(g.delay ? { delay: g.delay } : {}), ...g.params }, ["draw", 0, 0], [-1, -1, 2, 2]];
   return page.AsobiCheck.reel({

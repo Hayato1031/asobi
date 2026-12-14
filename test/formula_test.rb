@@ -104,6 +104,92 @@ class FormulaTest < Minitest::Test
       # frame for (every x i / count), that frame, not the one before by a hair of float
       groups << { word: :frames, every:, delay:, times: at, frame: at.map { ((Asobi::Motion.phase(_1 - delay, every) * FRAMES) + 1e-6).floor } }
     end
+    groups.concat(ease_cases(spread))
+  end
+
+  # --- ease, three or more colours, a pulse's height and point (DESIGN.md
+  # section 16, "⑤ の細部"): reels Ruby writes (the delay of a sway's ease and
+  # the move round a pulse's point are in them), drawn by paint.js at the
+  # times Ruby's at(t) answers for ---------------------------------------------
+
+  EASES = %i[snap bounce].freeze
+  ALL_EASES = %i[smooth linear snap bounce].freeze
+  ROUND = %i[pulse fade drift bounce flash shift_color].freeze
+  CROWDS = [%i[navy gold crimson], [:red, :transparent, :teal, "rgba(10,200,30,0.4)"], %i[white black red gold teal navy]].freeze
+
+  # [word, options, ease] of every word and ease the design lists.
+  def ease_words
+    one = ->(word, o) { o.merge(EVERY_OPTIONS[word] || {}) }
+    list = []
+    WORDS.each_key do |word|
+      next if word == :shift_color
+
+      o = one.(word, WORDS[word].find { _1[:every].nil? } || {})
+      EASES.each { list << [word, o, _1] }
+      list << [word, o, :smooth] if %i[spin orbit].include?(word)
+      list << [word, o, :linear] if ROUND.include?(word)
+      list << [word, o.merge(every: 0.9), :linear] if word == :orbit
+    end
+    ALL_EASES.each { list << [:sway, { by: 25 }, _1] << [:sway, { by: -40, every: 0.9 }, _1] }
+    ALL_EASES.each { list << [:flash, { from: 0.2, to: 0.9 }, _1] << [:bounce, { height: -15, every: 0.5 }, _1] }
+    list
+  end
+  EVERY_OPTIONS = { orbit: { radius: 30 }, drift: { right: 30, up: 10 } }.freeze
+
+  def phase_times(every, spread, parts)
+    boundaries = (0..parts).flat_map { |k| [every * k / parts - 1e-10, every * k / parts, every * k / parts + 1e-10] }
+    [*times(every, spread), *boundaries, *boundaries.map { _1 + (every * 7) }]
+  end
+
+  # Ruby's answer at t for a reel's one shape: matrix, alpha or colour.
+  def ruby_answer(kind, motion, t, raw: nil)
+    art = motion.at(t)
+    case kind
+    when :alpha then { alpha: art.style.fetch(:opacity, 1.0) }
+    when :color then { color: rgba(art.style[:fill]), raw: raw.(t) }
+    else { matrix: art.is_a?(Asobi::Transformed) ? art.matrix.to_h.values_at(:a, :b, :c, :d, :e, :f) : [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] }
+    end
+  end
+
+  def ease_group(word, motion, every, at, kind, params, raw: nil)
+    reel = JSON.parse(Asobi::Reel.json(Asobi::Reel.of(motion, renderer: :canvas))).merge("view" => [0, 0, 100, 100])
+    answers = at.map { ruby_answer(kind, motion, _1, raw:) }
+    group = { word:, every:, delay: 0, params:, times: at, reel: }
+    answers.first.each_key { |key| group[key] = answers.map { _1[key] } }
+    group
+  end
+
+  def ease_cases(spread)
+    groups = []
+    ease_words.each do |word, o, ease|
+      every = o.fetch(:every, EVERY[word])
+      base = COLORED.include?(word) ? ellipse(1, 1).colored(:navy) : ellipse(1, 1)
+      motion = base.public_send(word, **o, every:, ease:)
+      kind = %i[fade flash].include?(word) ? :alpha : :matrix
+      groups << ease_group(word, motion, every, times(every, spread), kind, o.merge(ease:))
+    end
+    # a pulse's height, and its point (a move round it in the reel)
+    [{ height: 4 }, { to: 2, height: 4 }, { height: 4, from: :bottom }, { to: 0.5, height: 3, from: :top_left },
+     { to: 3, from: :right }].product([nil, *ALL_EASES]).each do |o, ease|
+      motion = ellipse(3, 3).pulse(every: 1.5, **o, ease:)
+      groups << ease_group(:pulse, motion, 1.5, times(1.5, spread), :matrix, o.merge(ease:))
+    end
+    # two, three, four and six colours, with and without an ease
+    [CROWDS[0].first(2), *CROWDS].product([nil, *ALL_EASES]).each do |colors, ease|
+      every = 6.5
+      motion = ellipse(1, 1).colored(:navy).shift_color(*colors, every:, ease:)
+      raw = lambda do |t|
+        p = Asobi::Motion.phase(t, every)
+        n = colors.size
+        if n == 2 then Asobi::Color.mix_rgba(colors[0], colors[1], Asobi::Ease.there_and_back(ease, p))
+        else
+          k = (n * p).floor
+          Asobi::Color.mix_rgba(colors[k % n], colors[(k + 1) % n], Asobi::Ease.at(ease || :smooth, (n * p) - k))
+        end
+      end
+      groups << ease_group(:shift_color, motion, every, phase_times(every, spread.first(100), colors.size), :color,
+                           { colors:, ease: }, raw:)
+    end
     groups
   end
 
