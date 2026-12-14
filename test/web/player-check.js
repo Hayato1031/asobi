@@ -11,14 +11,16 @@
 // Stage 3 (手元, DESIGN.md section 16) runs players on pretend pages (out.hand):
 // values and their speeds, switches, toggles stopping after their round, P, the
 // sliders' places, the meter's rows, takes(), follow() refusing bad messages and
-// lead -> follow drawing the same. The painter there is a stub standing in for
-// paint.js (it hands over the reel's own `reacts` and writes down each draw's t,
-// drive and halt, its size and canvas), so these checks need nothing of paint.js's stage 3.
+// lead -> follow drawing the same (also paused, the sound moving every frame, and on
+// a beat's frame). The painter there is a stub standing in for paint.js (it hands over
+// the reel's own `reacts` and writes down each draw's t, drive and halt, its size and
+// canvas), so these checks need nothing of paint.js's stage 3.
 //
 // Stage 4 (画面効果, DESIGN.md section 16, ④ の細部) loads screen.js (beside
 // player.js) on such pages (out.screen): the strengths from values, glitch's step,
-// when it draws again, the size it works at, the fallback and its notice, a
-// recording's own target, lead -> follow giving the same strengths and steps.
+// when it draws again (paused, also by the mic), the size it works at, the fallback
+// and its notice, a recording's own target, lead -> follow giving the same strengths
+// and steps.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -687,6 +689,79 @@ const hand = {};
   hand.leads = { answers, t1, t2, t3, t4, t5, byeNext, attached, quiet, left: { t: left.t, drive: left.drive }, t6, closed: { drawn, tries } };
 }
 
+// ---- P while the sound changes every frame: the hand stays on the sound of the frame on
+// screen, and its stage draws the same (DESIGN.md section 16, D14; paused, the canvases the
+// same). Only the slider moves them. A new Reel while paused keeps that sound; its bands
+// only for as many bands (another number: none, as the stage takes them).
+{
+  const A = 1e12, hp = page(A), sp = page(A); // one timeOrigin: the two clocks the same to the last bit (a beat's frame too)
+  const hand1 = hp.mount(), stage = sp.mount({ controls: false, keys: false, sound: false });
+  const reacts = [{ turn: "value", from: "mic" }, { turn: "value", from: "mic", what: "low" }, { turn: "value", from: "mic", band: 2 },
+                  { turn: "value", from: "music", what: "pitch" }, { turn: "value", from: "music", band: 0 }, { turn: "value", slider: "s" },
+                  { turn: "value", beat: "mic" }, { turn: "value", key: "v" }, { turn: "value", key: "1", toggle: true }, { turn: "value", from: "mouse_x" }];
+  const reel = (bands) => canvasReel(reacts, { sliders: ["s"], toggles: ["1"], bands }, { moving: true });
+  const I = hp.sb.AsobiPlayer._internals, FR = 1000 / 60;
+  // What the analysis gives in frame f (measured as the frame begins): every value moves every frame, a beat every 20 frames.
+  const heard = (f, k) => {
+    const v = (i) => 0.05 + ((f * 7 + i * 3 + k) % 19) / 20;
+    return { volume: v(0), low: v(1), mid: v(2), high: v(3), pitch: v(4), bands: [v(5), v(6), v(7), v(8)], beat: f % 20 === 0 };
+  };
+  hand1.player.update(reel(4)); stage.player.update(reel(4));
+  let f = 0, frames = 0, differ = 0, worst = 0;
+  const step = (n) => {
+    for (const end = f + n; f < end; f++) {
+      I.feed("mic", heard(f, 0)); I.feed("music", heard(f, 7));
+      if (f % 120 === 0) hand1.player.lead((m) => stage.player.follow(structuredClone(m))); // hello every 2 s
+      hp.frame(f * FR); sp.frame(f * FR);
+      const a = hp.last(), b = sp.last(), d = Math.max(Math.abs(a.t - b.t), ...a.drive.map((x, i) => Math.abs(x - b.drive[i])));
+      frames++; worst = Math.max(worst, d); if (d > 1e-9) differ++;
+    }
+  };
+  const between = () => (hp.now = (f - 0.5) * FR); // an event between two frames
+  const both = () => ({ hand: hp.last().drive, stage: sp.last().drive });
+  const update = (bands) => { hand1.player.update(reel(bands)); stage.player.update(reel(bands)); step(2); return both(); };
+  step(40); between(); hp.key("1");                     // the switch on
+  step(12); between(); hp.key("v");                     // a pressed value
+  hand1.root.fire("pointermove", { clientX: 200, clientY: 10 });
+  step(10);
+  const onScreen = hp.last();
+  between(); hp.key("p");                               // P after the frame on screen (onScreen), before the next frame's sound
+  step(1);
+  const paused = hp.last(), n0 = hp.draws.length;
+  hand1.root.fire("pointermove", { clientX: 700, clientY: 10 });
+  between(); hp.key("v"); hp.key("1");                  // paused: keys, the mouse, the sound and its beats change nothing
+  step(60);
+  const still = { draws: hp.draws.length - n0, drive: hp.last().drive };
+  hand1.knob(0, 0.7); step(2);
+  const slid = both();
+  const rebuilt = update(4), eight = update(8), back = update(4); // new Reels while paused (8 bands, then 4 again)
+  between(); hp.key("p"); step(2);                      // on again: the sound as heard now
+  const live = { hand: hp.last().drive[0], heard: heard(f - 1, 0).volume };
+  step(30);
+  hand.pausedSound = { onScreen: { t: onScreen.t, drive: onScreen.drive }, paused: { t: paused.t, drive: paused.drive }, still, slid,
+                       rebuilt, eight, back, live, same: { frames, differ, worst } };
+}
+
+// ---- a beat's frame on a stage of another timeOrigin (opened 0.7 s before the hand's):
+// its clock there may be a hair (1e-16 s) under the hand's. A since within 1e-9 s under 0
+// counts as 0, as the part clock's phase does (DESIGN.md section 16), so both show the hit.
+{
+  const A = 1e12, hp = page(A), sp = page(A - 700), FR = 1000 / 60;
+  const h = hp.mount(), st = sp.mount({ controls: false, keys: false, sound: false });
+  const reel = () => canvasReel([{ turn: "value", beat: "mic" }], {}, { moving: true });
+  h.player.update(reel()); st.player.update(reel());
+  let beats = 0, both = 0, differ = 0;
+  for (let f = 0; f < 3600; f++) {
+    if (f % 120 === 0) h.player.lead((m) => st.player.follow(structuredClone(m))); // hello every 2 s
+    hp.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, low: 0.5, mid: 0.5, high: 0.5, pitch: 0.5, bands: [], beat: f % 7 === 3 });
+    hp.frame(f * FR); sp.frame(f * FR + 700);
+    const a = hp.last().drive[0], b = sp.last().drive[0];
+    if (a === 1) beats++, both += b > 1 - 1e-9;
+    differ += Math.abs(a - b) > 1e-9;
+  }
+  hand.beatFrame = { beats, both, differ };
+}
+
 out.hand = hand;
 
 // ==== stage 4: the screen effects (画面効果) on pretend pages ======================
@@ -771,6 +846,10 @@ const fx = {};
     feedback: count({ feedback: 0.3 }),
     zero: count({ crt: 0 }),
     paused: count({ glitch: 0.5 }, null, (pg) => { pg.frame(100); pg.key("p"); pg.run(120, 1100); }),
+    // a strength from the mic, its volume moving every frame: P after frame 30 keeps the strength of that frame
+    pausedMic: count({ chromatic: { turn: "value", from: "mic" } }, null, (pg) => {
+      for (let i = 1; i <= 60; i++) { pg.sb.AsobiPlayer._internals.feed("mic", { volume: 0.1 + (i % 7) / 10 }); pg.frame(i * 1000 / 60); if (i === 30) pg.key("p"); }
+    }),
     pausedSlider: count({ crt: { turn: "value", slider: "k" }, feedback: 0.4 }, { sliders: ["k"] }, (pg, h) => {
       pg.frame(100); pg.key("p"); pg.run(120, 600);
       h.knob(0, 0.5); pg.run(620, 1100);

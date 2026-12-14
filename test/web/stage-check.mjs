@@ -229,6 +229,20 @@ function liveReel3() {
   return r;
 }
 
+// One that hears the music: its volume and bands 1 and 3 of 4 each turn a pulse, and
+// a slider "size" another (reacts 0 to 3), around the turning circle.
+function liveReelSound() {
+  const pulse = (k) => ["word", { is: "pulse", every: 1, to: 1.4 }, ["draw", 0, k], [-30, -30, 60, 60]];
+  const r = liveReel3();
+  r.scene = ["group", [r.scene[1][0],
+    ["move", -50, 50, ["react", { turn: "value", from: "music" }, pulse(0)]],
+    ["move", 50, 50, ["react", { turn: "value", from: "music", band: 1 }, pulse(1)]],
+    ["move", -50, -50, ["react", { turn: "value", from: "music", band: 3 }, pulse(2)]],
+    ["move", 50, -50, ["react", { turn: "value", slider: "size" }, pulse(3)]]]];
+  r.values = { sliders: ["size"], bands: 4 };
+  return r;
+}
+
 // Before the page's scripts, in every window: each draw of a Canvas reel, as
 // AsobiPaint is asked; what the other windows say on the channel (a listener
 // of its own, so the page's own channel is not touched); and the calls of
@@ -634,6 +648,45 @@ async function live(dir) {
       await ev("document.querySelectorAll('iframe')[0].remove()");
       await sleep(400);
       return { stage: await watch(1500), same: (await pixels())[2] !== undefined };
+    });
+
+    // Paused while the sound moves every frame (stage 5's rehearsal, row 7): the stage on top,
+    // the controller a frame under it, the music's values fed to the controller anew every
+    // frame (no song, no microphone). Pixels and drives once paused, after a slider, and later.
+    // The pixels are read from a copy: reading a page's canvas itself again and again can move
+    // it to another rasteriser, and the stage, drawn anew at each message while paused, would
+    // then differ from the controller at its edges.
+    const copied = (w) => ev(`(() => { const c = ${doc(w)}.document.querySelector("canvas.asobi-canvas"), o = document.createElement("canvas");
+      o.width = c.width; o.height = c.height; const g = o.getContext("2d", { willReadFrequently: true }); g.drawImage(c, 0, 0);
+      const d = g.getImageData(0, 0, o.width, o.height).data; let h = 0; for (let i = 0; i < d.length; i++) h = (Math.imul(h, 31) + d[i]) | 0; return [c.width, c.height, h]; })()`);
+    await step("paused sound", async () => {
+      push(liveReelSound());
+      await chrome.goto(base + "/stage");
+      await until("__draws.length > 5");
+      await addFrame("/", behind);
+      await until("(document.querySelector('iframe').contentWindow.__draws || []).length > 5");
+      await ev(`(() => { const w = document.querySelector("iframe").contentWindow, I = w.AsobiPlayer._internals; let n = 0;
+        const go = () => { if (w.__feed === false) return I.feed("music", null); n++; const v = (i) => 0.05 + 0.45 * ((n * 7 + i * 3) % 11) / 10;
+          I.feed("music", { volume: v(0), low: v(1), mid: v(2), high: v(3), pitch: v(4), bands: [v(5), v(6), v(7), v(8)] }); w.requestAnimationFrame(go); };
+        w.requestAnimationFrame(go); })()`);
+      await sleep(2600); // the stage says hello, the controller answers, then sends the sound every frame
+      const lead = 'document.querySelector("iframe").contentWindow';
+      await ev(`${lead}.__draws.length = 0`);
+      await sleep(500);
+      const volumes = await ev(`new Set(${lead}.__draws.map((d) => d.drive[0])).size`); // the controller's volumes drawn in 0.5 s
+      const drives = async () => [await ev("__lastDraw.drive"), await ev(`${lead}.__lastDraw.drive`)];
+      await frameKey("frame", "p");
+      await sleep(700);
+      const a = [await copied(), await copied("frame")], da = await drives();
+      await setSlider("frame", 0.6);
+      await sleep(500);
+      const b = [await copied(), await copied("frame")], db = await drives();
+      await sleep(1500);
+      const c = [await copied(), await copied("frame")];
+      await frameKey("frame", "p");
+      await ev(`${lead}.__feed = false`);
+      return { volumes, size: [a[0].slice(0, 2), a[1].slice(0, 2)], same: a[0][2] === a[1][2], drives: da,
+               slid: { same: b[0][2] === b[1][2], moved: b[1][2] !== a[1][2], drives: db }, later: c[0][2] === b[0][2] && c[1][2] === b[1][2] };
     });
   }
 }

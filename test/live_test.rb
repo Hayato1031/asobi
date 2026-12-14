@@ -1368,6 +1368,29 @@ class LiveTest < Minitest::Test
     assert_in_delta 1, b["closing"]["stage"]["clock"], 0.1, "both closed: the stage goes on"
   end
 
+  # P while the sound moves every frame (found in stage 5's rehearsal, row 7):
+  # the live view goes on drawing with the sound of the frame on screen and its
+  # stage gets that sound, so the two canvases match in pixels (DESIGN.md
+  # section 16, D14 and ③ の細部); a slider still moves both, nothing else does.
+  def test_paused_with_the_sound_moving_the_stage_matches_the_live_view
+    b = live_check["b3"]
+    skip "waiting for player.lead / follow (B1) and the stage-3 fields in check.js (B2)" unless b["ready"]
+    s = b["paused sound"]
+    assert_nil s["failed"]
+    assert_operator s["volumes"], :>=, 3, "before P the music's volume moves from frame to frame"
+    assert_equal s["size"][0], s["size"][1], "the same size"
+    stage, live = s["drives"]
+    assert_equal live, stage, "paused: the stage draws the values the live view drew"
+    assert s["same"], "paused: the canvases match in pixels"
+    stage, live = s["slid"]["drives"]
+    assert_equal live, stage, "a slider while paused reaches the stage"
+    assert_in_delta 0.6, live[3], 1e-9
+    assert_equal s["drives"][1][0, 3], live[0, 3], "the sound's values stay as they were"
+    assert s["slid"]["moved"], "the slider moves the picture"
+    assert s["slid"]["same"], "and the canvases still match"
+    assert s["later"], "1.5 s on, the sound still moving: nothing changes"
+  end
+
   # Stage 4 (DESIGN.md section 16, ④ の細部): the live view and its stage
   # window load /web/screen.js with the first reel that has a screen, once,
   # and draw with its effects from then on, the picture painted on a canvas

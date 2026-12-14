@@ -1072,6 +1072,29 @@ class SiteTest < Minitest::Test
     assert_equal({ "t" => 78, "drive" => [0.25, 0, 0, 0] }, l["left"], "bye: on from 77 s by itself, hovers gone, the slider kept")
     assert_operator l["closed"]["drawn"], :>=, 30, "a send that throws (a closed channel) does not stop the hand"
     assert_operator l["closed"]["tries"], :<=, 3, "and it stops sending"
+
+    # P while the sound moves every frame (stage 5's rehearsal, row 7)
+    ps = hand["pausedSound"]
+    on = ps["paused"]["drive"]
+    assert_equal ps["onScreen"], ps["paused"], "P: the picture as on screen, with that frame's sound (not the next frame's)"
+    assert(on.values_at(0, 1, 2, 3, 4, 6, 7, 8, 9).all? { _1 > 0.01 && _1 < 0.99 }, "every value but the slider's midway at P: #{on}")
+    assert_equal({ "draws" => 0, "drive" => on }, ps["still"], "paused: the sound and its beats, keys and the mouse change nothing")
+    slid = on.dup.tap { _1[5] = 0.7 }
+    %w[slid rebuilt back].each do |k|
+      near.(slid, ps[k]["hand"], "#{k}: only the slider moved it")
+      near.(slid, ps[k]["stage"], "#{k}: the stage the same")
+    end
+    eight = slid.dup.tap { _1[2] = _1[4] = 0 }
+    near.(eight, ps["eight"]["hand"], "a new Reel of 8 bands while paused: no band heard then (there were 4)")
+    near.(eight, ps["eight"]["stage"], "the stage the same")
+    assert_in_delta ps["live"]["heard"], ps["live"]["hand"], 1e-9, "P again: the sound as heard now"
+    assert_operator ps["same"]["frames"], :>, 150
+    assert_equal 0, ps["same"]["differ"], "the stage draws what the hand draws, every frame, paused too (worst #{ps["same"]["worst"]})"
+
+    # A beat's frame on a stage of another timeOrigin: its clock a hair under the hand's
+    bf = hand["beatFrame"]
+    assert_operator bf["beats"], :>, 500
+    assert_equal({ "beats" => bf["beats"], "both" => bf["beats"], "differ" => 0 }, bf, "the stage shows every hit on the hand's frame")
   end
 
   # Stage 4 (画面効果, DESIGN.md section 16, ④ の細部) on pretend pages with
@@ -1105,6 +1128,7 @@ class SiteTest < Minitest::Test
     assert_equal({ "first" => 1, "then" => 60, "painted" => 61 }, r["feedback"], "feedback: every frame")
     assert_equal({ "first" => 0, "then" => 0, "painted" => 1 }, r["zero"], "crt 0: no effects")
     assert_equal({ "first" => 1, "then" => 1, "painted" => 2 }, r["paused"], "P: glitch stops")
+    assert_equal({ "first" => 0, "then" => 30, "painted" => 31 }, r["pausedMic"], "P: a strength from the mic keeps that frame's, the mic moving on")
     assert_equal({ "first" => 1, "then" => 2, "painted" => 3 }, r["pausedSlider"], "paused, a slider moved: drawn once more")
     assert_equal({ "first" => 0, "then" => 1, "painted" => 2 }, r["slider"], "a still picture with chromatic: drawn when its strength moves")
     assert_equal 1, r["pausedAt"]["draws"]
