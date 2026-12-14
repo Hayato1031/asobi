@@ -811,7 +811,7 @@ class LiveTest < Minitest::Test
   def test_the_pages_modules_are_served_from_a_fixed_list
     write "show circle\n"
     start_run
-    assert_equal %w[check.js code.js flat.css flat.js grain.js paint.js side.js subtitles.js tint.js],
+    assert_equal %w[check.js code.js flat.css flat.js grain.js paint.js screen.js side.js subtitles.js tint.js],
                  Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
     Asobi::Live::WEB_FILES.each do |address, (path, _)|
       status, headers, body = request(address)
@@ -836,21 +836,22 @@ class LiveTest < Minitest::Test
   end
 
   # A Canvas reel needs its check and its painter: the page loads both as
-  # classic scripts, and they are the only addresses 0.4.0 adds.
+  # classic scripts. With them, screen.js (the screen effects, which the page
+  # loads only for a reel that has "screen") are the only addresses 0.4.0 adds.
   def test_the_page_loads_the_check_and_the_painter_and_nothing_else_is_new
     write "show circle\n"
     start_run
     page = get("/").force_encoding(Encoding::UTF_8)
     assert_includes page, %(<script src="/web/check.js"></script>\n<script src="/web/paint.js"></script>\n<script type="module">)
-    %w[check.js paint.js].each do |name|
+    %w[check.js paint.js screen.js].each do |name|
       status, headers, body = request("/web/#{name}")
       assert_equal "HTTP/1.1 200 OK", status, name
       assert_equal "text/javascript; charset=utf-8", headers["Content-Type"], name
       assert_equal File.binread(File.join(WEB, name)), body, name
     end
     v030 = %w[flat.js flat.css grain.js code.js subtitles.js side.js tint.js].map { "/web/#{_1}" }
-    assert_equal %w[/web/check.js /web/paint.js], Asobi::Live::WEB_FILES.keys - v030
-    %w[/web/screen.js /web/paint /web/Paint.js /web/check.js/ /web/paint.js.map /check.js /paint.js].each do |address|
+    assert_equal %w[/web/check.js /web/paint.js /web/screen.js], Asobi::Live::WEB_FILES.keys - v030
+    %w[/web/screen /web/Screen.js /web/screen.js/ /web/screen.js.map /screen.js /web/paint /web/Paint.js /web/check.js/ /web/paint.js.map /check.js /paint.js].each do |address|
       assert_equal "HTTP/1.1 404 Not Found", request(address).first, address
     end
   end

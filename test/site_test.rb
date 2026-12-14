@@ -1740,10 +1740,10 @@ class SiteTest < Minitest::Test
     assert_empty AsobiSite::SHARED.keys & site_files.map { File.basename(_1) }, "a shared file is kept under site/ too"
     %w[code.js subtitles.js side.js flat.js flat.css grain.js].each { assert_equal "assets/stage/#{_1}", AsobiSite::SHARED[_1] }
     assert_equal "assets/tint.js", AsobiSite::SHARED["tint.js"]
-    # The live view serves the same ones to its own pages, and the check and
-    # the painter of Canvas reels, which the site takes in stage 6 (DESIGN.md
-    # section 16; until then it plays SVG reels only).
-    assert_equal (AsobiSite::SHARED.keys - ["player.js"] + %w[check.js paint.js]).sort,
+    # The live view serves the same ones to its own pages, and the check, the
+    # painter and the screen effects of Canvas reels, which the site takes in
+    # stage 6 (DESIGN.md section 16; until then it plays SVG reels only).
+    assert_equal (AsobiSite::SHARED.keys - ["player.js"] + %w[check.js paint.js screen.js]).sort,
                  Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
     # Nothing the 3D worlds need is in lib/.
     web = Dir.children(AsobiSite::WEB)

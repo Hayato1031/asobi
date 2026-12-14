@@ -121,11 +121,12 @@ module Asobi
   #   3. a script run with plain `ruby x.rb`   remember; show it live after the script ends
   #   4. irb and friends                       start the live server, push on every show
   module Sketch
-    Shown = Data.define(:thing, :on, :paper, :grain, :controls, :renderer) do
-      def initialize(thing:, on: :white, paper: nil, grain: nil, controls: true, renderer: nil) = super
+    Shown = Data.define(:thing, :on, :paper, :grain, :controls, :renderer, :screen) do
+      def initialize(thing:, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, screen: {}) = super
 
-      # The options for Reel.of, Reel.steps and Reel.preview.
-      def options = { on:, paper:, grain:, controls:, renderer: }
+      # The options for Reel.of, Reel.steps and Reel.preview (the screen
+      # effects as written, in the order they were written).
+      def options = { on:, paper:, grain:, controls:, renderer:, **screen }
     end
 
     @mutex = Mutex.new
@@ -139,7 +140,7 @@ module Asobi
 
     class << self
       # What the last show asked for (a Shown with thing, on, paper, grain,
-      # controls, renderer), or nil.
+      # controls, renderer, screen), or nil.
       attr_reader :shown
 
       # The song the last play asked for (an Asobi::Song), or nil. Every
@@ -166,15 +167,16 @@ module Asobi
 
       def evaluating? = @evaluating
 
-      def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil)
+      def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
         # Fail on the line of the show, with a teaching message.
         Reel.motion?(picture) || Asobi.art(picture)
         Color.css(on)
         SVG.paper_size(paper) if paper
         SVG.grain_strength(grain)
         Reel.controls(controls)
-        Reel.renderer(renderer)
-        @shown = Shown.new(picture, on, paper, grain, controls, renderer)
+        effects = Screen.read(screen)
+        Screen.no_svg!(effects) if Reel.renderer(renderer) == :svg
+        @shown = Shown.new(picture, on, paper, grain, controls, renderer, screen.select { effects.key?(_1) })
 
         if ENV["ASOBI_LIVE"] == "0" || @evaluating
           # only remember
@@ -455,8 +457,10 @@ module Asobi
   #   show flower, grain: true
   #   show flower, controls: false     never show the record / code buttons
   #   show flower, renderer: :svg      drawn as SVG frames (see Asobi::Reel.of)
-  def self.show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil)
-    Sketch.show(picture, on:, paper:, grain:, controls:, renderer:)
+  #   show flower, crt: true           a screen effect over it (see Asobi::Screen):
+  #                                    crt:, chromatic:, glitch:, pixelated:, feedback:
+  def self.show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
+    Sketch.show(picture, on:, paper:, grain:, controls:, renderer:, **screen)
   end
 
   # Play a song while the sketch shows (see Sketch.play).
@@ -466,8 +470,8 @@ module Asobi
 
   # The word itself, available everywhere like puts.
   module ShowWord
-    def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil)
-      Asobi::Sketch.show(picture, on:, paper:, grain:, controls:, renderer:)
+    def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
+      Asobi::Sketch.show(picture, on:, paper:, grain:, controls:, renderer:, **screen)
     end
     private :show
   end

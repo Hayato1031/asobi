@@ -14,6 +14,8 @@ module Asobi
     PLAYER = File.join(__dir__, "web", "player.js")
     # What a page needs besides the player to draw a Canvas reel: its check and its painter.
     PAINTER = %w[check.js paint.js].map { File.join(__dir__, "web", _1) }.freeze
+    # What a page needs besides, only when its reel has "screen" (the screen effects).
+    SCREEN = File.join(__dir__, "web", "screen.js")
     RENDERERS = %i[canvas svg].freeze
     # A moving picture, or a picture with a reacting part, is a Canvas reel
     # for the default renderer too (DESIGN.md section 16; it was false while
@@ -46,6 +48,7 @@ module Asobi
     #   Reel.of(flower, controls: false)        the player never shows its buttons
     #   Reel.of(flower, song: song)             with a song (an Asobi::Song, made by play)
     #   Reel.of(flower, renderer: :svg)         SVG frames, whatever the default renderer
+    #   Reel.of(flower, crt: true)              screen effects (Asobi::Screen): the reel's "screen"
     #
     # renderer: :canvas makes a Canvas reel (Asobi::Canvas, DESIGN.md
     # section 16): a motion, or a picture with reacting parts, as its clock
@@ -110,7 +113,8 @@ module Asobi
     # ready yet. step without seconds does everything.
     class Steps
       def initialize(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
-                     renderer: nil)
+                     renderer: nil, **screen)
+        @screen = Screen.read(screen)
         canvas = Reel.renderer(renderer) == :canvas
         @moves = canvas && Reel.canvas_moves?(renderer) # moving and reacting pictures as Canvas reels too
         @background = Color.css(on)
@@ -132,6 +136,7 @@ module Asobi
         end
         @canvas = canvas && (!@motion || (@moves && Reel.planned?(@motion))) # a Canvas reel is tried first (see work_once)
         @build = nil # the Canvas reel being made (Canvas::Build)
+        Screen.no_svg!(@screen) unless @canvas # before the errors of the SVG reel: it has no effects
         Reel.svg_draws!(@motion) if @motion && !@canvas
         @boxes = []
         @svgs = []
@@ -188,6 +193,7 @@ module Asobi
         if @moves && !@build.clock?
           @build = canvas_build(@pictures.first, clock: true)
         else
+          Screen.no_svg!(@screen)
           @canvas = false # on as an SVG reel (a motion's clock parts never have a Reaction left)
           @build = nil
           Reel.svg_draws!(@motion) if @motion
@@ -196,7 +202,7 @@ module Asobi
 
       def canvas_build(art, clock:)
         Canvas::Build.new(art, paper: @paper, clock:, background: @background, grain: @strength, code: @code,
-                               controls: @controls, song: @song)
+                               controls: @controls, song: @song, screen: @screen)
       end
 
       def work_on_svg
@@ -301,18 +307,20 @@ module Asobi
 
     # Reel.preview of a motion for the Canvas renderer.
     def canvas_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
-                       renderer: nil)
+                       renderer: nil, **screen)
       Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1)
       build = Canvas::Build.new(thing, paper:, clock: true, background: Color.css(on), grain: SVG.grain_strength(grain),
-                                       code:, controls: Reel.controls(controls), song: Reel.song(song), preview: true)
+                                       code:, controls: Reel.controls(controls), song: Reel.song(song), preview: true,
+                                       screen: Screen.read(screen))
       build.step until build.done?
       build.reel
     end
 
     # Reel.preview itself, without the Memo around it.
     def build_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
-                      renderer: nil)
+                      renderer: nil, **screen)
       Reel.renderer(renderer)
+      Screen.no_svg!(Screen.read(screen))
       background = Color.css(on)
       strength = SVG.grain_strength(grain)
       shows_controls = Reel.controls(controls)
@@ -467,8 +475,9 @@ module Asobi
     # song (song: an Asobi::Song), the whole file goes inside the page, so
     # the page plays it anywhere; a song over Song::EMBED_LIMIT is a
     # teaching error. A Canvas reel brings its check and painter (PAINTER)
-    # into the page too, and is drawn with its grain; the page of an SVG
-    # reel is as it always was.
+    # into the page too, and is drawn with its grain, and with screen.js
+    # when it has "screen" (the screen effects); the page of an SVG reel is
+    # as it always was.
     def html(thing, title: "asobi", song: nil, **options)
       Reel.renderer(options[:renderer])
       src = Reel.song(song) && song.data_uri # the song is checked before the work of the reel
@@ -525,7 +534,10 @@ module Asobi
     end
 
     def page(reel, title)
-      painter = reel["asobi"] == "canvas" ? PAINTER.map { "<script>#{inline_js(_1)}</script>\n" }.join : ""
+      canvas = reel["asobi"] == "canvas"
+      files = canvas ? PAINTER : []
+      files += [SCREEN] if canvas && reel.key?("screen")
+      painter = files.map { "<script>#{inline_js(_1)}</script>\n" }.join
       <<~HTML
         <!doctype html>
         <html>

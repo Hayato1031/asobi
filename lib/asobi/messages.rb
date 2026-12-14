@@ -144,6 +144,26 @@ module Asobi
             "Leave out renderer: :svg, like show flower",
         ja: "つまみ・入切（toggle: true）・when_pressed と on_beat の値は Canvas でだけ動きます。" \
             "renderer: :svg を外してください。例：show flower"
+      },
+
+      # Screen effects (0.4.0, DESIGN.md section 16: 画面効果 and ④ の細部).
+      screen_strength: {
+        en: "%{name}: can be true, a number from 0 to 1, or a value (a slider, a key, a beat ...), " \
+            "like show flower, %{name}: 0.5 or show flower, %{name}: by(:slider, :%{name}). You gave %{got}.",
+        ja: "%{name}: には true、0 から 1 までの数、値（つまみ・キー・拍など）のどれかを渡してください（いまは %{got}）。" \
+            "例：show flower, %{name}: 0.5、show flower, %{name}: by(:slider, :%{name})"
+      },
+      screen_bands: {
+        en: "%{name}: follows one value, not the bands of a sound (%{got}). Give it one value, " \
+            "like show flower, %{name}: by(:music, :low).",
+        ja: "%{name}: は音の帯ではなく、値を1つ渡してください（いまは %{got}）。" \
+            "例：show flower, %{name}: by(:music, :low)"
+      },
+      svg_screen: {
+        en: "Screen effects (crt:, chromatic:, glitch:, pixelated:, feedback:) play only on the Canvas renderer, " \
+            "never in an .svg file. Leave out renderer: :svg, or the effect, like show flower, crt: true",
+        ja: "画面効果（crt:・chromatic:・glitch:・pixelated:・feedback:）は Canvas でだけ効き、.svg には入りません。" \
+            "renderer: :svg か効果を外してください。例：show flower, crt: true"
       }
     }
 
