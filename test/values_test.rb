@@ -195,7 +195,7 @@ class ValuesTest < Minitest::Test
       while_hovered: picture_class { while_hovered }
     }.each do |word, planet|
       [-> { planet.new.to_art }, -> { planet.new.spin }, -> { Asobi.art(planet.new) }].each do |make|
-        e = assert_raises(ArgumentError, word) { make.call } # not a SystemStackError
+        e = assert_raises(ArgumentError, word.to_s) { make.call } # not a SystemStackError
         assert_includes e.message, "Inside a class that includes Asobi::Art, #{word} without a receiver"
         assert_includes e.message, "Write a value with Asobi. in front"
         assert_includes e.message, "like #{Asobi::Reactions::IN_CLASS.fetch(word)}"
@@ -354,7 +354,7 @@ class ValuesTest < Minitest::Test
       [:by, -> { by(:mic, toggle: true) }],
       [:while_hovered, -> { [dot.spin, dot].to_art.while_hovered(toggle: true) }]
     ].each do |word, write|
-      e = assert_raises(ArgumentError, word) { write.call }
+      e = assert_raises(ArgumentError, word.to_s) { write.call }
       assert_includes e.message, "#{word} has no toggle:."
       assert_includes e.message, "like flower.spin.when_clicked(toggle: true)."
     end

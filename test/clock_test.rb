@@ -84,8 +84,10 @@ class ClockTest < Minitest::Test
       assert_operator toggles["again"], :>, 50, "#{name}: pressed again while finishing their loops"
       %w[on finishing resting swinging].each { assert_operator toggles[_1], :>, 1000, "#{name}: #{_1}" }
     end
-    seconds = runs.sum { _1["seconds"] }
-    assert_operator seconds, :<, 10, "three ways of ten minutes in under 10 seconds"
+    # The budget is for each shape in each frame: 10 seconds were set for the 16 shapes before stage 3's toggles
+    # (104,109 frames in the three ways), 6 microseconds each. Its toggles made 26 shapes; each costs as before.
+    per_shape = runs.sum { _1["seconds"] } / runs.sum { _1["frames"] * _1["shapes"] }
+    assert_operator per_shape, :<, 6e-6, "three ways of ten minutes: each shape in each frame in under 6 microseconds"
     if ENV["VERBOSE"]
       puts
       runs.each { |r| puts format("clock %-9s %6d frames, %2d shapes, matrices within %.1e, rooms %.1e, speed %.4f of the first 11 s, %.2f s", r["name"], r["frames"], r["shapes"], r["matrix"], r["room"], r["ratio"], r["seconds"]) }
