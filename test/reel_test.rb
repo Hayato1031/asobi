@@ -534,8 +534,8 @@ class ReelTest < Minitest::Test
               star.pulse.by(Asobi.on_beat(:music)), star.spin.pulse.when_pressed("1", toggle: true),
               [Asobi.circle, star.pulse.by(size)].to_art.spin(every: 2),
               (star.spin(every: 2) + Asobi.circle.pulse(every: 3)).when_pressed("1", toggle: true)]
-    text = "Sliders, switches (toggle: true) and values from when_pressed and on_beat play only on the Canvas renderer. " \
-           "Leave out renderer: :svg"
+    text = "Sliders, switches (toggle: true), the bands of a sound (bands:) and values from when_pressed and on_beat " \
+           "play only on the Canvas renderer. Leave out renderer: :svg"
     stage3.each do |picture|
       assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }.message, text, picture.inspect
       assert_equal "canvas", Asobi::Reel.of(picture)["asobi"], picture.inspect
@@ -544,7 +544,7 @@ class ReelTest < Minitest::Test
     assert_raises(ArgumentError) { Asobi::Reel.steps(stage3[6], renderer: :svg) }
     in_language(:ja) do
       assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(stage3[0], renderer: :svg) }.message,
-                      "つまみ・入切（toggle: true）・when_pressed と on_beat の値は Canvas でだけ動きます。renderer: :svg を外してください"
+                      "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値は Canvas でだけ動きます。renderer: :svg を外してください"
       assert_includes Asobi::Sketch.run("show circle.spin.when_clicked(toggle: true), renderer: :svg\n", name: "s.rb")["error"],
                       "Canvas でだけ動きます"
     end
@@ -663,5 +663,35 @@ class ReelTest < Minitest::Test
       refute_includes File.read(path, encoding: "UTF-8"), File.read(File.join(WEB, "paint.js"), encoding: "UTF-8"),
                       "the page of a motion's SVG reel has no painter"
     end
+  end
+
+  # The bands of a sound (by(:music, bands: n)) play only on the Canvas
+  # renderer too: :svg_values, whichever way the band is written.
+  def test_renderer_svg_teaches_about_the_bands_of_a_sound
+    star = Asobi.star(radius: 10)
+    band = Asobi.by(:music, bands: 8)[2]
+    bars = [star.pulse(to: 3).by(band), star.spin.pulse.by(band), Asobi.by(:mic, bands: 4).map { star.fade(from: 0, to: 1).by(_1) }.to_art,
+            (star.spin(every: 2) + Asobi.circle.pulse(every: 2)).by(band)]
+    bars.each do |picture|
+      e = assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }
+      assert_equal Asobi::Messages.text(:svg_values), e.message, picture.inspect
+      assert_includes e.message, "the bands of a sound (bands:)"
+      assert_equal "canvas", Asobi::Reel.of(picture)["asobi"]
+    end
+    in_language(:ja) do
+      assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(bars[0], renderer: :svg) }.message, "音の帯（bands:）"
+    end
+    assert_includes Asobi::Sketch.run("show circle.pulse.by(by(:music, bands: 4).first), renderer: :svg\n", name: "s.rb")["error"],
+                    "the bands of a sound (bands:)"
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "x.html")
+      assert_raises(ArgumentError) { bars[0].save(path, renderer: :svg) }
+      refute File.exist?(path)
+      bars[0].save(path)
+      assert_includes File.read(path, encoding: "UTF-8"), '"bands":8'
+    end
+    refute_nil Asobi::Reel.of(star.pulse.by(:music, :low), renderer: :svg), "a sound's part is 0.3's, on SVG as before"
+  ensure
+    Asobi::Sketch.forget
   end
 end

@@ -201,7 +201,7 @@ class ReactionTest < Minitest::Test
     assert_match(/\A#<Asobi::Reaction click #<Asobi::Motion /, pulse.when_clicked.inspect)
     assert_match(/\A#<Asobi::Reaction value mic low #<Asobi::Motion /, pulse.by(:mic, :low).inspect)
     assert_match(/\A#<Asobi::Reaction key a pop #<Asobi::Motion /, pulse.when_pressed("a").sounding(:pop).inspect)
-    assert_equal %i[motion turn key from what sound slider toggle beat], pulse.when_clicked.to_h.keys
+    assert_equal %i[motion turn key from what sound slider toggle beat band bands], pulse.when_clicked.to_h.keys
   end
 
   def test_colored_all_keeps_what_a_part_follows
@@ -680,5 +680,54 @@ class ReactionTest < Minitest::Test
     refute Asobi::Sketch.run("show circle\n").key?("controls")
   ensure
     Asobi::Sketch.forget
+  end
+
+  # --- the bands of a sound (by(:music, bands: n); DESIGN.md section 16, 値) ---------
+
+  def test_a_reaction_to_a_band_carries_the_band_and_how_many
+    band = Asobi.by(:music, bands: 8)[3]
+    part = Asobi.circle(radius: 5).pulse.by(band)
+    assert_equal [3, 8, "music"], [part.band, part.bands, part.from]
+    assert_includes part.inspect, "band 3 of 8"
+    assert_equal({ turn: "value", from: "music", band: 3, bands: 8 }, Asobi::Drawing.turn(part))
+    plain = Asobi.circle(radius: 5).pulse.by(:music, :low)
+    assert_nil plain.band
+    assert_equal({ turn: "value", from: "music", what: "low" }, Asobi::Drawing.turn(plain), "no bands, no new fields")
+    pulse = Asobi.circle(radius: 5).pulse
+    assert_equal pulse.by(Asobi.by(:music, bands: 8)[3]), pulse.by(Asobi.by(:music, bands: 8)[3])
+    refute_equal pulse.by(Asobi.by(:music, bands: 8)[3]), pulse.by(Asobi.by(:music, bands: 8)[4])
+  end
+
+  def test_a_band_cannot_sound_and_teaches_the_list_it_came_from
+    e = assert_raises(ArgumentError) { Asobi.circle(radius: 5).pulse.by(Asobi.by(:mic, bands: 8)[3]).sounding(:pop) }
+    assert_includes e.message, "by(by(:mic, bands: 8)[3]) follows a value, so there is no moment to play a sound at."
+    e = assert_raises(ArgumentError) { Asobi.circle(radius: 5).spin.pulse.by(Asobi.by(:music, bands: 4)[0]).sounding(:pop) }
+    assert_includes e.message, "by(by(:music, bands: 4)[0]) follows a value"
+  end
+
+  def deep_reacts(node)
+    return [] unless node.is_a?(Array)
+
+    (node[0] == "react" ? [node] : []) + node.flat_map { deep_reacts(_1) }
+  end
+
+  def test_bars_by_bands_make_a_canvas_reel_that_listens_in_that_many_bands
+    bars = Asobi.by(:music, bands: 16).map { Asobi.rect(10, 40).pulse(to: 2).by(_1) }
+    reel = Asobi::Reel.of(bars.to_art)
+    assert_equal "canvas", reel["asobi"]
+    assert_equal({ "bands" => 16 }, reel["values"])
+    reacts = deep_reacts(reel["scene"])
+    assert_equal((0..15).to_a, reacts.map { _1[1]["band"] }.sort)
+    assert(reacts.all? { _1[1] == { "turn" => "value", "from" => "music", "band" => _1[1]["band"] } }, "bands is not in a react")
+  end
+
+  def test_a_band_in_a_saved_page_and_in_the_ruby_picture
+    bars = Asobi.by(:mic, bands: 4).map { Asobi.circle(radius: 4).fade(from: 0, to: 1).by(_1) }.to_art
+    Dir.mktmpdir do |dir|
+      html = File.join(dir, "bars.html")
+      bars.save(html)
+      assert_includes File.read(html, encoding: "UTF-8"), '"values":{"bands":4}'
+    end
+    assert_equal 4, bars.to_svg.scan("<circle").size
   end
 end

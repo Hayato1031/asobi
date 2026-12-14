@@ -140,10 +140,28 @@ module Asobi
             "例：flower.spin.when_clicked(toggle: true)"
       },
       svg_values: {
-        en: "Sliders, switches (toggle: true) and values from when_pressed and on_beat play only on the Canvas renderer. " \
-            "Leave out renderer: :svg, like show flower",
-        ja: "つまみ・入切（toggle: true）・when_pressed と on_beat の値は Canvas でだけ動きます。" \
+        en: "Sliders, switches (toggle: true), the bands of a sound (bands:) and values from when_pressed and on_beat " \
+            "play only on the Canvas renderer. Leave out renderer: :svg, like show flower",
+        ja: "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値は Canvas でだけ動きます。" \
             "renderer: :svg を外してください。例：show flower"
+      },
+      bands_on_motion: {
+        en: "bands: makes a list of values, one for each band, so it can't move one motion. " \
+            "Make the list and give each bar its band, like by(:music, bands: 32).map { |band| bar.by(band) }",
+        ja: "bands: は帯ごとの値の並びを作るので、1つの動きには付けられません。" \
+            "並びを作ってから棒ごとに帯を渡してください。例：by(:music, bands: 32).map { |band| bar.by(band) }"
+      },
+      bands_differ: {
+        en: "This picture listens in %{a} bands and in %{b} bands; one picture uses one number of bands. " \
+            "Make the bands once and use them again, like bands = by(:music, bands: 32)",
+        ja: "この絵は %{a} 本の帯と %{b} 本の帯を使っています。1つの絵の帯の数は1つです。" \
+            "帯を1回作って使い回してください。例：bands = by(:music, bands: 32)"
+      },
+      bands_need_sound: {
+        en: "bands: splits a sound into bands, so it goes with :mic or :music alone, like by(:music, bands: 32). " \
+            "You gave %{got}.",
+        ja: "bands: は音を帯に分けるので、:mic か :music だけと一緒に書きます（いまは %{got}）。" \
+            "例：by(:music, bands: 32)"
       },
 
       # Screen effects (0.4.0, DESIGN.md section 16: 画面効果 and ④ の細部).

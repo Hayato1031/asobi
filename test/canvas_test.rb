@@ -1476,4 +1476,64 @@ class CanvasTest < Minitest::Test
   ensure
     Asobi::Sketch.forget
   end
+
+  # --- stage 5: the bands a value declares (by(:music, bands: n)) -------------------
+
+  # Every react node in +node+ (a scene), deep.
+  def band_nodes(node)
+    return [] unless node.is_a?(Array)
+
+    (node[0] == "react" ? [node] : []) + node.flat_map { band_nodes(_1) }
+  end
+
+  def band_art(source, n, index = 0)
+    Asobi.circle(radius: 3).pulse(to: 2).by(Asobi.by(source, bands: n)[index])
+  end
+
+  def test_a_value_of_bands_declares_how_many_and_writes_its_band_only
+    r = Asobi::Reel.of([band_art(:music, 32, 3), band_art(:music, 32, 5)].to_art)
+    assert_equal({ "bands" => 32 }, r["values"])
+    reacts = band_nodes(r["scene"])
+    assert_equal [{ "turn" => "value", "from" => "music", "band" => 3 }, { "turn" => "value", "from" => "music", "band" => 5 }],
+                 reacts.map { _1[1] }
+    assert(reacts.none? { _1[1].key?("bands") }, "bands stays out of the react")
+    one = Asobi::Reel.of(band_art(:mic, 1))
+    assert_equal({ "bands" => 1 }, one["values"])
+  end
+
+  def test_a_hand_written_band_without_a_declaration_is_as_before
+    pulse = clock_word("pulse", 1, circle(2), to: 2)
+    r = clock_reel(CLOCK::React.new(turn: "value", fields: { turn: "value", from: "music", band: 4 }, child: pulse))
+    assert_equal({ "bands" => 5 }, r["values"])
+  end
+
+  def test_one_picture_has_one_number_of_bands
+    {
+      "music and mic" => [band_art(:music, 32), band_art(:mic, 8)],
+      "two numbers of music" => [band_art(:music, 8), band_art(:music, 16, 2)]
+    }.each do |name, parts|
+      e = assert_raises(ArgumentError, name) { Asobi::Reel.of(parts.to_art) }
+      assert_includes e.message, "one picture uses one number of bands. Make the bands once and use them again, like bands = by(:music, bands: 32)"
+      assert_match(/listens in (8|32|16) bands and in (8|32|16) bands/, e.message)
+    end
+    same = Asobi::Reel.of([band_art(:music, 8), band_art(:mic, 8, 7)].to_art)
+    assert_equal({ "bands" => 8 }, same["values"], "mic and music in the same number are fine")
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { Asobi::Reel.of([band_art(:music, 8), band_art(:music, 16)].to_art) }
+      assert_includes e.message, "この絵は 8 本の帯と 16 本の帯を使っています。1つの絵の帯の数は1つです。"
+      assert_includes e.message, "例：bands = by(:music, bands: 32)"
+    end
+  end
+
+  def test_different_bands_in_hand_written_reacts_are_caught_too
+    pulse = clock_word("pulse", 1, circle(2), to: 2)
+    a = CLOCK::React.new(turn: "value", fields: { turn: "value", from: "music", band: 1, bands: 8 }, child: pulse)
+    b = CLOCK::React.new(turn: "value", fields: { turn: "value", from: "mic", band: 1, bands: 16 }, child: pulse)
+    assert_includes assert_raises(ArgumentError) { clock_reel(group_of(a, b)) }.message, "listens in 8 bands and in 16 bands"
+  end
+
+  def test_a_picture_with_no_bands_has_no_bands_in_its_reel
+    r = Asobi::Reel.of(Asobi.circle(radius: 3).pulse(to: 2).by(:music, :low))
+    refute r.key?("values")
+  end
 end

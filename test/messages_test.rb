@@ -58,4 +58,19 @@ class MessagesTest < Minitest::Test
       assert_includes e.message, example
     end
   end
+
+  # --- the bands of a sound (stage 5) -------------------------------------------------
+
+  def test_the_bands_messages_are_in_both_languages
+    {
+      bands_on_motion: ["bands: makes a list of values, one for each band", "bands: は帯ごとの値の並びを作る"],
+      bands_differ: ["listens in 8 bands and in 16 bands", "8 本の帯と 16 本の帯"],
+      bands_need_sound: ["bands: splits a sound into bands, so it goes with :mic or :music alone", "bands: は音を帯に分けるので"]
+    }.each do |key, (en, ja)|
+      assert_includes Asobi::Messages.text(key, a: 8, b: 16, got: "x"), en
+      in_language(:ja) { assert_includes Asobi::Messages.text(key, a: 8, b: 16, got: "x"), ja }
+    end
+    assert_includes Asobi::Messages.text(:svg_values), "bands:"
+    in_language(:ja) { assert_includes Asobi::Messages.text(:svg_values), "bands:" }
+  end
 end

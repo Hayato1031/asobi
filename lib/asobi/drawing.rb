@@ -378,6 +378,8 @@ module Asobi
       out[:slider] = reaction.slider if reaction.slider
       out[:beat] = reaction.beat if reaction.beat
       out[:what] = reaction.what if reaction.what
+      out[:band] = reaction.band if reaction.band
+      out[:bands] = reaction.bands if reaction.band && reaction.bands
       out[:toggle] = true if reaction.toggle
       case reaction.sound
       when String then out[:sound] = reaction.sound

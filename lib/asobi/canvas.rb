@@ -339,7 +339,7 @@ module Asobi
                  "background" => Canvas.rgba(@background) || NOWHERE, "fps" => FPS }
         reel.merge!(@builder.tables)
         reel["scene"] = scene
-        values = Screen.values(@screen, @builder.values)
+        values = Screen.values(@screen, @builder.values, @builder.declared_bands)
         reel["values"] = values if values
         reel["grain"] = Canvas.num(@grain) if @grain
         reel["screen"] = Screen.field(@screen) unless @screen.empty?
@@ -470,6 +470,7 @@ module Asobi
         @declared = {}.compare_by_identity # react node => the bands its value listens to
         @bands = 0
         @banded = false
+        @declared_bands = nil # how many bands a value said it listens in (by(:music, bands: n)), once
         @sliders = {} # the sliders' names the reacts use, as keys, in the order the picture has them (see finish)
         @toggles = {} # the keys of the switches, likewise
         @walk = [] # nodes still to look through for frames parts
@@ -522,6 +523,11 @@ module Asobi
       # The bands the reel listens to (values.bands), or nil when no react
       # listens to a band.
       def bands = @banded ? @bands : nil
+
+      # How many bands the picture's values said they listen in (the n of
+      # by(:music, bands: n)), or nil when none said: the one number a
+      # screen effect's band must be of too (Screen.values).
+      attr_reader :declared_bands
 
       # What the reel declares its reacts use (once finished): the names of
       # the sliders, in the order they were made (Values.in_order), the keys
@@ -1290,10 +1296,18 @@ module Asobi
       end
 
       # A react on a band of the sound: the reel listens to that many bands
-      # at least (values.bands), or to as many as its value says.
+      # at least (values.bands), or to as many as its value says. One
+      # picture listens in one number of bands: a value that says another
+      # is :bands_differ.
       def listens(node)
         band = node[1]["band"]
-        bands = [@bands, band.is_a?(Integer) ? band + 1 : 0, @declared[node] || 0].max
+        said = @declared[node]
+        if said
+          raise Messages.error(ArgumentError, :bands_differ, a: @declared_bands, b: said) if @declared_bands && @declared_bands != said
+
+          @declared_bands = said
+        end
+        bands = [@bands, band.is_a?(Integer) ? band + 1 : 0, said || 0].max
         unless band.is_a?(Integer) && band >= 0 && bands <= MAX_BANDS
           raise ArgumentError, "asobi listens to at most #{MAX_BANDS} bands of a sound (band #{band.inspect} of #{bands})"
         end

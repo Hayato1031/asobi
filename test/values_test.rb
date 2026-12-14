@@ -383,7 +383,7 @@ class ValuesTest < Minitest::Test
       assert_kind_of Asobi::Reaction, part
       assert_same pulse, part.motion
       assert_equal "value", part.turn
-      want = { key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil }.merge(fields)
+      want = { key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil, bands: nil }.merge(fields)
       assert_equal want, part.to_h.except(:motion, :turn), part.inspect
     end
     assert_equal pulse.by(:mic, :low), pulse.by(by(:mic, :low)), "the same part as 0.3's writing"
@@ -438,5 +438,135 @@ class ValuesTest < Minitest::Test
       e = assert_raises(ArgumentError, by) { write.call }
       assert_includes e.message, "#{by} follows a value, so there is no moment to play a sound at."
     end
+  end
+
+  # --- the bands of a sound: by(:music, bands: n) ------------------------------------
+
+  def test_bands_are_a_frozen_list_of_values_the_lowest_first
+    bands = by(:music, bands: 32)
+    assert_instance_of Array, bands
+    assert bands.frozen?
+    assert_equal 32, bands.size
+    assert(bands.all? { _1.is_a?(Asobi::Value) && _1.frozen? && _1.args.frozen? })
+    assert_equal [["band", ["music", 0, 32]], ["band", ["music", 1, 32]], ["band", ["music", 31, 32]]], [bands[0], bands[1], bands[-1]].map { [_1.source, _1.args] }
+    assert_equal by(:music, bands: 32), bands, "the same writing is the same list"
+    assert_equal bands[3], by(:music, bands: 32)[3], "the same band is =="
+    refute_equal bands[3], by(:music, bands: 32)[4]
+    refute_equal bands[3], by(:music, bands: 16)[3], "a band of another number of bands"
+    refute_equal bands[3], by(:mic, bands: 32)[3]
+    assert_equal bands[3].hash, by(:music, bands: 32)[3].hash
+    assert_equal "#<asobi value: music band 3 of 32>", bands[3].inspect
+    assert_equal "#<asobi value: mic band 0 of 1>", by(:mic, bands: 1).first.inspect
+    assert_equal [1, 8, 64], [1, 8, 64].map { by(:music, bands: _1).size }
+    assert_equal bands.first, bands.map { _1 }.first, "a Ruby Array: map, each_with_index, first"
+  end
+
+  def test_a_band_is_written_as_the_list_it_came_from
+    assert_equal "by(:music, bands: 32)[3]", by(:music, bands: 32)[3].code
+    assert_equal "by(:mic, bands: 8)[0]", by(:mic, bands: 8)[0].code
+    assert_equal({ from: "music", band: 3, bands: 32 }, by(:music, bands: 32)[3].reaction)
+    assert_equal({ from: "mic", band: 7, bands: 8 }, by(:mic, bands: 8).last.reaction)
+    assert_equal({ from: "mic", what: "low" }, by(:mic, :low).reaction, "no bands, as before")
+    assert_equal by(:music, bands: 4), Asobi.by(:music, bands: 4), "Asobi.by and the bare by are the same"
+  end
+
+  def test_bands_need_a_whole_number_from_1_to_64
+    [0, -1, 2.5, "8", nil.to_s, :eight, [8], true].each do |n|
+      e = assert_raises(ArgumentError, n.inspect) { by(:music, bands: n) }
+      assert_includes e.message, "by needs a whole number of bands (1 or more), like by(:music, bands: 32). You gave #{n.inspect}."
+    end
+    e = assert_raises(ArgumentError) { by(:music, bands: 65) }
+    assert_includes e.message, "by needs bands to be from 1 to 64, like by(:music, bands: 32). You gave 65."
+    assert_equal 64, by(:music, bands: 64).size
+    assert_equal 8, by(:music, bands: 8.0).size, "a whole float is whole"
+    assert_equal 8, by(:music, bands: 8.0).first.args.last
+    e = assert_raises(TypeError) { by(:music, bands: by(:slider, :n)) }
+    assert_includes e.message, "by(:slider, :n)"
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { by(:music, bands: 0) }
+      assert_equal "by の bands には 1 以上の整数を渡してください（いまは 0）。例：by(:music, bands: 32)", e.message
+      e = assert_raises(ArgumentError) { by(:music, bands: 65) }
+      assert_equal "by の bands には 1 から 64 までの数を渡してください（いまは 65）。例：by(:music, bands: 32)", e.message
+    end
+  end
+
+  def test_bands_go_with_a_sound_alone
+    {
+      -> { by(:slider, :size, bands: 8) } => "by(:slider, :size, bands: 8)",
+      -> { by(:mouse_x, bands: 4) } => "by(:mouse_x, bands: 4)",
+      -> { by(:music, :low, bands: 8) } => "by(:music, :low, bands: 8)",
+      -> { Asobi.by(:mic, :pitch, bands: 8) } => "by(:mic, :pitch, bands: 8)"
+    }.each do |write, got|
+      e = assert_raises(ArgumentError, got) { write.call }
+      assert_includes e.message, "bands: splits a sound into bands, so it goes with :mic or :music alone, like by(:music, bands: 32). You gave #{got}."
+    end
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { by(:mouse_x, bands: 4) }
+      assert_equal "bands: は音を帯に分けるので、:mic か :music だけと一緒に書きます（いまは by(:mouse_x, bands: 4)）。例：by(:music, bands: 32)", e.message
+    end
+    assert_includes assert_raises(ArgumentError) { by(:sound, bands: 4) }.message, "by can follow", "a wrong source is its own error"
+    assert_includes assert_raises(ArgumentError) { by(:music, bands: 8, toggle: true) }.message, "no toggle"
+  end
+
+  def test_bands_on_a_motion_teach_to_make_the_list_first
+    pulse = dot.pulse(to: 3)
+    bands = by(:music, bands: 8)
+    [-> { pulse.by(:music, bands: 8) }, -> { pulse.by(bands) }, -> { dot.spin.pulse.by(bands) },
+     -> { dot.pulse.by(:mic, bands: 2) }].each do |write|
+      e = assert_raises(ArgumentError) { write.call }
+      assert_includes e.message, "bands: makes a list of values, one for each band, so it can't move one motion. " \
+                                 "Make the list and give each bar its band, like by(:music, bands: 32).map { |band| bar.by(band) }"
+    end
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { pulse.by(:music, bands: 8) }
+      assert_includes e.message, "bands: は帯ごとの値の並びを作るので、1つの動きには付けられません。"
+      assert_includes e.message, "例：by(:music, bands: 32).map { |band| bar.by(band) }"
+    end
+  end
+
+  def test_one_band_moves_a_picture_like_any_value
+    pulse = dot.pulse(to: 3)
+    part = pulse.by(by(:music, bands: 8)[3])
+    assert_kind_of Asobi::Reaction, part
+    assert_equal ["value", "music", 3, 8, nil], [part.turn, part.from, part.band, part.bands, part.what]
+    assert_equal part, pulse.by(by(:music, bands: 8)[3])
+    refute_equal part, pulse.by(by(:music, bands: 8)[4])
+    refute_equal part, pulse.by(by(:music, bands: 16)[3])
+    refute_equal part, pulse.by(:music)
+    assert_includes part.inspect, "value music band 3 of 8"
+    bars = by(:music, bands: 4).map { pulse.by(_1) }
+    assert_equal [0, 1, 2, 3], bars.map(&:band)
+    assert_equal 4, bars.uniq.size
+    moving = dot.spin.pulse.by(by(:mic, bands: 8).last)
+    assert_equal ["value", "mic", 7, 8], [moving.plan.turn, moving.plan.from, moving.plan.band, moving.plan.bands]
+    assert_equal({ turn: "value", from: "music", band: 3, bands: 8 }, Asobi::Drawing.turn(part))
+    assert_equal({ turn: "value", from: "mic", band: 7, bands: 8 }, Asobi::Drawing.turn(moving.plan))
+  end
+
+  def test_a_band_follows_in_the_ruby_picture_as_value_zero
+    bars = by(:music, bands: 3).map { dot.pulse(to: 3).by(_1) }.to_art
+    rest = [dot, dot, dot].to_art
+    assert_equal rest.to_svg.scan("<circle").size, bars.to_svg.scan("<circle").size
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "bars.svg")
+      bars.save(path)
+      assert_equal bars.to_svg, File.read(path, encoding: "UTF-8")
+      refute_includes File.read(path, encoding: "UTF-8"), "<script"
+    end
+  end
+
+  def test_inside_a_class_a_bare_by_with_bands_teaches_asobi_dot_first
+    planet = picture_class { by(:music, bands: 8).first }
+    e = assert_raises(ArgumentError) { planet.new.to_art }
+    assert_includes e.message, "Inside a class that includes Asobi::Art, by without a receiver"
+    fine = picture_class { circle(20).pulse(to: 2).by(Asobi.by(:music, bands: 8)[2]) }
+    assert_equal 2, fine.new.to_art.band
+  end
+
+  def test_with_pure_asobi_dot_makes_the_bands
+    out = IO.popen([RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e",
+                    'require "asobi/pure"; v = Asobi.by(:mic, bands: 4); puts v.size, v.last.code, Object.private_method_defined?(:by)'],
+                   err: [:child, :out], &:read)
+    assert_equal ["4", "by(:mic, bands: 4)[3]", "false"], out.lines.map(&:chomp)
   end
 end

@@ -366,8 +366,8 @@ module Asobi
     # D13 (DESIGN.md section 16): the SVG reel cannot draw a reaction word
     # that leaves other motion words of +motion+ on the page clock (D1:
     # heart.spin.pulse.when_clicked; the Motion's plan has a Plan::React);
-    # nor one with a slider, a switch or a value of a key or of the beat
-    # (svg_values!): when one of those is such a word, :svg_values is the
+    # nor one with a slider, a switch, a band of a sound or a value of a key
+    # or of the beat (svg_values!): when one of those is such a word, :svg_values is the
     # error (leaving out renderer: :svg is the way for both).
     def svg_draws!(motion)
       found = []
@@ -403,9 +403,9 @@ module Asobi
     end
 
     # Does +reaction+ (a Reaction or a Plan::React) use a slider, a switch,
-    # or a value of a key or of the beat?
+    # a band of a sound, or a value of a key or of the beat?
     def svg_values?(reaction)
-      !reaction.slider.nil? || reaction.toggle == true || !reaction.beat.nil? ||
+      !reaction.slider.nil? || !reaction.band.nil? || reaction.toggle == true || !reaction.beat.nil? ||
         (reaction.turn == "value" && !reaction.key.nil?)
     end
 
