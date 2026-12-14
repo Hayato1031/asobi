@@ -682,7 +682,7 @@ async function looks([W, H, S, colour, ...files]) {
       for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
         await chrome.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
       }
-      await sleep(300);
+      await until("__draws.some((d) => d.drive.some((x) => x > 0))", 60); // a draw the click drives (3 s at most)
       look.clicked = Math.max(0, ...(await ev("__draws.splice(0)")).map((d) => Math.max(0, ...d.drive)));
       out.looks.push(look);
     }
