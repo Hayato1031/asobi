@@ -1507,6 +1507,15 @@ class CanvasTest < Minitest::Test
 
   def picking_ring = star(radius: 6).repeat(12).in_ring
 
+  # A ring of stars that pulse by themselves, turning.
+  def pulsing_ring = star.pulse.repeat(12).in_ring.spin(every: 8)
+
+  # The stage-5 rehearsal's ring: the same with ease and beats.
+  def rehearsal_ring
+    star(radius: 8).colored(:gold).pulse(to: 1.6, beats: 1, ease: :bounce).repeat(12).in_ring(radius: 70)
+                   .spin(beats: 8, ease: :snap)
+  end
+
   # Picked pictures in motion, and the words their reels hold.
   def picked_reels
     ring = picking_ring
@@ -1517,8 +1526,29 @@ class CanvasTest < Minitest::Test
       turning.reject { _1.bounds.cx > 1e-9 } => %w[spin] * 7, ring.pulse(every: 1).one_by_one.take(6) => %w[pulse] * 6,
       star.spin.repeat(3).in_row.take(2) => %w[spin] * 2, [circle(4).spin, square(5).pulse].to_art.drop(1) => %w[pulse],
       ring.pulse.when_clicked.take(3) => %w[pulse] * 3, turning.pulse(every: 1).when_clicked.take(2) => %w[pulse spin] * 2,
-      turning.trail(count: 2).take(3) => %w[spin] * 3
+      turning.trail(count: 2).take(3) => %w[spin] * 3,
+      # a word over pictures that move by themselves: a spin over each pulse
+      pulsing_ring.take(6) => %w[spin pulse] * 6, pulsing_ring.select.with_index { |_, i| i.odd? } => %w[spin pulse] * 6,
+      rehearsal_ring.take(6) => %w[spin pulse] * 6, rehearsal_ring.select.with_index { |_, i| i.odd? } => %w[spin pulse] * 6,
+      ring.pulse(every: 1).one_by_one.spin(every: 8).take(6) => %w[spin pulse] * 6
     }.to_h { |picked, words| [picked, [reel(picked), words]] }
+  end
+
+  # A motion word over pictures that move by themselves moves each of them
+  # alike, so it splits as it does over still pictures: what is picked is
+  # a spin over each pulse, each word with its own fields (ease too), not
+  # a table of 188 KB of frames; and Many's other words lay them out by
+  # their rooms (D11), with no table of frames either.
+  def test_a_word_over_moving_pictures_splits_as_over_still_ones
+    [pulsing_ring.take(6), rehearsal_ring.select.with_index { |_, i| i.odd? }].each do |picked|
+      assert_operator json(reel(picked)).bytesize, :<, 4_000, picked.inspect
+    end
+    eased = words_in(reel(rehearsal_ring.take(6))["scene"]).map { _1.slice("is", "ease") }
+    assert_equal [{ "is" => "spin", "ease" => "snap" }, { "is" => "pulse", "ease" => "bounce" }] * 6, eased
+    row = reel(pulsing_ring.in_row(gap: 2))
+    assert_order(row)
+    refute row.key?("frames")
+    assert_equal %w[spin pulse] * 12, words_in([row["scene"], row["shared"]]).map { _1["is"] }
   end
 
   # What is picked keeps its clock parts, one for each picture picked: no

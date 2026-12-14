@@ -867,14 +867,36 @@ module Asobi
 
         source = plan.source
         if source.is_a?(Motion)
-          reaches = source.item_reaches
-          source.item_rooms&.each_with_index&.map do |b, i|
+          inner, reaches = items_of(source)
+          inner&.each_with_index&.map do |b, i|
             r = reaches&.[](i)
             word_room(plan.is, plan.params, b, nil, 1.0, reach: b && far_around(b, r), around: r)
           end
         elsif source.is_a?(Many)
           source.items.map { word_room(plan.is, plan.params, _1.box(IDENTITY), _1) }
         end
+      end
+
+      # The rooms of the pictures of +source+, the moving source of a
+      # motion word, and how far each reaches from the centre of its room
+      # (nil: not known): its item_rooms and item_reaches, or for pictures
+      # put together whose answer is a group (star.pulse.repeat(12).in_ring),
+      # each picture's box with a Room for every moving part in it, the
+      # same at every moment (D11). So a motion word over such a group
+      # moves each of its pictures alike, and splits as it does over still
+      # pictures. [nil, nil] when the pictures cannot be told apart (the
+      # answer is not a group, or the block looked inside a part).
+      def items_of(source)
+        return [source.item_rooms, source.item_reaches] unless source.plan.is_a?(Plan::Combine)
+
+        found, baked = Room.watching_bakes do
+          picture = source.roomy(0.0)
+          next unless picture.is_a?(Many)
+
+          boxes = picture.items.map { _1.box(IDENTITY) }
+          [boxes, picture.items.zip(boxes).map { |item, b| b && reach_about(item, b) }]
+        end
+        found && !baked ? found : [nil, nil]
       end
 
       # Motion#item_reaches: each picture's reach from the centre of its
@@ -888,8 +910,8 @@ module Asobi
         source = plan.source
         found =
           if source.is_a?(Motion)
-            inner = source.item_reaches
-            source.item_rooms.each_with_index.map do |b, i|
+            inner_rooms, inner = items_of(source)
+            inner_rooms.each_with_index.map do |b, i|
               b && rooms[i] && inner&.[](i) && word_reach(plan.is, plan.params, b, inner[i], rooms[i])
             end
           elsif plan.stagger && source.is_a?(Many) && source.size > 1

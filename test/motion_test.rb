@@ -857,6 +857,29 @@ class MotionTest < Minitest::Test
     end
   end
 
+  # A motion word over pictures that move by themselves: each star pulses
+  # and the ring turns. What is picked is those stars, still pulsing and
+  # turning with the ring (the stage-5 rehearsal's ring too, with ease and
+  # beats), and the room it takes holds them at every moment.
+  def test_picking_from_a_word_over_moving_pictures
+    eased = star(radius: 8).colored(:gold).pulse(to: 1.6, beats: 1, ease: :bounce).repeat(12).in_ring(radius: 70)
+                           .spin(beats: 8, ease: :snap)
+    waves = star.repeat(12).in_ring.pulse(every: 1).one_by_one.spin(every: 8)
+    [star.pulse.repeat(12).in_ring.spin(every: 8), eased, waves].each do |whole|
+      half = whole.take(6)
+      odd = whole.select.with_index { |_, i| i.odd? }
+      [0, 0.3, 1.25, 2.9, 4, 6.55].each do |t|
+        assert_equal whole.at(t).items.first(6), half.at(t).items, "take(6) at #{t}"
+        assert_equal whole.at(t).items.values_at(1, 3, 5, 7, 9, 11), odd.at(t).items, "the odd ones at #{t}"
+      end
+      room = half.bounds
+      48.times do |k|
+        b = half.at(half.every * k / 48).box(Asobi::IDENTITY)
+        assert_operator [room.x0 - b.x0, room.y0 - b.y0, b.x1 - room.x1, b.y1 - room.y1].max, :<=, 1e-9, "in its room at #{k}/48"
+      end
+    end
+  end
+
   # Frames (animate, Asobi.motion) are picked by number in every frame: a
   # frame without that picture draws none of it.
   def test_frames_are_picked_by_number_in_every_frame
