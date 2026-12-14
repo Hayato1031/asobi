@@ -25,7 +25,7 @@ class ScreenTest < Minitest::Test
 
   def test_the_effects_are_laid_on_in_a_fixed_order_and_true_has_one_number_each
     assert_equal %i[feedback pixelated glitch chromatic crt], Asobi::Screen::EFFECTS
-    assert_equal({ crt: 0.6, chromatic: 0.35, glitch: 0.5, pixelated: 0.3, feedback: 0.5 }, Asobi::Screen::STRENGTH)
+    assert_equal({ crt: 0.6, chromatic: 0.35, glitch: 0.5, pixelated: 0.4, feedback: 0.5 }, Asobi::Screen::STRENGTH)
     assert_equal Asobi::Screen::EFFECTS.sort, Asobi::Screen::STRENGTH.keys.sort
     assert Asobi::Screen::EFFECTS.frozen?
     assert Asobi::Screen::STRENGTH.frozen?

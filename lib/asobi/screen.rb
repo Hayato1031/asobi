@@ -20,7 +20,7 @@ module Asobi
 
     # What true means for each effect. One table, so the numbers can change
     # in one place.
-    STRENGTH = { feedback: 0.5, pixelated: 0.3, glitch: 0.5, chromatic: 0.35, crt: 0.6 }.freeze
+    STRENGTH = { feedback: 0.5, pixelated: 0.4, glitch: 0.5, chromatic: 0.35, crt: 0.6 }.freeze
 
     module_function
 
