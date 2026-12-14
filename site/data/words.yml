@@ -411,12 +411,16 @@
       The result is a group of pictures (a `Many`): one picture that is also a list. `a * 12` is the same as `a.repeat(12)`.
 
       Because it is a list, you can pick some of it: `take(4)`, `drop(4)`, `first(3)`, `last(3)`, `dots[2..5]`, and `select { }` or `reject { }`. The answer is again a group, with each picture where it was and the colours given to the whole group, so it is still a picture: `dots.take(4).colored(:gold)` paints the first four, and `dots[2..5].pulse` sets them in motion. One picture alone, `dots[0]`, `first` or `last`, is just that picture.
+
+      You can pick from a group that is already moving. The motion carries on, only with fewer pictures: `ring.spin.take(6)` is a ring that turns with only its first six pictures. A `select { }` or `reject { }` block is asked once, about the pictures at the start of the loop, and its choice stays the same all the way round.
     ja: |-
       増えた絵はみんな同じ場所に重なっているので、そのままでは違いが見えません。`in_row`、`in_ring`、`in_fan` などの並べる言葉で並べます。
 
       できあがりは「絵の集まり」(`Many`)です。1枚の絵でもあり、リストでもあります。`a * 12` は `a.repeat(12)` と同じです。
 
       リストなので、一部を選び出せます。`take(4)`、`drop(4)`、`first(3)`、`last(3)`、`dots[2..5]`、それに `select { }` と `reject { }`。答えもまた絵の集まりで、絵はそれぞれ元の場所のまま、集まり全体に付けた色もそのままです。だからそのまま絵として使えます。`dots.take(4).colored(:gold)` は最初の4つを金色にし、`dots[2..5].pulse` はその4つを動かします。1つだけ選ぶ `dots[0]`、`first`、`last` は、その1枚の絵です。
+
+      動いている集まりからも選べます。動きはそのままで、絵の数だけが減ります。`ring.spin.take(6)` は、最初の6つだけが回る輪です。`select { }` と `reject { }` のブロックは、ループの最初の姿の絵について1回だけ聞かれ、選んだ絵はそのまま最後まで変わりません。
   examples:
     - code: |
         show circle.repeat(5).in_row
@@ -427,6 +431,10 @@
         dots = circle(6).repeat(12).in_ring(48).colored(:navy)
         show dots + dots.select.with_index { |_, i| i % 3 == 0 }.colored(:gold)
       caption: { en: "Every third dot, picked with select and painted gold: each one is still in its place on the ring.", ja: "select で3つおきに選んで金色に。どれも輪の上の元の場所にいます。" }
+    - code: |
+        ring = star(radius: 6).colored(:gold).repeat(12).in_ring(40).spin(every: 8)
+        show ring.take(6), on: :black
+      caption: { en: "Picking from a motion: the ring still turns, with only six stars.", ja: "動きから選ぶ:輪は回ったまま、星だけ6つになります。" }
   see: ["*", in_row, in_ring]
 
 - word: "*"
@@ -1028,7 +1036,7 @@
 
 - word: to_art
   group: to_art
-  signature: "to_art(as: nil)"
+  signature: "to_art(as: nil, gap: 4, align: :center)"
   summary: { en: "Ask any object to become a picture.", ja: "どんなものにも「絵になって」と頼む。" }
   details:
     en: |-
@@ -1045,6 +1053,8 @@
       An array of arrays is a table: each inner array is a row, and each thing in it a cell. Every column is as wide as its widest cell and every row as tall as its tallest, so the columns line up, and each cell sits in the middle of its place. Colours given to a table go row by row.
 
       A hash is a table of two columns, one row per pair: the keys on the left, flush right against their values, and the values on the right, flush left.
+
+      The row has a small gap (4) and the pictures meet at their middles. Write `gap:` and `align:` to change them, as in `in_row`: `[circle, square].to_art(gap: 10, align: :bottom)` stands both on one line. In a table, `gap:` is the space between columns and between rows, and `align:` is how the pictures in a row line up up and down. A hash keeps its keys against its values.
 
       An array that holds something in motion becomes a motion.
 
@@ -1068,6 +1078,8 @@
 
       ハッシュは2列の表で、1組が1行です。左の列がキーで、値に向けて右に寄せます。右の列が値で、左に寄せます。
 
+      並びの間は小さなすき間(4)で、絵の真ん中がそろいます。`gap:` と `align:` で変えられます。`in_row` と同じ書き方です。`[circle, square].to_art(gap: 10, align: :bottom)` は、2つを同じ線の上に立たせます。表では、`gap:` は列どうしと行どうしのすき間、`align:` は行の中の絵の上下のそろえ方です。ハッシュは、キーを値に寄せたままです。
+
       動きを含む配列は、全体が動きになります。
 
       配列の `to_art` は絵の集まり(`Many`)なので、一部を選び出しても絵のままです。`[3, 1, 4, 1, 5].to_art.take(3)` は最初の3つの丸で、元の場所にあります。
@@ -1085,6 +1097,9 @@
     - code: |
         show [1, 2, 3, 5, 8].to_art(as: star).colored(:gold, :orange), on: :black
       caption: { en: "as: gives the shape; the numbers give the sizes.", ja: "as: で形を渡し、数字が大きさになります。" }
+    - code: |
+        show [3, 6, 9].to_art(gap: 12, align: :bottom).colored(:teal)
+      caption: { en: "gap: and align: :bottom: spaced out, standing on one line.", ja: "gap: と align: :bottom で、すき間をあけて同じ線の上に立ちます。" }
     - code: |
         hearts = (1..5).to_art(as: heart)
         show hearts.colored(:crimson)
@@ -1134,7 +1149,7 @@
 
 - word: spin
   group: motion
-  signature: "spin(every: 4, beats: nil, clockwise: true)"
+  signature: "spin(every: 4, beats: nil, clockwise: true, ease: nil)"
   summary: { en: "Turn round and round.", ja: "回り続ける。" }
   details:
     en: |-
@@ -1145,6 +1160,8 @@
       A motion is a function from time to a picture. It has no frame counter and no memory, so the same moment is always the same picture. Motion words can follow each other: `flower.spin(every: 8).pulse(every: 1)`. All the picture words work on a motion too: `flower.spin.colored(:crimson)`.
 
       The loop length of a combination is the least common multiple of the parts (or the longest part, if that would be more than a minute).
+
+      `ease:` is how the motion speeds up and slows down on its way. There are four: `:smooth` starts and ends gently, `:linear` keeps one steady speed, `:snap` is fastest at the start and arrives in a quarter of the time, then waits, and `:bounce` lands and bounces on the floor like a ball (it never goes past the end). `spin` and `orbit` use `:linear` unless you say otherwise, so `:smooth` makes each turn slow almost to a stop. Every motion word takes `ease:` the same way. `spin(beats: 4, ease: :snap)` spins once in the first beat of every four, then waits for the rest.
     ja: |-
       `every` は1回転にかかる秒数です。`clockwise: false` にすると逆向きに回ります。
 
@@ -1153,6 +1170,8 @@
       動きは「時刻から絵を返す関数」です。フレーム番号も記憶も持たないので、同じ時刻なら必ず同じ絵になります。動きの言葉は続けて書けます。`flower.spin(every: 8).pulse(every: 1)`。絵の言葉は、動きにもそのまま使えます。`flower.spin.colored(:crimson)`。
 
       組み合わせた動きの1周は、それぞれの周期の最小公倍数です(1分を超えるときは、いちばん長いもの)。
+
+      `ease:` は、動きの途中の速さの付け方です。4つあります。`:smooth` はゆっくり始まってゆっくり終わり、`:linear` は一定の速さ、`:snap` は始めがいちばん速く、4分の1の時間で着いてから待ち、`:bounce` はボールのように床に着いて弾みます(終わりの先へは行きません)。`spin` と `orbit` は、書かなければ `:linear` です。`:smooth` にすると、1回転ごとに止まりかけます。動きの言葉はどれも、同じように `ease:` を書けます。`spin(beats: 4, ease: :snap)` は、4拍のうちの最初の1拍でくるっと1回転して、残りの3拍は待ちます。
   examples:
     - code: |
         show star.spin
@@ -1162,35 +1181,61 @@
         flower = petal(40, 16).repeat(8).in_fan.colored(:crimson, :navy)
         show flower.spin(every: 8).pulse(every: 1)
       caption: { en: "Two motion words, one after the other.", ja: "動きの言葉を2つ続けます。" }
+    - code: |
+        bpm 120
+        show star(radius: 30).colored(:gold).spin(beats: 4, ease: :snap)
+      caption: { en: "ease: :snap: one quick turn on the beat, then it waits.", ja: "ease: :snap で、拍に合わせてくるっと回って待ちます。" }
   see: [pulse, sway, orbit, one_by_one, trail, bpm]
 
 - word: pulse
   group: motion
-  signature: "pulse(every: 1, beats: nil, to: 1.2)"
+  signature: "pulse(every: 1, beats: nil, to: 1.2, width: to, height: to, from: :origin, ease: nil)"
   summary: { en: "Swell up and come back.", ja: "膨らんで戻る。" }
   details:
-    en: "`to` is how big it gets, as a multiple (`to: 2` is twice as big). `every` is the seconds for one pulse. You can write `every` without its name: `pulse(2)`. To pulse on every beat of the tempo, write `pulse(beats: 1)` (see `bpm`)."
-    ja: "`to` は何倍まで膨らむかです(`to: 2` なら2倍)。`every` は1回の脈にかかる秒数で、名前なしでも書けます。`pulse(2)`。テンポの1拍ごとに脈打たせるなら `pulse(beats: 1)` です(`bpm` を見てください)。"
+    en: |-
+      `to` is how big it gets, as a multiple (`to: 2` is twice as big). `every` is the seconds for one pulse. You can write `every` without its name: `pulse(2)`. To pulse on every beat of the tempo, write `pulse(beats: 1)` (see `bpm`).
+
+      To swell by a different amount across and up, write `width:` and `height:`. `pulse(height: 4)` stretches only the height, and `pulse(to: 2, height: 4)` is twice as wide and four times as tall. It swells around the centre, or around the point you name with `from:`, the same points as in `scale`: `pulse(height: 4, from: :bottom)` grows upwards with its foot on the ground. With `one_by_one`, each picture swells around its own point.
+
+      `ease:` is how the pulse speeds up and slows down (`:smooth`, `:linear`, `:snap` or `:bounce`; see `spin`). Both ways of the pulse use it, so with `:bounce` it bounces when it reaches the top size, and bounces again when it comes back down to its own size. `pulse(to: 2, beats: 1, ease: :bounce)` gets to twice as big a little after the beat, and springs a few times on the way.
+    ja: |-
+      `to` は何倍まで膨らむかです(`to: 2` なら2倍)。`every` は1回の脈にかかる秒数で、名前なしでも書けます。`pulse(2)`。テンポの1拍ごとに脈打たせるなら `pulse(beats: 1)` です(`bpm` を見てください)。
+
+      横と縦で膨らみ方を変えたいときは、`width:` と `height:` を書きます。`pulse(height: 4)` は縦だけ伸び、`pulse(to: 2, height: 4)` は横が2倍、縦が4倍になります。膨らむのは中心のまわりです。`from:` で点を選ぶこともでき、点の選び方は `scale` と同じです。`pulse(height: 4, from: :bottom)` は、根元を地面に残したまま上へ伸びます。`one_by_one` を付けると、絵ごとに自分の点のまわりで膨らみます。
+
+      `ease:` は、脈の速さの付け方です(`:smooth`、`:linear`、`:snap`、`:bounce`。`spin` を見てください)。行きも帰りも同じ形になるので、`:bounce` なら、いちばん大きいところで弾み、元の大きさに戻るところでも弾みます。`pulse(to: 2, beats: 1, ease: :bounce)` は、拍のあとに2倍に着いて、何度か弾みます。
   examples:
     - code: |
         show heart.colored(:crimson).pulse
     - code: |
         show heart(40).colored(:crimson).pulse(every: 0.8, to: 1.5)
+    - code: |
+        bars = rect(10, 20).repeat(5).in_row(gap: 4, align: :bottom).colored(:teal)
+        show bars.pulse(height: 3, from: :bottom).one_by_one
+      caption: { en: "height: and from: :bottom: each bar grows upwards from its own foot.", ja: "height: と from: :bottom で、棒がそれぞれの根元から上へ伸びます。" }
+    - code: |
+        bpm 120
+        show heart(30).colored(:crimson).pulse(to: 2, beats: 1, ease: :bounce)
+      caption: { en: "ease: :bounce: it reaches full size, then bounces like a ball.", ja: "ease: :bounce で、いっぱいに膨らんでから、ボールのように弾みます。" }
   see: [spin, fade, one_by_one]
 
 - word: sway
   group: motion
-  signature: "sway(every: 2, beats: nil, by: 10)"
+  signature: "sway(every: 2, beats: nil, by: 10, ease: nil)"
   summary: { en: "Rock to one side and the other.", ja: "左右に揺れる。" }
   details:
     en: |-
       `by` is how many degrees it rocks each way. `every` is the seconds for one swing there and back (or `beats:`, in beats of the tempo).
 
       It rocks around the centre of the picture. To make something hang from a point, put that point at the centre: `petal.flip.sway` swings like a bell.
+
+      `ease:` is how it speeds up and slows down: `:smooth`, `:linear`, `:snap` or `:bounce` (see `spin`). `:snap` and `:bounce` change how the swing reaches each end; `sway(by: 10, ease: :bounce)` bounces at each end.
     ja: |-
       `by` は左右に何度ずつ揺れるか、`every` は行って戻るまでの秒数です(`beats:` ならテンポの拍の数)。
 
       揺れるのは絵の中心のまわりです。ある点からぶら下がっているように見せたいなら、その点を中心に置きます。`petal.flip.sway` は鐘のように揺れます。
+
+      `ease:` は、速さの付け方です。`:smooth`、`:linear`、`:snap`、`:bounce` のどれかを書きます(`spin` を見てください)。`sway(by: 10, ease: :bounce)` は、左右のどちらの端でも弾みます。
   examples:
     - code: |
         show petal(40, 16).flip.colored(:teal).sway
@@ -1200,17 +1245,21 @@
 
 - word: orbit
   group: motion
-  signature: "orbit(radius: nil, every: 4, beats: nil)"
+  signature: "orbit(radius: nil, every: 4, beats: nil, ease: nil)"
   summary: { en: "Go round a circle.", ja: "円周を回る。" }
   details:
     en: |-
       The picture itself does not turn. It travels round a circle of `radius`, clockwise, starting from the top. Without `radius`, the circle is as big as the picture's larger side.
 
       You can write the radius without its name: `orbit(40)`. `every` is the seconds for one round, or write `beats:` to count in beats of the tempo.
+
+      `ease:` is how it speeds up and slows down: `:smooth`, `:linear`, `:snap` or `:bounce` (see `spin`). Without it, `orbit` goes round at a steady speed (`:linear`).
     ja: |-
       絵そのものは回らず、`radius` の円周の上を時計回りに、真上から進みます。`radius` を省くと、絵の大きいほうの辺の長さの円になります。
 
       半径は名前なしでも書けます。`orbit(40)`。`every` は1周の秒数です。`beats:` と書けば、テンポの拍の数で数えます。
+
+      `ease:` は、速さの付け方です。`:smooth`、`:linear`、`:snap`、`:bounce` のどれかを書きます(`spin` を見てください)。書かなければ、一定の速さ(`:linear`)で回ります。
   examples:
     - code: |
         show circle(5).colored(:crimson).orbit
@@ -1220,11 +1269,17 @@
 
 - word: fade
   group: motion
-  signature: "fade(every: 2, beats: nil, from: nil, to: 0.2)"
+  signature: "fade(every: 2, beats: nil, from: nil, to: 0.2, ease: nil)"
   summary: { en: "Fade out and come back.", ja: "薄くなって戻る。" }
   details:
-    en: "`to` is how faint it gets: `0` is invisible and `1` does nothing. Pass `from:` to fade from `from` to `to` (default `1`) and back, replacing any opacity already on the picture—handy for `fade(from: 0, to: 1).by(:mic)`. `every` is the seconds there and back, or write `beats:` to count in beats of the tempo."
-    ja: "`to` はどこまで薄くなるかです。`0` で見えなくなり、`1` では何も起きません。`from:` を書くと、元の透明度を置き換えて `from` から `to`（省くと `1`）へ往復します。`fade(from: 0, to: 1).by(:mic)` のように見えない状態から現れる動きに便利です。`every` は往復の秒数で、`beats:` と書けばテンポの拍の数で数えます。"
+    en: |-
+      `to` is how faint it gets: `0` is invisible and `1` does nothing. Pass `from:` to fade from `from` to `to` (default `1`) and back, replacing any opacity already on the picture—handy for `fade(from: 0, to: 1).by(:mic)`. `every` is the seconds there and back, or write `beats:` to count in beats of the tempo.
+
+      `ease:` is how it speeds up and slows down: `:smooth`, `:linear`, `:snap` or `:bounce` (see `spin`).
+    ja: |-
+      `to` はどこまで薄くなるかです。`0` で見えなくなり、`1` では何も起きません。`from:` を書くと、元の透明度を置き換えて `from` から `to`（省くと `1`）へ往復します。`fade(from: 0, to: 1).by(:mic)` のように見えない状態から現れる動きに便利です。`every` は往復の秒数で、`beats:` と書けばテンポの拍の数で数えます。
+
+      `ease:` は、速さの付け方です。`:smooth`、`:linear`、`:snap`、`:bounce` のどれかを書きます(`spin` を見てください)。
   examples:
     - code: |
         show circle(20).colored(:navy).fade
@@ -1237,17 +1292,21 @@
 
 - word: flash
   group: motion
-  signature: "flash(every: 0.5, beats: nil, from: 0, to: 1)"
+  signature: "flash(every: 0.5, beats: nil, from: 0, to: 1, ease: nil)"
   summary: { en: "Stay hidden at rest, flash bright on start, and fade out.", ja: "待機時は見えず、始まるとパッと光って消える。" }
   details:
     en: |-
       At rest (the start of the loop) the picture sits at `from` (`0`, invisible, by default). As soon as it plays it jumps up to `to` (`1`) and fades smoothly back down to `from`.
 
       Built for beats, clicks and keys (`on_beat`, `when_clicked`, `when_pressed`), and blinks on the clock too. Pass `from: 0.15` to keep a faint glow at rest. On the clock, `flash(beats: 1)` blinks once on every beat of the tempo (see `bpm`).
+
+      `ease:` is how the light dies away: `:smooth`, `:linear`, `:snap` or `:bounce` (see `spin`).
     ja: |-
       待機中（ループの最初）は `from`（既定は `0` で見えない状態）に留まり、始まった瞬間に `to`（既定は `1`）までパッと明るくなって `from` へ減衰します。
 
       拍・クリック・キーでの発火（`on_beat`、`when_clicked`、`when_pressed`）に向いています。時計のまま動かすと点滅します。`from: 0.15` のように書くと、待機中もうっすら見えたままにできます。時計のまま `flash(beats: 1)` と書くと、テンポの1拍ごとに光ります(`bpm` を見てください)。
+
+      `ease:` は、光が消えていく速さの付け方です。`:smooth`、`:linear`、`:snap`、`:bounce` のどれかを書きます(`spin` を見てください)。
   examples:
     - code: |
         show star(radius: 24).colored(:gold).flash(every: 0.8), on: :black
@@ -1261,11 +1320,17 @@
 
 - word: bounce
   group: motion
-  signature: "bounce(height: 20, every: 1, beats: nil)"
+  signature: "bounce(height: 20, every: 1, beats: nil, ease: nil)"
   summary: { en: "Jump up and fall back, like a ball.", ja: "ボールのように弾む。" }
   details:
-    en: "`height` is how high it jumps. It is slow at the top and fast near the ground. You can write the height without its name: `bounce(40)`. `every` is the seconds for one jump, or write `beats:` to count in beats of the tempo."
-    ja: "`height` は跳ぶ高さです。頂点でゆっくり、地面の近くで速くなります。高さは名前なしでも書けます。`bounce(40)`。`every` は1回の弾みの秒数で、`beats:` と書けばテンポの拍の数で数えます。"
+    en: |-
+      `height` is how high it jumps. It is slow at the top and fast near the ground. You can write the height without its name: `bounce(40)`. `every` is the seconds for one jump, or write `beats:` to count in beats of the tempo.
+
+      `ease:` is how it speeds up and slows down: `:smooth`, `:linear`, `:snap` or `:bounce` (see `spin`). The word `bounce` already moves like a ball, so `ease:` changes only its speed along the way.
+    ja: |-
+      `height` は跳ぶ高さです。頂点でゆっくり、地面の近くで速くなります。高さは名前なしでも書けます。`bounce(40)`。`every` は1回の弾みの秒数で、`beats:` と書けばテンポの拍の数で数えます。
+
+      `ease:` は、速さの付け方です。`:smooth`、`:linear`、`:snap`、`:bounce` のどれかを書きます(`spin` を見てください)。`bounce` はもともとボールのような動きなので、`ease:` で変わるのは途中の速さです。
   examples:
     - code: |
         show circle(8).colored(:tomato).bounce
@@ -1275,11 +1340,17 @@
 
 - word: drift
   group: motion
-  signature: "drift(right: nil, left: nil, up: nil, down: nil, every: 4, beats: nil)"
+  signature: "drift(right: nil, left: nil, up: nil, down: nil, every: 4, beats: nil, ease: nil)"
   summary: { en: "Go somewhere and come back, smoothly.", ja: "なめらかに行って戻る。" }
   details:
-    en: "Name the way, like `move`: `drift(right: 40)`. With nothing named, it drifts to the right by the width of the picture. `every` is the seconds there and back, or write `beats:` to count in beats of the tempo."
-    ja: "`move` と同じように行き先を書きます。`drift(right: 40)`。何も書かなければ、絵の幅だけ右へ行って戻ります。`every` は往復の秒数で、`beats:` と書けばテンポの拍の数で数えます。"
+    en: |-
+      Name the way, like `move`: `drift(right: 40)`. With nothing named, it drifts to the right by the width of the picture. `every` is the seconds there and back, or write `beats:` to count in beats of the tempo.
+
+      `ease:` is how it speeds up and slows down: `:smooth`, `:linear`, `:snap` or `:bounce` (see `spin`).
+    ja: |-
+      `move` と同じように行き先を書きます。`drift(right: 40)`。何も書かなければ、絵の幅だけ右へ行って戻ります。`every` は往復の秒数で、`beats:` と書けばテンポの拍の数で数えます。
+
+      `ease:` は、速さの付け方です。`:smooth`、`:linear`、`:snap`、`:bounce` のどれかを書きます(`spin` を見てください)。
   examples:
     - code: |
         show circle.colored(:orange).drift
@@ -1289,13 +1360,17 @@
 
 - word: shift_color
   group: motion
-  signature: "shift_color(from: nil, to: :crimson, every: 4, beats: nil, all: false)"
+  signature: "shift_color(*colors, from: nil, to: :crimson, every: 4, beats: nil, all: false, ease: nil)"
   summary: { en: "Slowly change colour and come back.", ja: "色がゆっくり移り変わって戻る。" }
   details:
     en: |-
       Give it two colours, `shift_color(:navy, :gold)`, to go from the first to the second and back. Give it one colour, `shift_color(:gold)`, to go from black to that colour. With nothing, it goes from black to crimson.
 
-      You can also name them: `shift_color(from: :navy, to: :gold, every: 6)`, or count in beats of the tempo: `shift_color(:navy, :gold, beats: 8)`.
+      Give it three or more, `shift_color(:magenta, :cyan, :gold, every: 6)`, to go round them in the order you list them: magenta to cyan, cyan to gold, gold back to magenta. Every colour gets an equal share of `every`. With three or more colours there is no `from:` or `to:`; list them all.
+
+      You can also name two: `shift_color(from: :navy, to: :gold, every: 6)`, or count in beats of the tempo: `shift_color(:navy, :gold, beats: 8)`. To change colour on every beat, make `beats:` a multiple of the number of colours: `shift_color(:magenta, :cyan, :gold, beats: 3)`.
+
+      `ease:` is how it moves from one colour to the next (see `spin`). The usual `:smooth` slows down a little at each colour, `:linear` keeps flowing, and `:snap` stops and waits on each colour.
 
       The colours on the way are mixed the way eyes see colour, as in a gradient (see `colored`): between two bright colours it stays bright. Cyan to hot pink passes through light violet, not grey.
 
@@ -1303,7 +1378,11 @@
     ja: |-
       色を2つ渡すと、1つ目から2つ目へ移って戻ります。`shift_color(:navy, :gold)`。1つなら、黒からその色へ。何も渡さなければ、黒から crimson へ移ります。
 
-      名前を付けて書くこともできます。`shift_color(from: :navy, to: :gold, every: 6)`。テンポの拍で数えるなら `shift_color(:navy, :gold, beats: 8)` です。
+      3色以上も渡せます。`shift_color(:magenta, :cyan, :gold, every: 6)`。並べた順に色を巡り、マゼンタからシアン、シアンから金色、金色からマゼンタへ戻ります。`every` は色の数で等しく分けられます。3色以上のときは `from:` と `to:` は書けないので、色を全部並べてください。
+
+      2色なら名前を付けて書くこともできます。`shift_color(from: :navy, to: :gold, every: 6)`。テンポの拍で数えるなら `shift_color(:navy, :gold, beats: 8)` です。色の変わり目を拍にそろえるなら、`beats:` を色の数の倍数にします。`shift_color(:magenta, :cyan, :gold, beats: 3)`。
+
+      `ease:` は、1つの色から次の色へ移る速さの付け方です(`spin` を見てください)。ふつうの `:smooth` は色ごとに少しゆっくりになり、`:linear` は流れ続け、`:snap` は色ごとに止まって待ちます。
 
       途中の色は、グラデーションと同じく目に見えるとおりに混ぜます(`colored` を見てください)。だから鮮やかな2色の間は鮮やかなままです。シアンからホットピンクへは、灰色ではなく薄い紫を通ります。
 
@@ -1313,6 +1392,10 @@
         show circle(20).shift_color
     - code: |
         show heart(40).shift_color(:navy, :hotpink, every: 3)
+    - code: |
+        bpm 120
+        show heart(40).shift_color(:magenta, :cyan, :gold, beats: 3, ease: :snap)
+      caption: { en: "Three colours, one on every beat: with :snap each colour stops and waits.", ja: "3色を、1拍に1色ずつ。:snap だと、色ごとに止まって待ちます。" }
     - code: |
         rings = ring(48, 1).repeat(8).change_each { |r, t| r.scale(1 - t * 0.85) }
         show rings.shift_color(:cyan, :hotpink, all: true).one_by_one.glowing, on: :black
@@ -1556,7 +1639,7 @@
 
 - word: by
   group: react
-  signature: "by(from, what = nil)"
+  signature: "by(from, what = nil, bands: nil)"
   summary: { en: "Let a value choose the moment of a motion.", ja: "値で、動きのどの瞬間を見せるか決める。" }
   details:
     en: |-
@@ -1567,6 +1650,8 @@
       For sound, `what` chooses what to follow: `:low` (the bass), `:mid`, `:high`, or `:pitch` (how high the sound is). Leave it out to follow the loudness.
 
       A motion that goes and comes back, like `pulse`, only goes: a bigger value takes it further. A motion that goes one way, like `spin`, goes once round from 0 to 1.
+
+      `bands:` splits a sound into bands, from the lowest sound to the highest. Written on its own, not after a motion, `by(:music, bands: 32)` is a list of 32 values (`:mic` works too, from 1 to 64 bands). Give each picture its own band with `map`: `by(:music, bands: 32).map { |band| bar.by(band) }`. One picture uses one number of bands. Like the other values, bands move only on the Canvas renderer.
     ja: |-
       動きのすぐ後ろに書きます。値は 0 から 1 で、動きは時計の代わりにその値についていきます。
 
@@ -1575,6 +1660,8 @@
       音のときは、`what` で何についていくか選べます。`:low`(低い音)、`:mid`、`:high`、`:pitch`(音の高さ)。省くと音の大きさです。
 
       `pulse` のように行って戻る動きは、行くほうだけを使います。値が大きいほど遠くまで行きます。`spin` のように一方向の動きは、0 から 1 で1周します。
+
+      `bands:` は音を、低い音から高い音まで、帯に分けます。動きの後ろではなく単独で書くと、`by(:music, bands: 32)` は32個の値の並びになります(`:mic` も使え、帯は1〜64本)。`map` で、絵ごとに自分の帯を渡します。`by(:music, bands: 32).map { |band| bar.by(band) }`。1つの絵で使える帯の数は1つです。ほかの値と同じく、帯が動くのは Canvas でだけです。
   examples:
     - code: |
         flower = petal(40, 14).repeat(12).in_fan.colored(:crimson, :navy)
