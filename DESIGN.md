@@ -1898,6 +1898,39 @@ react の欄(太字が ③ で足すもの):
   - **ついでに直した物**:player.js に `say` が2つあり、後の(別ウィンドウへ送る)方が勝って、録画できないときの知らせが投げていた。送る方を `emit` にした。
   - **大きさ**:ふだんの部品に足したのは 1,249 バイト(player.js 571・check.js 387・paint.js 239・live.html 52)。screen.js は 19,652 バイト
     (crt と chromatic を作り直して 19,881 バイト。ふだんの部品は変えていない)。
+- **手元でのリハーサル**(④。チェック表。本人の Mac、見える Chrome、`asobi live`)。このスケッチで:
+
+```ruby
+show [
+  circle(30).colored(:hotpink).pulse(to: 2).by(on_beat),
+  star(radius: 60).colored(:cyan).spin(every: 6),
+  square(16).colored(:white).flash
+].to_art, on: :black,
+  crt: true,
+  chromatic: by(:slider, :ずれ),
+  pixelated: by(:slider, :画素),
+  glitch: when_pressed("g", toggle: true),
+  feedback: when_pressed("f", toggle: true)
+```
+
+| # | すること | 見ること |
+|---|---|---|
+| 1 | `asobi live` で開く | 黒い枠の中のガラスの画面・走査線。7 秒に1回、明るい帯が上から下へ。`screen.js` を読むのはこのリールが届いてから |
+| 2 | つまみ「ずれ」を 0 → 0.5 → 1、「画素」も | 色ずれが 0 からくっきり、1 でずっと強い。画素は 1 で 48 px の升 |
+| 3 | g を押す → もう一度 | 乱れが入る / 消える |
+| 4 | f を押す → P → P → f | 残像が出る / 止まると残像も止まり、重ならない / 続く / 消える |
+| 5 | glitch を `on_beat(:music)` にして曲を鳴らす | 拍ごとに乱れ方が変わり、拍がないと乱れない |
+| 6 | 録画(r)して 2〜4 をしてから止める | 動画に効果が入っている。つまみ・印はない |
+| 7 | 別ウィンドウを開く | 同じ効果、同じ乱れ方が同じ瞬間に。g・f・つまみが別ウィンドウにも効く |
+| 8 | 効果のない絵に保存し直す → 効果のある絵に戻す | 効果なしで描き、戻すと効果が出る(`screen.js` は読み直さない) |
+| 9 | `save("effects.html")` を開く | 効果が出る。つまみ・g・f・P が効く。CSP の違反 0 |
+| 10 | WebGL を切った Chrome で 1・9 | 効果なしで描き、英日の知らせが1回 |
+| 11 | 動きを減らす設定で 1・3 | glitch は弱く 1 秒に 2 回まで、crt の帯は流れない、白い四角の flash が消えきらない |
+| 12 | Retina(この Mac)で全画面 | 引き伸ばしても粗く見えない(効果は 1920×1080 の画素数で計算) |
+| 13 | `renderer: :svg` と `crt: true` / `save("x.svg", crt: true)` / `to_svg(crt: true)` | 英日の教えるエラー。ファイルはできない |
+| 14 | 5つ全部 `true`、1080p | 効果ぶん 3 ms 以内(見える Chrome。私が測る) |
+| 15 | 効果のない絵の保存 → 新しい絵(galaxy・led_wall・spectrum) | ③ の終わり・0.3.0 と同じ速さ(交互に測る) |
+| 16 | Safari・Firefox で 1・2・9 | 同じ(本人に頼む) |
 
 ### 安全の境界
 
