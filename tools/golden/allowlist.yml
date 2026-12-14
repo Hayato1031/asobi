@@ -58,3 +58,20 @@
   reason: "D11: the kaleidoscope's slices are cut from the room of the moving lace (numbers within 0.003; clip ids follow), and its gradient around: true is one sheet over that room, the same at every moment, as the Canvas reel draws it (radius 98.406..102.198 -> 113.324 at rest, with the outer pulse on it; the sheet's mask covers the room: width 188.181 -> 232.181)."
 - item: "examples/kaleidoscope_lace.rb"
   reason: "D11: the kaleidoscope's slices are cut from the room of the moving lace (numbers within 0.003; clip ids follow), and its gradient around: true is one sheet over that room, the same at every moment, as the Canvas reel draws it (radius 98.406..102.198 -> 113.324 at rest, with the outer pulse on it; the sheet's mask covers the room: width 188.181 -> 232.181)."
+
+# --- ⑤: examples new in the reference (words.yml), with words 0.3.0 does not know -----
+# (These examples exist only in 0.4.0, so the 0.3.0 run of them fails with
+# unknown keyword / NoMethodError and there is nothing to compare with.)
+
+- item: "words.yml: spin, example 4"
+  reason: "new in 0.4.0 (stage 5): spin(ease: :snap); 0.3.0 has no ease:."
+- item: "words.yml: pulse, example 3"
+  reason: "new in 0.4.0 (stage 5): pulse(height:, from: :bottom); 0.3.0's pulse has no height: or from:."
+- item: "words.yml: pulse, example 4"
+  reason: "new in 0.4.0 (stage 5): pulse(ease: :bounce); 0.3.0 has no ease:."
+- item: "words.yml: shift_color, example 3"
+  reason: "new in 0.4.0 (stage 5): shift_color with three colours and ease:; 0.3.0 takes two colours and has no ease:."
+- item: "words.yml: repeat, example 4"
+  reason: "new in 0.4.0 (stage 5): picking from a motion, ring.spin.take(6); 0.3.0 has no take on a motion."
+- item: "words.yml: to_art, example 4"
+  reason: "new in 0.4.0 (stage 5): to_art(gap:, align:); 0.3.0's to_art has no gap: or align:."

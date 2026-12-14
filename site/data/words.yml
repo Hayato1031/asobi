@@ -1197,7 +1197,7 @@
 
       To swell by a different amount across and up, write `width:` and `height:`. `pulse(height: 4)` stretches only the height, and `pulse(to: 2, height: 4)` is twice as wide and four times as tall. It swells around the centre, or around the point you name with `from:`, the same points as in `scale`: `pulse(height: 4, from: :bottom)` grows upwards with its foot on the ground. With `one_by_one`, each picture swells around its own point.
 
-      `ease:` is how the pulse speeds up and slows down (`:smooth`, `:linear`, `:snap` or `:bounce`; see `spin`). Both ways of the pulse use it, so with `:bounce` it bounces when it reaches the top size, and bounces again when it comes back down to its own size. `pulse(to: 2, beats: 1, ease: :bounce)` gets to twice as big a little after the beat, and springs a few times on the way.
+      `ease:` is how the pulse speeds up and slows down (`:smooth`, `:linear`, `:snap` or `:bounce`; see `spin`). Both ways of the pulse use it, so with `:bounce` it bounces when it reaches the top size, and bounces again when it comes back down to its own size. `pulse(to: 2, beats: 1, ease: :bounce)` reaches twice its size soon after the beat, then bounces a few times before it settles.
     ja: |-
       `to` は何倍まで膨らむかです(`to: 2` なら2倍)。`every` は1回の脈にかかる秒数で、名前なしでも書けます。`pulse(2)`。テンポの1拍ごとに脈打たせるなら `pulse(beats: 1)` です(`bpm` を見てください)。
 
@@ -1235,7 +1235,7 @@
 
       揺れるのは絵の中心のまわりです。ある点からぶら下がっているように見せたいなら、その点を中心に置きます。`petal.flip.sway` は鐘のように揺れます。
 
-      `ease:` は、速さの付け方です。`:smooth`、`:linear`、`:snap`、`:bounce` のどれかを書きます(`spin` を見てください)。`sway(by: 10, ease: :bounce)` は、左右のどちらの端でも弾みます。
+      `ease:` は、速さの付け方です。`:smooth`、`:linear`、`:snap`、`:bounce` のどれかを書きます(`spin` を見てください)。`:snap` と `:bounce` は、端への着き方を変えます。`sway(by: 10, ease: :bounce)` は、左右のどちらの端でも弾みます。
   examples:
     - code: |
         show petal(40, 16).flip.colored(:teal).sway
