@@ -777,6 +777,22 @@ class CanvasTest < Minitest::Test
     end
   end
 
+  # shift_color's colours from the third on are more, numbers in the
+  # colour table (only with three colours or more).
+  def test_more_holds_the_third_colour_on
+    shift = clock_word("shift_color", 3, in_fill(circle(2), CLOCK::SHIFT), from: "magenta", to: "cyan", more: %w[gold #00808080],
+                                                                           ease: :linear)
+    r = clock_reel(shift)
+    assert_equal %w[is every ease from to more], r["scene"][1].keys
+    assert_equal [[255, 0, 255, 1], [0, 255, 255, 1], [255, 215, 0, 1], [0, 128, 128, 0.502]],
+                 [r["scene"][1]["from"], r["scene"][1]["to"], *r["scene"][1]["more"]].map { r["colors"][_1] }
+    three = Asobi::Reel.of(circle(30).shift_color(:magenta, :cyan, :gold, beats: 3), renderer: :canvas)
+    assert_equal({ "is" => "shift_color", "every" => 1.5, "from" => 0, "to" => 1, "more" => [2] }, three["scene"][1])
+    assert_equal [[255, 0, 255, 1], [0, 255, 255, 1], [255, 215, 0, 1]], [0, 1, 2].map { three["colors"][_1] }
+    two = Asobi::Reel.of(circle(30).shift_color(:magenta, :cyan, beats: 3), renderer: :canvas)
+    assert_equal %w[is every from to], two["scene"][1].keys, "two colours: as before"
+  end
+
   # The fields of every word node under +node+, in order.
   def words_in(node, found = [])
     return found unless node.is_a?(Array)

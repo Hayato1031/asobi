@@ -35,10 +35,12 @@ module Asobi
       #   every     its own loop in seconds (Float; beats already seconds)
       #   params    its numbers (Symbol keys): clockwise (false only), to, by,
       #             radius, from, height, dx, dy; shift_color from/to (CSS
-      #             colours) and all; ease (a name of Asobi::Ease, only when
-      #             it is not the word's own way)
+      #             colours), more (the third colour on, when there are)
+      #             and all; ease (a name of Asobi::Ease, only when it is not
+      #             the word's own way)
       #   farthest  the phase where it is farthest out (0.5; sway 0.25, or
-      #             (1 - x*) / 2 with an ease), or nil
+      #             (1 - x*) / 2 with an ease; shift_color of n colours
+      #             (n - 1) / n), or nil
       #   stagger   nil, or one_by_one's gap: :even or seconds
       #   step      ->(source_picture, t, own) { picture }: the word at page
       #             time t with its own clock at +own+ (Ruby's formula)
@@ -432,6 +434,18 @@ module Asobi
 
       # A word's +params+ with its ease, when it has one (Ease.check).
       def eased(params, ease) = ease ? params.merge(ease:) : params
+
+      # shift_color's colour at +p+ of its loop: two colours there and back
+      # (0.3's swell, or the ease both ways), three or more round in turn,
+      # the loop shared out evenly, each to the next with the ease
+      # (:smooth when none), the last back to the first. CSS colours.
+      def shift_mix(colors, p, ease)
+        return Color.mix(colors[0], colors[1], Ease.there_and_back(ease, p)) if colors.size == 2
+
+        n = colors.size
+        k = (n * p).floor
+        Color.mix(colors[k % n], colors[(k + 1) % n], Ease.at(ease || :smooth, n * p - k))
+      end
 
       # --- rooms (DESIGN.md section 16, "場所の出し方") ------------------
 
@@ -1137,20 +1151,29 @@ module Asobi
     # Change colour from +from+ (black if not given) to +to+ and back.
     #   shift_color(:gold)           black, gold, black ...
     #   shift_color(:navy, :gold)    navy, gold, navy ...
+    # Three colours or more go round in the order given, back to the first,
+    # each its share of the loop (with ease: :smooth unless another is
+    # given); then from: and to: are not for them:
+    #   shift_color(:magenta, :cyan, :gold, beats: 3)   a colour a beat
     # With all: true the colour wins inside a group too, as colored(all: true).
-    def shift_color(first = nil, second = nil, from: nil, to: nil, every: nil, beats: nil, all: false, ease: nil)
-      if second.nil?
-        to ||= first
+    def shift_color(*colors, from: nil, to: nil, every: nil, beats: nil, all: false, ease: nil)
+      if colors.size > 2
+        raise Messages.error(ArgumentError, :colors_and_from_to) unless from.nil? && to.nil?
       else
-        from ||= first
-        to ||= second
+        first, second = colors
+        if second.nil?
+          to ||= first
+        else
+          from ||= first
+          to ||= second
+        end
+        from ||= :black
+        to ||= :crimson
+        colors = [from, to]
       end
-      from ||= :black
-      to ||= :crimson
       period = Motion.period(:shift_color, every, beats, 4, "shift_color(to: :crimson, every: 4)",
                              "shift_color(:navy, :gold, beats: 8)")
-      Color.css(from)
-      Color.css(to)
+      css = colors.map { Color.css(_1) }
       all = Asobi.all_option(all, word: :shift_color, example: "row.shift_color(:navy, :gold, all: true)")
       eased = Ease.check(ease, word: :shift_color, default: :smooth)
       source = Motion.reach(self)
@@ -1162,9 +1185,14 @@ module Asobi
         source = Asobi.clear_paint(source, nil)
         all = !Asobi.clear_paint(source, "black").equal?(source)
       end
-      params = Motion.eased({ from: Color.css(from), to: Color.css(to) }, eased).merge(all:)
-      Motion.word(source, period, farthest: 0.5, is: :shift_color, params:) do |art, p|
-        Asobi.paint(art, [Color.mix(from, to, Ease.there_and_back(eased, p))], all:)
+      params = { from: css[0], to: css[1] }
+      params[:more] = css.drop(2).freeze if css.size > 2
+      params = Motion.eased(params, eased).merge(all:)
+      # farthest: the last colour (with two, the second)
+      farthest = (css.size - 1.0) / css.size
+      colors = css if css.size > 2 # (two as given, as 0.3 mixed them)
+      Motion.word(source, period, farthest:, is: :shift_color, params:) do |art, p|
+        Asobi.paint(art, [Motion.shift_mix(colors, p, eased)], all:)
       end
     end
 

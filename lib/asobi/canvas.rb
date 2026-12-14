@@ -77,7 +77,7 @@ module Asobi
     # its ease, when it has one).
     WORD_PARAMS = { "spin" => %i[clockwise], "pulse" => %i[to], "sway" => %i[by], "orbit" => %i[radius],
                     "fade" => %i[from to], "flash" => %i[from to], "bounce" => %i[height], "drift" => %i[dx dy],
-                    "shift_color" => %i[from to] }.freeze
+                    "shift_color" => %i[from to more] }.freeze
     # A react's fields, as the reel writes them, in this order (check.js
     # copies them in it): a value's one source is from (with what or band),
     # slider, key or beat; toggle is true.
@@ -1028,7 +1028,7 @@ module Asobi
       # (under a value react), its ease (only one that is not the word's
       # own way: Asobi::Ease.check) and its own numbers (WORD_PARAMS), none
       # of them rounded; shift_color's colours are numbers in the colour
-      # table.
+      # table, more the third colour on (only when there are).
       def word_fields(node)
         is = node.is.to_s
         names = WORD_PARAMS.fetch(is) { raise ArgumentError, "asobi has no motion word #{node.is.inspect} for a canvas" }
@@ -1048,6 +1048,7 @@ module Asobi
           when :clockwise then fields["clockwise"] = false if value == false
           when :from, :to
             fields[name.to_s] = is == "shift_color" ? color_number(rgba(value) || BLACK) : Canvas.exact(value)
+          when :more then fields["more"] = value.map { color_number(rgba(_1) || BLACK) } unless value.empty?
           else fields[name.to_s] = Canvas.exact(value)
           end
         end

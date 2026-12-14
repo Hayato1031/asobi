@@ -77,10 +77,17 @@ module Asobi
         ja: "言語は :en か :ja を選んでください（いまは %{got}）。例：Asobi.language = :ja"
       },
 
-      # Motion words: ease: (0.4.0, DESIGN.md section 16: ease: and ⑤ の細部).
+      # Motion words: ease: and shift_color's colours (0.4.0, DESIGN.md
+      # section 16: ease: and ⑤ の細部).
       bad_ease: {
         en: "%{word} can move with ease: %{names}, like %{example}. You gave %{got}%{hint}.",
         ja: "%{word} の ease: には %{names} のどれかを渡してください（いまは %{got}）%{hint}。例：%{example}"
+      },
+      colors_and_from_to: {
+        en: "shift_color goes round the colours in the order you list them, so with three or more it takes no from: or to:. " \
+            "List them all in order, like shift_color(:magenta, :cyan, :gold, every: 6)",
+        ja: "shift_color は並べた順に色を巡るので、3色以上のときは from: と to: は書けません。色を全部、順に並べてください。" \
+            "例：shift_color(:magenta, :cyan, :gold, every: 6)"
       },
 
       # Values, sliders and switches (0.4.0, DESIGN.md section 16: 値, トグル,

@@ -597,12 +597,14 @@ class ReelTest < Minitest::Test
 
   # Stage 5's words (DESIGN.md section 16, "⑤ の細部" and D13): saved as
   # .svg, a picture is at rest, exactly as without them (every ease starts
-  # at 0); the SVG renderer's frames are at(t)'s.
+  # at 0, three colours at the first); the SVG renderer's frames are
+  # at(t)'s.
   def test_stage_5_s_words_save_their_picture_at_rest_and_play_as_at_does
     star = Asobi.star(radius: 10).colored(:gold)
     pairs = [[star.spin(beats: 8, ease: :snap).when_clicked, star.spin(beats: 8).when_clicked],
              [star.pulse(to: 1.6, ease: :bounce).by(:mouse_x), star.pulse(to: 1.6).by(:mouse_x)],
              [star.sway(by: 10, ease: :bounce).when_clicked, star.sway(by: 10).when_clicked]]
+    pairs << [star.shift_color(:magenta, :cyan, :gold).when_clicked, star.shift_color(:magenta, :cyan).when_clicked]
     Dir.mktmpdir do |dir|
       new_path = File.join(dir, "new.svg")
       old_path = File.join(dir, "old.svg")
@@ -613,6 +615,7 @@ class ReelTest < Minitest::Test
       end
     end
     motions = [star.spin(every: 2, ease: :snap), star.sway(by: 20, ease: :bounce)]
+    motions << star.shift_color(:magenta, :cyan, :gold, every: 3)
     motions.each do |motion|
       reel = Asobi::Reel.of(motion, renderer: :svg)
       assert_equal motion.frames(fps: reel["fps"]).map(&:svg).to_a, reel["frames"]

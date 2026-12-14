@@ -213,7 +213,7 @@ class MotionTest < Minitest::Test
     end
   end
 
-  # --- ease: --------------------------------------------------------------------------
+  # --- ease: and three colours or more ---------------------------------------------
   # (DESIGN.md section 16, "ease:" and "⑤ の細部")
 
   EASED = { smooth: [0.006156, 0.038060, 0.146447, 0.5, 0.853553, 1], linear: [0.05, 0.125, 0.25, 0.5, 0.75, 1],
@@ -357,6 +357,44 @@ class MotionTest < Minitest::Test
       assert_equal "spin の ease: には :smooth, :linear, :snap, :bounce のどれかを渡してください（いまは :snappy）" \
                    "（:snap のことですか？）。例：spin(every: 2, ease: :snap)",
                    assert_raises(ArgumentError) { circle.spin(beats: 8, ease: :snappy) }.message
+    end
+  end
+
+  def test_shift_color_goes_round_three_colours_or_more
+    three = circle.shift_color(:magenta, :cyan, :gold, every: 3)
+    assert_equal({ from: "magenta", to: "cyan", more: ["gold"], all: false }, three.plan.params)
+    assert_equal %w[#ff00ff #00ffff #ffd700 #ff00ff], [0, 1, 2, 3].map { three.at(_1).style[:fill] }, "a colour a third of the loop"
+    assert_equal Asobi::Color.mix(:magenta, :cyan, Asobi::Ease.at(:smooth, 0.25)), three.at(0.25).style[:fill]
+    assert_equal Asobi::Color.mix(:gold, :magenta, 0.5), three.at(2.5).style[:fill], "the last back to the first"
+    assert_equal 2.0, three.peak, "a value runs it to the last colour"
+    four = circle.shift_color(:red, :lime, :blue, :gold, every: 4, ease: :linear)
+    assert_equal Asobi::Color.mix(:blue, :gold, 0.3), four.at(2.3).style[:fill], "linear: on and on"
+    assert_equal({ from: "red", to: "lime", more: %w[blue gold], ease: :linear, all: false }, four.plan.params)
+    assert_in_delta 3.0, four.peak, 1e-12
+    snap = circle.shift_color(:magenta, :cyan, :gold, every: 3, ease: :snap)
+    assert_equal "#00ffff", snap.at(0.25).style[:fill], "snap: there a quarter of the way, then it waits"
+    painted = circle(5).colored(:red).repeat(3).in_row.shift_color(:navy, :gold, :teal, every: 3, all: true)
+    assert_equal circle(5).colored(:red).repeat(3).in_row.colored("#ffd700", all: true), painted.at(1)
+    # none, one or two colours, and from: and to:, are as they were
+    assert_equal({ from: "black", to: "crimson", all: false }, circle.shift_color.plan.params)
+    assert_equal({ from: "black", to: "gold", all: false }, circle.shift_color(:gold).plan.params)
+    assert_equal({ from: "navy", to: "gold", all: false }, circle.shift_color(:gold, from: :navy).plan.params)
+    assert_equal({ from: "navy", to: "teal", all: false }, circle.shift_color(:navy, :gold, to: :teal).plan.params)
+    two = circle.shift_color(:navy, :gold, every: 4)
+    [0.3, 1.7, 2.9].each { |t| assert_equal Asobi::Color.mix(:navy, :gold, Asobi.swell(t / 4)), two.at(t).style[:fill] }
+    assert_equal 2.0, two.peak
+    assert_raises(ArgumentError) { circle.shift_color(:navy, :gold, :not_a_colour) }
+  end
+
+  def test_three_colours_or_more_take_no_from_or_to
+    text = "shift_color goes round the colours in the order you list them, so with three or more it takes no from: or to:. " \
+           "List them all in order, like shift_color(:magenta, :cyan, :gold, every: 6)"
+    assert_equal text, assert_raises(ArgumentError) { circle.shift_color(:navy, :gold, :teal, from: :red) }.message
+    assert_equal text, assert_raises(ArgumentError) { circle.shift_color(:navy, :gold, :teal, :red, to: :red) }.message
+    in_language(:ja) do
+      assert_equal "shift_color は並べた順に色を巡るので、3色以上のときは from: と to: は書けません。色を全部、順に並べてください。" \
+                   "例：shift_color(:magenta, :cyan, :gold, every: 6)",
+                   assert_raises(ArgumentError) { circle.shift_color(:navy, :gold, :teal, from: :red) }.message
     end
   end
 

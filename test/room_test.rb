@@ -395,7 +395,8 @@ class RoomTest < Minitest::Test
     }.merge(fifth_corpus)
   end
 
-  # Stage 5's words (DESIGN.md section 16, "⑤ の細部"): every ease.
+  # Stage 5's words (DESIGN.md section 16, "⑤ の細部"): every ease, and
+  # three colours or more.
   def fifth_corpus
     bar = rect(6, 40).move(right: 12)
     {
@@ -409,7 +410,11 @@ class RoomTest < Minitest::Test
       "bounce bounce" => dot.bounce(ease: :bounce), "bounce snap" => dot.bounce(height: 30, every: 2, ease: :snap),
       "drift snap" => dot.drift(right: 30, ease: :snap), "drift bounce" => dot.drift(down: 20, every: 3, ease: :bounce),
       "shift linear" => dot.shift_color(:navy, :gold, ease: :linear),
-      "eased inside" => dot.pulse(ease: :bounce).sway(by: 20, ease: :snap).shift_color(:navy, :gold, ease: :linear)
+      "eased inside" => dot.pulse(ease: :bounce).sway(by: 20, ease: :snap).shift_color(:navy, :gold, ease: :linear),
+      # three colours or more
+      "three colours" => dot.shift_color(:magenta, :cyan, :gold, every: 3),
+      "four colours snap" => row.colored(:red).shift_color(:red, :lime, :blue, :gold, ease: :snap, all: true),
+      "colours inside" => dot.sway(by: 20, ease: :bounce).shift_color(:navy, :gold, :teal, ease: :linear)
     }
   end
 

@@ -2054,8 +2054,9 @@ module Asobi
       # The word's formula at its phase, as the browser's painter works it
       # out from the reel: with an ease, its way (Asobi::Ease) where 0.3
       # went evenly (spin, orbit), by swell, by 4p(1 - p) (bounce) or by
-      # (1 - p)² (flash); a sway with an ease swings by its trip, its x*/2
-      # already in its delay (Builder#word_on).
+      # (1 - p)² (flash); a shift_color of three colours or more round them
+      # all; a sway with an ease swings
+      # by its trip, its x*/2 already in its delay (Builder#word_on).
       def word(node, t, react)
         p = phase(node, t, react)
         inner = at(node.child, t, nil)
@@ -2077,7 +2078,7 @@ module Asobi
           fall = e ? 1 - Ease.at(e, p) : (1 - p)**2
           amount = (p.zero? ? q[:from] : q[:from] + (q[:to] - q[:from]) * fall).round(9)
           Asobi.restyle(inner) { |s| s.merge(opacity: amount) }
-        when "shift_color" then unshift(inner, Color.mix(q[:from], q[:to], Ease.there_and_back(e, p)))
+        when "shift_color" then unshift(inner, Motion.shift_mix([q[:from], q[:to], *q[:more]], p, e))
         end
       end
 

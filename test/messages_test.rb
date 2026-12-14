@@ -34,7 +34,12 @@ class MessagesTest < Minitest::Test
         ["pulse can move with ease: :smooth, :linear, :snap, :bounce, like pulse(beats: 1, ease: :bounce). " \
          "You gave :bouncy (did you mean :bounce?).",
          "pulse の ease: には :smooth, :linear, :snap, :bounce のどれかを渡してください（いまは :bouncy）（:bounce のことですか？）。" \
-         "例：pulse(beats: 1, ease: :bounce)"]
+         "例：pulse(beats: 1, ease: :bounce)"],
+      -> { circle.shift_color(:magenta, :cyan, :gold, to: :navy) } =>
+        ["shift_color goes round the colours in the order you list them, so with three or more it takes no from: or to:. " \
+         "List them all in order, like shift_color(:magenta, :cyan, :gold, every: 6)",
+         "shift_color は並べた順に色を巡るので、3色以上のときは from: と to: は書けません。色を全部、順に並べてください。" \
+         "例：shift_color(:magenta, :cyan, :gold, every: 6)"]
     }.each do |action, (en, ja)|
       assert_equal en, assert_raises(ArgumentError) { action.call }.message
       in_language(:ja) { assert_equal ja, assert_raises(ArgumentError) { action.call }.message }
