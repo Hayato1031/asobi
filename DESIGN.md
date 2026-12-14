@@ -1874,6 +1874,14 @@ react の欄(太字が ③ で足すもの):
 - 確かめ方:悪いリール(色に文字列、巨大な配列、深い入れ子、NaN、`__proto__`)をわざと作って通らないことをテストする。Ruby で JSON を少しずつ壊して流し込む(ファズ)。
   check.js は `test/canvas_check_test.rb`(Node だけ。`test/web/canvas-check.js`)。asobi が作るリール(すべての種類・書体・4つの曲の形・20 万ノード・1,000 段・描く量 2000 万・上限ちょうどの文字と書体)は全部そのまま通る。悪いリール 200 あまりは全部 `AsobiCheckError` で止まり、`Object.prototype` は変わらない。少しずつ壊したリール 3,000 個(`test/web/canvas-fuzz.rb`、種は固定)は、止まるか、通ってもう一度同じに通り、番号が全部表の中を指す。描き手のテストも同じ壊したリールを使える(`ruby -Ilib test/web/canvas-fuzz.rb 出力先`)。
 
+- **Ruby で作りながら決めたこと**(2026-12-14):`lib/asobi/screen.rb`(`Asobi::Screen`)に、かかる順(`EFFECTS`)・`true` の数(`STRENGTH`)・強さの読み・リールの欄・`values` への足し方・SVG の確かめを置いた。
+  - 強さの教えるエラーは3つ(英日):`:screen_strength`(0〜1の外・文字・ほかの物。効果の名前と `0.5` と `by(:slider, ...)` の例)、`:screen_bands`(帯の配列。`by(:music, :low)` の例)、`:svg_screen`。数 0 と 1 はそのまま Float(`0.0`・`1.0`)で欄に書く(0 の効果も「書いた」ので欄に出る)。効果でないキーワードは Ruby の `unknown keyword: :foo` のまま。
+  - 書いた順は、`show` が `**screen` で受けて保つ(名前つき引数にすると順が消える)。使うのはトグルのキーの並びだけ(絵のぶんのあとに書いた順)。欄の名前はいつもかかる順。
+  - `screen` はリールの `grain` のすぐあと、`code` の前。`Canvas.react_fields`(react の欄の書き方)を値の頭にも使う。
+  - `:svg_screen` を出す所:`Reel.of`・`steps`・`html`・`preview`(= 全部 `renderer: :svg` か、ふだんの描き手が `:svg`)、`show`(書いた行で)、`save("x.html")`、`save("x.svg")`、`to_svg`。自分で作った `every` と `at(t)` の物(0.3 のまま SVG のリール)も同じ。`false` と `nil` は通る。`svg.rb` は変えていない(`to_svg` と `save("x.svg")` は効果のキーワードを外してから渡す)。
+  - 単体 HTML は、`paint.js` のあと・描き出しの文の前に `screen.js` を入れる(`screen` のあるときだけ)。
+  - 拍・マイク・曲・キーの値を効果が使うとき、音を聞くかどうかは、いまの player.js では絵の react の頭だけから決めている(`prepare` の `has`)。`screen` の頭も同じ決まりで読む必要がある(ブラウザの係の仕事)。
+
 ### 1つの正本・英語と日本語
 
 - 新しいブラウザ用のファイル(`paint.js` `check.js` `screen.js` など)は全部 `lib/asobi/web/` に置き、サイトはコピーする(第11節と同じ決まり:`site/build.rb` が写し、`site/` の下に同じ名前のファイルがあればビルドを止め、テストは写したものが1バイトも違わないことを見る)。
