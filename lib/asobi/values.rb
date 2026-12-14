@@ -11,6 +11,7 @@ module Asobi
   #   on_beat, on_beat(:music)           1 on each beat, back to 0 in half a second
   #   when_pressed("1")                  1 when the key is pressed, back to 0 in half a second
   #   when_pressed("1", toggle: true)    each press switches it between 0 and 1, smoothly
+  #   by(:music, bands: 32)              32 values (a frozen Array), one for each band of the sound, the lowest first
   #
   # Written after a motion, by picks the motion's frame by the value, as
   # by(:mouse_x) does (see Motion#by), so one value can move many pictures:
@@ -27,7 +28,9 @@ module Asobi
   #           or "toggle" (a key that switches)
   #   args    what the source needs: a slider's name ("size"), the part of
   #           a sound ("low", "mid", "high" or "pitch"; none for how loud),
-  #           where a beat is heard ("mic" or "music"), a key ("1")
+  #           where a beat is heard ("mic" or "music"), a key ("1"); for
+  #           one band of a sound, the band and how many bands there are
+  #           ([3, 32]: the fourth of by(:music, bands: 32))
   Value = Data.define(:source, :args) do
     def initialize(source:, args: []) = super(source: -source.to_s, args: args.map { _1.is_a?(String) ? -_1 : _1 }.freeze)
 
@@ -44,16 +47,22 @@ module Asobi
       when "beat" then name == "mic" ? "on_beat" : "on_beat(:#{name})"
       when "key" then "when_pressed(#{name.inspect})"
       when "toggle" then "when_pressed(#{name.inspect}, toggle: true)"
-      else "by(#{[source, *args].map { ":#{_1}" }.join(", ")})"
+      else banded? ? "by(:#{source}, bands: #{args.last})[#{name}]" : "by(#{[source, *args].map { ":#{_1}" }.join(", ")})"
       end
     end
+
+    # Is it one band of a sound (an element of by(:music, bands: 32))?
+    def banded? = %w[mic music].include?(source) && args.size == 2 && args.all?(Integer)
 
     # The fields of the reaction it makes after a motion (Motion#by, and
     # the react of a reel): { slider: "size" }, { beat: "mic" },
     # { key: "1" }, { key: "1", toggle: true }, or, as by(:mic, :low)
-    # always made, { from: "mic", what: "low" }.
+    # always made, { from: "mic", what: "low" }; one band of a sound is
+    # { from: "music", band: 3, bands: 32 }.
     def reaction
       name = args.first
+      return { from: source, band: name, bands: args.last } if banded?
+
       case source
       when "slider" then { slider: name }
       when "beat" then { beat: name }
@@ -77,7 +86,11 @@ module Asobi
     private
 
     # Names and keys as written (in quotes); the other arguments are words.
-    def shown_args = %w[slider key toggle].include?(source) ? args.map(&:inspect) : args
+    def shown_args
+      return ["band #{args.first} of #{args.last}"] if banded?
+
+      %w[slider key toggle].include?(source) ? args.map(&:inspect) : args
+    end
   end
 
   class Value
@@ -88,6 +101,8 @@ module Asobi
     # The most characters in a slider's name, as a browser counts them
     # (Canvas.length: a character outside the Basic Multilingual Plane is 2).
     LONGEST_NAME = 32
+    # The most bands of a sound by(:music, bands: n) makes (Canvas::MAX_BANDS).
+    MAX_BANDS = 64
     # What Value.operator answers.
     OPERATORS = %w[+ - * / % ** < <= > >= <=>].freeze
 
@@ -101,6 +116,25 @@ module Asobi
 
         part = Reactions.sound_part(from, what)
         new(source: from, args: part ? [part] : [])
+      end
+
+      # The bands of a sound: by(+from+, bands: +n+), a frozen Array of +n+
+      # values (1 to 64), the lowest sound first. Band j is the value
+      # Value.new(source: "music", args: [j, n]), also a mic's. +from+ must
+      # be :mic or :music, with no +what+ (the part of the sound): the
+      # bands are the parts. Teaching errors: :bands_need_sound, and
+      # need_whole or need_between for +n+.
+      def bands(from, n, what = nil)
+        source = Reactions.value_source(from)
+        unless %w[mic music].include?(source) && what.nil?
+          got = "by(#{[from.inspect, what&.inspect, "bands: #{n.inspect}"].compact.join(", ")})"
+          raise Messages.error(ArgumentError, :bands_need_sound, got:)
+        end
+
+        example = "by(:music, bands: 32)"
+        count = Check.whole(n, word: :by, name: :bands, example:, min: 1)
+        Check.number(count, word: :by, name: :bands, example:, min: 1, max: MAX_BANDS)
+        Array.new(count) { new(source:, args: [_1, count]) }.freeze
       end
 
       # What Motion#by follows: +thing+ itself when it is a value (alone),
@@ -192,8 +226,13 @@ module Asobi
     # (:mouse_x, :mouse_y), or a sound (:mic, :music) and its part (:low,
     # :mid, :high, :pitch; how loud without one).
     #   knob = by(:slider, :size)    flower.pulse(to: 3).by(knob)
-    def by(source, what = nil, toggle: nil)
+    # With bands: n, a sound (:mic or :music alone) split into n bands, the
+    # lowest first: an Array of n values, to give to many pictures.
+    #   by(:music, bands: 32).map { |band| bar.by(band) }
+    def by(source, what = nil, toggle: nil, bands: nil)
       Reactions.no_toggle(:by, toggle)
+      return Value.bands(source, bands, what) unless bands.nil?
+
       Value.by(source, what)
     end
 
