@@ -1659,7 +1659,8 @@ module Asobi
       # paints its child with SHIFT; a fade with from: and a flash take the
       # child's own opacity off, as they replace it; a fade or a flash goes
       # inside the moves and effects around its child, where 0.3 put the
-      # opacity.
+      # opacity. A sway with an ease starts its swings x*/2 of its loop
+      # early (Ease.sway), which the reel writes in its delay.
       def word_on(motion, plan, child, delay)
         params = plan.params
         case plan.is
@@ -1668,6 +1669,8 @@ module Asobi
           params = params.except(:all)
         when :flash then child = Clock.strip_opacity(child)
         when :fade then child = Clock.strip_opacity(child) if params.key?(:from)
+        when :sway
+          delay = (delay + plan.every * (1 - Ease.half(params[:ease]) / 2)) % plan.every if params[:ease]
         end
         raise Unexpressible if TURNING.include?(plan.is.to_s) && Clock.respread?(child) # 0.3 spread it again as it turned
         node = Word.new(is: plan.is.to_s, every: plan.every, delay: delay.to_f, peak: nil, params:, child:, room: nil)
@@ -2048,32 +2051,44 @@ module Asobi
         Motion.phase(drive - later - node.delay, node.every)
       end
 
+      # The word's formula at its phase, as the browser's painter works it
+      # out from the reel: with an ease, its way (Asobi::Ease) where 0.3
+      # went evenly (spin, orbit), by swell, by 4p(1 - p) (bounce) or by
+      # (1 - p)² (flash); a sway with an ease swings by its trip, its x*/2
+      # already in its delay (Builder#word_on).
       def word(node, t, react)
         p = phase(node, t, react)
         inner = at(node.child, t, nil)
         q = node.params
+        e = q[:ease]
         case node.is
-        when "spin" then Asobi.transform(inner, Affine.rotate((q[:clockwise] == false ? -1 : 1) * 360.0 * p))
-        when "pulse" then Asobi.transform(inner, Affine.scale(1 + (q[:to] - 1) * Asobi.swell(p)))
-        when "sway" then Asobi.transform(inner, Affine.rotate(q[:by] * Math.sin(2 * Math::PI * p)))
-        when "orbit" then Asobi.transform(inner, Affine.translate(*Geometry.polar(q[:radius], 360.0 * p)))
-        when "bounce" then Asobi.transform(inner, Affine.translate(0, -q[:height] * 4 * p * (1 - p)))
-        when "drift" then Asobi.transform(inner, Affine.translate(q[:dx] * Asobi.swell(p), q[:dy] * Asobi.swell(p)))
-        when "fade" then fade(inner, q, p)
+        when "spin" then Asobi.transform(inner, Affine.rotate((q[:clockwise] == false ? -1 : 1) * 360.0 * (e ? Ease.at(e, p) : p)))
+        when "pulse" then Asobi.transform(inner, Affine.scale(1 + (q[:to] - 1) * Ease.there_and_back(e, p)))
+        when "sway"
+          Asobi.transform(inner, Affine.rotate(e ? q[:by] * (2 * Ease.trip(e, p) - 1) : q[:by] * Math.sin(2 * Math::PI * p)))
+        when "orbit" then Asobi.transform(inner, Affine.translate(*Geometry.polar(q[:radius], 360.0 * (e ? Ease.at(e, p) : p))))
+        when "bounce"
+          Asobi.transform(inner, Affine.translate(0, e ? -q[:height] * Ease.trip(e, p) : -q[:height] * 4 * p * (1 - p)))
+        when "drift"
+          s = Ease.there_and_back(e, p)
+          Asobi.transform(inner, Affine.translate(q[:dx] * s, q[:dy] * s))
+        when "fade" then fade(inner, q, Ease.there_and_back(e, p))
         when "flash"
-          amount = (p.zero? ? q[:from] : q[:from] + (q[:to] - q[:from]) * (1 - p)**2).round(9)
+          fall = e ? 1 - Ease.at(e, p) : (1 - p)**2
+          amount = (p.zero? ? q[:from] : q[:from] + (q[:to] - q[:from]) * fall).round(9)
           Asobi.restyle(inner) { |s| s.merge(opacity: amount) }
-        when "shift_color" then unshift(inner, Color.mix(q[:from], q[:to], Asobi.swell(p)))
+        when "shift_color" then unshift(inner, Color.mix(q[:from], q[:to], Ease.there_and_back(e, p)))
         end
       end
 
-      def fade(inner, q, p)
+      # +s+: how far out (0 to 1).
+      def fade(inner, q, s)
         if q.key?(:from)
-          amount = (q[:from] + (q[:to] - q[:from]) * Asobi.swell(p)).round(9)
-          return Asobi.restyle(inner) { |s| s.merge(opacity: amount) }
+          amount = (q[:from] + (q[:to] - q[:from]) * s).round(9)
+          return Asobi.restyle(inner) { |style| style.merge(opacity: amount) }
         end
-        amount = (1 - (1 - q[:to]) * Asobi.swell(p)).round(9)
-        amount == 1 ? inner : Asobi.restyle(inner) { |s| s.merge(opacity: (s[:opacity] || 1.0) * amount) }
+        amount = (1 - (1 - q[:to]) * s).round(9)
+        amount == 1 ? inner : Asobi.restyle(inner) { |style| style.merge(opacity: (style[:opacity] || 1.0) * amount) }
       end
 
       def frames(node, t, react)

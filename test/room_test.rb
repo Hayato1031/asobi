@@ -75,7 +75,7 @@ class RoomTest < Minitest::Test
   def test_clock_parts_turn_within_the_same_reach
     turn = Asobi::Affine.rotate(30)
     [circle(10).pulse(to: 2), dot.pulse(to: 2).spin, star.shift_color(:red, :blue), square(20).pulse(to: 2),
-     dot.orbit(radius: 10).sway(by: 20)].each do |motion|
+     dot.orbit(radius: 10).sway(by: 20), dot.sway(by: 20, ease: :snap).spin(ease: :bounce)].each do |motion|
       part = Asobi::Clock.of(motion)
       assert_box [motion.room.x0, motion.room.y0, motion.room.x1, motion.room.y1], part.room, motion.plan.is
       expected = Asobi::Room.make(motion, motion.at(0)).box(turn)
@@ -91,7 +91,8 @@ class RoomTest < Minitest::Test
       "one_by_one" => row.spin.pulse(to: 2).one_by_one,
       "animate" => star.animate(2) { |s, t| s.rotate(t * 90).scale(1 + t) },
       "trail" => dot.orbit(radius: 20).trail,
-      "together" => [dot.spin, square(5).bounce].to_art
+      "together" => [dot.spin, square(5).bounce].to_art,
+      "eased sway" => square(8).move(right: 20).sway(by: 30, ease: :bounce)
     }
     motions.each do |name, motion|
       room = motion.room
@@ -112,6 +113,30 @@ class RoomTest < Minitest::Test
     assert_in_delta(-5.0, out.y0, 0.01, "a value turns the square one way only: its top stays where it was")
     assert_operator out.height, :<, whole.height - 10
     assert out.x0 >= whole.x0 && out.x1 <= whole.x1 && out.y0 >= whole.y0 && out.y1 <= whole.y1
+  end
+
+  # --- stage 5's words (DESIGN.md section 16, "⑤ の細部") --------------------------
+
+  # No ease goes outside 0 to 1, so the rooms, the reaches and scale_bound
+  # are the same with any ease.
+  def test_an_ease_changes_no_room
+    words = { spin: {}, pulse: { to: 2 }, sway: { by: 30 }, orbit: { radius: 20 }, fade: {}, flash: {}, bounce: { height: 20 },
+              drift: { right: 30, down: 10 }, shift_color: {} }
+    [dot, square(8).move(right: 20), row].each do |picture|
+      words.each do |word, options|
+        plain = picture.public_send(word, **options)
+        Asobi::Ease::NAMES.each do |ease|
+          eased = picture.public_send(word, **options, ease:)
+          said = "#{word} #{ease} on #{picture.inspect}"
+          assert_equal plain.room, eased.room, said
+          assert_equal plain.room(:peak), eased.room(:peak), said
+          assert_equal [plain.room_reach, plain.scale_bound, plain.item_rooms],
+                       [eased.room_reach, eased.scale_bound, eased.item_rooms], said
+          assert_equal plain.spin(every: 3).room, eased.spin(every: 3).room, said
+          assert_equal Asobi::Clock.of(plain).box(ID), Asobi::Clock.of(eased).box(ID), said
+        end
+      end
+    end
   end
 
   # --- D11: parts placed by their rooms ------------------------------------------
@@ -367,6 +392,24 @@ class RoomTest < Minitest::Test
       "on" => square(30).on(dot.spin), "clip" => square(40).clipped_by(dot.orbit(radius: 10)),
       "scale from" => dot.pulse(to: 2).scale(2, from: :top), "opacity on flash" => dot.flash.opacity(0.5),
       "loops" => [dot.spin(every: 7), square(5).pulse(every: 11)].to_art
+    }.merge(fifth_corpus)
+  end
+
+  # Stage 5's words (DESIGN.md section 16, "⑤ の細部"): every ease.
+  def fifth_corpus
+    bar = rect(6, 40).move(right: 12)
+    {
+      "spin snap" => dot.spin(every: 2, ease: :snap), "spin bounce back" => dot.spin(clockwise: false, ease: :bounce),
+      "spin smooth" => square(8).spin(every: 3, ease: :smooth), "pulse bounce" => dot.pulse(to: 2, ease: :bounce),
+      "pulse linear" => dot.pulse(to: 0.5, every: 3, ease: :linear), "sway snap" => square(8).sway(by: 30, ease: :snap),
+      "sway bounce" => square(8).sway(by: 30, every: 3, ease: :bounce), "sway linear" => bar.sway(by: 20, ease: :linear),
+      "orbit smooth" => dot.orbit(radius: 20, ease: :smooth), "orbit snap" => dot.orbit(radius: 20, every: 3, ease: :snap),
+      "fade linear" => dot.fade(ease: :linear), "fade from snap" => dot.opacity(0.5).fade(from: 0.2, to: 0.9, ease: :snap),
+      "flash snap" => dot.flash(ease: :snap), "flash smooth" => dot.flash(every: 1.5, from: 0.2, ease: :smooth),
+      "bounce bounce" => dot.bounce(ease: :bounce), "bounce snap" => dot.bounce(height: 30, every: 2, ease: :snap),
+      "drift snap" => dot.drift(right: 30, ease: :snap), "drift bounce" => dot.drift(down: 20, every: 3, ease: :bounce),
+      "shift linear" => dot.shift_color(:navy, :gold, ease: :linear),
+      "eased inside" => dot.pulse(ease: :bounce).sway(by: 20, ease: :snap).shift_color(:navy, :gold, ease: :linear)
     }
   end
 

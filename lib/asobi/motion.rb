@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "room"
+require_relative "ease"
 
 module Asobi
   # A picture in motion: a function from time (in seconds) to a picture.
@@ -34,8 +35,10 @@ module Asobi
       #   every     its own loop in seconds (Float; beats already seconds)
       #   params    its numbers (Symbol keys): clockwise (false only), to, by,
       #             radius, from, height, dx, dy; shift_color from/to (CSS
-      #             colours) and all
-      #   farthest  the phase where it is farthest out (0.5; sway 0.25), or nil
+      #             colours) and all; ease (a name of Asobi::Ease, only when
+      #             it is not the word's own way)
+      #   farthest  the phase where it is farthest out (0.5; sway 0.25, or
+      #             (1 - x*) / 2 with an ease), or nil
       #   stagger   nil, or one_by_one's gap: :even or seconds
       #   step      ->(source_picture, t, own) { picture }: the word at page
       #             time t with its own clock at +own+ (Ruby's formula)
@@ -425,6 +428,11 @@ module Asobi
         Asobi.transform(node_at(yield(alone), t), Affine.translate(x, y))
       end
 
+      # --- the words' formulas, shared with the clock parts (Clock.at) ----
+
+      # A word's +params+ with its ease, when it has one (Ease.check).
+      def eased(params, ease) = ease ? params.merge(ease:) : params
+
       # --- rooms (DESIGN.md section 16, "場所の出し方") ------------------
 
       # The room of +motion+ (see Motion#room).
@@ -449,7 +457,8 @@ module Asobi
       # +params+ on a source whose room is +b+, over the phases 0 to +upto+
       # (1.0: the whole loop). +source+ is the picture (nil: only its room
       # is known); +reach+: how far it reaches from the origin, and
-      # +around+: how far from the centre of +b+, when known.
+      # +around+: how far from the centre of +b+, when known. No ease goes
+      # outside 0 to 1 (Asobi::Ease), so an ease changes no room.
       def word_room(is, params, b, source, upto = 1.0, reach: nil, around: nil)
         return nil unless b
 
@@ -991,45 +1000,58 @@ module Asobi
   # is the loop) or in beats at the tempo (beats:, see Asobi::Tempo), not
   # both:  flower.spin(every: 4), flower.spin(4), flower.spin(beats: 8).
   # Beats become seconds when the word is called, so write bpm first.
+  #
+  # Each takes ease: too, how it goes along its way (Asobi::Ease: :smooth,
+  # :linear, :snap, :bounce):  flower.spin(beats: 4, ease: :snap) turns
+  # once on the beat and waits. Without it, each moves as in 0.3.
   module Art
     # Turn round and round, once every +every+ seconds.
-    def spin(every_ = nil, every: nil, beats: nil, clockwise: true)
+    def spin(every_ = nil, every: nil, beats: nil, clockwise: true, ease: nil)
       period = Motion.period(:spin, every.nil? ? every_ : every, beats, 4, "spin(every: 4)", "spin(beats: 8)")
+      eased = Ease.check(ease, word: :spin, default: :linear)
       sign = clockwise ? 1 : -1
-      params = clockwise ? {} : { clockwise: false }
-      Motion.word(self, period, is: :spin, params:) { |art, p| Asobi.transform(art, Affine.rotate(sign * 360.0 * p)) }
+      params = Motion.eased(clockwise ? {} : { clockwise: false }, eased)
+      Motion.word(self, period, is: :spin, params:) do |art, p|
+        Asobi.transform(art, Affine.rotate(sign * 360.0 * (eased ? Ease.at(eased, p) : p)))
+      end
     end
 
     # Grow to +to+ times the size and back.
-    def pulse(every_ = nil, every: nil, beats: nil, to: 1.2)
+    def pulse(every_ = nil, every: nil, beats: nil, to: 1.2, ease: nil)
       period = Motion.period(:pulse, every.nil? ? every_ : every, beats, 1, "pulse(every: 1, to: 1.2)", "pulse(beats: 1)")
       Check.number(to, word: :pulse, name: :to, example: "pulse(every: 1, to: 1.2)", min: 0)
-      Motion.word(self, period, farthest: 0.5, is: :pulse, params: { to: to.to_f }) do |art, p|
-        Asobi.transform(art, Affine.scale(1 + (to - 1) * Asobi.swell(p)))
+      eased = Ease.check(ease, word: :pulse, default: :smooth)
+      Motion.word(self, period, farthest: 0.5, is: :pulse, params: Motion.eased({ to: to.to_f }, eased)) do |art, p|
+        Asobi.transform(art, Affine.scale(1 + (to - 1) * Ease.there_and_back(eased, p)))
       end
     end
 
     # Rock +by+ degrees one way, then the other.
-    def sway(every_ = nil, every: nil, beats: nil, by: 10)
+    def sway(every_ = nil, every: nil, beats: nil, by: 10, ease: nil)
       period = Motion.period(:sway, every.nil? ? every_ : every, beats, 2, "sway(every: 2, by: 10)", "sway(beats: 4)")
       Check.number(by, word: :sway, name: :by, example: "sway(every: 2, by: 10)")
-      # farthest a quarter of the way in, then back, then the other way
-      Motion.word(self, period, farthest: 0.25, is: :sway, params: { by: by.to_f }) do |art, p|
-        Asobi.transform(art, Affine.rotate(by * Math.sin(2 * Math::PI * p)))
+      eased = Ease.check(ease, word: :sway, default: :smooth)
+      # farthest a quarter of the way in, then back, then the other way;
+      # with an ease, where its first swing ends (each swing half the loop,
+      # upright at 0 seconds: see Ease.sway)
+      farthest = eased ? (1 - Ease.half(eased)) / 2 : 0.25
+      Motion.word(self, period, farthest:, is: :sway, params: Motion.eased({ by: by.to_f }, eased)) do |art, p|
+        Asobi.transform(art, Affine.rotate(eased ? by * Ease.sway(eased, p) : by * Math.sin(2 * Math::PI * p)))
       end
     end
 
     # Go round a circle of +radius+ (clockwise from the top). Without
     # radius:, twice the picture's size (its larger side).
-    def orbit(radius_ = nil, radius: radius_, every: nil, beats: nil)
+    def orbit(radius_ = nil, radius: radius_, every: nil, beats: nil, ease: nil)
       period = Motion.period(:orbit, every, beats, 4, "orbit(radius: 40, every: 4)", "orbit(radius: 40, beats: 8)")
       if radius.nil?
         box = Motion.extent(self)
         radius = box ? [box.width, box.height].max : 20.0
       end
       Check.number(radius, word: :orbit, name: :radius, example: "orbit(radius: 40, every: 4)", min: 0)
-      Motion.word(self, period, is: :orbit, params: { radius: radius.to_f }) do |art, p|
-        x, y = Geometry.polar(radius, 360.0 * p)
+      eased = Ease.check(ease, word: :orbit, default: :linear)
+      Motion.word(self, period, is: :orbit, params: Motion.eased({ radius: radius.to_f }, eased)) do |art, p|
+        x, y = Geometry.polar(radius, 360.0 * (eased ? Ease.at(eased, p) : p))
         Asobi.transform(art, Affine.translate(x, y))
       end
     end
@@ -1038,12 +1060,13 @@ module Asobi
     # With +from:+, fades from +from+ to +to+ (1 if left out) and back,
     # replacing any opacity the picture already had. Without +from:+,
     # multiplies the picture's own opacity from 1 to +to+ (0.2 if left out).
-    def fade(every_ = nil, every: nil, beats: nil, from: nil, to: nil)
+    def fade(every_ = nil, every: nil, beats: nil, from: nil, to: nil, ease: nil)
       period = Motion.period(:fade, every.nil? ? every_ : every, beats, 2, "fade(every: 2, to: 0.2)", "fade(beats: 4)")
       if from.nil?
         target = to.nil? ? 0.2 : Check.number(to, word: :fade, name: :to, example: "fade(every: 2, to: 0.2)", min: 0, max: 1)
-        Motion.word(self, period, farthest: 0.5, is: :fade, params: { to: target.to_f }) do |art, p|
-          amount = (1 - (1 - target) * Asobi.swell(p)).round(9) # so fade(to: 0.2) reaches exactly 0.2
+        eased = Ease.check(ease, word: :fade, default: :smooth)
+        Motion.word(self, period, farthest: 0.5, is: :fade, params: Motion.eased({ to: target.to_f }, eased)) do |art, p|
+          amount = (1 - (1 - target) * Ease.there_and_back(eased, p)).round(9) # so fade(to: 0.2) reaches exactly 0.2
           next art if amount == 1
 
           Asobi.restyle(art) { |s| s.merge(opacity: (s[:opacity] || 1.0) * amount) }
@@ -1052,8 +1075,10 @@ module Asobi
         example = "fade(from: 0, to: 1, every: 2)"
         start = Check.number(from, word: :fade, name: :from, example:, min: 0, max: 1)
         target = to.nil? ? 1.0 : Check.number(to, word: :fade, name: :to, example:, min: 0, max: 1)
-        Motion.word(self, period, farthest: 0.5, is: :fade, params: { from: start.to_f, to: target.to_f }) do |art, p|
-          amount = (start + (target - start) * Asobi.swell(p)).round(9)
+        eased = Ease.check(ease, word: :fade, default: :smooth)
+        params = Motion.eased({ from: start.to_f, to: target.to_f }, eased)
+        Motion.word(self, period, farthest: 0.5, is: :fade, params:) do |art, p|
+          amount = (start + (target - start) * Ease.there_and_back(eased, p)).round(9)
           Asobi.restyle(art) { |s| s.merge(opacity: amount) }
         end
       end
@@ -1061,33 +1086,38 @@ module Asobi
 
     # Stay at +from+ (0, invisible, by default) at rest, jump to +to+ (1)
     # when it starts, and fade back down to +from+. Built for beats, clicks
-    # and keys (on_beat, when_clicked), and blinks on the clock too.
+    # and keys (on_beat, when_clicked), and blinks on the clock too. With
+    # an ease, it falls back that way (flash(ease: :snap): a short strobe).
     #   dot.flash.on_beat(:music)
     #   ring.flash(from: 0.15, every: 0.4).on_beat(:music)
-    def flash(every_ = nil, every: nil, beats: nil, from: 0, to: 1)
+    def flash(every_ = nil, every: nil, beats: nil, from: 0, to: 1, ease: nil)
       period = Motion.period(:flash, every.nil? ? every_ : every, beats, 0.5, "flash(every: 0.5)", "flash(beats: 1)")
       example = "flash(every: 0.5, from: 0, to: 1)"
       start = Check.number(from, word: :flash, name: :from, example:, min: 0, max: 1)
       target = Check.number(to, word: :flash, name: :to, example:, min: 0, max: 1)
-      Motion.word(self, period, is: :flash, params: { from: start.to_f, to: target.to_f }) do |art, p|
-        amount = (p.zero? ? start : start + (target - start) * (1 - p)**2).round(9)
+      eased = Ease.check(ease, word: :flash)
+      Motion.word(self, period, is: :flash, params: Motion.eased({ from: start.to_f, to: target.to_f }, eased)) do |art, p|
+        fall = eased ? 1 - Ease.at(eased, p) : (1 - p)**2
+        amount = (p.zero? ? start : start + (target - start) * fall).round(9)
         Asobi.restyle(art) { |s| s.merge(opacity: amount) }
       end
     end
 
     # Jump +height+ up and fall back, like a ball: slow at the top, fast
-    # near the ground.
-    def bounce(height_ = nil, height: height_ || 20, every: nil, beats: nil)
+    # near the ground. With an ease, it goes up and comes down that way
+    # (ease: :bounce bounces at the top, and on the floor).
+    def bounce(height_ = nil, height: height_ || 20, every: nil, beats: nil, ease: nil)
       period = Motion.period(:bounce, every, beats, 1, "bounce(height: 20, every: 1)", "bounce(height: 20, beats: 2)")
       Check.number(height, word: :bounce, name: :height, example: "bounce(height: 20, every: 1)")
-      Motion.word(self, period, farthest: 0.5, is: :bounce, params: { height: height.to_f }) do |art, p|
-        Asobi.transform(art, Affine.translate(0, -height * 4 * p * (1 - p)))
+      eased = Ease.check(ease, word: :bounce)
+      Motion.word(self, period, farthest: 0.5, is: :bounce, params: Motion.eased({ height: height.to_f }, eased)) do |art, p|
+        Asobi.transform(art, Affine.translate(0, eased ? -height * Ease.trip(eased, p) : -height * 4 * p * (1 - p)))
       end
     end
 
     # Go there and come back, smoothly. With nothing given, to the right by
     # the picture's width.
-    def drift(right_ = nil, right: right_, left: nil, up: nil, down: nil, every: nil, beats: nil)
+    def drift(right_ = nil, right: right_, left: nil, up: nil, down: nil, every: nil, beats: nil, ease: nil)
       period = Motion.period(:drift, every, beats, 4, "drift(right: 40, every: 4)", "drift(right: 40, beats: 8)")
       if [right, left, up, down].all?(&:nil?)
         box = Motion.extent(self)
@@ -1095,10 +1125,11 @@ module Asobi
       end
       amounts = { right:, left:, up:, down: }.transform_values { _1 || 0 }
       amounts.each { |name, v| Check.number(v, word: :drift, name:, example: "drift(right: 40, every: 4)") }
+      eased = Ease.check(ease, word: :drift, default: :smooth)
       dx = amounts[:right] - amounts[:left]
       dy = amounts[:down] - amounts[:up]
-      Motion.word(self, period, farthest: 0.5, is: :drift, params: { dx: dx.to_f, dy: dy.to_f }) do |art, p|
-        s = Asobi.swell(p)
+      Motion.word(self, period, farthest: 0.5, is: :drift, params: Motion.eased({ dx: dx.to_f, dy: dy.to_f }, eased)) do |art, p|
+        s = Ease.there_and_back(eased, p)
         Asobi.transform(art, Affine.translate(dx * s, dy * s))
       end
     end
@@ -1107,7 +1138,7 @@ module Asobi
     #   shift_color(:gold)           black, gold, black ...
     #   shift_color(:navy, :gold)    navy, gold, navy ...
     # With all: true the colour wins inside a group too, as colored(all: true).
-    def shift_color(first = nil, second = nil, from: nil, to: nil, every: nil, beats: nil, all: false)
+    def shift_color(first = nil, second = nil, from: nil, to: nil, every: nil, beats: nil, all: false, ease: nil)
       if second.nil?
         to ||= first
       else
@@ -1121,6 +1152,7 @@ module Asobi
       Color.css(from)
       Color.css(to)
       all = Asobi.all_option(all, word: :shift_color, example: "row.shift_color(:navy, :gold, all: true)")
+      eased = Ease.check(ease, word: :shift_color, default: :smooth)
       source = Motion.reach(self)
       if all && !source.is_a?(Motion)
         # On a still picture the colours inside are cleared once, here, not
@@ -1130,9 +1162,9 @@ module Asobi
         source = Asobi.clear_paint(source, nil)
         all = !Asobi.clear_paint(source, "black").equal?(source)
       end
-      params = { from: Color.css(from), to: Color.css(to), all: }
+      params = Motion.eased({ from: Color.css(from), to: Color.css(to) }, eased).merge(all:)
       Motion.word(source, period, farthest: 0.5, is: :shift_color, params:) do |art, p|
-        Asobi.paint(art, [Color.mix(from, to, Asobi.swell(p))], all:)
+        Asobi.paint(art, [Color.mix(from, to, Ease.there_and_back(eased, p))], all:)
       end
     end
 

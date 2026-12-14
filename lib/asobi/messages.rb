@@ -77,6 +77,12 @@ module Asobi
         ja: "言語は :en か :ja を選んでください（いまは %{got}）。例：Asobi.language = :ja"
       },
 
+      # Motion words: ease: (0.4.0, DESIGN.md section 16: ease: and ⑤ の細部).
+      bad_ease: {
+        en: "%{word} can move with ease: %{names}, like %{example}. You gave %{got}%{hint}.",
+        ja: "%{word} の ease: には %{names} のどれかを渡してください（いまは %{got}）%{hint}。例：%{example}"
+      },
+
       # Values, sliders and switches (0.4.0, DESIGN.md section 16: 値, トグル,
       # 上限 and ③ の細部). All of them are here, also those the reel
       # raises (too_many_sliders, too_many_toggles, svg_values).

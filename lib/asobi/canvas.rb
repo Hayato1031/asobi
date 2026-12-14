@@ -73,7 +73,8 @@ module Asobi
     REACTS = :asobi_canvas_reacts # thrown when a part reacts the SVG way (a Reaction, not a clock part)
     FOUR_BYTES = "\xF0-\xF4".b.freeze # the first bytes of UTF-8's four-byte characters
     HOLE = ["hole"].freeze
-    # A word's own numbers, as the reel writes them, in this order.
+    # A word's own numbers, as the reel writes them, in this order (after
+    # its ease, when it has one).
     WORD_PARAMS = { "spin" => %i[clockwise], "pulse" => %i[to], "sway" => %i[by], "orbit" => %i[radius],
                     "fade" => %i[from to], "flash" => %i[from to], "bounce" => %i[height], "drift" => %i[dx dy],
                     "shift_color" => %i[from to] }.freeze
@@ -1024,8 +1025,10 @@ module Asobi
       # --- clock parts: their fields ----------------------------------------------
 
       # A word's fields: its name, every, delay (when there is one), peak
-      # (under a value react) and its own numbers (WORD_PARAMS), none of them
-      # rounded; shift_color's colours are numbers in the colour table.
+      # (under a value react), its ease (only one that is not the word's
+      # own way: Asobi::Ease.check) and its own numbers (WORD_PARAMS), none
+      # of them rounded; shift_color's colours are numbers in the colour
+      # table.
       def word_fields(node)
         is = node.is.to_s
         names = WORD_PARAMS.fetch(is) { raise ArgumentError, "asobi has no motion word #{node.is.inspect} for a canvas" }
@@ -1036,6 +1039,7 @@ module Asobi
         peak = node.peak&.to_f
         fields["peak"] = Canvas.exact([peak, every].min) if peak&.positive?
         params = node.params || {}
+        fields["ease"] = params[:ease].to_s if params[:ease]
         names.each do |name|
           value = params[name]
           next if value.nil?
