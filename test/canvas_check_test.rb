@@ -222,7 +222,22 @@ class CanvasCheckTest < Minitest::Test
         ["look", {"alpha": 0.5, "effects": [["clip", ["draw", 0, 3]]], "region": [-6, -6, 12, 12]}, ["draw", 1, 7]], [-6, -6, 12, 12]],
        ["word", {"is": "pulse", "every": 1, "to": 1.2},
         ["word", {"is": "spin", "every": 7}, ["move", 20, 0, ["draw", 0, 0]], [-26, -26, 52, 52]], [-31.2, -31.2, 62.4, 62.4]],
-       ["word", {"is": "spin", "every": 1e-9}, ["draw", 1, 1], [0, 0, 0, 0]]]]}
+       ["word", {"is": "spin", "every": 1e-9}, ["draw", 1, 1], [0, 0, 0, 0]],
+       ["word", {"is": "spin", "every": 4, "ease": "snap"}, ["draw", 0, 0], [-6, -6, 12, 12]],
+       ["word", {"is": "spin", "every": 4, "delay": 1, "peak": 2, "ease": "bounce", "clockwise": false}, ["draw", 0, 0], [-6, -6, 12, 12]],
+       ["word", {"is": "pulse", "every": 1, "ease": "linear", "to": 2, "height": 4}, ["draw", 0, 6], [-18, -18, 36, 36]],
+       ["word", {"is": "pulse", "every": 1, "to": 1, "height": 0}, ["draw", 0, 6], [-9, -9, 18, 18]],
+       ["word", {"is": "pulse", "every": 1, "ease": "smooth", "to": 0.5}, ["draw", 0, 6], [-9, -9, 18, 18]],
+       ["word", {"is": "sway", "every": 2, "ease": "snap", "by": 20}, ["draw", 1, 2], [-8, -8, 16, 16]],
+       ["word", {"is": "orbit", "every": 4, "ease": "bounce", "radius": 10}, ["draw", 0, 0], [-16, -16, 32, 32]],
+       ["word", {"is": "fade", "every": 2, "ease": "linear", "to": 0.2}, ["draw", 3, 2], [-1, -1, 12, 2]],
+       ["word", {"is": "flash", "every": 0.5, "ease": "bounce", "from": 0.15, "to": 1}, ["draw", 0, 1], [-6, -6, 12, 12]],
+       ["word", {"is": "bounce", "every": 1, "ease": "bounce", "height": 20}, ["draw", 0, 0], [-6, -6, 12, 32]],
+       ["word", {"is": "drift", "every": 4, "ease": "snap", "dx": 10, "dy": 5}, ["draw", 0, 0], [-6, -6, 22, 17]],
+       ["word", {"is": "shift_color", "every": 4, "ease": "bounce", "from": 4, "to": 1}, ["group", [["draw", 0, 3], ["draw", 1, 4]]], [-6, -6, 12, 12]],
+       ["word", {"is": "shift_color", "every": 6, "from": 0, "to": 1, "more": [2]}, ["draw", 0, 3], [-6, -6, 12, 12]],
+       ["word", {"is": "shift_color", "every": 8, "ease": "snap", "from": 4, "to": 1, "more": [2, 3, 0, 4]}, ["draw", 0, 3], [-6, -6, 12, 12]],
+       ["word", {"is": "shift_color", "every": 3, "ease": "linear", "from": 4, "to": 1, "more": []}, ["draw", 0, 3], [-6, -6, 12, 12]]]]}
   JSON
 
   # Every turn with what it may have, bands, and a trail (later) of a shared part.
