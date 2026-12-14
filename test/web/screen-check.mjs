@@ -15,9 +15,12 @@
 // with no WebGL work; the passes run in the fixed order (all five against the reference
 // in that order, which differs from the reverse order); two targets of different
 // sizes share the context and keep their own feedback; reset() forgets it; a lost
-// context makes draw() answer false and works again once restored; under
-// prefers-reduced-motion glitch is a quarter as strong and its pattern changes at most
-// twice a second; and without WebGL, AsobiScreen.ok is false and target() is null.
+// context makes draw() answer false and works again once restored; crt's band moves
+// with t and comes round every 7 s; chromatic's curve k(s) = 0.8 s + 0.8 s^3 gives A's
+// look at 0.5 and 1.6 times A's 1 at 1; under prefers-reduced-motion glitch is a quarter
+// as strong and its pattern changes at most twice a second, and crt's band stays away
+// (another t, the same pixels); and without WebGL, AsobiScreen.ok is false and target()
+// is null.
 //
 // Prints a JSON report, then one "ok" / "FAIL" line per check. Exit code 0 when all
 // pass, 1 on a failure, 2 without Chrome, 3 without WebGL (the Ruby test skips).
@@ -41,6 +44,7 @@ function q8(im) { for (var d = im.d, i = 0; i < d.length; i++) d[i] = Math.round
 function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
 function smooth(a, b, x) { var t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
 function fract(x) { return x - Math.floor(x); }
+function mix(a, b, t) { return a + (b - a) * t; }
 function px(im, x, y, c) { x = clamp(x, 0, im.w - 1); y = clamp(y, 0, im.h - 1); return im.d[4 * (y * im.w + x) + c]; }
 // LINEAR filtering at texture coordinates (u, v), CLAMP_TO_EDGE.
 function tex(im, u, v) {
@@ -108,17 +112,13 @@ var PASS = {
       return sw > 0.5 ? [o[1], o[2], o[0], o[3]] : o;
     };
   },
+  // red from v - o, green at v, blue from v + o: o = C[0] px outward (C[1]: the core's px,
+  // squared) + C[2] per px out
   chromatic: function (A, U, C) {
     return function (vx, vy) {
-      var s = [0, 0, 0, 0], W = [0, 0, 0], qx = vx - 0.5, qy = vy - 0.5;
-      for (var i = 0; i < C[1]; i++) {
-        var f = (i + 0.5) / C[1], w = [clamp(2 - 4 * f, 0, 1), clamp(1 - Math.abs(4 * f - 2), 0, 1), clamp(4 * f - 2, 0, 1)];
-        var m = 1 + C[0] * (2 * f - 1), c = T(A, 0.5 + qx * m, 0.5 + qy * m, U);
-        for (var k = 0; k < 3; k++) { s[k] += c[k] * w[k]; W[k] += w[k]; }
-        s[3] += c[3];
-      }
-      var o = [s[0] / W[0], s[1] / W[1], s[2] / W[2]];
-      return o.concat(Math.max(s[3] / C[1], o[0], o[1], o[2]));
+      var w = A.w, h = A.h, x = (vx - 0.5) * w, y = (vy - 0.5) * h, n = C[0] / Math.sqrt(x * x + y * y + C[1]) + C[2];
+      var ox = n * x / w, oy = n * y / h, r = T(A, vx - ox, vy - oy, U), c = T(A, vx, vy, U), b = T(A, vx + ox, vy + oy, U);
+      return [r[0], c[1], b[2], Math.max(r[3], c[3], b[3])];
     };
   },
   down: function (A, U, F, gw, gh) {
@@ -140,22 +140,30 @@ var PASS = {
       return c.map(function (v, i) { return v * 0.161 + a[i] * 0.2655 + b[i] * 0.1232 + d[i] * 0.0308; });
     };
   },
-  crt: function (A, B, U, C, D, Z) {
+  // the tube in its bezel. C = (strength, u, line period px, the band's centre); the
+  // aperture grille by the pixel's column (gl_FragCoord.x = vx * w)
+  crt: function (A, B, U, C) {
     return function (vx, vy) {
-      var w = A.w, h = A.h, hx = w / 2, hy = h / 2, m = Math.min(hx, hy), qx = (vx * w - hx) / m, qy = (vy * h - hy) / m;
-      var ax = qx * (1 + C[0] * qy * qy), ay = qy * (1 + C[0] * qx * qx), px_ = ax * m + hx, py = ay * m + hy, ux = px_ / w, uy = py / h;
-      var ex = Math.abs(px_ - hx) - hx + C[1], ey = Math.abs(py - hy) - hy + C[1];
-      var box = Math.hypot(Math.max(ex, 0), Math.max(ey, 0)) + Math.min(Math.max(ex, ey), 0) - C[1], k = clamp(0.5 - box / D[3], 0, 1);
-      var f = C[2] / w, c = T(A, ux, uy, U);
+      var w = A.w, h = A.h, hx = w / 2, hy = h / 2, m = Math.min(hx, hy), s = C[0], L = s * (2 - s), e = Math.max(1, 1.5 * C[1]);
+      var z = 3.1416 / C[2], r = 0.2 * s * m, qx = (vx * w - hx) / m, qy = (vy * h - hy) / m, i;
+      var ax = qx * (1 + 0.12 * s * qy * qy) * (1 + 0.06 * s), ay = qy * (1 + 0.12 * s * qx * qx) * (1 + 0.06 * s);
+      var px_ = ax * m + hx, py = ay * m + hy, ux = px_ / w, uy = py / h, ex = Math.abs(px_ - hx) - hx + r, ey = Math.abs(py - hy) - hy + r;
+      var d = Math.hypot(Math.max(ex, 0), Math.max(ey, 0)) + Math.min(Math.max(ex, ey), 0) - r, k = clamp(1 - d / e, 0, 1);
+      var f = 4 * C[1] * s / w, c = T(A, ux, uy, U), g = tex(B, ux, uy), t = [0.8, 0.93, 1];
       c[0] = T(A, ux + f, uy, U)[0]; c[2] = T(A, ux - f, uy, U)[2];
-      var g = tex(B, ux, uy);
-      for (var i = 0; i < 3; i++) { var gi = g[i] * D[1]; c[i] += gi - c[i] * gi; }
-      var l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], s = 0.5 + 0.5 * Z * Math.cos(6.2831853 * py / C[3]);
-      var line = (1 - D[0] + D[0] * Math.pow(s, 1.2 / (0.4 + l))) * (1 + 0.5 * D[0]);
-      var vig = Math.pow(clamp(16 * ux * uy * (1 - ux) * (1 - uy), 0, 1), D[2]) * k;
-      for (i = 0; i < 3; i++) c[i] *= line * vig;
-      c[3] = (1 - k) + k * Math.max(c[3], c[0], c[1], c[2]);
-      return c;
+      for (i = 0; i < 3; i++) c[i] = 1 - (1 - c[i]) * (1 - g[i] * s) * (1 - 0.045 * L * t[i]);
+      var l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+      var y = 0.5 + 0.5 * Math.sin(z) / z * Math.cos(6.2832 * mix(vy * h, py, clamp(C[2] / 1.5 - 2, 0, 1)) / C[2]);
+      var col = Math.floor(fract(vx * w / 3) * 3), n = 0.4 * s * Math.min(1, C[1]) * (1 - 0.6 * l), a = uy - C[3], b = 0.16 * s * Math.exp(-69.4 * a * a);
+      var rim = (d + 2 * e) / e, line = (1 - s + s * Math.pow(y, mix(1, 1.2 / (0.4 + l), clamp(C[2] / 3 - 1, 0, 1)))) * (1 + 0.5 * s);
+      var vig = Math.pow(clamp(16 * ux * uy * (1 - ux) * (1 - uy), 0, 1), 0.44 * s) * (1 + b);
+      var glass = 0.04 * L * (1 - 0.5 * (ax * ax + ay * ay) * m * m / (hx * hx + hy * hy)) + 0.3 * b + 0.12 * s * Math.exp(-rim * rim);
+      for (i = 0; i < 3; i++) {
+        c[i] *= line * (1 - n + 3 * n * Math.max(1 - Math.abs(col - i), 0)) * vig;
+        c[i] += glass * t[i] * (1 - c[i]);
+      }
+      var top = Math.max(c[3], c[0], c[1], c[2]);
+      return [c[0] * k, c[1] * k, c[2] * k, (1 - k) + k * top];
     };
   },
 };
@@ -224,15 +232,14 @@ function reference(state, src, levels, t, step, frame, calm) {
     } else if (n === "glitch") {
       last = PASS.glitch(input, U, glitchNumbers(L.glitch, calm ? Math.floor(step / 6) : step, w, h, u));
     } else if (n === "chromatic") {
-      var sp = 0.035 * L.chromatic;
-      last = PASS.chromatic(input, U, [sp, Math.min(40, Math.max(3, Math.ceil(sp * Math.hypot(w, h) / 2)))]);
+      var k = 0.8 * L.chromatic * (1 + L.chromatic * L.chromatic);
+      last = PASS.chromatic(input, U, [12 * u * k, 900 * u * u, k / 67.5]);
     } else {
-      var s = L.crt, F = clamp(Math.round(4 * u), 1, 8), gw = Math.ceil(w / F), gh = Math.ceil(h / F), lp = Math.max(3, 4.5 * u);
+      var F = clamp(Math.round(4 * u), 1, 8), gw = Math.ceil(w / F), gh = Math.ceil(h / F);
       var g = PASS.down(input, U, F, gw, gh);
-      g = render(gw, gh, PASS.blur(g, 1 / gw, 0));
-      g = render(gw, gh, PASS.blur(g, 0, 1 / gh));
-      last = PASS.crt(input, g, U, [0.035 * s, (0.01 + 0.03 * s) * Math.min(w, h), 1.2 * u * s, lp], [0.75 * s, 0.6 * s, 0.3 * s, u],
-        Math.sin(Math.PI / lp) / (Math.PI / lp));
+      g = render(gw, gh, PASS.blur(g, 2 / gw, 0));
+      g = render(gw, gh, PASS.blur(g, 0, 2 / gh));
+      last = PASS.crt(input, g, U, [L.crt, u, Math.max(3, 4.5 * u), calm ? 9 : (+t || 0) % 7 * 0.2286 - 0.3]);
     }
     if (i < todo.length - 1) { input = render(w, h, last); U = Z0; }
   }
@@ -355,6 +362,29 @@ window.checks = async function () {
   for (var i = 0; i < got.length; i++) if (Math.abs(got[i] - Math.round(other.im.d[i] * 255)) > 8) far++;
   put("the other order (chromatic, then pixelated) differs", far > got.length / 20, { pixelsOver8: far / 4 });
 
+  // crt's band moves with t and comes round every 7 s (each t as the reference)
+  var tb = AsobiScreen.target(), b1 = gpu(tb, src, { crt: 1 }, 1.0, STEP, FRAME).data, b4 = gpu(tb, src, { crt: 1 }, 4.0, STEP, FRAME).data;
+  var b8 = gpu(tb, src, { crt: 1 }, 8.0, STEP, FRAME).data;
+  tb.free();
+  r = check({ crt: 1 }, [{ phase: 0, t: 4.0, step: STEP }, { phase: 0, t: 6.5, step: STEP }], FRAME);
+  put("crt: the band moves with t, comes round every 7 s, and matches the reference", !same(b1, b4) && same(b1, b8) && r.ok && r.max <= 2 && r.edges < W * H / 20, r);
+
+  // chromatic's curve k(s) = 0.8 s + 0.8 s^3: 0.5 draws A's look (12 px out from just off the
+  // centre + 8 px per 540 px out, times 0.5), 1 draws it 3.2 times as far (1.6 times A's 1)
+  var UB = [20, 40, 90].map(function (c) { return c / 255; }).concat(1), moved = [];
+  [[0.5, 0.5], [1, 1.6]].forEach(function (c) {
+    var tc = AsobiScreen.target(), got = gpu(tc, src, { chromatic: c[0] }, T0, STEP, FRAME).data, lastA = PASS.chromatic(src.im, UB, [12 * c[1], 900, c[1] / 67.5]);
+    var ra = compare(got, { im: render(W, H, lastA), last: lastA }), p = src.im.d, far = 0;
+    // how far red and blue are from the picture laid on the background (the mean, of 255)
+    for (var i = 0; i < got.length; i += 4) {
+      far += Math.abs(got[i] - 255 * (p[i] + UB[0] * (1 - p[i + 3]))) + Math.abs(got[i + 2] - 255 * (p[i + 2] + UB[2] * (1 - p[i + 3])));
+    }
+    moved.push(+(far / got.length * 2).toFixed(2));
+    tc.free();
+    put("chromatic " + c[0] + ": A's look at " + c[1] + " (k(s) = 0.8 s + 0.8 s^3)", ra.max <= 2 && ra.edges < W * H / 20, ra);
+  });
+  put("chromatic 1 is stronger than 0.5 (red and blue move half as far again, at least)", moved[1] > moved[0] * 1.5, { moved: moved });
+
   // drawing twice gives the same pixels (also feedback at the same t)
   var a = gpu(t1, src, all, T0, STEP, FRAME).data, b = gpu(t1, src, all, T0, STEP, FRAME).data;
   put("drawing twice gives the same pixels", same(a, b));
@@ -427,6 +457,10 @@ window.calmChecks = function () {
     prev = d;
   }
   put("calm: the pattern changes at most twice a second", changes <= 2, { changes: changes });
+  // crt's band stays away: another t gives the same pixels, as the reference without the band
+  var c1 = gpu(t, src, { crt: 1 }, 1.0, STEP, FRAME).data, c4 = gpu(t, src, { crt: 1 }, 4.0, STEP, FRAME).data;
+  var rc = check({ crt: 1 }, [{ phase: 0, t: 4.0, step: STEP }], FRAME, true);
+  put("calm: crt's band stays away (another t, the same pixels) and matches the reference", same(c1, c4) && rc.ok && rc.max <= 2 && rc.edges < W * H / 20, rc);
   t.free();
   return R;
 };
