@@ -956,7 +956,7 @@ README.md / README.ja.md
 変えないもの:
 
 - `save("x.svg")` と `to_svg` は純粋なベクターのまま。SVG の描き手(`lib/asobi/svg.rb`)は1行も変えず、静止画の SVG は 0.3.0 と1バイトも違わない。画面効果も入らない(効果は絵ではなく `show` の設定)。
-- **逃げ道** `renderer: :svg`(`show art, renderer: :svg`、`flower.spin.save("f.html", renderer: :svg)`):0.3 とまったく同じ作りで、Reel(第9節)は 0.3.0 と1バイトも違わない(30fps、900 コマ、60秒で切るのも同じ)。めったに使わない言葉なので、はっきりした名前にした。画面効果はこちらでは使えない(一緒に書くと教えるエラー)。つまみ・トグル・`when_pressed` と `on_beat` の値も使えない(教えるエラー `:svg_values`。下の「③ の細部」)。
+- **逃げ道** `renderer: :svg`(`show art, renderer: :svg`、`flower.spin.save("f.html", renderer: :svg)`):0.3 とまったく同じ作りで、Reel(第9節)は 0.3.0 と1バイトも違わない(30fps、900 コマ、60秒で切るのも同じ)。めったに使わない言葉なので、はっきりした名前にした。画面効果はこちらでは使えない(一緒に書くと教えるエラー)。つまみ・トグル・`when_pressed` と `on_beat` の値・音の帯も使えない(教えるエラー `:svg_values`。下の「③ の細部」「⑤ の細部」)。
 - 1バイトも違わないのは、D1・D11・D12 で意味が変わる書き方のほか全部。D1 は動きの言葉を重ねてから反応を付けたもの、D12 は周期の違う動きを合わせてからクリック・キー・拍・値の反応を付けたもの(どちらも `renderer: :svg` では教えるエラー。D13)。
   D11 は、再生中に大きさの変わる動く絵を並べたもの(下の「場所」。`renderer: :svg` でも並べ方は再生中に変わらない)。どれも、0.3 として出したスケッチには無い(2026-12-11 に確かめた。D11 は公開しているコード 282 個、D1 は下の「反応の時計」の 310 個、D12 は反応の言葉を書いた 56 か所。別々の確かめなので、数えた範囲が少し違う)。
 - 外部依存ゼロ(第1節)。Ruby は標準ライブラリだけ、ブラウザは Canvas 2D と WebGL を直接使う。lib/ に Three.js などを入れない(3D 舞台の Three.js は、いまと同じく site/stage の中だけ)。
@@ -985,7 +985,7 @@ README.md / README.ja.md
 | 動きの周期 | 上限なし(60秒で切らない) | 変わる |
 
 - 動いたまま選ぶ:`ring = star.repeat(12).in_ring.spin(every: 8)` に `ring.take(6)`(`ring[0..5]`、`ring.select.with_index { |_, i| i.even? }` ...)。
-  動きの言葉を通り抜けて中の絵から選び、動き(と部品の時計)はそのまま。コマの部品は毎コマの絵から選ぶ。答えは Many と同じ決まり(元の場所のまま、並べ直さない。第6節)。
+  動きの言葉を通り抜けて中の絵から選び、動き(と部品の時計)はそのまま。コマの部品は毎コマ、同じ番号の絵を選ぶ。`select` `filter` `reject` のブロックは1回だけ、0 秒の姿の絵で呼び、選んだ番号をずっと使う(2026-12-15 に本人が決めた。反応と `trail` は通り抜ける。下の「⑤ の細部」)。答えは Many と同じ決まり(元の場所のまま、並べ直さない。第6節)。
 - 3色以上の `shift_color`:`flower.shift_color(:magenta, :cyan, :gold, every: 6)` は3色を順に巡って、最初の色へ戻る。2色はいまと同じ(行って戻る＝2色を巡る)。混ぜ方もいまと同じ(第5節)。
 - `pulse(height: 4, from: :bottom)`:いまの `scale(height:, from:)` と同じ書き方を pulse にも(`width:` も)。
 - `to_art(align:, gap:)`:配列を並べるときのそろえ方とすき間(`in_row` と同じ意味)。
@@ -1132,12 +1132,13 @@ dot.pulse(beats: 1, ease: :bounce)
 | `:smooth` | ゆっくり出て、ゆっくり止まる(いまの往復の動き) |
 | `:linear` | 一定の速さ(いまの spin・orbit) |
 | `:snap` | すばやく動いて、止まって待つ(拍に合わせやすい) |
-| `:bounce` | 行きすぎて、弾んで止まる |
+| `:bounce` | 着いてから、床で弾んで止まる(行きすぎない) |
 
 - 書かなければ、言葉ごとにいまの動きのまま。往復する言葉(`pulse` `fade` `drift` `sway` `shift_color`)は `:smooth`、回り続ける言葉(`spin` `orbit`)は `:linear`、`bounce` はボール、`flash` はパッと光って消える形(式は下の「時計の部品」の表)。今までの絵は変わらない。
 - spin まで `:smooth` にしないのは、1回転ごとに止まりかけ、今までの絵も変わるから。`flower.spin` を英語で読んだ「花が回る」は一定の速さ。
-- `:bounce` は動きの言葉 `bounce`(跳ねる)と同じ名前になる。`dot.bounce(ease: :bounce)` も書ける。
-- ほかの名前は、名前の一覧を見せる教えるエラー。
+- `:bounce` は動きの言葉 `bounce`(跳ねる)と同じ名前で、どちらも床で弾むボール。`dot.bounce(ease: :bounce)` も書ける。
+- ほかの名前は、名前の一覧を見せる教えるエラー `:bad_ease`。
+- 式は下の「⑤ の細部」(2026-12-15 に決めた)。どの ease も 0〜1 の外へ出ないので、ease を書いても場所(D11)は変わらない。
 
 ### 時計の部品(送り方)
 
@@ -1150,7 +1151,7 @@ dot.pulse(beats: 1, ease: :bounce)
 | 写し | 時計を決まった秒だけ前に戻した写し(コマを作らない。下の「写し」) | `trail` |
 
 - 部品の時計の位置 p は `(t − delay) / every` の小数の部分(いまの `Motion.phase` と同じく、0 と 1 から 1e-9 以内は 0)。t はページの時計の秒。
-- 言葉の式は 0.3 のまま。Ruby と JS に同じ式を2つ書き、テストで数を突き合わせる(下の「確かめ方」)。`swell(p) = (1 − cos 2πp) / 2`(`Asobi.swell`)。
+- 言葉の式は 0.3 のまま(`ease:`・3色以上・pulse の縦横と点は ⑤ で足す。下の「⑤ の細部」)。Ruby と JS に同じ式を2つ書き、テストで数を突き合わせる(下の「確かめ方」)。`swell(p) = (1 − cos 2πp) / 2`(`Asobi.swell`)。
 
 | 言葉(既定) | 式 | `ease:` を書かないとき |
 |---|---|---|
@@ -1207,7 +1208,7 @@ dot.pulse(beats: 1, ease: :bounce)
 
 | 言葉 | 場所 |
 |---|---|
-| pulse | 拡大 1 と to の箱の和(原点から拡大するので、端はどちらかで出る) |
+| pulse | 拡大 1 と to の箱の和(原点から拡大するので、端はどちらかで出る。縦横と `from:` は下の「⑤ の細部」) |
 | bounce・drift | B と、B を height だけ上げた箱(drift は (dx, dy) ずらした箱)の和 |
 | orbit | B を上下左右に radius 広げた箱 |
 | spin | 原点からいちばん遠い点までの距離 R で `[−R, −R, 2R, 2R]` |
@@ -1555,7 +1556,7 @@ Ruby 側:
 | `["later", 秒, 子]` | 子の時計(ページの時計も反応の時計も)を秒だけ前に戻して描く(写し)。秒は 0 より大きい |
 | `["hole"]` | コマの中だけ。描いているいちばん近い frames ノードの子を描く |
 
-word の欄(あるものだけ。いる数が欠けても、その言葉にない欄があっても通さない。`ease` は ⑤ で足す):
+word の欄(あるものだけ。いる数が欠けても、その言葉にない欄があっても通さない。`ease`・pulse の `height`・shift_color の `more` は ⑤ で足す。下の「⑤ の細部」):
 
 | 欄 | 中身 |
 |---|---|
@@ -1648,6 +1649,8 @@ react の欄(太字が ③ で足すもの):
 - 数え方と上限は ② のまま(react は 1 + 子)。
 
 ④ で足すもの:`screen`(画面効果と強さ。0〜1 の数か、値の react ノードの頭。下の「④ の細部」)。
+
+⑤ で足すもの:word の `ease`、pulse の `height`、shift_color の `more`(どれも使うときだけで、`v` は 1 のまま。下の「⑤ の細部」)。
 
 ### 窓どうしのメッセージ
 
@@ -1952,6 +1955,177 @@ show [
 - 一時停止中の別ウィンドウは、手元から伝言が来るたびに同じ時刻で描き直す(画素は同じ)。そのまま。
 - crt の流れる帯は、暗い絵では淡い(黒の上で +6/255)。選んだ式のまま。
 
+### ⑤ の細部(2026-12-15 に決めた)
+
+⑤(言葉)を作る前に決めたこと。`select` のブロックが見る絵・`:snap` と `:bounce` の形・3色以上の進み方は本人が決めた。ほかは案のまま本人が認めた。上の「新しい書き方」「値」「ease:」「時計の部品」「Canvas リール v1」の続き。
+
+- **⑤ で変えるもの**:Ruby(言葉・教えるエラー・リールへの書き出し)、描き手(paint.js)、チェック(check.js)、リファレンス(site/data/words.yml、英日)。player.js・live.html・screen.js は変えない見込み(帯の測り方と欄は ② で済んでいる)。
+
+動いたまま選ぶ:
+
+- **言葉**:Motion に `[]`(`slice`)・`first`・`last`・`take`・`drop`・`select`・`filter`・`reject`。`map`・`each`・`size` は足さない。答えは Many と同じ決まり(元の場所のまま)。
+  いくつかを選ぶ言葉は Motion(空でも)。1つを選ぶ言葉はその絵の Motion で、0 秒にその番号の絵がなければ nil。中が1つの絵は絵1つの集まり(`dot.pulse.take(3)` は脈打つ点、`dot.pulse[1]` は nil)。
+- **ブロック**(本人が決めた):`select` `filter` `reject` のブロックは1回だけ、0 秒の姿(`motion.at(0)` の中)の絵を1つずつ受け取る。選んだ番号は、どの時刻も、どの描き手でも同じ。ブロックなしは Enumerator で、`with_index` の答えは Motion。
+  毎瞬選び直す形は、回る輪では境目の星が出たり消えたりし、Canvas はコマに焼くしかない(重く、部品の時計も消える)ので選ばなかった。
+- **部品**:選んだ絵は言葉の部品のまま(`ring.take(6)` は spin の部品 6 つ。`one_by_one` のずれと、合わせた絵の部品ごとの時計もそのまま)。コマの部品は毎コマ同じ番号の絵を選び、その番号の絵がないコマは何も描かない。
+- **反応と写しは通り抜ける**:`ring.pulse.when_clicked.take(3)` は `ring.pulse.take(3).when_clicked` と同じ(Reaction も Plan::React も、同じ欄で付け直す)。`ring.spin.trail.take(3)` は `ring.spin.take(3).trail` と同じ(count・gap・tidy も)。
+  0.3 は Reaction を絵1つの集まりとして、輪ごと1つを返していた(ここが変わる)。
+- **作り**:plan を見て、React と Trail は source を選んでから付け直す。ほかは `Motion.combine([self]) { |(node)| Many.of(node).take(…) }`(「Many の言葉を毎瞬」と同じ形)。数の教えるエラーは Many と同じ `need_whole`、場所は選んだ絵の場所(D11)。
+
+ease:
+
+- **式**(x は片道の中の位置 0〜1。e(0) = 0、e(1) = 1):`:smooth` は (1 − cos πx) / 2、`:linear` は x。
+  `:snap` は 1 − (1 − min(4x, 1))³(本人が決めた。拍の瞬間がいちばん速く、片道の 1/4 で着いて、残りは止まって待つ)。
+  `:bounce` は y = 2.75x として、y < 1 なら y²、y < 2 なら (y − 1.5)² + 0.75、y < 2.5 なら (y − 2.25)² + 0.9375、ほかは (y − 2.625)² + 0.984375(本人が決めた。easeOutBounce と同じ式。x = 0.364 で着き、0.75・0.9375・0.984375 まで戻りながら3回弾んで、1 で止まる)。
+- **`:bounce` は床で弾む形だけ**(本人は床で弾む形を選び、ばねの形と2つにするかは任せた。統括が1つにした):英語の bounce、ほかのアニメの道具の bounce、asobi の動きの言葉 `bounce` は、どれも床で弾むボール。行きすぎて戻るばねは別の名前(elastic)になり、0.4.0 では言葉を増やさない。
+- **行きすぎない**:どの ease も 0〜1 の外へ出ない。だから場所(D11)・reach・`scale_bound` は ease を書いても今のまま。透明度と色も範囲の外へ出ないので、切る決まりは入れない。
+- **言葉ごと**(p は1周の位置。往復の R(p) は、p < 0.5 なら e(2p)、ほかは 1 − e(2p − 1)。帰りも帰りの始めから ease):
+
+| 言葉 | ease を書いたとき |
+|---|---|
+| spin・orbit | 角度 360·e(p)(spin の左回りは −360·e(p)) |
+| pulse・fade・drift・shift_color(2色) | swell(p) の代わりに R(p) |
+| bounce | 4p(1 − p) の代わりに R(p)(`:bounce` なら、上りは上の端で、下りは床で弾む) |
+| flash | p = 0 で from、ほかは from + (to − from)·(1 − e(p))(今の (1 − p)² を 1 − e(p) に) |
+| sway | by·(2R(frac(p + x*/2)) − 1)(下) |
+
+  `:smooth` の R は swell と同じ(差 3e-16)。spin に `:smooth` を付けると1回転ごとに止まりかける。
+- **sway**:振り子の片道が半周ずつ。0 秒にいつも真ん中を通るよう、片道が半分まで来る時刻 x*(e(x*) = 0.5)の半分だけ前へずらす。
+  x* は `:smooth`・`:linear` が 0.5(`:smooth` の sway は今の sin と同じ。差 1e-15)、`:snap` が (1 − ∛0.5) / 4 = 0.0515749、`:bounce` が √0.5 / 2.75 = 0.2571297。
+  値の peak(行きの終わり。+by で止まる所)は (1 − x*) / 2:`:snap` 0.4742126、`:bounce` 0.3714351(`:smooth`・`:linear` は今の 0.25)。
+  リールでは Ruby が delay に足す(delay + every·(1 − x*/2) を every で割った余り。0 なら書かない)。JS は ease があれば by·(2R(u) − 1) だけ。値の react・トグルの休む姿・`one_by_one` は、今の delay の扱いのまま正しく出る。
+- **値で動かすとき**:値 v の時刻 v × peak(②)を同じ式に入れる(別の決まりはない)。`flower.pulse(to: 3, ease: :linear).by(by(:slider, :size))` は、つまみと大きさが比例する。
+- **書く所**:spin pulse sway orbit fade flash bounce drift shift_color の `ease:`。`animate` には足さない(Ruby の unknown keyword のまま)。Symbol か String(大文字小文字は問わない)で、nil は書かないのと同じ。
+  言葉の既定と同じ名前(spin・orbit の `:linear`、往復の言葉と sway の `:smooth`)は、書かないのと同じに直す(式もリールも今のまま。golden の差 0)。bounce と flash の既定は名前のない自分の形なので、4つの名前はどれも形を変える。
+- **式の置き場**:Ruby は `Asobi::Ease`(名前・e・R・x*)の1か所、JS は paint.js の `ease(k, x)` と `trip(k, u)`。テストで使う数(片道の e(x)):
+
+| x | 0.05 | 0.125 | 0.25 | 0.5 | 0.75 | 1 |
+|---|---|---|---|---|---|---|
+| `:smooth` | 0.006156 | 0.038060 | 0.146447 | 0.5 | 0.853553 | 1 |
+| `:linear` | 0.05 | 0.125 | 0.25 | 0.5 | 0.75 | 1 |
+| `:snap` | 0.488 | 0.875 | 1 | 1 | 1 | 1 |
+| `:bounce` | 0.018906 | 0.118164 | 0.472656 | 0.765625 | 0.972656 | 1 |
+
+- **例**:`flower.spin(beats: 4, ease: :snap)` は 4 拍ごとに、1 拍でくるっと1回転して待つ。
+  `dot.pulse(to: 2, beats: 1, ease: :bounce)` は、拍のあと 2 倍に着いて 1.75・1.94・1.98 倍まで戻りながら弾み、裏拍のあと 1 倍に着いて 1.25・1.06・1.02 倍と弾む。`sway(by: 10, ease: :bounce)` は ±10° の端で弾む(5°・8.75°・9.69° まで戻る)。
+
+3色以上の `shift_color`:
+
+- **進み方**(本人が決めた):1周(every)を色の数 n で等分する。区間 k = floor(n·p) では、c_k から次の色(最後は c_0)へ、x = n·p − k を言葉の ease(既定 `:smooth`)で進める:mix(c_k, c_(k+1), e(x))。
+  既定では色ごとに一瞬ゆっくりになる。`:linear` で流れ続け、`:snap` で色ごとに止まって待つ。
+- **2色**は今の式のまま。上の式で書いても、16 色(透明・半透明も)の 240 組 × 600 点で書き出す色は同じだった(式の順を変えないため、今の式を残す)。
+- **書き方**:`shift_color(*colors, from: nil, to: nil, every: nil, beats: nil, all: false, ease: nil)`。0〜2色と `from:`・`to:` は今のまま。3色以上に `from:`・`to:` を書くと教えるエラー `:colors_and_from_to`(下)。
+- 値の peak は (n − 1) / n(2色で今の 0.5)で、値 1 で最後の色。色は今の `bad_color` で確かめ、数の上限は作らない(リールの上限で守る)。場所は B。
+  色の変わり目を拍にそろえるなら、beats を色の数の倍数にする(リファレンスの例は `beats: 3`)。
+
+帯(作るのは ⑤。測り方と欄は ②):
+
+- `by(:music, bands: n)`(`:mic` も)は n 個の値の凍った Array(帯 0 がいちばん低い)。値は上の「Ruby での持ち方」のとおり、出どころ band・引数(mic か music、帯の番号、帯の数)で、`code` は `by(:music, bands: 32)[3]` のように書く。
+  react の欄は `{ "turn": "value", "from": "music", "band": 3 }` で、帯の数はリールの `values.bands`(② の欄のまま)。
+- `Motion#by`・`Art#by` も `bands:` を受け、書けば `:bands_on_motion`(帯の配列ごと渡す `bar.by(bands)` も)。`toggle:` は今の `:toggle_not_here`。
+- `:bands_differ` は canvas.rb の帯の数え(`listens`)と `Screen.values` で見る。画面効果に帯1本(`glitch: by(:music, bands: 32).first`)は通し、`Screen.values` が帯の数を宣言する。配列ごとは今の `:screen_bands`。
+- Ruby の `at(t)`・`to_svg`・`save("x.svg")` は値 0 の姿。`renderer: :svg` は `:svg_values`(文に帯を足す。下)。
+
+pulse の縦横と点:
+
+- `pulse(every_ = nil, every: nil, beats: nil, to: nil, width: nil, height: nil, from: :origin, ease: nil)`。scale と同じ決まりで、3つとも書かなければ to 1.2。横 w = width || to || 1、縦 h = height || to || 1(`pulse(height: 4)` は横 1・縦 4、`pulse(to: 2, height: 4)` は横 2・縦 4)。
+  確かめは `Check.number(min: 0)` と `Anchor.check`(例 `pulse(height: 4, from: :bottom)`)。
+- 倍率 1 + (w − 1)·R と 1 + (h − 1)·R(R は往復。ease がなければ swell)を点のまわりにかける。点は、止まった絵なら箱、動く絵なら場所(上の「ほかに場所を使う決まり」)で1回だけ決める。
+  `one_by_one` は1つずつの箱(`bars.pulse(height: 3, from: :bottom).one_by_one` は、棒ごとに自分の下から伸びる)。
+- 場所は B と、B を点のまわりに (w, h) 倍した箱の和。reach は両端で、子の中心を点のまわりに伸ばした所までの距離 + 子の reach × max(w, h)。`scale_bound` は max(1, w, h) を掛ける。
+- リール:`to` は横の倍率、`height` は縦と横が違うときだけ(同じなら今の `{ to }` だけで、golden の差 0)。点が原点でなければ、Ruby が word を move ではさむ(点へ動かし、word、戻す。欄は足さない)。
+
+`to_art(align:, gap:)`:
+
+- 並び(配列・範囲)は `in_row(gap:, align:)` と同じ意味。gap の既定は今の to_art の 4(書かなければ1バイトも変わらない)、align の既定は `:center`。
+- 表(配列の配列)とハッシュにも効く:gap は列と行の両方のすき間、align は行の中の上下のそろえ方(字は `Text.flush` の y)。ハッシュの列の左右(キーは右、値は左)は今のまま。
+- 確かめは in_row と同じキー(`need_number`・`bad_align`・`align_in_a_row`)で、言葉は `to_art`、例は `[circle, square].to_art(gap: 10, align: :bottom)`。数・文字・nil の `to_art(gap: 2)` は Ruby の unknown keyword のまま(並びの to_art を別のモジュールにする)。
+
+リール・描き手・文書:
+
+- **check.js**(canvas.rb も同じ決まりで書く):word の頭に `ease`(新しい型 v。`smooth` `linear` `snap` `bounce` だけ。言葉の既定と違うときだけ書く):`"is:w every:p delay:?p peak:?p ease:?v "`。
+  pulse は `"to:z height:?z"`、shift_color は `"from:c to:c more:?*c"`(`more` は3色目からの色の番号)。古いリールは今の式のまま通る。
+- **D13**:選ぶ・ease・3色・縦横・to_art は、Ruby の `at(t)`・`renderer: :svg`・Canvas で同じに動く(式は formula-check で突き合わせる)。`to_svg`・`save("x.svg")` は 0 秒の姿。
+  今までの絵(ease を書かない・2色・縦横が同じ・選ばない・gap と align を書かない)は golden の差 0。
+- **大きさ**:試作で ease 653・3色 183・pulse の縦 62、合わせて 898 バイト(paint.js +809、check.js +89)。選ぶ・帯・to_art・点・sway のずれは、ブラウザに足さない。
+  e71e193 のふだんの部品は 81,255 なので、⑤ のあと約 82,150(85,000 未満まで約 2,850 残る)。⑤ は約 900 を目安に、1,200 を上限にする。
+- **文書**:リファレンス(英日)は ⑤:9 つの言葉の見出しに `ease: nil`、spin と pulse に ease の段落(ほかは spin を指す1行)、shift_color の3色、pulse の縦横と点(見出しは `pulse(every: 1, beats: nil, to: 1.2, width: to, height: to, from: :origin, ease: nil)`)、to_art の gap と align、repeat に動く絵から選ぶ例、by に `bands:` の段落。
+  帯の例は ⑥(サイトの例は ⑥ まで SVG のリールで走り、`:svg_values` になる)。ガイドの段落と作例は ⑥(D8)。
+- **教えるエラー**(⑤ で足すもの。英日):
+
+```
+:bad_ease(4つの名前でない ease:。did you mean つき。例は言葉ごと)
+en: %{word} can move with ease: %{names}, like %{example}. You gave %{got}%{hint}.
+ja: %{word} の ease: には %{names} のどれかを渡してください（いまは %{got}）%{hint}。例：%{example}
+
+:colors_and_from_to(3色以上の shift_color に from: か to:)
+en: shift_color goes round the colours in the order you list them, so with three or more it takes no from: or to:. List them all in order, like shift_color(:magenta, :cyan, :gold, every: 6)
+ja: shift_color は並べた順に色を巡るので、3色以上のときは from: と to: は書けません。色を全部、順に並べてください。例：shift_color(:magenta, :cyan, :gold, every: 6)
+
+:bands_need_sound(bands: を音でない出どころか what と一緒に。by(:slider, :size, bands: 8)、by(:music, :low, bands: 8))
+en: bands: splits a sound into bands, so it goes with :mic or :music alone, like by(:music, bands: 32). You gave %{got}.
+ja: bands: は音を帯に分けるので、:mic か :music だけと一緒に書きます（いまは %{got}）。例：by(:music, bands: 32)
+
+:bands_on_motion(③ で決めた。動きの後ろの bands:)
+en: bands: makes a list of values, one for each band, so it can't move one motion. Make the list and give each bar its band, like by(:music, bands: 32).map { |band| bar.by(band) }
+ja: bands: は帯ごとの値の並びを作るので、1つの動きには付けられません。並びを作ってから棒ごとに帯を渡してください。例：by(:music, bands: 32).map { |band| bar.by(band) }
+
+:bands_differ(③ で決めた。1つの絵に帯の数が2つ)
+en: This picture listens in %{a} bands and in %{b} bands; one picture uses one number of bands. Make the bands once and use them again, like bands = by(:music, bands: 32)
+ja: この絵は %{a} 本の帯と %{b} 本の帯を使っています。1つの絵の帯の数は1つです。帯を1回作って使い回してください。例：bands = by(:music, bands: 32)
+
+:svg_values(文に帯を足す)
+en: Sliders, switches (toggle: true), the bands of a sound (bands:) and values from when_pressed and on_beat play only on the Canvas renderer. Leave out renderer: :svg, like show flower
+ja: つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値は Canvas でだけ動きます。renderer: :svg を外してください。例：show flower
+```
+
+  ほか(帯の数・選ぶ数・pulse の数と点・to_art の gap と align・色)は今のキー(`need_whole`・`need_between`・`need_number`・`need_at_least`・`bad_anchor`・`bad_align`・`align_in_a_row`・`bad_color`)。
+- **確かめ**:
+
+| どこで | 見ること |
+|---|---|
+| `test/motion_test.rb` | 選ぶ:`ring.take(6).at(t)` が `ring.at(t)` の 0〜5 番(いくつかの t)、ブロックは1回だけ 0 秒の絵で、`ring[20]` は nil、`dot.pulse.take(3)`・`dot.pulse[1]`、反応と trail の通り抜け。ease:名前ごとの式(上の表)、既定と同じ名前は書かないのと同じ(params も)、細かく刻んでも 0〜1 の外へ出ない。shift_color の 0〜4 色と `from:`・`to:`、2色は今と同じ。`pulse(height:, from:)` が `scale(height:, from:)` を時刻ごとにした姿。教えるエラー(英日) |
+| `test/room_test.rb` | ease を書いても場所は今と同じ。pulse の縦横と点の場所と reach。選んだ絵の場所 |
+| `test/formula_test.rb`・`test/web/formula-check.mjs` | 言葉ごとに `:snap`・`:bounce`、spin・orbit の `:smooth`、往復の言葉の `:linear`、sway の delay のずれ、3色と4色(透明も)、縦横。行列と透明度は 1e-6、色は丸めて一致 |
+| `test/canvas_test.rb`・`reel_test.rb`・`test/web/clock-check.mjs` | `ease`・`height`・`more` は書くときだけ書かれ、check.js を通る。`ring.take(6)` のリールにコマの表がない。点の move。帯の `values.bands`・`:bands_differ`・`:svg_values`(英日)。`save("x.svg")` は golden で1文字も違わない |
+| `test/values_test.rb`・`reaction_test.rb`・`screen_test.rb` | 帯の値の形・`code`・`==`、n の端(0・1・64・65・2.5・`"8"`)、`:bands_on_motion`・`:bands_need_sound`、帯の react の欄、`glitch: bands.first` の宣言 |
+| `test/to_art_test.rb` | 並び・範囲・表・ハッシュの gap と align、書かなければ今と同じ、in_row と同じ教えるエラー(言葉は to_art) |
+| `test/canvas_check_test.rb`・`test/web/canvas-check.js`・`canvas-fuzz.rb` | 新しい欄の良いリールと悪いリール(知らない ease、色の表の外を指す `more`、負の `height`)とファズ |
+| `test/messages_test.rb`・`docs_test.rb`・`live_test.rb`・`rake golden` | 英日の抜け 0、リファレンスの例が走る、85 KB 未満、golden の差 0 |
+
+- **手元でのリハーサル**(⑤。チェック表。本人の Mac、見える Chrome、`asobi live`)。このスケッチで:
+
+```ruby
+bpm 120
+ring = star(radius: 8).colored(:gold).pulse(to: 1.6, beats: 1, ease: :bounce)
+                      .repeat(12).in_ring(radius: 70).spin(beats: 8, ease: :snap)
+bar = rect(6, 40).colored(:hotpink).pulse(height: 4, from: :bottom)
+show [
+  ring.take(6),
+  ring.select.with_index { |_, i| i.odd? },
+  circle(30).shift_color(:magenta, :cyan, :gold, beats: 3),
+  by(:mic, bands: 16).map { |band| bar.by(band) }.to_art(align: :bottom, gap: 2)
+].to_art(gap: 40, align: :bottom), on: :black
+```
+
+| # | すること | 見ること |
+|---|---|---|
+| 1 | `asobi live` で開く | 半分の輪が 8 拍(4 秒)ごとに、拍で回り出して 2 拍で1回転し、6 拍止まって待つ |
+| 2 | 星を見る | 拍のあと 1.6 倍に着いて3回弾み、裏拍のあと 1 倍に着いて3回弾む。1〜1.6 倍の外へ出ない |
+| 3 | 2つ目の輪 | 奇数番目の 6 個だけ。回り方と弾み方は1つ目と同じ時刻 |
+| 4 | 円 | 拍ごとにマゼンタ → シアン → 金 → マゼンタ。色ごとに一瞬止まって見える |
+| 5 | 1回クリックしてマイクを許し、音楽を鳴らす | 棒 16 本が下をそろえたまま上へ伸びる。左が低い音、右が高い音 |
+| 6 | P → P、L → L | 全部止まり、止めた所から続く。L のメーターは今までどおり(帯は出さない) |
+| 7 | 別ウィンドウを開く | 同じ瞬間。棒も同じ高さ |
+| 8 | 録画(r) | 1〜5 の動きが動画に入る |
+| 9 | `by(:music, bands: 8)` の棒を足す | `:bands_differ`(英語の環境は英語、`LANG=ja` は日本語) |
+| 10 | `bar.by(:mic, bands: 8)` と書く | `:bands_on_motion`。`map` の例が出る |
+| 11 | `spin(beats: 8, ease: :snappy)` | `:bad_ease` と、did you mean の `:snap` |
+| 12 | 棒を消して `renderer: :svg` | 1〜4 と同じ動き。棒を戻すと `:svg_values` |
+| 13 | `ring.take(6).save("half.svg")` | 0 秒の半分の輪(止まった絵) |
+| 14 | 円 20,000 個の作例に `ease: :bounce` | 長いコマが 0(③ の 15 番と同じ見方) |
+| 15 | Safari・Firefox で 1〜5 | 同じ(本人に頼む) |
+
 ### 安全の境界
 
 緩めないもの:
@@ -2160,8 +2334,7 @@ show [
 
 ease と言葉:
 
-- `ease:` を書いたときの式:`:snap` と `:bounce` の形、往復する言葉に `:linear` `:snap` `:bounce` を付けたとき、`sway` に付けたとき、spin・orbit に `:smooth` を付けたとき、`bounce` と `flash` に付けたとき。
-- 3色以上の `shift_color` の式(色と色の間の進み方。2色のときは、いまの式と同じになること)。突き合わせる基準は ② で決めた(丸めたあとで一致。上の「確かめ方」の細部)。
+- `ease:` を書いたときの式と、3色以上の `shift_color` の式は 2026-12-15 に決めた(上の「⑤ の細部」)。
 
 Canvas リールの細部:
 
