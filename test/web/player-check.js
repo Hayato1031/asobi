@@ -750,10 +750,13 @@ const fx = {};
                 frame: { under: last.frame.under, side: last.frame.side, size: [last.w, last.h], paper: last.out === h.paper }, clockSteps };
 }
 
-// ---- when it draws: a still picture; glitch and feedback; paused ----------------
+// ---- when it draws: a still picture; glitch, feedback and crt; paused -----------
 {
-  const count = (screen, values, run) => {
-    const pg = screenPage(1e12), h = pg.mount();
+  // calm: the page prefers reduced motion (screen.js asks matchMedia once, when it first needs to know)
+  const count = (screen, values, run, calm) => {
+    const pg = screenPage(1e12);
+    if (calm) pg.sb.matchMedia = (q) => ({ matches: q === "(prefers-reduced-motion: reduce)" });
+    const h = pg.mount();
     h.player.update(fxReel(screen, values));
     pg.frame(0);
     const n = pg.fx.length;
@@ -762,7 +765,8 @@ const fx = {};
     return { first: n, then: pg.fx.length - n, painted: pg.draws.length };
   };
   fx.redraw = {
-    crt: count({ crt: 0.6 }),
+    crt: count({ crt: 0.6 }),                         // its band moves: every frame
+    crtCalm: count({ crt: 0.6 }, null, null, true),   // no band when calm: once
     glitch: count({ glitch: 0.5, crt: 0.6 }),
     feedback: count({ feedback: 0.3 }),
     zero: count({ crt: 0 }),
@@ -771,7 +775,7 @@ const fx = {};
       pg.frame(100); pg.key("p"); pg.run(120, 600);
       h.knob(0, 0.5); pg.run(620, 1100);
     }),
-    slider: count({ crt: { turn: "value", slider: "k" } }, { sliders: ["k"] }, (pg, h) => { pg.run(20, 500); h.knob(0, 0.5); pg.run(520, 1000); })
+    slider: count({ chromatic: { turn: "value", slider: "k" } }, { sliders: ["k"] }, (pg, h) => { pg.run(20, 500); h.knob(0, 0.5); pg.run(520, 1000); })
   };
   // paused at the same t: drawn again only when a strength moves, at that t
   const pg = screenPage(1e12), h = pg.mount();

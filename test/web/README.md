@@ -273,10 +273,12 @@ laid under it) against a reference written in plain JS (the formulas of "④ の
 LINEAR filter does, rounded to 8 bits after each pass): every pixel within 2/255. Also: drawing twice gives
 the same pixels; all strengths 0 copy the source with no WebGL call; a strength 0 skips its pass; the fixed
 order; glitch's pattern from the step only; two targets of different sizes with their own feedback;
-`reset()`; a lost context (`WEBGL_lose_context`: `draw` answers false, then works once restored);
-`prefers-reduced-motion` (glitch a quarter as strong, its pattern changing at most twice a second); without
-WebGL, `AsobiScreen.ok` is false. Exit code 0 when all pass, 1 on a failure, 2 without Chrome, 3 without
-WebGL (the Ruby test skips on 2 and 3).
+`reset()`; a lost context (`WEBGL_lose_context`: `draw` answers false, then works once restored); crt's
+band (it moves with t and comes round every 7 s); chromatic's curve (0.5 and 1 against A's formula at 0.5
+and 1.6, red and blue moved half as far again at 1, at least); `prefers-reduced-motion` (glitch a quarter as
+strong, its pattern changing at most twice a second; crt with no band, the same pixels at another t);
+without WebGL, `AsobiScreen.ok` is false. Exit code 0 when all pass, 1 on a failure, 2 without Chrome, 3
+without WebGL (the Ruby test skips on 2 and 3).
 
 ## Looks: `screen-look.mjs`
 

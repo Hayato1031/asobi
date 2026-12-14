@@ -1099,13 +1099,14 @@ class SiteTest < Minitest::Test
                  "the reel's background under it, the view's shorter side in pixels, the page's canvas filled")
 
     r = fx["redraw"]
-    assert_equal({ "first" => 1, "then" => 0, "painted" => 1 }, r["crt"], "a still picture with crt: drawn once")
+    assert_equal({ "first" => 1, "then" => 60, "painted" => 61 }, r["crt"], "a still picture with crt: every frame (its band moves)")
+    assert_equal({ "first" => 1, "then" => 0, "painted" => 1 }, r["crtCalm"], "crt under reduced motion: no band, drawn once")
     assert_equal({ "first" => 1, "then" => 60, "painted" => 61 }, r["glitch"], "glitch: every frame")
     assert_equal({ "first" => 1, "then" => 60, "painted" => 61 }, r["feedback"], "feedback: every frame")
     assert_equal({ "first" => 0, "then" => 0, "painted" => 1 }, r["zero"], "crt 0: no effects")
     assert_equal({ "first" => 1, "then" => 1, "painted" => 2 }, r["paused"], "P: glitch stops")
     assert_equal({ "first" => 1, "then" => 2, "painted" => 3 }, r["pausedSlider"], "paused, a slider moved: drawn once more")
-    assert_equal({ "first" => 0, "then" => 1, "painted" => 2 }, r["slider"], "a still picture: drawn when its strength moves")
+    assert_equal({ "first" => 0, "then" => 1, "painted" => 2 }, r["slider"], "a still picture with chromatic: drawn when its strength moves")
     assert_equal 1, r["pausedAt"]["draws"]
     assert_in_delta 0.5, r["pausedAt"]["t"][0], 1e-9, "at the paused moment"
     assert_in_delta 0.7, r["pausedAt"]["crt"], 1e-9
