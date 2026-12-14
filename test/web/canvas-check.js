@@ -609,6 +609,42 @@ const MOVING_ATTACKS = [
       reactOf(r, "key", (f) => f.key === "1" && f.toggle).key = v;
       r.values.toggles[0] = v;
     }]),
+  // stage 4's screen effects (the screen reel): the five names, strengths 0 to 1 or a value's head
+  ...[["as a list", [0.5]], ["null", null], ["empty", {}], ["0.5", 0.5], ["true", true], ["as a string", "crt"]]
+    .map(([name, v]) => [`a screen ${name}`, "screen", (r) => { r.screen = v; }]),
+  ...[["blur", "blur"], ["Crt", "CRT"], ["toString", "toString"], ["constructor", "constructor"], ["''", ""], ["grain", "grain"]]
+    .map(([name, k]) => [`a screen effect named ${name}`, "screen", (r) => { r.screen[k] = 0.5; }]),
+  ["a screen with __proto__", "screen", (r) => text(JSON.stringify(r).replace('"screen":{', '"screen":{"__proto__":{"crt":1},'))],
+  ["a strength with __proto__", "screen", (r) => text(JSON.stringify(r).replace('{"turn":"value","beat":"music"}',
+    '{"turn":"value","__proto__":{"beat":"music"}}'))],
+  ...fields("screen", "a strength", (r) => [r.screen, "feedback"], [["-0.1", -0.1], ["1.1", 1.1], ["2", 2], ["as a string", "0.5"],
+    ["true", true], ["false", false], ["null", null], ["NaN", NaN], ["Infinity", INF], ["as a list", [0.5]],
+    ["of two bands", [0.5, 0.25]], ["empty", {}]]),
+  ...[["a click", { turn: "click" }], ["a hover", { turn: "hover" }], ["a key's", { turn: "key", key: "c" }],
+    ["a beat's", { turn: "beat", from: "mic" }], ["a value without a source", { turn: "value" }],
+    ["a value of two sources", { turn: "value", slider: "pix", beat: "mic" }], ["a value of a slider not declared", { turn: "value", slider: "knob" }],
+    ["a value with a sound", { turn: "value", beat: "music", sound: "pop" }], ["a value with a note", { turn: "value", beat: "music", note: 60 }],
+    ["a value of mic loud", { turn: "value", from: "mic", what: "loud" }], ["a value of mouse_x low", { turn: "value", from: "mouse_x", what: "low" }],
+    ["a value of a band without bands", { turn: "value", from: "music", band: 0 }], ["a slider toggled", { turn: "value", slider: "pix", toggle: true }],
+    ["a value of a key toggled false", { turn: "value", key: "c", toggle: false }], ["a toggle of no key", { turn: "value", toggle: true }],
+    ["a value of a slider by its key", { turn: "value", key: "pix" }], ["a value as a react node", ["react", { turn: "value", slider: "pix" }]],
+    ["a value with a turn of a word", { is: "pulse", every: 1 }], ["a value with an unknown field", { turn: "value", slider: "pix", peak: 1 }]]
+    .map(([name, v]) => [`a strength of ${name}`, "screen", (r) => { r.screen.pixelated = v; }]),
+  ["a screen's switch not toggled (its key then no toggle)", "screen", (r) => { delete r.screen.chromatic.toggle; }],
+  ["a screen's slider not declared", "screen", (r) => { r.values.sliders = ["size"]; }],
+  ["a screen's switch not declared", "screen", (r) => { r.values.toggles = ["1"]; }],
+  ["a screen's slider declared, its effect a number", "screen", (r) => { r.screen.pixelated = 0.3; }],
+  ["a screen's switch declared, its effect a number", "screen", (r) => { r.screen.chromatic = 0.3; }],
+  ["a screen's values left out", "screen", (r) => { delete r.values; }],
+  ["a screen's slider renamed", "screen", (r) => { r.screen.pixelated.slider = "pix "; r.values.sliders[1] = "pix "; }],
+  ["17 sliders with the screen's", "screen", (r) => {
+    for (let i = 0; i < 15; i++) push(r, ["react", { turn: "value", slider: `s${i}` }, ["draw", 0, 0]]);
+    r.values.sliders.push(...Array.from({ length: 15 }, (_, i) => `s${i}`));
+  }],
+  ["17 toggles with the screen's", "screen", (r) => {
+    for (let i = 0; i < 15; i++) push(r, ["react", { turn: "key", key: `F${i + 1}`, toggle: true }, ["draw", 0, 0]]);
+    r.values.toggles.push(...Array.from({ length: 15 }, (_, i) => `F${i + 1}`));
+  }],
   // laters
   ...[["0", 0], ["-1", -1], ["as a string", "1"], ["NaN", NaN], ["null", null]]
     .map(([name, v]) => [`later ${name}`, "react", (r) => { node(r, "later")[1] = v; }]),
@@ -858,9 +894,10 @@ for (const [name, passes] of JSON.parse(fs.readFileSync(path.join(dir, "sliders.
 // Every number finite, every kind known and every index into its table,
 // each node drawn as the painter draws it (a use or frames inside itself, a
 // hole with no child, a shift look outside shift_color), and stage 3's
-// sliders and toggles' keys declared exactly as the reacts use them, a
-// value with one source: a second opinion, simpler than check.js
-// (recursive: these are small; within a budget).
+// sliders and toggles' keys declared exactly as the reacts (and the screen
+// effects, stage 4) use them, a value with one source, a strength from 0 to 1:
+// a second opinion, simpler than check.js (recursive: these are small; within
+// a budget).
 function wrong(r) {
   const problems = [];
   const values = r.values || {}, used = { sliders: new Set(), toggles: new Set() };
@@ -872,6 +909,24 @@ function wrong(r) {
     if (v && typeof v === "object") Object.values(v).forEach(numbers);
   };
   numbers(r);
+  // a react's head, or a screen effect's
+  const head = (f) => {
+    if ("note" in f) within(f.note, 128, "note");
+    if ("band" in f) within(f.band, values.bands || 0, "band");
+    if ("slider" in f) used.sliders.add(f.slider);
+    if ("toggle" in f && (f.toggle !== true || !("key" in f) && f.turn !== "click")) problems.push(`a toggle ${f.toggle} on ${f.turn}`);
+    if (f.toggle && "key" in f) used.toggles.add(f.key);
+    if (f.turn === "value" && ["from", "slider", "key", "beat"].filter((k) => k in f).length !== 1) problems.push("a value's sources");
+  };
+  if ("screen" in r) {
+    const fx = r.screen;
+    if (!fx || typeof fx !== "object" || Array.isArray(fx) || !Object.keys(fx).length) problems.push("a screen of no effects");
+    else for (const [k, v] of Object.entries(fx)) {
+      if (!["feedback", "pixelated", "glitch", "chromatic", "crt"].includes(k)) problems.push(`a screen effect ${k}`);
+      if (v && v.turn === "value") head(v);
+      else if (!(typeof v === "number" && v >= 0 && v <= 1)) problems.push(`a strength ${JSON.stringify(v)}`);
+    }
+  }
   r.gradients.forEach((g) => g[g.length - 1].forEach((c) => within(c, r.colors.length, "colour")));
   r.looks.forEach((l) => {
     ["fill", "stroke"].forEach((k) => {
@@ -902,13 +957,7 @@ function wrong(r) {
       if (n[1].is === "shift_color") [n[1].from, n[1].to].forEach((c) => within(c, r.colors.length, "colour"));
       go(n[2], shifted || n[1].is === "shift_color");
     } else if (n[0] === "react") {
-      const f = n[1];
-      if ("note" in f) within(f.note, 128, "note");
-      if ("band" in f) within(f.band, values.bands || 0, "band");
-      if ("slider" in f) used.sliders.add(f.slider);
-      if ("toggle" in f && (f.toggle !== true || !("key" in f) && f.turn !== "click")) problems.push(`a toggle ${f.toggle} on ${f.turn}`);
-      if (f.toggle && "key" in f) used.toggles.add(f.key);
-      if (f.turn === "value" && ["from", "slider", "key", "beat"].filter((k) => k in f).length !== 1) problems.push("a value's sources");
+      head(n[1]);
       go(n[2]);
     } else if (n[0] === "use") {
       within(n[1], parts, "use");
