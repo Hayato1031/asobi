@@ -75,7 +75,7 @@ module Asobi
     HOLE = ["hole"].freeze
     # A word's own numbers, as the reel writes them, in this order (after
     # its ease, when it has one).
-    WORD_PARAMS = { "spin" => %i[clockwise], "pulse" => %i[to], "sway" => %i[by], "orbit" => %i[radius],
+    WORD_PARAMS = { "spin" => %i[clockwise], "pulse" => %i[to height], "sway" => %i[by], "orbit" => %i[radius],
                     "fade" => %i[from to], "flash" => %i[from to], "bounce" => %i[height], "drift" => %i[dx dy],
                     "shift_color" => %i[from to more] }.freeze
     # A react's fields, as the reel writes them, in this order (check.js
@@ -1028,7 +1028,8 @@ module Asobi
       # (under a value react), its ease (only one that is not the word's
       # own way: Asobi::Ease.check) and its own numbers (WORD_PARAMS), none
       # of them rounded; shift_color's colours are numbers in the colour
-      # table, more the third colour on (only when there are).
+      # table, more the third colour on (only when there are). A pulse's
+      # height is there only when it differs from to (Motion#pulse).
       def word_fields(node)
         is = node.is.to_s
         names = WORD_PARAMS.fetch(is) { raise ArgumentError, "asobi has no motion word #{node.is.inspect} for a canvas" }

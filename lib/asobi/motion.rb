@@ -37,15 +37,20 @@ module Asobi
       #             radius, from, height, dx, dy; shift_color from/to (CSS
       #             colours), more (the third colour on, when there are)
       #             and all; ease (a name of Asobi::Ease, only when it is not
-      #             the word's own way)
+      #             the word's own way). pulse: to is the factor across,
+      #             height the one down (only when they differ), from the
+      #             point it grows from (Anchor.check's, only when not the
+      #             origin, for one_by_one) and point where that is on the
+      #             picture's box or room, [x, y] (only when not 0, 0)
       #   farthest  the phase where it is farthest out (0.5; sway 0.25, or
       #             (1 - x*) / 2 with an ease; shift_color of n colours
       #             (n - 1) / n), or nil
       #   stagger   nil, or one_by_one's gap: :even or seconds
       #   step      ->(source_picture, t, own) { picture }: the word at page
       #             time t with its own clock at +own+ (Ruby's formula)
-      #   effect    ->(picture, phase) { picture }: the word on one picture
-      #             at one point of its loop (no one_by_one)
+      #   effect    ->(picture, phase, alone) { picture }: the word on one
+      #             picture at one point of its loop (+alone+: one picture
+      #             of a one_by_one group, moved to the origin)
       Word = Data.define(:is, :every, :params, :farthest, :source, :stagger, :step, :effect)
 
       # A block that draws every moment:
@@ -83,6 +88,11 @@ module Asobi
     LONGEST = 60
     # How close two periods may be and still count as the same (seconds).
     TOLERANCE = Rational(1, 10_000)
+
+    # A stand-in whose box is a given Box (a room), for Anchor.point.
+    Spot = Data.define(:room) do
+      def box(_m) = room
+    end
 
     # Asobi::Motion.new(2) { |seconds| picture }
     def initialize(every = 1.0, &block)
@@ -379,12 +389,14 @@ module Asobi
       end
 
       # A motion word: +effect+ gets a picture and the phase (0.0 up to 1.0)
-      # and answers that picture at that point of the loop. +farthest+ is
-      # the phase where the word is farthest out, for a word that goes out
-      # and comes back (pulse: 0.5), or nil for one that goes one way round.
-      # +is+ and +params+ name the word and its numbers for the plan;
-      # without +is+ it is your own block (animate), which gets a moving
-      # picture as a Room (a hole: Asobi::Room).
+      # and answers that picture at that point of the loop; a third
+      # argument, true, says the picture is one of a one_by_one group, on
+      # its own at the origin. +farthest+ is the phase where the word is
+      # farthest out, for a word that goes out and comes back (pulse: 0.5),
+      # or nil for one that goes one way round. +is+ and +params+ name the
+      # word and its numbers for the plan; without +is+ it is your own block
+      # (animate), which gets a moving picture as a Room (a hole:
+      # Asobi::Room).
       def word(receiver, period, farthest: nil, is: nil, params: {}, &effect)
         source = reach(receiver)
         period = period.to_f
@@ -395,7 +407,7 @@ module Asobi
             if gap && node.is_a?(Many) && node.size > 1
               unit = gap == :even ? period / node.size : gap
               items = node.items.each_with_index.map do |item, i|
-                on_its_own(item, t) { |alone| effect.call(alone, phase(own - i * unit, period)) }
+                on_its_own(item, t) { |alone| effect.call(alone, phase(own - i * unit, period), true) }
               end
               Many.new(items, node.style)
             else
@@ -434,6 +446,37 @@ module Asobi
 
       # A word's +params+ with its ease, when it has one (Ease.check).
       def eased(params, ease) = ease ? params.merge(ease:) : params
+
+      # Where the checked +anchor+ (Anchor.check: :bottom, [x, y] ...) is on
+      # the box the block answers (nil: an empty picture; asked only for
+      # a name): [x, y], or nil at the origin.
+      def anchor_point(anchor)
+        return nil if anchor.nil? || anchor == :origin
+
+        x, y = anchor.is_a?(Array) ? anchor : Anchor.point(Spot.new(yield), anchor)
+        x.zero? && y.zero? ? nil : [x.to_f, y.to_f].freeze
+      end
+
+      # +params+ of a word on one picture of a one_by_one group, on its own
+      # at the origin with the box +box+: a pulse grows from that picture's
+      # own point (DESIGN: "one_by_one は1つずつの箱").
+      def alone_params(params, box)
+        return params unless params.key?(:from)
+
+        point = anchor_point(params[:from]) { box }
+        point ? params.merge(point:) : params.except(:point)
+      end
+
+      # A pulse's transform when it is +s+ of the way out (0 to 1): +w+
+      # times as wide and +h+ times as high at the farthest, around +point+
+      # ([x, y]; nil: the origin), as scale(width:, height:, from:) does.
+      def pulse_matrix(w, h, s, point)
+        m = h == w ? Affine.scale(1 + (w - 1) * s) : Affine.scale(1 + (w - 1) * s, 1 + (h - 1) * s)
+        return m unless point
+
+        x, y = point
+        Affine.translate(x, y) * m * Affine.translate(-x, -y)
+      end
 
       # shift_color's colour at +p+ of its loop: two colours there and back
       # (0.3's swell, or the ease both ways), three or more round in turn,
@@ -481,13 +524,25 @@ module Asobi
         when :spin
           r = reach || far(source)
           Box.new(-r, -r, r, r)
-        when :pulse then Box.union([b, Box.new(b.x0 * p[:to], b.y0 * p[:to], b.x1 * p[:to], b.y1 * p[:to])])
+        when :pulse then Box.union([b, pulse_box(b, p)])
         when :sway then sway_room(p[:by], b, source, upto, reach, around)
         when :orbit then b.grow(p[:radius])
         when :bounce then Box.union([b, Box.new(b.x0, b.y0 - p[:height], b.x1, b.y1 - p[:height])])
         when :drift then Box.union([b, Box.new(b.x0 + p[:dx], b.y0 + p[:dy], b.x1 + p[:dx], b.y1 + p[:dy])])
         else b # fade, flash, shift_color
         end
+      end
+
+      # The box +b+ at a pulse's farthest (+p+: its params): to times as
+      # wide and height times as high, around its point (each edge between
+      # where it was and where it gets, all the way).
+      def pulse_box(b, p)
+        w = p[:to]
+        return Box.new(b.x0 * w, b.y0 * w, b.x1 * w, b.y1 * w) unless p[:height] || p[:point]
+
+        h = p[:height] || w
+        x, y = p[:point] || [0.0, 0.0]
+        Box.new(x + (b.x0 - x) * w, y + (b.y0 - y) * h, x + (b.x1 - x) * w, y + (b.y1 - y) * h)
       end
 
       # How far a picture or a moving part reaches from the origin.
@@ -584,13 +639,25 @@ module Asobi
         from = ->(x, y) { Math.hypot(x - room.cx, y - room.cy) }
         case is.to_sym
         when :spin then room.x1
-        when :pulse then [1.0, p[:to]].map { |k| from.call(b.cx * k, b.cy * k) + k.abs * r }.max
+        when :pulse then pulse_reach(p, b, r, from)
         when :sway then sway_reach(p[:by], b, r, room, upto)
         when :orbit then from.call(b.cx, b.cy) + r + p[:radius]
         when :bounce then [0.0, p[:height]].map { |h| from.call(b.cx, b.cy - h) }.max + r
         when :drift then [[0.0, 0.0], [p[:dx], p[:dy]]].map { |x, y| from.call(b.cx + x, b.cy + y) }.max + r
         else from.call(b.cx, b.cy) + r
         end
+      end
+
+      # pulse, at both ends: the centre grown around the point, and what
+      # reaches +r+ from it grown by the larger factor. (+from+: how far a
+      # point is from the centre of the word's room.)
+      def pulse_reach(p, b, r, from)
+        return [1.0, p[:to]].map { |k| from.call(b.cx * k, b.cy * k) + k.abs * r }.max unless p[:height] || p[:point]
+
+        x, y = p[:point] || [0.0, 0.0]
+        [[1.0, 1.0], [p[:to], p[:height] || p[:to]]].map do |w, h|
+          from.call(x + (b.cx - x) * w, y + (b.cy - y) * h) + [w.abs, h.abs].max * r
+        end.max
       end
 
       # sway: the centre turned at the angles of sway_room, plus what it
@@ -626,7 +693,7 @@ module Asobi
           home = Affine.translate(-box.cx, -box.cy)
           local = Box.new(box.x0 - box.cx, box.y0 - box.cy, box.x1 - box.cx, box.y1 - box.cy)
           moved = Asobi.transform(item, home)
-          r = word_room(plan.is, plan.params, local, moved)
+          r = word_room(plan.is, alone_params(plan.params, local), local, moved)
           r && Box.new(r.x0 + box.cx, r.y0 + box.cy, r.x1 + box.cx, r.y1 + box.cy)
         end
       end
@@ -748,7 +815,8 @@ module Asobi
               next nil unless box && rooms[i]
 
               home = ->(b) { Box.new(b.x0 - box.cx, b.y0 - box.cy, b.x1 - box.cx, b.y1 - box.cy) }
-              word_reach(plan.is, plan.params, home.call(box), reach_about(item, box), home.call(rooms[i]))
+              word_reach(plan.is, alone_params(plan.params, home.call(box)), home.call(box), reach_about(item, box),
+                         home.call(rooms[i]))
             end
           else
             items = source.is_a?(Many) && !plan.stagger ? source.items : [source]
@@ -951,12 +1019,13 @@ module Asobi
       @item_reaches = Memo.during { Motion.item_reaches_of(self) }
     end
 
-    # How much the motion can enlarge what it moves (a pulse to 2: 2).
+    # How much the motion can enlarge what it moves (a pulse to 2: 2; one
+    # to 2 across and 4 down: 4).
     def scale_bound
       return 1.0 unless @plan.is_a?(Plan::Word)
 
       inner = @plan.source.is_a?(Motion) ? @plan.source.scale_bound : 1.0
-      @plan.is == :pulse ? inner * [1.0, @plan.params[:to]].max : inner
+      @plan.is == :pulse ? inner * [1.0, @plan.params[:to], @plan.params[:height]].compact.max : inner
     end
 
     def staggerable? = !@stagger.nil?
@@ -1030,13 +1099,31 @@ module Asobi
       end
     end
 
-    # Grow to +to+ times the size and back.
-    def pulse(every_ = nil, every: nil, beats: nil, to: 1.2, ease: nil)
+    # Grow to +to+ times the size and back. With width: or height:, grow
+    # one way more than the other (as scale does: what is not given is
+    # +to+, or 1); with from:, from that point of the picture (its box, or
+    # for a picture in motion its room), not the origin:
+    #   bar.pulse(height: 4, from: :bottom)   grows up from its foot
+    # After one_by_one, each picture grows from its own point.
+    def pulse(every_ = nil, every: nil, beats: nil, to: nil, width: nil, height: nil, from: :origin, ease: nil)
       period = Motion.period(:pulse, every.nil? ? every_ : every, beats, 1, "pulse(every: 1, to: 1.2)", "pulse(beats: 1)")
-      Check.number(to, word: :pulse, name: :to, example: "pulse(every: 1, to: 1.2)", min: 0)
+      to = 1.2 if to.nil? && width.nil? && height.nil?
+      Check.number(to, word: :pulse, name: :to, example: "pulse(every: 1, to: 1.2)", min: 0) unless to.nil?
+      example = "pulse(height: 4, from: :bottom)"
+      Check.number(width, word: :pulse, name: :width, example:, min: 0) unless width.nil?
+      Check.number(height, word: :pulse, name: :height, example:, min: 0) unless height.nil?
+      anchor = Anchor.check(from, word: :pulse, name: :from, example:)
       eased = Ease.check(ease, word: :pulse, default: :smooth)
-      Motion.word(self, period, farthest: 0.5, is: :pulse, params: Motion.eased({ to: to.to_f }, eased)) do |art, p|
-        Asobi.transform(art, Affine.scale(1 + (to - 1) * Ease.there_and_back(eased, p)))
+      w = width || to || 1
+      h = height || to || 1
+      params = Motion.eased({ to: w.to_f }, eased)
+      params[:height] = h.to_f unless h.to_f == w.to_f
+      point = Motion.anchor_point(anchor) { Motion.extent(self) }
+      params.merge!(from: anchor) if anchor.is_a?(Symbol) ? anchor != :origin : point
+      params[:point] = point if point
+      Motion.word(self, period, farthest: 0.5, is: :pulse, params:) do |art, p, alone|
+        around = alone ? Motion.anchor_point(anchor) { art.box(IDENTITY) } : point
+        Asobi.transform(art, Motion.pulse_matrix(w, h, Ease.there_and_back(eased, p), around))
       end
     end
 

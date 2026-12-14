@@ -213,7 +213,7 @@ class MotionTest < Minitest::Test
     end
   end
 
-  # --- ease: and three colours or more ---------------------------------------------
+  # --- ease:, three colours or more, a pulse across and down --------------------
   # (DESIGN.md section 16, "ease:" and "⑤ の細部")
 
   EASED = { smooth: [0.006156, 0.038060, 0.146447, 0.5, 0.853553, 1], linear: [0.05, 0.125, 0.25, 0.5, 0.75, 1],
@@ -395,6 +395,56 @@ class MotionTest < Minitest::Test
       assert_equal "shift_color は並べた順に色を巡るので、3色以上のときは from: と to: は書けません。色を全部、順に並べてください。" \
                    "例：shift_color(:magenta, :cyan, :gold, every: 6)",
                    assert_raises(ArgumentError) { circle.shift_color(:navy, :gold, :teal, from: :red) }.message
+    end
+  end
+
+  def test_pulse_across_down_and_from_a_point_is_scale_at_every_moment
+    bar = rect(6, 40)
+    [0.0, 0.2, 0.5, 0.8, 1.3].each do |t|
+      s = Asobi.swell(Asobi::Motion.phase(t, 1))
+      {
+        bar.pulse(height: 4, from: :bottom) => bar.scale(width: 1, height: 1 + 3 * s, from: :bottom),
+        bar.pulse(to: 2, height: 4) => bar.scale(width: 1 + s, height: 1 + 3 * s),
+        bar.pulse(width: 2) => bar.scale(width: 1 + s, height: 1),
+        bar.pulse(to: 3, width: 0.5, from: :top_left) => bar.scale(width: 1 - 0.5 * s, height: 1 + 2 * s, from: :top_left),
+        bar.pulse(to: 2, from: [3, 4]) => bar.scale(1 + s, from: [3, 4])
+      }.each { |pulse, scale| assert_equal scale, pulse.at(t), "#{pulse.plan.params} at #{t}" }
+    end
+    assert_equal({ to: 1.0, height: 4.0, from: :bottom, point: [0.0, 20.0] }, bar.pulse(height: 4, from: :bottom).plan.params)
+    assert_equal({ to: 2.0 }, bar.pulse(width: 2, height: 2).plan.params, "the same both ways: to alone, as before")
+    assert_equal({ to: 1.2 }, bar.pulse(from: :origin).plan.params)
+    assert_equal({ to: 1.0, height: 3.0, ease: :snap }, bar.pulse(height: 3, from: [0, 0], ease: :snap).plan.params)
+    # a picture in motion grows from its room's point, found once
+    spin = circle(5).move(right: 10).spin(every: 3)
+    grow = spin.pulse(height: 2, from: :top, every: 2)
+    assert_equal({ to: 1.0, height: 2.0, from: :top, point: [0.0, -15.0] }, grow.plan.params)
+    [0.3, 1.1, 2.6].each do |t|
+      s = Asobi.swell(Asobi::Motion.phase(t, 2))
+      assert_equal spin.at(t).scale(width: 1, height: 1 + s, from: [0, -15]), grow.at(t), "at #{t}"
+    end
+    # one by one, each picture grows from its own point
+    bars = rect(4, 20).repeat(3).in_row(gap: 2)
+    wave = bars.pulse(height: 3, from: :bottom, every: 3).one_by_one
+    [0.4, 1.3, 2.2].each do |t|
+      wave.at(t).items.each_with_index do |item, i|
+        s = Asobi.swell(Asobi::Motion.phase(t - i, 3))
+        b = box_of(bars.items[i])
+        assert_box box_of(item), b.x0, b.y1 - 20 * (1 + 2 * s), b.x1, b.y1, 1e-9
+      end
+    end
+  end
+
+  def test_a_pulse_teaches_its_sizes_and_its_point
+    [-> { circle.pulse(height: -1) }, -> { circle.pulse(width: -0.5) }].each do |bad|
+      assert_includes assert_raises(ArgumentError) { bad.call }.message, "pulse(height: 4, from: :bottom)"
+    end
+    assert_raises(TypeError) { circle.pulse(height: "tall") }
+    message = assert_raises(ArgumentError) { circle.pulse(height: 4, from: :botom) }.message
+    assert_includes message, "pulse(height: 4, from: :bottom)"
+    assert_includes message, "(did you mean :bottom?)"
+    in_language(:ja) do
+      message = assert_raises(ArgumentError) { circle.pulse(height: 4, from: :botom) }.message
+      assert_includes message, "例：pulse(height: 4, from: :bottom)"
     end
   end
 

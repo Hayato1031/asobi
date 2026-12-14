@@ -793,6 +793,28 @@ class CanvasTest < Minitest::Test
     assert_equal %w[is every from to], two["scene"][1].keys, "two colours: as before"
   end
 
+  # A pulse writes height only when it differs from to (across); one that
+  # grows from a point is moved there, pulsed and moved back (one by one,
+  # each picture to its own point), the reel as before otherwise.
+  def test_a_pulse_writes_its_height_and_is_moved_to_its_point
+    tall = clock_reel(clock_word("pulse", 1, circle(2), to: 1.0, height: 4.0))
+    assert_equal({ "is" => "pulse", "every" => 1, "to" => 1, "height" => 4 }, tall["scene"][1])
+    scene = ->(motion) { Asobi::Reel.of(motion, renderer: :canvas)["scene"] }
+    assert_equal ["move", 0, 20, ["word", { "is" => "pulse", "every" => 1, "to" => 1, "height" => 4 },
+                                  ["move", 0, -20, ["draw", 0, 0]], [-3, -160, 6, 160]]],
+                 scene.(rect(6, 40).pulse(height: 4, from: :bottom))
+    bars = scene.(rect(4, 20).repeat(3).in_row(gap: 2).pulse(height: 3, from: :bottom).one_by_one)
+    assert_equal [[-6, 10], [0, 10], [6, 10]], bars[1].map { _1[1, 2] }, "one by one: each picture's own foot"
+    assert(bars[1].all? { _1[3][2] == ["move", 0, -10, ["draw", 0, 0]] })
+    {
+      circle(5).pulse(to: 2, height: 2) => circle(5).pulse(to: 2),
+      circle(5).pulse(width: 2, height: 2, from: [0, 0]) => circle(5).pulse(to: 2),
+      circle(5).pulse(to: 2, from: :center) => circle(5).pulse(to: 2)
+    }.each do |written, plain|
+      assert_equal Asobi::Reel.of(plain, renderer: :canvas), Asobi::Reel.of(written, renderer: :canvas), written.plan.params
+    end
+  end
+
   # The fields of every word node under +node+, in order.
   def words_in(node, found = [])
     return found unless node.is_a?(Array)
