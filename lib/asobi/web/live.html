@@ -73,6 +73,7 @@
       if (error) return;
       delete r.song;
     }
+    if (r.screen) import("/web/screen.js"); // once
     flat.play(r, ja ? "ja" : "en");
     bare = !!flat.reel && flat.reel.controls === false;
     if (bare) bar.classList.remove("on");
