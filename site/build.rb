@@ -402,11 +402,14 @@ module AsobiSite
     format("r%08x", hash)
   end
 
-  # A stable anchor for a word: the word itself when it is a plain name,
-  # otherwise a spelled-out version ("+" -> "op-plus").
+  # A stable anchor for a word: the word itself when it is a plain name, the
+  # name alone for a keyword of show ("crt:" -> "crt"), otherwise a
+  # spelled-out version ("+" -> "op-plus"). Two words never share one
+  # (Content#check_words).
   def anchor(word)
     w = word.to_s
     return w if w.match?(/\A[a-z_][a-z0-9_]*\z/)
+    return w.chomp(":") if w.match?(/\A[a-z_][a-z0-9_]*:\z/)
 
     names = { "+" => "plus", "*" => "times", "?" => "-q", "!" => "-bang", "=" => "-eq", "-" => "minus",
               "/" => "slash", "|" => "bar", "<" => "lt", ">" => "gt", "[" => "at", "]" => "" }
@@ -642,6 +645,10 @@ module AsobiSite
           "examples" => examples, "see" => see, "index" => i }
       end
       unique(words, "word", "words")
+      words.group_by { AsobiSite.anchor(_1["word"]) }.each do |anchor, same|
+        names = same.map { _1["word"] }.uniq
+        @errors << "#{rel("words")}: #{names.map(&:inspect).join(" and ")} share the anchor ##{anchor}; rename one" if names.size > 1
+      end
       words
     end
 

@@ -410,6 +410,23 @@ class SiteTest < Minitest::Test
     assert_includes read("reference.html"), 'id="op-plus"'
   end
 
+  # A keyword of show (crt:, glitch: ...) is a word of its own in the
+  # reference, at a readable anchor: its name without the colon. Two words
+  # never share an anchor.
+  def test_a_keyword_word_has_a_readable_anchor_of_its_own
+    assert_equal "crt", AsobiSite.anchor("crt:")
+    assert_equal "pixelated", AsobiSite.anchor("pixelated:")
+    assert_equal "spin", AsobiSite.anchor("spin")
+    assert_equal "op-plus", AsobiSite.anchor("+")
+    assert_equal "op-crt-q", AsobiSite.anchor("crt?")
+    message = build_error do |data|
+      edit(File.join(data, "words.yml")) do
+        _1 + %(\n- word: "spin:"\n  group: show\n  signature: "show(picture, spin: true)"\n  summary: { en: "Not a word.", ja: "ない語。" }\n)
+      end
+    end
+    assert_includes message, %(words.yml: "spin" and "spin:" share the anchor #spin; rename one)
+  end
+
   def test_playground_word_list_opens_reference_entries
     play = read("ja/playground.html")
     assert_includes play, %(href="reference#circle" target="_blank")
