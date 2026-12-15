@@ -609,9 +609,15 @@ function go(next) {
   setMode(next);
 }
 
+// The address changed (typed, or by a script filming the stage): it already
+// says what to show, so nothing here writes it back. Both read first. (The B
+// key's toggle writes the address with the mode on show: called here, it put
+// the old mode back before the new one was read, and #flat to #uyuni&bg=off
+// stayed flat.)
 addEventListener("hashchange", () => {
-  if (backgroundFromHash() !== withBackground) toggleBackground();
-  setMode(modeFromHash());
+  const next = modeFromHash(), on = backgroundFromHash();
+  if (on !== withBackground) setBackground(on);
+  setMode(next);
 });
 
 // ---- keys, mouse, the bar ---------------------------------------------------
@@ -628,10 +634,15 @@ function toggleCode() {
 // flat always shows the picture as the live view does, and in side the whole
 // window is the picture's background already.
 function toggleBackground() {
-  withBackground = !withBackground;
-  if (stage3d) stage3d.setBackgroundOn(withBackground);
+  setBackground(!withBackground);
+  if (mode) writeHash(); // the B key and the bar: the address follows
+}
+
+// On or off, the address left as it is (an address changed by hand says it already).
+function setBackground(on) {
+  withBackground = on;
+  if (stage3d) stage3d.setBackgroundOn(on);
   if (!driving) showMirrored();
-  if (mode) writeHash();
   renderBar();
 }
 

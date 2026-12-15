@@ -53,8 +53,8 @@
 // WebGL, under the site's CSP, beside a stand-in for the playground that
 // leads it as the playground does (its player's lead on every hello and here;
 // the Reel on its own channel): the views drawing still.json, slider.json,
-// screen.json and spill.json from REELS. Prints a JSON object; exits 2
-// without Chrome.
+// screen.json and spill.json from REELS, and an address that changes the view
+// and the background at once. Prints a JSON object; exits 2 without Chrome.
 //
 //   node test/web/stage-check.mjs --stage-canvas SITE REELS
 import fs from "node:fs";
@@ -1092,21 +1092,25 @@ async function stageCanvas(site, dir) {
       artTimes: await framesSince(uyuniFrom), mounts: await ev(`${S}.__updates.filter((u) => u.who === "art").length`) };
     // B: the background goes (only that number in the copy), and comes back. The hidden player
     // draws the new copy in a later frame, so wait for the paper to show through (or not).
-    const artDotsOf = (view) => `${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(view)}, ${JSON.stringify(still.view)}, 16, true)`;
-    const clearOf = (view) => `((px) => (px ? px.filter((x, i) => i % 4 === 3 && x < 8).length : -1))(${artDotsOf(view)})`;
+    const artDotsOf = (view, paper = still.view) => `${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(view)}, ${JSON.stringify(paper)}, 16, true)`;
+    const clearOf = (view, paper) => `((px) => (px ? px.filter((x, i) => i % 4 === 3 && x < 8).length : -1))(${artDotsOf(view, paper)})`;
     const n0 = (await artUpdates()).length;
+    // The B key writes the address (#uyuni&bg=off, then #uyuni).
+    const hashes = [];
     await key("b");
+    hashes.push(await ev(`${S}.location.hash`));
     await until(`${S}.__updates.filter((u) => u.who === "art").length > ${n0}`);
     const bare = await lastArt(still.code);
     await until(`${clearOf(bare.view)} > 0`, 20000);
     const barePx = await ev(artDotsOf(bare.view));
     await key("b");
+    hashes.push(await ev(`${S}.location.hash`));
     await until(`${S}.__updates.filter((u) => u.who === "art").length > ${n0 + 1}`);
     const back = await lastArt(still.code);
     await until(`${clearOf(back.view)} === 0`, 20000);
     const backPx = await ev(artDotsOf(back.view));
     const keys = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
-    out.background = { off: bare.background, on: back.background, changed: keys(onArt, bare), backChanged: keys(onArt, back), offAlpha: alpha(barePx), onAlpha: alpha(backPx) };
+    out.background = { off: bare.background, on: back.background, changed: keys(onArt, bare), backChanged: keys(onArt, back), offAlpha: alpha(barePx), onAlpha: alpha(backPx), hashes };
     // The records drop their oldest half past 4000 (keep), and a slow stage (Linux CI) reaches that
     // mid-step, so what came after a moment is found by its time on the stage's clock, not its index.
     // A new reel: shown, then one hello; the playground's slider reaches the art.
@@ -1152,6 +1156,22 @@ async function stageCanvas(site, dir) {
     const flatDraws = `${S}.__draws.filter((d) => d.at > ${flatFromAgain} && d.live && !d.art)`;
     await until(`${flatDraws}.length > 3`);
     out.flatAgain = { mode: await ev(`${S}.asobiStage.mode`), first: (await ev(flatDraws))[0].drive, art: (await stats()).frames3d.canvas.player };
+    // The address changed by hand, as a script filming the stage changes it: #flat to #uyuni&bg=off
+    // at once is Uyuni, its art drawn without the background, and the address stays as written.
+    // (The background's toggle wrote the mode on show into it before the new mode was read, and
+    // the stage stayed flat.) Then #flat, the way back: flat, with the background.
+    const addressFrom = await now(), from = await ev(`${S}.location.hash`);
+    const sliderArt = `${S}.__updates.filter((u) => u.at > ${addressFrom} && u.who === "art").map((u) => JSON.parse(u.json)).filter((r) => r.code === ${JSON.stringify(slider.code)}).pop()`;
+    await ev(`${S}.location.hash = "#uyuni&bg=off"`);
+    const bareShown = await until(`${S}.asobiStage.mode === "uyuni" && ((r) => !!r && JSON.stringify(r.background) === "[0,0,0,0]")(${sliderArt})`, 60000);
+    const bareSlider = await ev(`${sliderArt} || null`);
+    if (bareSlider) await until(`${clearOf(bareSlider.view, slider.view)} > 0`, 20000);
+    out.address = { from, shown: bareShown, mode: await ev(`${S}.asobiStage.mode`), hash: await ev(`${S}.location.hash`),
+      withBackground: (await stats()).withBackground, background: bareSlider && bareSlider.background,
+      offAlpha: bareSlider && alpha(await ev(artDotsOf(bareSlider.view, slider.view))) };
+    await ev(`${S}.location.hash = "#flat"`);
+    await until(`${S}.asobiStage.mode === "flat" && ${S}.asobiStage.stats().withBackground`, 20000);
+    out.address.back = { mode: await ev(`${S}.asobiStage.mode`), hash: await ev(`${S}.location.hash`), withBackground: (await stats()).withBackground };
     // Fog (2) with screen effects: the reel reaches the hidden player with its screen.
     await key("2");
     await until(`${S}.asobiStage.mode === "fog" && (${S}.asobiStage.stats().frames3d.canvas.player)`, 60000);
