@@ -29,6 +29,12 @@ With the gem installed, you can also run `asobi examples/flower.rb` or `ruby exa
 | `paper_cutouts.rb` | paper cut-outs with soft shadows |
 | `through_a_heart.rb` | gradient stripes seen through a heart-shaped window (`clipped_by`) |
 | `chimes.rb` | a ring of notes to click, and a bell (`when_clicked`, `sounding`) |
+| `knob_flower.rb` | a lace flower to play with two knobs (`by(:slider, :twist)`, `by(:slider, :open)`) |
+| `crt_radar.rb` | a radar on an old CRT screen; press g to jam it (`crt:`, `glitch: when_pressed("g", toggle: true)`) |
+| `crown.rb` | a crown of 36 rings, each rising with its band of the song (`by(:music, bands: 36)`) |
+| `twist.rb` | 36 squares that spin on every kick while the screen glitches (`ease: :snap`, `glitch: on_beat(:music)`) |
+
+`crown.rb` and `twist.rb` play `beat.wav`, the four-second drum loop next to them (the same file as in `reactions/`). Click the page once to let the sound start.
 
 ## Showcase
 

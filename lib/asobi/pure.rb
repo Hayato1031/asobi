@@ -16,11 +16,13 @@ require_relative "many"
 require_relative "effects"
 require_relative "drawing"
 require_relative "svg"
+require_relative "canvas"
 require_relative "memo"
 
 # Parts that live in their own files: pictures in motion, the reel a
-# browser plays, reactions and sounds. None touches Ruby's own classes.
-%w[motion reel reaction sound].each do |part|
+# browser plays, reactions, sounds and values (Asobi.by ...). None touches
+# Ruby's own classes.
+%w[motion reel reaction sound values screen].each do |part|
   path = File.join(__dir__, "#{part}.rb")
   require path if File.exist?(path)
 end

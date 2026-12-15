@@ -121,11 +121,12 @@ module Asobi
   #   3. a script run with plain `ruby x.rb`   remember; show it live after the script ends
   #   4. irb and friends                       start the live server, push on every show
   module Sketch
-    Shown = Data.define(:thing, :on, :paper, :grain, :controls) do
-      def initialize(thing:, on: :white, paper: nil, grain: nil, controls: true) = super
+    Shown = Data.define(:thing, :on, :paper, :grain, :controls, :renderer, :screen) do
+      def initialize(thing:, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, screen: {}) = super
 
-      # The options for Reel.of, Reel.steps and Reel.preview.
-      def options = { on:, paper:, grain:, controls: }
+      # The options for Reel.of, Reel.steps and Reel.preview (the screen
+      # effects as written, in the order they were written).
+      def options = { on:, paper:, grain:, controls:, renderer:, **screen }
     end
 
     @mutex = Mutex.new
@@ -138,7 +139,8 @@ module Asobi
     @server = nil
 
     class << self
-      # What the last show asked for (a Shown with thing, on, paper, grain, controls), or nil.
+      # What the last show asked for (a Shown with thing, on, paper, grain,
+      # controls, renderer, screen), or nil.
       attr_reader :shown
 
       # The song the last play asked for (an Asobi::Song), or nil. Every
@@ -153,24 +155,28 @@ module Asobi
       attr_accessor :playground
 
       # Drop what the last sketch showed and played, the whole Reel still
-      # waiting to be made, and its tempo (back to 120 bpm).
+      # waiting to be made, its tempo (back to 120 bpm) and the sliders it
+      # made (Values.sliders).
       def forget
         @shown = nil
         @song = nil
         @waiting = nil
         Tempo.reset!
+        Values.reset!
       end
 
       def evaluating? = @evaluating
 
-      def show(picture, on: :white, paper: nil, grain: nil, controls: true)
+      def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
         # Fail on the line of the show, with a teaching message.
         Reel.motion?(picture) || Asobi.art(picture)
         Color.css(on)
         SVG.paper_size(paper) if paper
         SVG.grain_strength(grain)
         Reel.controls(controls)
-        @shown = Shown.new(picture, on, paper, grain, controls)
+        effects = Screen.read(screen)
+        Screen.no_svg!(effects) if Reel.renderer(renderer) == :svg
+        @shown = Shown.new(picture, on, paper, grain, controls, renderer, screen.select { effects.key?(_1) })
 
         if ENV["ASOBI_LIVE"] == "0" || @evaluating
           # only remember
@@ -310,12 +316,14 @@ module Asobi
       private
 
       # Every run starts afresh: the random call counter at 0, the tempo at
-      # 120, nothing shown or played. (The tempo the sketch sets then stays,
-      # like what it showed, until the next run or forget: the Reel is made
-      # at that tempo, also later by finish.)
+      # 120, no sliders, nothing shown or played. (The tempo the sketch sets
+      # then stays, like what it showed and the order of the sliders it
+      # made, until the next run or forget: the Reel is made at that tempo,
+      # also later by finish.)
       def run_now(code, path, preview: false)
         Random.reset_calls!
         Tempo.reset!
+        Values.reset!
         @waiting = nil
         @shown = nil
         @song = nil
@@ -344,7 +352,9 @@ module Asobi
 
       # The first Reel to show for what was shown last. A still picture is
       # already whole. A motion gets a quick preview, and is remembered
-      # (in @waiting) so that finish can make its whole Reel.
+      # (in @waiting) so that finish can make its whole Reel; a motion
+      # whose preview is whole already (a Canvas reel of words only) has
+      # nothing to wait for.
       def first_reel(code, path)
         shown = @shown
         return guarded(path, code) { reel(code:) } unless Reel.motion?(shown.thing)
@@ -353,7 +363,7 @@ module Asobi
         first = guarded(path, code) do
           Reel.preview(shown.thing, **shown.options, code:, song:)
         end
-        @waiting = { shown:, song:, code:, path:, bpm: Tempo.bpm } unless first["error"]
+        @waiting = { shown:, song:, code:, path:, bpm: Tempo.bpm } if first["pending"]
         first
       end
 
@@ -409,22 +419,24 @@ module Asobi
           begin
             require_relative "live"
             code = File.read(path, encoding: "UTF-8")
-            first = @mutex.synchronize { first_reel(code, path) }
-            Live.run(path, initial: first) # a preview first; Live.run asks finish for the rest
+            # A preview first; Live.run asks finish for the rest. Not kept
+            # in a variable here, so it goes once Live.run has pushed it.
+            Live.run(path, initial: @mutex.synchronize { first_reel(code, path) })
           rescue Interrupt
             nil
           end
         end
       end
 
-      # irb: a quick preview of a motion first, then the whole Reel.
+      # irb: a quick preview of a motion first, then the whole Reel (unless
+      # the preview is whole already).
       def push_to_server
         require_relative "live"
         @server ||= Live.start(announce: true)
         shown = @shown
         first = Reel.preview(shown.thing, **shown.options, song: @song)
         @server.push(first) if first
-        @server.push(reel)
+        @server.push(reel) if first.nil? || first["pending"]
       end
 
       # The folder of the file whose code called play (the sketch), or the
@@ -444,8 +456,11 @@ module Asobi
   #   show flower, paper: [800, 800]
   #   show flower, grain: true
   #   show flower, controls: false     never show the record / code buttons
-  def self.show(picture, on: :white, paper: nil, grain: nil, controls: true)
-    Sketch.show(picture, on:, paper:, grain:, controls:)
+  #   show flower, renderer: :svg      drawn as SVG frames (see Asobi::Reel.of)
+  #   show flower, crt: true           a screen effect over it (see Asobi::Screen):
+  #                                    crt:, chromatic:, glitch:, pixelated:, feedback:
+  def self.show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
+    Sketch.show(picture, on:, paper:, grain:, controls:, renderer:, **screen)
   end
 
   # Play a song while the sketch shows (see Sketch.play).
@@ -455,8 +470,8 @@ module Asobi
 
   # The word itself, available everywhere like puts.
   module ShowWord
-    def show(picture, on: :white, paper: nil, grain: nil, controls: true)
-      Asobi::Sketch.show(picture, on:, paper:, grain:, controls:)
+    def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
+      Asobi::Sketch.show(picture, on:, paper:, grain:, controls:, renderer:, **screen)
     end
     private :show
   end

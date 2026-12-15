@@ -35,6 +35,11 @@
  * A song file the person chose on the page, by its name and id (see
  * Asobi::Web.offer_song in runner.rb; the file itself never reaches Ruby):
  *   AsobiRubyEngine.offerSong(name, id) -> true when Ruby took it
+ *
+ * "Save SVG" of a still picture: the same code run again with the SVG
+ * drawer (Asobi::Web.svg in runner.rb). It runs the sketch afresh, so a
+ * motion waiting for finish is forgotten: ask only while nothing is built.
+ *   AsobiRubyEngine.svg(code, lang) -> JSON string of the SVG Reel
  */
 (function (g) {
   "use strict";
@@ -110,6 +115,11 @@
     return vm.eval("Asobi::Web.offer_song(" + rubyString(name) + ", " + rubyString(id) + ")").toString() === "true";
   }
 
-  g.AsobiRubyEngine = { boot: boot, run: run, start: start, finish: finish, step: step, drop: drop, offerSong: offerSong };
+  function svg(code, lang) {
+    ready();
+    return vm.eval("Asobi::Web.svg(" + rubyString(code) + ", " + rubyLang(lang) + ")").toString();
+  }
+
+  g.AsobiRubyEngine = { boot: boot, run: run, start: start, finish: finish, step: step, drop: drop, offerSong: offerSong, svg: svg };
   if (typeof module !== "undefined" && module.exports) module.exports = { rubyString: rubyString, rubyLang: rubyLang };
 })(typeof self !== "undefined" ? self : this);

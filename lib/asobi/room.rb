@@ -1,0 +1,2148 @@
+# frozen_string_literal: true
+
+module Asobi
+  # A moving part inside a picture put together (DESIGN.md section 16, D11).
+  #
+  # Motion.combine hands its block a Room for every moving part, instead of
+  # the part's picture at that moment. A Room is a picture like any other
+  # (every word works on it), with one difference: its box is always the
+  # part's room, the place the part takes over its whole loop. So whatever
+  # the block does with it (in_row, beside, rotate(around: :center), a
+  # gradient over it) comes out the same at every moment, and the same in
+  # every renderer: the browser gets the same room in the reel.
+  #
+  #   part  the moving part: an Asobi::Motion (a motion word, frames, a
+  #         trail, a reaction), or a Room::Piece (one item of a part split
+  #         by Many.of, see Room#many)
+  #   art   the part's picture at this moment, with every word the block
+  #         used on the Room already applied, exactly as 0.3 applied it
+  #   place which room of the part it takes (see Room#room)
+  #   widen how much a line put on it from outside grows the room
+  #   ops   the words used on the Room, oldest first (see below)
+  #
+  # Motion#at(t) gives the block Rooms and, at the end, puts each Room's
+  # art in its place (Room.resolve): the picture is exactly 0.3's, except
+  # where the block measured the Room (places, name points) or painted it
+  # with a gradient (one sheet over the room: see Room#painted).
+  #
+  # ops, for a canvas build (Asobi::Clock), each an Array:
+  #   [:transform, affine]          moved, turned, resized: outside the part
+  #   [:affect, key, value]         an effect (glow, blur, shadow, clip,
+  #                                 blend): outside, its range is the room
+  #   [:paint, colors, all]         colours: one colour goes inside the
+  #                                 part, a gradient outside (a sheet over
+  #                                 the room), several colours per item
+  #   [:restyle, edit]              lines, opacity (edit: a proc on the
+  #                                 style Hash, as Asobi.restyle): inside
+  #   [:clear, color]               cleared by colored(all: true): inside
+  #   [:flush, x, y]                words flushed (Text.flush): inside
+  #   [:thin]                       thinned for a kaleidoscope's slice:
+  #                                 only for the picture at one moment
+  Room = Data.define(:part, :art, :place, :widen, :ops) do
+    include Art
+    include Node
+    undef_method :with
+
+    def initialize(part:, art:, place: nil, widen: 0.0, ops: Asobi::Room::NO_OPS)
+      Thread.current[Asobi::Room::MADE] = Asobi::Room.made + 1
+      super
+    end
+
+    # The room of the part (a Box, nil when it draws nothing), in the
+    # part's own coordinates, grown by any line put on it from outside.
+    # +place+ is the room itself (a piece), or which room of the part:
+    # nil for its whole loop, :peak for a value's way out (Motion#room).
+    def room
+      base = place.is_a?(Asobi::Box) || !part.is_a?(Asobi::Motion) ? place : part.room(place)
+      base && widen.positive? ? base.grow(widen) : base
+    end
+
+    # How far the part's pictures get from the centre of its room (see
+    # Motion#room_reach; one item of a group: Motion#item_reaches), grown
+    # as the room is; nil when not known.
+    def room_reach
+      reach =
+        if part.is_a?(Asobi::Room::Piece)
+          part.part.is_a?(Asobi::Motion) ? part.part.item_reaches&.[](part.index) : nil
+        elsif part.is_a?(Asobi::Motion) && !place.is_a?(Asobi::Box)
+          part.room_reach(place)
+        end
+      reach && reach + widen
+    end
+
+    def inspect = "#<Asobi::Room #{part.inspect}#{ops.empty? ? "" : " #{ops.map(&:first).join(" ")}"}>"
+    alias_method :to_s, :inspect
+
+    # The room after the words used on it, under +m+: the room's corners
+    # moved by every transform (where they turn, no farther out than the
+    # part reaches: see Clock.room_box), grown by every effect.
+    def box(m) = outside(ops.size, m)
+
+    # The room as a rectangle [x0, y0, x1, y1] (a Box), before any word.
+    def corners(box) = [[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]]
+
+    # --- the building blocks of art.rb, on a Room ---------------------------
+    # Each applies the block to the picture at this moment (as 0.3 did) and
+    # writes the word down for a canvas build.
+
+    def transformed(matrix)
+      return self if matrix.identity?
+
+      grown(Asobi.transform(art, matrix), [:transform, matrix])
+    end
+
+    def restyled(&edit)
+      probe = edit.call({})
+      widen = Asobi::Style.stroked?(probe) ? Asobi::Style.stroke_width(probe) / 2.0 * Asobi::Room.scale_of(part) : 0.0
+      grown(Asobi.restyle(art, &edit), [:restyle, edit], widen:)
+    end
+
+    # A gradient is one sheet spread over the room (DESIGN: "ほかに場所を
+    # 使う決まり"): the group of this moment (or the picture as a group of
+    # one) takes the gradient, and +spread+ says the room it covers, so it
+    # neither moves nor stretches while the part plays. One colour, or
+    # several, are painted as 0.3 painted them.
+    def painted(colors, all)
+      # One gradient over the whole part: one sheet spread over its room
+      # (the look's sheet), the same at every moment. Several colours
+      # going round the pictures of a group are painted as 0.3 did.
+      unless colors.first.is_a?(Gradient) && (colors.size == 1 || !art.is_a?(Many))
+        return grown(all ? Asobi.paint_all(art, colors) : Asobi.paint(art, colors), [:paint, colors, all])
+      end
+
+      spread = box(IDENTITY)
+      group = art.is_a?(Many) ? art : Many.new([art])
+      sheet = all ? Asobi.paint_all(group, colors.first(1)) : Asobi.paint(group, colors.first(1))
+      sheet = Many.new(sheet.items, sheet.style.merge(spread:)) if spread && !Room.same_box?(spread, natural(group))
+      grown(sheet, [:paint, colors, all])
+    end
+
+    def cleared(color, seen)
+      cleared = Asobi.clear_paint(art, color, seen)
+      cleared.equal?(art) ? self : grown(cleared, [:clear, color])
+    end
+
+    def affected(key, value) = grown(Asobi.affect(art, key, value), [:affect, key, value])
+
+    def flushed(x: nil, y: nil)
+      flushed = Asobi::Text.flush(art, x:, y:)
+      flushed.equal?(art) ? self : grown(flushed, [:flush, x, y])
+    end
+
+    def thinned(corners, m)
+      thin = Asobi::Kaleidoscope.thin(art, corners, m)
+      thin.equal?(art) ? self : grown(thin, [:thin])
+    end
+
+    # Many.of(room): the group of this moment, its pictures where they are.
+    # A part that moves each picture of a group the same way (a motion word
+    # on a Many) is split into one Room per picture, each with its own
+    # room, so arranging them is the same at every moment (D11). Any other
+    # part answers its picture at this moment, as 0.3 did, and a canvas
+    # build draws that step as frames (Room.baked!).
+    def many
+      return Many.new([self]) unless art.is_a?(Many)
+
+      pieces = Asobi::Room.pieces(self)
+      return Many.new(pieces, art.style) if pieces
+
+      Asobi::Room.baked!
+      art
+    end
+
+    # Anything else a picture of this moment answers (items, size, each ...)
+    # is its answer: the block looked inside the part, and a canvas build
+    # draws that step as frames.
+    def method_missing(name, ...)
+      return super unless art.respond_to?(name)
+
+      Asobi::Room.baked!
+      art.public_send(name, ...)
+    end
+
+    def respond_to_missing?(name, include_private = false) = art.respond_to?(name) || super
+
+    private
+
+    # The box a gradient on +group+ spreads over without a spread: its
+    # pictures' boxes together (see Drawing.style).
+    def natural(group) = Asobi::Box.union(group.items.map { _1.box(IDENTITY) })
+
+    def grown(changed, op, widen: 0.0)
+      self.class.new(part:, art: changed, place:, widen: self.widen + widen, ops: (ops + [op]).freeze)
+    end
+
+    def outside(k, m)
+      if k.zero?
+        return nil unless room
+        return room if m.equal?(IDENTITY)
+
+        return Asobi::Clock.room_box(room, m) { room_reach }
+      end
+      name, a, b = ops[k - 1]
+      case name
+      when :transform then outside(k - 1, m * a)
+      when :affect then Asobi::Effects.grow(outside(k - 1, m), { a => b }, m)
+      else outside(k - 1, m)
+      end
+    end
+  end
+
+  class Room
+    MADE = :asobi_rooms_made # Thread.current: how many Rooms were made
+    BAKED = :asobi_room_baked # Thread.current: a step that a canvas build draws as frames
+    NO_OPS = [].freeze
+
+    # One item of a part split by Room#many: the +index+-th picture of the
+    # group +part+ moves (a Motion whose plan is a word on a Many, or a
+    # Piece again for a word on a word on a Many).
+    Piece = Data.define(:part, :index) do
+      def inspect = "#<Asobi::Room::Piece #{index} of #{part.inspect}>"
+      alias_method :to_s, :inspect
+    end
+
+    class << self
+      def made = Thread.current[MADE] || 0
+
+      # The Room of +part+ (a Motion) whose picture now is +art+.
+      def make(part, art, place = nil) = new(part:, art:, place:)
+
+      # Note that a step could not be kept as parts (see Room#many).
+      def baked! = Thread.current[BAKED] = true
+
+      # Are two boxes (or nils) the same, to 1e-9?
+      def same_box?(a, b)
+        return a.nil? && b.nil? if a.nil? || b.nil?
+
+        [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1].all? { _1.abs < 1e-9 }
+      end
+
+      # Run the block, and answer [its answer, whether a step was baked].
+      def watching_bakes
+        saved = Thread.current[BAKED]
+        Thread.current[BAKED] = false
+        answer = yield
+        [answer, Thread.current[BAKED]]
+      ensure
+        Thread.current[BAKED] = saved
+      end
+
+      # +node+ with every Room replaced by its picture at this moment. What
+      # holds no Room is answered as it is; a picture met twice (the one
+      # every slice of a kaleidoscope shares) gives one answer. Nothing is
+      # kept from one call to the next: the pictures known to hold no Room
+      # were once kept in an ObjectSpace::WeakMap, which crashed Ruby 3.3's
+      # garbage collector (DESIGN.md section 14).
+      def resolve(node, seen = {}.compare_by_identity)
+        seen.fetch(node) { seen[node] = resolve_now(node, seen) }
+      end
+
+      # How much a part can grow a line inside it (a pulse to 2 doubles it).
+      def scale_of(part)
+        part = part.part while part.is_a?(Piece)
+        part.is_a?(Motion) ? part.scale_bound : 1.0
+      end
+
+      # Room#many: one Room per picture of the group, or nil when the part
+      # cannot be split (see Motion#item_rooms).
+      def pieces(room)
+        rooms = room.part.is_a?(Motion) ? room.part.item_rooms : nil
+        return nil unless rooms && rooms.size == room.art.size
+
+        moves = room.ops.select { _1.first == :transform }.freeze
+        room.art.items.each_with_index.map do |item, i|
+          new(part: Piece.new(part: room.part, index: i), art: item, place: rooms[i], widen: room.widen, ops: moves)
+        end
+      end
+
+      # How far a picture reaches from the origin under +m+: the farthest
+      # point of its shapes (circles and ellipses exactly, rectangles and
+      # paths by their corners and curves), lines and effects as in its
+      # box. A moving part (a Room, a reacting picture, a clock part)
+      # reaches its reach around the centre of its room, moved by m, and no
+      # farther than the corners of its box. nil when empty.
+      def reach(node, m = IDENTITY)
+        case node
+        when Circle then ellipse_reach(node.r, node.r, m)
+        when Ellipse then ellipse_reach(node.rx, node.ry, m)
+        when Rect, Space then box_reach(Box.of_rect(node.w, node.h, IDENTITY), m)
+        when Text then node.string.empty? ? nil : box_reach(Box.of_rect(node.estimated_width, node.size * 1.2, IDENTITY), m)
+        when Path then path_reach(node, m)
+        when Transformed then reach(node.art, m * node.matrix)
+        when Styled then styled_reach(reach(node.art, m), node.style, m)
+        when Many then styled_reach(node.items.filter_map { reach(_1, m) }.max, node.style, m)
+        when Shared, Tiling then reach(node.art, m)
+        when Room then stand_in_reach(node, m)
+        when Reaction
+          range = node.room_range
+          moving_reach(node.box(m), node.motion.room(range), node.motion.room_reach(range), m)
+        when Clock::Word, Clock::Frames then moving_reach(node.box(m), node.room, Clock.reach_of(node), m)
+        when Clock::React, Clock::Later then reach(node.child, m)
+        else
+          box = node.box(m)
+          box && box_reach(box, IDENTITY)
+        end
+      end
+
+      # The largest factor by which +m+ stretches a length (in any direction).
+      def most_stretch(m)
+        s = (m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d) / 2.0
+        det = m.a * m.d - m.b * m.c
+        Math.sqrt(s + Math.sqrt([s * s - det * det, 0.0].max))
+      end
+
+      private
+
+      def resolve_now(node, seen)
+        case node
+        when Room then resolve(node.art, seen)
+        when Many
+          items = node.items.map { resolve(_1, seen) }
+          style = resolve_style(node.style, seen)
+          same = style.equal?(node.style) && items.each_with_index.all? { |item, i| item.equal?(node.items[i]) }
+          same ? node : Many.new(items, over_rooms(style) { Box.union(node.items.map { _1.box(IDENTITY) }) })
+        when Transformed
+          art = resolve(node.art, seen)
+          art.equal?(node.art) ? node : Transformed.new(art, node.matrix)
+        when Styled
+          art = resolve(node.art, seen)
+          style = resolve_style(node.style, seen)
+          return node if art.equal?(node.art) && style.equal?(node.style)
+
+          Styled.new(art, over_rooms(style) { node.art.box(IDENTITY) })
+        when Shared
+          art = resolve(node.art, seen)
+          art.equal?(node.art) ? node : Shared.new(art)
+        when Tiling
+          art = resolve(node.art, seen)
+          art.equal?(node.art) ? node : Tiling.new(art)
+        else node
+        end
+      end
+
+      # A gradient on pictures that hold moving parts spreads over the box
+      # they take with their rooms (the block answers it), not over the box
+      # of this moment: one sheet, the same at every moment, as a canvas
+      # build draws it (DESIGN.md section 16, "ほかに場所を使う決まり").
+      def over_rooms(style)
+        return style if style.key?(:spread) || !(style[:fill].is_a?(Gradient) || style[:stroke].is_a?(Gradient))
+
+        spread = yield
+        spread ? style.merge(spread:).freeze : style
+      end
+
+      # A clip's window may be a moving part too.
+      def resolve_style(style, seen)
+        window = style[:effects]&.[](:clip)
+        return style unless window
+
+        found = resolve(window, seen)
+        found.equal?(window) ? style : style.merge(effects: style[:effects].merge(clip: found).freeze)
+      end
+
+      def box_reach(box, m)
+        [[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]].map { Math.hypot(*m.apply(*_1)) }.max
+      end
+
+      # A Room: its part's reach moved by m and the words used on it (an
+      # effect spills past it: then the corners of its box).
+      def stand_in_reach(room, m)
+        box = room.box(m)
+        return box && box_reach(box, IDENTITY) if room.ops.any? { _1.first == :affect }
+
+        whole = room.ops.reverse_each.reduce(m) { |turned, (name, a)| name == :transform ? turned * a : turned }
+        moving_reach(box, room.room, room.room_reach, whole)
+      end
+
+      # A moving part whose box under m is +box+, whose room is +room+ and
+      # whose pictures get +r+ from its centre (nil: not known).
+      def moving_reach(box, room, r, m)
+        return nil unless box
+
+        corners = box_reach(box, IDENTITY)
+        return corners unless room && r
+
+        x, y = m.apply(room.cx, room.cy)
+        [corners, Math.hypot(x, y) + r * most_stretch(m)].min
+      end
+
+      def styled_reach(reach, style, m)
+        return nil unless reach
+
+        reach += Style.stroke_width(style) / 2.0 * m.stretch if Style.stroked?(style)
+        style[:effects]&.each do |key, value|
+          case key
+          when :glow, :blur then reach += Effects.spill(key, value) * m.stretch
+          when :shadow
+            reach += Math.hypot(*m.linear.apply(value[:right], value[:down])) + Effects.spill(key, value) * m.stretch
+          when :clip
+            window = reach(value, m)
+            return nil unless window
+
+            reach = [reach, window].min
+          end
+        end
+        reach
+      end
+
+      # The farthest point of an ellipse with radii rx, ry under m.
+      def ellipse_reach(rx, ry, m)
+        a = m.a * rx
+        b = m.b * rx
+        c = m.c * ry
+        d = m.d * ry
+        if m.e.zero? && m.f.zero? # centred: the largest stretch, exactly
+          s = (a * a + b * b + c * c + d * d) / 2.0
+          det = a * d - b * c
+          return Math.sqrt(s + Math.sqrt([s * s - det * det, 0.0].max))
+        end
+
+        far = lambda do |angle|
+          cos = Math.cos(angle)
+          sin = Math.sin(angle)
+          Math.hypot(m.e + a * cos + c * sin, m.f + b * cos + d * sin)
+        end
+        farthest(far, 0.0, 2 * Math::PI, 64)
+      end
+
+      def path_reach(path, m)
+        best = nil
+        current = [0.0, 0.0]
+        path.commands.each do |name, *n|
+          case name
+          when :move, :line
+            current = m.apply(n[0], n[1])
+            best = [best || 0.0, Math.hypot(*current)].max
+          when :cubic
+            p0 = current
+            p1 = m.apply(n[0], n[1])
+            p2 = m.apply(n[2], n[3])
+            p3 = m.apply(n[4], n[5])
+            far = lambda do |t|
+              u = 1 - t
+              x = u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0]
+              y = u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]
+              Math.hypot(x, y)
+            end
+            best = [best || 0.0, farthest(far, 0.0, 1.0, 16)].max
+            current = p3
+          end
+        end
+        best
+      end
+
+      # The largest value of +f+ on [from, to]: sampled +count+ times, then
+      # each of the two best samples narrowed down (golden section) to
+      # about a billionth of the interval.
+      def farthest(f, from, to, count)
+        step = (to - from) / count
+        samples = (0..count).map { |i| [f.call(from + i * step), i] }
+        best = samples.map(&:first).max
+        samples.max_by(2, &:first).each do |_, i|
+          lo = from + [i - 1, 0].max * step
+          hi = from + [i + 1, count].min * step
+          60.times do
+            m1 = hi - (hi - lo) * 0.618033988749895
+            m2 = lo + (hi - lo) * 0.618033988749895
+            f.call(m1) < f.call(m2) ? lo = m1 : hi = m2
+          end
+          best = [best, f.call((lo + hi) / 2)].max
+        end
+        best
+      end
+    end
+  end
+
+  Room.prepend(Memo::Boxes)
+
+  # Words flushed by a row or a column (Text.flush) reach into a Room's
+  # picture, and are written down for a canvas build; and into clock parts.
+  Text.singleton_class.prepend(Module.new do
+    def flush(art, x: nil, y: nil)
+      art.is_a?(Asobi::Room) || art.is_a?(Asobi::Clock::Ticking) ? art.flushed(x:, y:) : super
+    end
+  end)
+
+  # The clock parts of a canvas build (DESIGN.md section 16, "Canvas リール
+  # v1" and "時計の部品"): pictures whose drawing a clock (or a reaction)
+  # turns. Asobi::Clock.of(picture) answers the picture with every moving
+  # part as one of these; each is written as the reel node of the same
+  # name. They are drawn only by a canvas build (painter.word, .frames,
+  # .react, .later, .hole), never by SVG. Their box is their room.
+  #
+  # Clock.of runs each Motion.combine block (and each animate block on a
+  # moving picture) once, with the clock parts as Rooms (Clock::Live), so
+  # the words of art.rb reach them as they reach a Room ("部品に届いた言葉"):
+  # moves, places, effects and gradients stay outside; one colour, lines
+  # and opacity go inside, as they went into the picture of every moment.
+  # Where a step cannot be kept on a clock part it raises Unexpressible,
+  # and Clock.of draws that motion as frames of 0.3's pictures instead:
+  # always the same picture, only heavier.
+  module Clock
+    # The colour a shift_color word paints: a look that has it is drawn in
+    # the colour of the nearest shift_color word around it (the reel's
+    # fill_shift / stroke_shift). Ruby paints the word's picture with it as
+    # 0.3 painted the colour, so it is exactly where the colour was.
+    SHIFT = "asobi:shift"
+    PROBE = "asobi:probe" # a colour that is never drawn (Word#painted)
+
+    # A step a clock part cannot keep (see above).
+    class Unexpressible < StandardError; end
+
+    # A preview's guess at a room (Clock.of with guesses:) was about to go
+    # into a frame: the preview is made again with the real rooms (see
+    # Canvas::Build).
+    class Guessed < StandardError; end
+
+    # Every clock node, and the stand-ins Clock.of uses while it works.
+    module Ticking; end
+
+    MOVING = %w[spin pulse sway orbit bounce drift].freeze # move, turn or resize
+    TURNING = %w[spin sway].freeze # turn
+    SEE_THROUGH = %w[fade flash].freeze # set the opacity
+    # Clock.respread?: the turns (degrees) a group with a radial gradient is
+    # tried at, and how much they may change the gradient (its radius, or
+    # where its centre is, against the radius) for it to count as round:
+    # 2 %, well within what the pixel check takes for the same picture
+    # (8/255). A fan of 10 petals turned changes it by 1.2 %, a ring of 12
+    # dots by 2.9 %.
+    ROUND_TURNS = [7.3, 19.1, 31.7, 45.0, 58.9, 73.4].freeze
+    ROUND = 0.02
+
+    # Thread.current: the notes of the Clock.of at work (see Clock.note).
+    NOTE = :asobi_clock_notes
+    # Thread.current: true while Clock.of works (see Clock.frame_lambda).
+    BUILDING = :asobi_clock_building
+    # Thread.current: true while a Clock.of with guesses: works (a preview).
+    GUESSING = :asobi_clock_guessing
+    # Thread.current: how many frames are being made, one inside another
+    # (see Clock.frame_lambda): nil or 0 outside every frame.
+    FRAMING = :asobi_clock_framing
+    # Thread.current: the Kept of the frames part whose room is being
+    # measured (see Builder#frames_of).
+    KEEPING = :asobi_clock_keeping
+
+    # The pictures a whole canvas build measured a frames part's room from
+    # (Motion.frames_room), kept for the part's frames, so your block runs
+    # once a moment and not twice (galaxy: 528,000 runs fewer). A frame
+    # takes its picture and lets it go with the ones before it (frames are
+    # made in order); the last frame lets all go. They are kept from the
+    # room to the frames of one build only: a preview keeps none, and the
+    # frames part (with its Kept) goes with the build. One build keeps at
+    # most AT_MOST pictures (galaxy: 1,100 parts of 480 frames).
+    class Kept
+      AT_MOST = 600_000
+
+      attr_reader :motion, :count
+
+      def initialize(motion, every, count)
+        @motion = motion
+        @every = every
+        @count = count
+        @pictures = nil
+        @from = 0
+      end
+
+      # Keep +picture+ as frame +i+ (every * i / count seconds).
+      def []=(i, picture)
+        (@pictures ||= Array.new(@count))[i] = picture
+      end
+
+      # Let all go.
+      def clear = @pictures = nil
+
+      # The kept picture of frame +i+ of +c+ (every * i / c seconds, the
+      # very same Float), or nil. Taken, it is let go with the ones before
+      # it.
+      def take(i, c)
+        pictures = @pictures
+        return nil unless pictures
+
+        k, rest = (i * @count).divmod(c)
+        found = nil
+        if rest.zero? && k >= @from && (c == @count || @every * k / @count == @every * i / c)
+          found = pictures[k]
+          pictures.fill(nil, @from..k)
+          @from = k + 1
+        end
+        @pictures = nil if i == c - 1
+        found
+      end
+    end
+
+    # ["word", {is, every, delay?, peak?, params}, child, room]
+    #   is      "spin" "pulse" "sway" "orbit" "fade" "flash" "bounce" "drift"
+    #           "shift_color"
+    #   every   seconds (Float, not rounded); delay seconds (0.0: none)
+    #   peak    seconds of value 1, or nil (every), only under a value react
+    #   params  Hash with Symbol keys, as the reel: clockwise (false only),
+    #           to, by, radius, from, height, dx, dy; shift_color from/to are
+    #           CSS colour Strings
+    #   child   the picture it moves (may hold clock parts)
+    #   room    Box: the room, in the coordinates the node is drawn in
+    Word = Data.define(:is, :every, :delay, :peak, :params, :child, :room) do
+      include Node
+      include Ticking
+
+      def box(m) = Clock.room_box(room, m) { Clock.reach_of(self) }
+      def with(**changes) = Clock.noted(super, self)
+
+      # The building blocks of art.rb, as on the picture it shows at every
+      # moment: inside the word wherever that draws the same picture.
+      def restyled(&edit)
+        return Clock.reroom(with(child: Asobi.restyle(child, &edit))) unless SEE_THROUGH.include?(is)
+
+        kind = Clock.opacity_kind(edit)
+        raise Unexpressible unless kind
+        return Clock.reroom(with(child: Asobi.restyle(child, &edit))) if kind == :keep
+        return Asobi.restyle(child, &edit) if kind.first == :set # its opacity replaces the word's
+        return Clock.reroom(with(child: Asobi.restyle(child, &edit))) if is == "fade" && !params.key?(:from)
+
+        inside = Clock.without_opacity(edit)
+        Styled.new(Clock.reroom(with(child: Asobi.restyle(child, &inside))), { opacity: kind.last })
+      end
+
+      def painted(colors, all, seen = nil)
+        raise Unexpressible if colors.any?(Gradient)
+
+        if is == "shift_color" && colors.include?(SHIFT)
+          # a shift_color around this one: its colour wins where it paints,
+          # so this word drops out, unless some of its colour is left
+          probe = Clock.paint(child, colors.map { _1 == SHIFT ? PROBE : _1 }, all, nil)
+          raise Unexpressible if Clock.shift?(probe)
+
+          return Clock.paint(child, colors, all, seen)
+        end
+        Clock.shifted(self, Clock.paint(child, colors, all, seen))
+      end
+
+      def cleared(color, seen)
+        inner = Asobi.clear_paint(child, color, seen)
+        inner.equal?(child) ? self : Clock.shifted(self, inner)
+      end
+
+      def flushed(x:, y:)
+        inner = Text.flush(child, x:, y:)
+        return self if inner.equal?(child)
+        raise Unexpressible if TURNING.include?(is) # 0.3 flushed only the moments it stood straight
+
+        Clock.reroom(with(child: inner))
+      end
+
+      def stripped(key)
+        inner = Clock.strip(child, key)
+        inner.equal?(child) ? self : with(child: inner)
+      end
+    end
+
+    # ["frames", index, every, delay, room(, child)]
+    #   count   how many frames (60 a second, at most 3,600; 61 for a value)
+    #   frame   ->(i, count) { the picture of frame i of count }, any count:
+    #           frame i is the moment every * i / count (for a value, i of
+    #           count - 1 of the way to the peak, the last at the loop's end
+    #           when the peak is the loop). Holes are Clock::Hole.
+    #   child   what a Hole draws, or nil
+    #   value   true when the frames follow a value (61 of them)
+    #   key     the same object for frames parts that share one table
+    #           (frame i the same for all), else nil
+    Frames = Data.define(:every, :delay, :room, :child, :count, :frame, :value, :key) do
+      include Node
+      include Ticking
+
+      def box(m) = Clock.room_box(room, m) { Clock.reach_of(self) }
+      def with(**changes) = Clock.noted(super, self)
+
+      # (+same+: how the frames change, so that parts sharing a table and
+      # changed the same way still share one; see Clock.each_frame.)
+      def restyled(&edit) = Clock.each_frame(self, measure: true, same: [:restyle, edit]) { Asobi.restyle(_1, &edit) }
+
+      def painted(colors, all, _seen = nil)
+        Clock.each_frame(self, same: [:paint, colors, all]) { Clock.paint(_1, colors, all, nil) }
+      end
+
+      # The whole picture is cleared: every frame, and what its hole draws.
+      def cleared(color, seen)
+        hole = Clock.note(:holes)[self]
+        inner = child && Asobi.clear_paint(child, color, seen)
+        Clock.each_frame(self, child: inner, same: [:clear, color]) do |picture|
+          done = {}.compare_by_identity
+          done[hole] = hole if hole
+          Asobi.clear_paint(picture, color, done)
+        end
+      end
+
+      def flushed(x:, y:) = Clock.each_frame(self, measure: true, same: [:flush, x, y]) { Text.flush(_1, x:, y:) }
+      def stripped(key) = Clock.each_frame(self, same: [:strip, key]) { Clock.strip(_1, key) }
+    end
+
+    # The frames part that copies share (Clock.merge), with its +pieces+:
+    # each part in it and the transform that places it. Under a transform
+    # its box is that of each part placed so (as when each copy had frames
+    # of its own; D11), not the corners of its room turned, which a turn
+    # makes bigger. A changed one (with) is a frames part like any other.
+    class SharedFrames < Frames
+      def initialize(pieces: nil, **members)
+        @pieces = pieces
+        super(**members)
+      end
+
+      def box(m)
+        return super if @pieces.nil? || m.identity?
+
+        Box.union(@pieces.map { |part, matrix| part.box(m * matrix) })
+      end
+    end
+
+    # ["react", {turn, key?, from?, what?|band?, sound?|note?}, child]:
+    # the fields of Drawing.turn (turn "click" "hover" "key" "beat" "value").
+    React = Data.define(:turn, :fields, :child) do
+      include Node
+      include Ticking
+
+      def box(m) = child.box(m)
+      def with(**changes) = Clock.noted(super, self)
+
+      # A motion that reacts (D1) shows its parts' pictures, so words reach
+      # inside it; a reacting picture (0.3's Reaction) is one part, and the
+      # words stay outside it, as 0.3 drew them.
+      def restyled(&edit) = Clock.d1?(self) ? with(child: Asobi.restyle(child, &edit)) : Styled.new(self, edit.call({}))
+
+      def painted(colors, all, seen = nil)
+        return with(child: Clock.paint(child, colors, all, seen)) if Clock.d1?(self)
+
+        color = colors.first
+        Styled.new(all ? cleared(color, {}.compare_by_identity) : self, Style.paint({}, color))
+      end
+
+      def cleared(color, seen)
+        inner = Asobi.clear_paint(child, color, seen)
+        inner.equal?(child) ? self : with(child: inner)
+      end
+
+      def flushed(x:, y:) = Clock.d1?(self) ? with(child: Text.flush(child, x:, y:)) : self
+      def stripped(key) = Clock.d1?(self) ? with(child: Clock.strip(child, key)) : self
+    end
+
+    # ["later", seconds, child]: the child +seconds+ earlier on its clocks
+    # (the page's and a reaction's): a copy of a trail.
+    Later = Data.define(:seconds, :child) do
+      include Node
+      include Ticking
+
+      def box(m) = child.box(m)
+      def with(**changes) = Clock.noted(super, self)
+      def restyled(&edit) = with(child: Asobi.restyle(child, &edit))
+      def painted(colors, all, seen = nil) = with(child: Clock.paint(child, colors, all, seen))
+
+      def cleared(color, seen)
+        inner = Asobi.clear_paint(child, color, seen)
+        inner.equal?(child) ? self : with(child: inner)
+      end
+
+      def flushed(x:, y:) = with(child: Text.flush(child, x:, y:))
+      def stripped(key) = with(child: Clock.strip(child, key))
+    end
+
+    # ["hole"]: inside a frame only, where the frames part's child is drawn.
+    Hole = Data.define do
+      include Node
+      include Ticking
+
+      def box(_m) = nil
+      def restyled(*) = raise(Unexpressible)
+      def painted(*) = raise(Unexpressible)
+      def cleared(*) = raise(Unexpressible)
+      def flushed(**) = raise(Unexpressible)
+      def stripped(*) = raise(Unexpressible)
+    end
+
+    # Where a frames part's child goes while Clock.of makes its frames (a
+    # Hole at the end): +children+ are the pictures it stands for. A word
+    # on it is kept only when wrapping the hole in it draws what 0.3 drew
+    # by changing the picture inside (see Clock.wraps?).
+    HoleArt = Data.define(:children) do
+      include Node
+      include Ticking
+
+      def box(m) = Box.union(children.map { _1.box(m) })
+
+      def restyled(&edit)
+        probe = edit.call({})
+        raise Unexpressible unless children.all? { Clock.wraps?(_1, probe, edit) }
+
+        Styled.new(self, probe)
+      end
+
+      def painted(colors, all, _seen = nil)
+        color = colors.first
+        raise Unexpressible if all || colors.size > 1 || color.is_a?(Gradient)
+
+        edit = ->(style) { Style.paint(style, color) }
+        probe = edit.call({})
+        raise Unexpressible unless children.all? { Clock.wraps?(_1, probe, edit) }
+
+        Styled.new(self, probe)
+      end
+
+      def cleared(color, _seen) = children.all? { Asobi.clear_paint(_1, color).equal?(_1) } ? self : raise(Unexpressible)
+      def flushed(x:, y:) = children.all? { Text.flush(_1, x:, y:).equal?(_1) } ? self : raise(Unexpressible)
+      def stripped(key) = children.all? { Clock.strip(_1, key).equal?(_1) } ? self : raise(Unexpressible)
+    end
+
+    # A moving part handed to a block while Clock.of runs it (Motion.combine's
+    # block, an animate block on a moving picture): a Room whose picture is
+    # the part's clock part, not its picture at one moment, so every word
+    # reaches it as it reaches a Room. Looking inside it (Many.of, items ...)
+    # is Unexpressible, unless the part splits into one part per picture
+    # (a motion word or shift_color on a group: Clock.split).
+    class Live < Room
+      # 0.3 turned (or stretched) the picture of the moment inside, and a
+      # gradient on a group in it was spread again over the turned box
+      # (see Clock.respread?), which the part turned as it is cannot draw.
+      def transformed(matrix)
+        raise Unexpressible unless (matrix.b.zero? && matrix.c.zero? && matrix.a.abs == matrix.d.abs) || !Clock.respread?(art)
+
+        super
+      end
+
+      def many
+        return Many.new([self]) unless Clock.many?(art)
+
+        split = Clock.split(art)
+        rooms = part.is_a?(Motion) ? part.item_rooms : nil
+        raise Unexpressible unless split && rooms && rooms.size == split.first.size
+
+        moves = ops.select { _1.first == :transform }.freeze
+        items = split.first.each_with_index.map do |item, i|
+          self.class.new(part: Room::Piece.new(part:, index: i), art: item, place: rooms[i], widen:, ops: moves)
+        end
+        Many.new(items, split.last)
+      end
+
+      # The same effect inside the part is taken off first (as Asobi.affect
+      # does with Effects.strip, which does not go into clock parts).
+      def affected(key, value) = grown(Asobi.affect(Clock.strip(art, key), key, value), [:affect, key, value])
+
+      def method_missing(name, ...)
+        raise Unexpressible if Many.method_defined?(name) || Enumerable.method_defined?(name)
+
+        super
+      end
+
+      def respond_to_missing?(name, include_private = false) = Many.method_defined?(name) || super
+    end
+
+    # The hole of a table of frames that many pictures share (one_by_one of
+    # an animate block): the block may not measure it, as each picture
+    # that goes in it has its own size.
+    class HoleLive < Live
+      def box(_m) = raise(Unexpressible)
+    end
+
+    class << self
+      # +thing+ (a picture or a Motion) for a canvas build: every moving
+      # part a clock part (see Clock). +guesses+: for a preview, which
+      # shows only the first frame of each frames part, an identity Hash:
+      # a frames part made outside every frame takes a guess at its room
+      # from a few of its frames (Builder#guessed_room), and is noted in
+      # it. A guess never goes into a frame (Guessed).
+      def of(thing, guesses: nil)
+        outer = Thread.current[NOTE]
+        building = Thread.current[BUILDING]
+        guessing = Thread.current[GUESSING]
+        notes = (Thread.current[NOTE] ||= Hash.new { |table, kind| table[kind] = {}.compare_by_identity })
+        notes[:guessed] = guesses if guesses
+        Thread.current[BUILDING] = true
+        Thread.current[GUESSING] = !guesses.nil?
+        Builder.new.tree(thing)
+      ensure
+        Thread.current[NOTE] = outer
+        Thread.current[BUILDING] = building
+        Thread.current[GUESSING] = guessing
+      end
+
+      # Does a preview's Clock.of take guesses here (outside every frame)?
+      def guessing? = Thread.current[GUESSING] == true && !framing?
+
+      # Is a frame being made (see frame_lambda)?
+      def framing? = (Thread.current[FRAMING] || 0).positive?
+
+      # The Kept that +motion+'s frames room of +count+ frames goes into
+      # (Motion.frames_room), or nil.
+      def keeping(motion, count)
+        kept = Thread.current[KEEPING]
+        kept if kept && kept.motion.equal?(motion) && kept.count == count
+      end
+
+      # The frames a preview measures of +count+ (frame i is the moment
+      # every * i / count): Reel::PREVIEW_MOMENTS of them, evenly over the
+      # loop, the first among them (all of them when there are fewer), as
+      # the SVG preview measures its reel.
+      def picks(count) = Array.new(Reel::PREVIEW_MOMENTS) { |k| k * count / Reel::PREVIEW_MOMENTS }.uniq
+
+      # Does +node+ hold a frames part whose room a preview guessed (or
+      # what was measured from one: a word around it, a window)? +guesses+:
+      # the frames parts with guessed rooms (Clock.of's guesses).
+      def guessed?(node, guesses = note(:guessed))
+        !guesses.empty? && holds_guess?(node, guesses, {}.compare_by_identity)
+      end
+
+      # The picture a clock part shows at page time +t+: Ruby's reading of
+      # the reel's clocks (for tests). +drives+ is every React's drive (the
+      # seconds since it started, or the value), or a Hash of them by React.
+      def at(node, t, drives = 0.0) = Reading.new(drives).at(node, t.to_f, nil)
+
+      # The box of +room+ (a Box) under +m+: its corners moved. Where m
+      # turns it, the block may answer how far the pictures in the room get
+      # from its centre (its reach, or nil); the box is then no bigger than
+      # that circle's box (a round thing turned stays its own size, not the
+      # size its room's corners sweep).
+      def room_box(room, m)
+        return nil unless room
+        return room if m.identity?
+
+        corners = [[room.x0, room.y0], [room.x1, room.y0], [room.x1, room.y1], [room.x0, room.y1]]
+        turned = Box.around(corners.map { m.apply(*_1) })
+        return turned unless block_given? && !(m.b.zero? && m.c.zero?)
+
+        r = yield
+        return turned unless r
+
+        x, y = m.apply(room.cx, room.cy)
+        dx = r * Math.hypot(m.a, m.c)
+        dy = r * Math.hypot(m.b, m.d)
+        Box.new([turned.x0, x - dx].max, [turned.y0, y - dy].max, [turned.x1, x + dx].min, [turned.y1, y + dy].min)
+      end
+
+      # How far the pictures of the clock part +node+ (a Word or Frames) get
+      # from the centre of its room: for a word, the formulas of
+      # Motion.word_reach from its child, as Motion#room_reach works it out
+      # from the motion; for frames, half its room's diagonal.
+      def reach_of(node)
+        room = node.room
+        return nil unless room
+
+        Memo.recall(:reach, node) do
+          found =
+            if node.is_a?(Word)
+              b = node.child.box(IDENTITY)
+              r = b && Motion.reach_about(node.child, b)
+              r && Motion.word_reach(node.is, node.params, b, r, room, node.peak ? node.peak / node.every : 1.0)
+            end
+          Motion.capped_reach(found, room)
+        end
+      end
+
+      # What Clock.of notes about its nodes, by +kind+ (an identity Hash):
+      #   :owners   the Motion a Word or Frames comes from
+      #   :moments  a Frames part's ->(seconds, at_end) { picture }
+      #   :peaks    the seconds a value runs a part to (its farthest point)
+      #   :d1       the Reacts that are motions (D1), not 0.3's Reactions
+      #   :holes    a Frames part's HoleArt
+      #   :guessed  a Frames part whose room a preview guessed (Clock.of's
+      #             guesses)
+      #   :changed  a Frames part's parts changed from it (Clock.each_frame)
+      #   :kept     a Frames part's Kept (Builder#frames_of)
+      #   :budget   under :kept, how many more pictures the build may keep
+      # Outside Clock.of, a new empty Hash (nothing is kept).
+      def note(kind) = Thread.current[NOTE]&.[](kind) || {}.compare_by_identity
+
+      # +made+ (made from +from+ by with) with +from+'s notes.
+      def noted(made, from)
+        notes = Thread.current[NOTE]
+        return made unless notes && !made.equal?(from)
+
+        notes.each_value { |table| table[made] = table[from] if table.key?(from) }
+        made
+      end
+
+      def d1?(react) = note(:d1).key?(react)
+
+      # A frame function ->(i, count) that makes its pictures with the notes
+      # of the Clock.of that made it (a canvas build asks for them after
+      # Clock.of has answered). The pictures made while Clock.of works (to
+      # measure a room, or to see that a step can be kept) are remembered,
+      # so a canvas build does not make them again; the ones asked for
+      # later are not, so a big table (1,100 animate blocks side by side:
+      # 480 frames of 1,100 pictures) is not all kept in memory. While a
+      # frame is made, Clock.framing? says so.
+      def frame_lambda(&make)
+        notes = Thread.current[NOTE]
+        made = {}
+        lambda do |i, count|
+          key = (count * 4096) + i
+          made.fetch(key) do
+            framing = Thread.current[FRAMING]
+            keep = Thread.current[BUILDING]
+            outer = Thread.current[NOTE]
+            Thread.current[NOTE] = notes
+            Thread.current[FRAMING] = (framing || 0) + 1
+            picture = make.call(i, count)
+            keep ? made[key] = picture : picture
+          ensure
+            Thread.current[NOTE] = outer
+            Thread.current[FRAMING] = framing
+          end
+        end
+      end
+
+      def paint(node, colors, all, seen)
+        return Asobi.paint(node, colors) unless all
+
+        seen ? Asobi.paint_all(node, colors, seen) : Asobi.paint_all(node, colors)
+      end
+
+      # A word made again with its room worked out from its child (the
+      # formulas of Motion.word_room).
+      def reroom(word)
+        b = word.child.box(IDENTITY)
+        word.with(room: b && Motion.word_room(word.is, word.params, b, word.child))
+      end
+
+      # A shift_color word whose colour a word outside it painted over is
+      # left out (nothing it moves is drawn in its colour any more).
+      def shifted(word, inner)
+        word.is == "shift_color" && !shift?(inner) ? inner : word.with(child: inner)
+      end
+
+      # Does +node+ draw anything in the colour of a shift_color around it?
+      def shift?(node)
+        case node
+        when Transformed, Shared, Tiling then shift?(node.art)
+        when Styled then shifty?(node.style) || shift?(node.art)
+        when Many then shifty?(node.style) || node.items.any? { shift?(_1) }
+        when Word then node.is != "shift_color" && shift?(node.child)
+        when Later, React then shift?(node.child)
+        when Frames then shift?(node.frame.call(0, node.count)) || (node.child ? shift?(node.child) : false)
+        when HoleArt then node.children.any? { shift?(_1) }
+        else false
+        end
+      end
+
+      def shifty?(style) = style[:fill] == SHIFT || style[:stroke] == SHIFT
+
+      # What a restyle does to the opacity: :keep, [:set, value],
+      # [:times, factor], or nil when it is none of these.
+      def opacity_kind(edit)
+        half = edit.call({ opacity: 0.5 })[:opacity]
+        quarter = edit.call({ opacity: 0.25 })[:opacity]
+        none = edit.call({})[:opacity]
+        return :keep if half == 0.5 && quarter == 0.25 && none.nil?
+        return [:set, none] if !none.nil? && half == none && quarter == none
+        return nil unless [half, quarter, none].all?(Numeric)
+        return nil unless (half - 0.5 * none).abs < 1e-6 && (quarter - 0.25 * none).abs < 1e-6
+
+        [:times, none]
+      end
+
+      # +edit+ without what it does to the opacity.
+      def without_opacity(edit)
+        lambda do |style|
+          out = edit.call(style)
+          style.key?(:opacity) ? out.merge(opacity: style[:opacity]) : out.except(:opacity)
+        end
+      end
+
+      # The style a restyle of +node+ changes (0.3's Asobi.restyle): {} when
+      # it wraps the picture, nil when frames decide.
+      def target_style(node)
+        case node
+        when Transformed then target_style(node.art)
+        when Styled then Style.effects_only?(node.style) ? target_style(node.art) : node.style
+        when Many then node.style
+        when Word
+          inner = target_style(node.child)
+          inner && (SEE_THROUGH.include?(node.is) ? inner.merge(opacity: :clock) : inner)
+        when Later then target_style(node.child)
+        when React then d1?(node) ? target_style(node.child) : {}
+        when Frames, Hole, HoleArt then nil
+        else {}
+        end
+      end
+
+      # Is wrapping +child+ in +probe+ the picture +edit+ makes of it? Yes
+      # when the style +edit+ changes has none of its keys and +edit+ only
+      # adds them.
+      def wraps?(child, probe, edit)
+        style = target_style(child)
+        style && (probe.keys & style.keys).empty? && edit.call(style) == style.merge(probe)
+      end
+
+      # Does a turn (spin, sway) of +node+ spread a gradient in it again?
+      # 0.3 turned a group by turning each picture in it, and spread the
+      # group's gradient over the box of the turned pictures (or the turned
+      # box of its room) at every moment: a sheet the turn stretches, which
+      # a word that turns its child as it is cannot draw (the word is then
+      # Unexpressible: frames of 0.3's pictures). A gradient on one picture,
+      # or inside a picture that is moved as one (moved, with effects, a
+      # reacting picture ...), turns with it, as in a word. So does a
+      # radial gradient on still round pictures (a box of the same size
+      # around the same centre at every turn, within ROUND).
+      def respread?(node, stretch: false)
+        case node
+        when Many then turned_sheet?(node, stretch) || node.items.any? { respread?(_1, stretch:) }
+        when Word, Later then respread?(node.child, stretch:)
+        when React then d1?(node) && respread?(node.child, stretch:)
+        when Frames then [node.child, node.frame.call(0, node.count)].any? { _1 && respread?(_1, stretch:) }
+        when HoleArt then node.children.any? { respread?(_1, stretch:) }
+        when Room, Shared then respread?(node.art, stretch:)
+        # a moving part's picture at a moment is turned inside, as a group
+        when Transformed, Styled then node.art.is_a?(Ticking) && respread?(node.art, stretch:)
+        else false
+        end
+      end
+
+      # A pulse that stretches (height:) or grows from a point other than
+      # the centre of each picture of a one_by_one group (from:).
+      def off_centre?(plan)
+        plan.is == :pulse && (plan.params.key?(:height) || (plan.params.key?(:from) && plan.params[:from] != :center))
+      end
+
+      # A gradient on +group+ that a turn spreads again: a linear one always
+      # stretches (its length goes across the turned box), a radial one
+      # unless the pictures are still and round. Stretched more one way
+      # than the other (+stretch+: a pulse with height:), any gradient.
+      def turned_sheet?(group, stretch = false)
+        gradients = group.style.values_at(:fill, :stroke).grep(Gradient)
+        return false if gradients.empty?
+        return true if stretch || gradients.any? { !_1.around } || group.style.key?(:spread) || moving?(group)
+
+        box = Box.union(group.items.map { _1.box(IDENTITY) })
+        return false unless box
+
+        size = [box.width, box.height].max
+        ROUND_TURNS.any? do |a|
+          m = Affine.rotate(a)
+          turned = Box.union(group.items.map { _1.box(m) })
+          x, y = m.apply(box.cx, box.cy)
+          ([turned.width, turned.height].max - size).abs > ROUND * size || Math.hypot(turned.cx - x, turned.cy - y) > ROUND * size / 2
+        end
+      end
+
+      # Does +node+ hold a clock part, or a moving part's stand-in?
+      def moving?(node)
+        case node
+        when Ticking, Room, Reaction then true
+        when Many then node.items.any? { moving?(_1) }
+        when Transformed, Styled, Shared, Tiling then moving?(node.art)
+        else false
+        end
+      end
+
+      # guessed?, with the frames parts whose rooms were guessed, and what
+      # was looked at already (a shared picture may be met many times).
+      def holds_guess?(node, guessed, seen)
+        return false if seen.key?(node)
+
+        seen[node] = true
+        case node
+        when Frames then guessed.key?(node) || (!node.child.nil? && holds_guess?(node.child, guessed, seen))
+        when Word, Later, React then holds_guess?(node.child, guessed, seen)
+        when HoleArt then node.children.any? { holds_guess?(_1, guessed, seen) }
+        when Room, Transformed, Shared, Tiling then holds_guess?(node.art, guessed, seen)
+        when Many, Styled
+          window = node.style[:effects]&.[](:clip)
+          return true if window && holds_guess?(window, guessed, seen)
+
+          node.is_a?(Many) ? node.items.any? { holds_guess?(_1, guessed, seen) } : holds_guess?(node.art, guessed, seen)
+        else false
+        end
+      end
+
+      # 0.3's Effects.strip, through clock parts.
+      def strip(node, key)
+        case node
+        when Transformed
+          inner = strip(node.art, key)
+          inner.equal?(node.art) ? node : Transformed.new(inner, node.matrix)
+        when Styled
+          effects = node.style[:effects]
+          return node unless effects
+
+          inner = strip(node.art, key)
+          rest = effects.reject { |k, _| k == key }
+          return node if inner.equal?(node.art) && rest.size == effects.size
+
+          style = rest.empty? ? node.style.except(:effects) : node.style.merge(effects: rest.freeze)
+          style.empty? ? inner : Styled.new(inner, style)
+        when Ticking then node.stripped(key)
+        else node
+        end
+      end
+
+      # The child of a fade with from: or of a flash, which replace the
+      # opacity: its own opacity, where 0.3 replaced it, taken off.
+      def strip_opacity(node)
+        case node
+        when Transformed
+          inner = strip_opacity(node.art)
+          inner.equal?(node.art) ? node : Transformed.new(inner, node.matrix)
+        when Styled
+          if Style.effects_only?(node.style)
+            inner = strip_opacity(node.art)
+            inner.equal?(node.art) ? node : Styled.new(inner, node.style)
+          elsif node.style.key?(:opacity)
+            rest = node.style.except(:opacity)
+            rest.empty? ? node.art : Styled.new(node.art, rest)
+          else node
+          end
+        when Many then node.style.key?(:opacity) ? Many.new(node.items, node.style.except(:opacity)) : node
+        when Word
+          return strip_opacity(node.child) if SEE_THROUGH.include?(node.is) # replaced: the word does nothing
+
+          inner = strip_opacity(node.child)
+          inner.equal?(node.child) ? node : node.with(child: inner)
+        when Later then node.with(child: strip_opacity(node.child))
+        when React then d1?(node) ? node.with(child: strip_opacity(node.child)) : node
+        when Frames then each_frame(node, same: [:strip_opacity]) { strip_opacity(_1) }
+        when HoleArt
+          raise Unexpressible unless node.children.all? { (style = target_style(_1)) && !style.key?(:opacity) }
+
+          node
+        else node
+        end
+      end
+
+      # Is 0.3's picture of +node+ a group (a Many) at every moment?
+      def many?(node)
+        case node
+        when Many then true
+        when Transformed then many?(node.art)
+        when Word, Later then many?(node.child)
+        when React then d1?(node) && many?(node.child)
+        when Frames then many?(node.frame.call(0, node.count))
+        when HoleArt then node.children.any? { many?(_1) } # a hole cannot be split
+        else false
+        end
+      end
+
+      # The pictures of a group that moves as one, each with what moves it,
+      # and the group's style: [items, style], or nil. A motion word on a
+      # group moves each of its pictures alike (0.3's transform went into
+      # every picture); a shift_color paints the group, so each picture
+      # takes the colour in a group of its own.
+      def split(node)
+        case node
+        when Many then [node.items, node.style]
+        when Transformed
+          inner = split(node.art)
+          inner && [inner.first.map { Asobi.transform(_1, node.matrix) }, Style.transform(inner.last, node.matrix)]
+        when Word then split_word(node)
+        end
+      end
+
+      def split_word(word)
+        return nil unless MOVING.include?(word.is) || word.is == "shift_color"
+
+        inner = split(word.child)
+        return nil unless inner
+
+        items, style = inner
+        if word.is == "shift_color"
+          key = %i[fill stroke].find { style[_1] == SHIFT }
+          return nil unless key
+
+          [items.map { reroom(word.with(child: Many.new([_1], { key => SHIFT }))) }, style.except(key)]
+        else
+          # the group's own effects or gradient would move with it
+          return nil if style.key?(:effects) || style.key?(:spread) || style.values.any?(Gradient)
+
+          [items.map { reroom(word.with(child: _1)) }, style]
+        end
+      end
+
+      # +node+ with every frame changed by the block (and +changes+). Frames
+      # with a hole are all made now, so a step that cannot be kept fails
+      # here, not later; +measure+: the frames may have grown, so the room
+      # is measured again. Parts that shared a table (a key) share a new
+      # one only when they are changed the same way (+same+, a value that
+      # says how; nil: the part gets a table of its own), so one colour each
+      # (colored(:red, :blue)) does not draw every part in the first.
+      # Outside frames, the same part changed the same way again is the same
+      # new part (a group's block runs again for each copy of the group, and
+      # the copies then share their frames: Clock.merge).
+      def each_frame(node, measure: false, same: nil, **changes, &change)
+        return frames_changed(node, measure, same, changes, &change) unless same && changes.empty? && !framing?
+
+        (note(:changed)[node] ||= {})[[measure, same]] ||= frames_changed(node, measure, same, changes, &change)
+      end
+
+      def frames_changed(node, measure, same, changes, &change)
+        old = node.frame
+        key = node.key && same && same_key(node.key, same)
+        made = node.with(frame: frame_lambda { |i, count| change.call(old.call(i, count)) }, key:, **changes)
+        return made unless made.child || measure
+
+        boxes = Array.new(made.count) { |i| made.frame.call(i, made.count).box(IDENTITY) }
+        measure ? made.with(room: Box.union([made.room, *boxes])) : made
+      end
+
+      # The key of the parts that shared +key+'s table and were all changed
+      # +same+ way: one new key for each way.
+      def same_key(key, same) = (note(:keys)[key] ||= {})[same] ||= Object.new
+
+      # How many frames a frames part of +every+ seconds has: 60 a second,
+      # at most 3,600.
+      def count_for(every) = (every * 60).round.clamp(1, 3600)
+
+      # Clock::Hole for every HoleArt in +node+ (the last step of Clock.of).
+      def holes(node, seen = {}.compare_by_identity)
+        seen.fetch(node) do
+          seen[node] =
+            case node
+            when HoleArt then Hole.new
+            when Frames
+              old = node.frame
+              frame = frame_lambda do |i, c|
+                picture = old.call(i, c)
+                holeless?(picture) ? picture : holes(picture)
+              end
+              node.with(child: node.child && holes(node.child, seen), frame:)
+            when Word, Later, React then node.with(child: holes(node.child, seen))
+            when Hole then node
+            else map(node) { holes(_1, seen) }
+            end
+        end
+      end
+
+      # Is holes(+node+) +node+ itself (nothing in it that holes makes
+      # again)? Most frames are plain pictures: asked this way, a frame
+      # costs no Hash and no new node (led_wall: 244,800 frames).
+      def holeless?(node)
+        case node
+        when HoleArt, Frames, Word, Later, React then false
+        when Many then node.items.all? { holeless?(_1) } && holeless_window?(node.style)
+        when Styled then holeless?(node.art) && holeless_window?(node.style)
+        when Transformed, Shared, Tiling then holeless?(node.art)
+        else true
+        end
+      end
+
+      def holeless_window?(style)
+        window = style[:effects]&.[](:clip)
+        !window.is_a?(Node) || holeless?(window)
+      end
+
+      # 型紙とまとめ: frames parts side by side in a group (only moves and
+      # looks between), with the same every, delay, count and value and no
+      # hole, become one frames part whose frame i holds each one's frame i.
+      # A copy is not drawn into frames again: a run never holds the same
+      # part twice, and runs that are copies of one another (the same parts
+      # in the same order, each copy under its own move, turn or size, as
+      # bars.scale(2.4) is of bars) share one frames part (Merge).
+      def merge(node)
+        first = Merge.new
+        merged = first.merge(node)
+        copies = first.copies
+        copies.empty? ? merged : Merge.new(copies).merge(node)
+      end
+
+      # One frames part for +run+ (Merge#group): its frame i holds each
+      # one's frame i, with the moves and looks around it.
+      def merged_frames(run)
+        first = run.first
+        first = first.is_a?(Many) ? first.items.first : first.art until first.is_a?(Frames)
+        frame = frame_lambda { |i, count| Many.new(run.map { |item| rewrap(item) { _1.frame.call(i, count) } }) }
+        Frames.new(every: first.every, delay: first.delay, room: Box.union(run.map { _1.box(IDENTITY) }), child: nil,
+                   count: first.count, frame:, value: first.value, key: nil)
+      end
+
+      def rewrap(node, &picture)
+        case node
+        when Frames then picture.call(node)
+        when Transformed then Asobi.transform(rewrap(node.art, &picture), node.matrix)
+        when Styled then Styled.new(rewrap(node.art, &picture), node.style)
+        when Many then rewrap(node.items.first, &picture)
+        end
+      end
+
+      # +node+ (a picture of asobi's own nodes) with each picture just inside
+      # it changed by the block; the same node when nothing changed. A
+      # clip's window counts as inside.
+      def map(node)
+        case node
+        when Many
+          items = node.items.map { yield _1 }
+          style = map_style(node.style) { yield _1 }
+          same = style.equal?(node.style) && items.each_with_index.all? { |item, i| item.equal?(node.items[i]) }
+          same ? node : Many.new(items, style)
+        when Transformed
+          art = yield node.art
+          art.equal?(node.art) ? node : Transformed.new(art, node.matrix)
+        when Styled
+          art = yield node.art
+          style = map_style(node.style) { yield _1 }
+          art.equal?(node.art) && style.equal?(node.style) ? node : Styled.new(art, style)
+        when Shared
+          art = yield node.art
+          art.equal?(node.art) ? node : Shared.new(art)
+        when Tiling
+          art = yield node.art
+          art.equal?(node.art) ? node : Tiling.new(art)
+        else node
+        end
+      end
+
+      def map_style(style)
+        window = style[:effects]&.[](:clip)
+        return style unless window.is_a?(Node)
+
+        changed = yield window
+        changed.equal?(window) ? style : style.merge(effects: style[:effects].merge(clip: changed).freeze)
+      end
+
+      # The first clock parts met going down from +node+ (through groups,
+      # moves, looks, later, shared pictures and tiles, not into another
+      # React), each changed by the block: the parts a React moves (D1).
+      def first_met(node, seen = {}.compare_by_identity, &change)
+        seen.fetch(node) do
+          seen[node] =
+            case node
+            when Word, Frames then change.call(node)
+            when Later then node.with(child: first_met(node.child, seen, &change))
+            when React, Hole, HoleArt then node
+            else map(node) { first_met(_1, seen, &change) }
+            end
+        end
+      end
+    end
+
+    # Clock.merge's walk over a tree, from the inside out. The first walk
+    # merges as ever and notes the runs it merged. Where some are copies of
+    # one another, a second walk (+copies+: the first walk's #copies) makes
+    # each of them the same frames part under the copy's own transform, so
+    # its frames are made, written and drawn from once.
+    class Merge
+      # Runs that are copies of one another: the transforms that place each
+      # of their parts in the frames part they share (the first part's own
+      # transform taken off), how many runs, and that part once it is made.
+      Copies = Struct.new(:matrices, :runs, :frames)
+
+      def initialize(copies = nil)
+        @copies = copies
+        @seen = {}.compare_by_identity
+        @runs = Hash.new { |table, key| table[key] = [] } # key => [[transforms, plain], ...] (the first walk)
+        @shared = {}.compare_by_identity # the shared frames parts made: not merged again
+      end
+
+      def merge(node)
+        @seen.fetch(node) do
+          @seen[node] =
+            case node
+            when Many then group(node)
+            when Word, Later, React then node.with(child: merge(node.child))
+            when Frames, Hole then node
+            else Clock.map(node) { merge(_1) }
+            end
+        end
+      end
+
+      # The runs the first walk merged that have copies: key => [Copies,
+      # ...] (a key's runs grouped by their transforms). The shared part
+      # takes the transforms of a run with none of its own around it when
+      # there is one: it is then that run's merged part, number for number.
+      def copies
+        found = {}
+        @runs.each do |key, runs|
+          groups = []
+          runs.each do |matrices, plain|
+            group = groups.find { Merge.same?(_1.matrices, matrices) }
+            next groups << Copies.new(matrices, 1, nil) unless group
+
+            group.runs += 1
+            group.matrices = matrices if plain
+          end
+          groups.select! { _1.runs > 1 }
+          found[key] = groups unless groups.empty?
+        end
+        found
+      end
+
+      # A run's item as [the part inside, the transform around it]: its
+      # moves taken off (through groups of one).
+      def self.unwrapped(item)
+        matrix = IDENTITY
+        loop do
+          case item
+          when Transformed
+            matrix *= item.matrix
+            item = item.art
+          when Many
+            break unless item.size == 1 && item.style.empty?
+
+            item = item.items.first
+          else break
+          end
+        end
+        [item, matrix]
+      end
+
+      # The transform that undoes +m+; nil when none does (flat).
+      def self.undo(m)
+        det = (m.a * m.d) - (m.b * m.c)
+        return nil if det.abs < 1e-12
+
+        a = m.d / det
+        b = -m.b / det
+        c = -m.c / det
+        d = m.a / det
+        Affine.new(a, b, c, d, -((a * m.e) + (c * m.f)), -((b * m.e) + (d * m.f)))
+      end
+
+      # The same transforms, but for rounding?
+      def self.same?(ms, ns)
+        ms.size == ns.size && ms.each_with_index.all? do |m, k|
+          m.to_h.all? { |name, x| (x - (y = ns[k].public_send(name))).abs <= 1e-9 * [1.0, x.abs, y.abs].max }
+        end
+      end
+
+      private
+
+      def group(many)
+        items = many.items.map { merge(_1) }
+        runs = runs_of(items)
+        if runs.none? { _1.size > 1 }
+          same = items.each_with_index.all? { |item, i| item.equal?(many.items[i]) }
+          return same ? many : Many.new(items, many.style)
+        end
+
+        merged = runs.flat_map { |run| run.size > 1 ? [merged(run)] : run }
+        merged.size == 1 && many.style.empty? ? merged.first : Many.new(merged, many.style)
+      end
+
+      # +items+ cut into runs: side by side with the same frames key, and
+      # never the same part twice (a copy starts a run of its own).
+      def runs_of(items)
+        runs = []
+        last = parts = nil
+        items.each do |item|
+          key = frames_key(item)
+          part = key && Merge.unwrapped(item).first
+          if key && key == last && !parts.key?(part)
+            runs.last << item
+          else
+            runs << [item]
+            parts = {}.compare_by_identity
+          end
+          parts[part] = true if key
+          last = key
+        end
+        runs
+      end
+
+      def frames_key(node)
+        case node
+        when Frames then node.child.nil? && !@shared.key?(node) ? [node.every, node.delay, node.count, node.value] : nil
+        when Transformed, Styled then frames_key(node.art)
+        when Many then node.size == 1 && node.style.empty? ? frames_key(node.items.first) : nil
+        end
+      end
+
+      # One frames part for +run+. A copy is the shared frames part under
+      # the copy's own transform (the first part's).
+      def merged(run)
+        parts = run.map { Merge.unwrapped(_1) }
+        outer = parts.first.last
+        undo = Merge.undo(outer)
+        return Clock.merged_frames(run) unless undo
+
+        plain = outer.identity?
+        matrices = parts.map { |_, matrix| plain ? matrix : undo * matrix }
+        first = run.first
+        first = first.is_a?(Many) ? first.items.first : first.art until first.is_a?(Frames)
+        key = [first.every, first.delay, first.count, first.value, *parts.map { _1.first.object_id }]
+        unless @copies
+          @runs[key] << [matrices, plain]
+          return Clock.merged_frames(run)
+        end
+
+        copies = @copies[key]&.find { Merge.same?(_1.matrices, matrices) }
+        return Clock.merged_frames(run) unless copies
+
+        copies.frames ||= shared(first, parts.map(&:first), copies.matrices)
+        Asobi.transform(copies.frames, outer)
+      end
+
+      # The frames part copies share: frame i holds each part's frame i,
+      # placed by +matrices+.
+      def shared(first, parts, matrices)
+        frame = Clock.frame_lambda do |i, count|
+          Many.new(parts.each_with_index.map do |part, k|
+            picture = Clock.rewrap(part) { _1.frame.call(i, count) }
+            matrices[k].identity? ? picture : Asobi.transform(picture, matrices[k])
+          end)
+        end
+        room = Box.union(parts.each_with_index.map { |part, k| part.box(matrices[k]) })
+        made = SharedFrames.new(pieces: parts.zip(matrices), every: first.every, delay: first.delay, room:, child: nil,
+                                count: first.count, frame:, value: first.value, key: nil)
+        @shared[made] = true
+        made
+      end
+    end
+
+    # Clock.of's work: each motion of a picture made into clock parts once.
+    class Builder
+      def initialize
+        @trees = {}.compare_by_identity
+        @stills = {}.compare_by_identity
+      end
+
+      def tree(thing)
+        made = thing.is_a?(Motion) ? motion(thing) : still(Asobi.art(thing))
+        Clock.merge(Clock.holes(made))
+      end
+
+      # +motion+ as clock parts, or, where that cannot be kept, as frames.
+      def motion(motion)
+        remembered(@trees, motion) do
+          build(motion)
+        rescue Unexpressible
+          bake(motion)
+        end
+      end
+
+      # A still picture with its reacting parts (0.3's Reactions) as Reacts,
+      # and the moving parts a block was given as their clock parts. What is
+      # changed is remembered (a reaction met again is the same React); a
+      # picture with nothing to change is not, so the pictures of frames
+      # made after Clock.of has answered are not all kept. +resolved+: the
+      # picture holds no Room (it comes from Motion#at, or from inside a
+      # picture already resolved), so it is not walked through again.
+      def still(node, resolved: false)
+        node = Room.resolve(node) unless resolved
+        case node
+        when Ticking then node
+        when Reaction then remembered(@stills, node) { react_of(node) }
+        else
+          return node unless Kaleidoscope.reacting?(node)
+
+          remembered(@stills, node) { Clock.map(node) { still(_1, resolved: true) } }
+        end
+      end
+
+      private
+
+      # What +table+ holds for +key+, made by the block the first time. The
+      # frames of a frames part are in the reel as they are, so a frame
+      # never holds a room a preview guessed (Guessed: the preview is made
+      # again with the real rooms). Only the same motion or reacting
+      # picture met first outside every frame, then inside one, could take
+      # one there.
+      def remembered(table, key)
+        return table[key] = yield unless table.key?(key)
+
+        found = table[key]
+        raise Guessed if Clock.framing? && Clock.guessed?(found)
+
+        found
+      end
+
+      def build(motion)
+        case (plan = motion.plan)
+        when Motion::Plan::Word then plan.stagger ? staggered_word(motion, plan) : word(motion, plan)
+        when Motion::Plan::Frames then frames(motion, plan)
+        when Motion::Plan::Combine then combine(motion, plan)
+        when Motion::Plan::Trail then trail(motion, plan)
+        when Motion::Plan::React then react(motion, plan)
+        else bake(motion)
+        end
+      end
+
+      def own(node, motion, moment: nil, peak: nil)
+        Clock.note(:owners)[node] = motion
+        Clock.note(:moments)[node] = moment if moment
+        Clock.note(:peaks)[node] = peak if peak
+        node
+      end
+
+      # --- words ---------------------------------------------------------------
+
+      def word(motion, plan)
+        source = plan.source
+        word_on(motion, plan, source.is_a?(Motion) ? motion(source) : still(source), 0.0)
+      end
+
+      # The word of +plan+ on +child+, +delay+ seconds late. shift_color
+      # paints its child with SHIFT; a fade with from: and a flash take the
+      # child's own opacity off, as they replace it; a fade or a flash goes
+      # inside the moves and effects around its child, where 0.3 put the
+      # opacity. A pulse that grows from a point other than the origin is
+      # moved there, pulsed and moved back (the reel's word has no point;
+      # +alone+: one picture of a one_by_one group, on its own at the
+      # origin, grows from its own point). A sway with an ease starts its
+      # swings x*/2 of its loop early (Ease.sway), which the reel writes in
+      # its delay.
+      def word_on(motion, plan, child, delay, alone: false)
+        params = plan.params
+        point = nil
+        case plan.is
+        when :shift_color
+          child = Clock.paint(child, [SHIFT], params[:all], nil)
+          params = params.except(:all)
+        when :flash then child = Clock.strip_opacity(child)
+        when :fade then child = Clock.strip_opacity(child) if params.key?(:from)
+        when :pulse
+          point = alone ? Motion.anchor_point(params[:from]) { child.box(IDENTITY) } : params[:point]
+          params = params.except(:from, :point)
+          raise Unexpressible if params.key?(:height) && Clock.respread?(child, stretch: true) # 0.3 spread it again as it stretched
+        when :sway
+          delay = (delay + plan.every * (1 - Ease.half(params[:ease]) / 2)) % plan.every if params[:ease]
+        end
+        raise Unexpressible if TURNING.include?(plan.is.to_s) && Clock.respread?(child) # 0.3 spread it again as it turned
+        child = Asobi.transform(child, Affine.translate(-point[0], -point[1])) if point
+        node = Word.new(is: plan.is.to_s, every: plan.every, delay: delay.to_f, peak: nil, params:, child:, room: nil)
+        own(node, motion, peak: plan.farthest && !plan.stagger ? plan.every * plan.farthest : nil)
+        made = SEE_THROUGH.include?(node.is) ? sink(node) : Clock.reroom(node)
+        point ? Asobi.transform(made, Affine.translate(*point)) : made
+      end
+
+      def sink(word)
+        child = word.child
+        case child
+        when Transformed then Transformed.new(sink(word.with(child: child.art)), child.matrix)
+        when Styled
+          return Clock.reroom(word) unless Style.effects_only?(child.style)
+
+          Styled.new(sink(word.with(child: child.art)), child.style)
+        else Clock.reroom(word)
+        end
+      end
+
+      # one_by_one on a still group: each picture does the word around the
+      # centre of its box, its own delay later (0.3's rule).
+      def staggered_word(motion, plan)
+        source = plan.source
+        return swapped(motion, plan) if source.is_a?(Motion)
+        return word(motion, plan) unless source.is_a?(Many) && source.size > 1
+
+        Many.new(staggered_items(motion, plan, source), source.style)
+      end
+
+      def staggered_items(motion, plan, group)
+        unit = plan.stagger == :even ? plan.every / group.size : plan.stagger
+        group.items.each_with_index.map do |item, i|
+          box = item.box(IDENTITY)
+          next word_on(motion, plan, still(item), i * unit, alone: true) unless box
+
+          alone = still(Asobi.transform(item, Affine.translate(-box.cx, -box.cy)))
+          Asobi.transform(word_on(motion, plan, alone, i * unit, alone: true), Affine.translate(box.cx, box.cy))
+        end
+      end
+
+      # one_by_one on a moving group (the words on a still group): the
+      # staggered word goes below the other words, around the centre of each
+      # picture's box at rest (DESIGN: the same picture unless the inside
+      # turns and is not symmetric about its centre).
+      def swapped(motion, plan)
+        chain = []
+        bottom = plan.source
+        while bottom.is_a?(Motion)
+          inner = bottom.plan
+          raise Unexpressible unless inner.is_a?(Motion::Plan::Word) && !inner.stagger
+
+          chain << bottom
+          bottom = inner.source
+        end
+        return word(motion, plan) unless bottom.is_a?(Many) && bottom.size > 1
+        # at(t) measures each picture turned: a pulse that stretches, or
+        # grows from a point other than its centre, comes out otherwise
+        raise Unexpressible if Clock.off_centre?(plan) && chain.any? { TURNING.include?(_1.plan.is.to_s) }
+
+        node = Many.new(staggered_items(motion, plan, bottom), bottom.style)
+        chain.reverse_each { |m| node = word_on(m, m.plan, node, 0.0) }
+        node
+      end
+
+      # --- frames --------------------------------------------------------------
+
+      def frames(motion, plan)
+        return staggered_frames(motion, plan) if plan.stagger
+        return live_frames(motion, plan) if plan.kind == :animate && plan.source.is_a?(Motion)
+
+        frames_of(motion, plan.every, keep: true) { |t, at_end| picture(motion, t, at_end) }
+      end
+
+      # A frames part of +every+ seconds whose frame at +t+ is the block's.
+      # Its room is the motion's (Motion#room) unless one is given, or a
+      # guess in a preview (guessed_room). +keep+: the frame at +t+ is
+      # picture(motion, t, false), so a whole build may keep the pictures
+      # its room is measured from for it (Kept).
+      def frames_of(motion, every, child: nil, room: :motion, delay: 0.0, key: nil, peak: nil, keep: false, &moment)
+        guess = room == :motion && guessed_room(motion)
+        count = Clock.count_for(every)
+        kept = Kept.new(motion, every, count) if keep && room == :motion && !guess && keeps?(motion, count)
+        room = guess || measured_room(motion, kept) if room == :motion
+        frame = Clock.frame_lambda do |i, c|
+          found = kept&.take(i, c)
+          found ? still(found, resolved: true) : moment.call(every * i / c, false)
+        end
+        node = Frames.new(every: every.to_f, delay: delay.to_f, room:, child:, count:, frame:, value: false, key:)
+        Clock.note(:guessed)[node] = true if guess
+        Clock.note(:kept)[node] = kept if kept
+        own(node, motion, moment:, peak:)
+      end
+
+      # A preview shows only the first frame of each frames part, so while
+      # guessing (see Clock.of) it does not wait for the room of +motion+:
+      # the boxes of a few of its frames (Motion.guessed_room), never
+      # bigger, and not the room (the boxes are kept for the room, which
+      # does not measure those frames again). nil (take the room) when the
+      # room is known already, or when the guess sees nothing (the room
+      # says whether the part is drawn at all).
+      def guessed_room(motion)
+        Clock.guessing? && !motion.room_known? ? Motion.guessed_room(motion) : nil
+      end
+
+      # Does a frames part of +motion+ (+count+ frames) keep the pictures
+      # its room is measured from (Kept)? Only in a whole build's Clock.of,
+      # outside every frame, when the room is still to measure and the
+      # build may keep +count+ more (Kept::AT_MOST in all).
+      def keeps?(motion, count)
+        return false unless Thread.current[BUILDING] && !Thread.current[GUESSING] && !Clock.framing?
+        return false if motion.room_known?
+
+        budget = Clock.note(:budget)
+        left = budget.fetch(:kept, Kept::AT_MOST) - count
+        return false if left.negative?
+
+        budget[:kept] = left
+        true
+      end
+
+      # motion.room, the pictures it is measured from kept in +kept+.
+      def measured_room(motion, kept)
+        return motion.room unless kept
+
+        saved = Thread.current[KEEPING]
+        Thread.current[KEEPING] = kept
+        motion.room
+      ensure
+        Thread.current[KEEPING] = saved if kept
+      end
+
+      # 0.3's picture of +motion+ at +t+, its reacting parts as Reacts.
+      def picture(motion, t, at_end) = still(at_end ? motion.at_end : motion.at(t), resolved: true)
+
+      # Your block on a moving picture: frames on the block's own loop, with
+      # the picture it got drawn by a hole on its own clock, when the block
+      # only moves, turns, resizes or wraps it (else Unexpressible: frames
+      # of 0.3's pictures).
+      def live_frames(motion, plan)
+        child = motion(plan.source)
+        hole = HoleArt.new(children: [child])
+        given = Live.new(part: plan.source, art: hole)
+        node = frames_of(motion, plan.every, child:) { |t, at_end| block_at(motion, plan, given, t, at_end) }
+        Clock.note(:holes)[node] = hole
+        node.count.times { node.frame.call(_1, node.count) } # all now: a step that cannot be kept fails here
+        node
+      end
+
+      # The block's picture at +t+ (its own clock) with +given+.
+      def block_at(motion, plan, given, t, at_end, alone: false)
+        phase = at_end ? 1.0 : Motion.phase(t, plan.every)
+        picture, baked = Room.watching_bakes do
+          drawn(motion, alone:) { Motion.node_at(plan.effect.call(given, phase), t) }
+        end
+        raise Unexpressible if baked
+
+        still(picture)
+      end
+
+      # The block's answer at one moment, drawn from the motion's seed as
+      # at(t) draws it. +alone+: for one picture of a one_by_one group,
+      # which at(t) draws one after another from one seed, each going on
+      # from where the last stopped; a block that draws random numbers (or
+      # makes a motion, which takes a seed) there cannot be drawn picture by
+      # picture (Unexpressible: 0.3's frames of the whole group).
+      def drawn(motion, alone: false)
+        Motion.quietly(motion.seed) do
+          answer = yield
+          raise Unexpressible if alone && Asobi::Random.calls.positive?
+
+          answer
+        end
+      end
+
+      # one_by_one of your block on a still group: one table of frames made
+      # with a hole, which every picture's frames part shares (a key), each
+      # with its own delay and its own picture in the hole. When the block
+      # does more than move, turn, resize or wrap the hole, or measures it,
+      # each picture has frames of its own.
+      def staggered_frames(motion, plan)
+        source = plan.source
+        raise Unexpressible if source.is_a?(Motion)
+        unless source.is_a?(Many) && source.size > 1
+          return frames_of(motion, plan.every) { |t, at_end| picture(motion, t, at_end) }
+        end
+
+        unit = plan.stagger == :even ? plan.every / source.size : plan.stagger
+        boxes = source.items.map { _1.box(IDENTITY) }
+        alone = source.items.each_with_index.map do |item, i|
+          boxes[i] ? Asobi.transform(item, Affine.translate(-boxes[i].cx, -boxes[i].cy)) : item
+        end
+        shared = template(motion, plan, alone.map { still(_1) })
+        made = alone.each_with_index.map do |item, i|
+          node = shared ? shared.call(still(item), i * unit) : own_frames(motion, plan, item, i * unit)
+          boxes[i] ? Asobi.transform(node, Affine.translate(boxes[i].cx, boxes[i].cy)) : node
+        end
+        Many.new(made, source.style)
+      end
+
+      def template(motion, plan, children)
+        hole = HoleArt.new(children:)
+        given = HoleLive.new(part: motion, art: hole)
+        moment = ->(t, at_end) { block_at(motion, plan, given, t, at_end, alone: true) }
+        count = Clock.count_for(plan.every)
+        frame = Clock.frame_lambda { |i, c| moment.call(plan.every * i / c, false) }
+        room = Box.union(Array.new(count) { frame.call(_1, count).box(IDENTITY) })
+        key = Object.new
+        lambda do |child, delay|
+          node = Frames.new(every: plan.every.to_f, delay: delay.to_f, room:, child:, count:, frame:, value: false, key:)
+          Clock.note(:holes)[node] = hole
+          own(node, motion, moment:)
+        end
+      rescue Unexpressible
+        nil
+      end
+
+      # One picture's frames of your block, drawn whole (no hole).
+      def own_frames(motion, plan, item, delay)
+        moment = lambda do |t, at_end|
+          phase = at_end ? 1.0 : Motion.phase(t, plan.every)
+          still(drawn(motion, alone: true) { Motion.node_at(plan.effect.call(item, phase), t) })
+        end
+        count = Clock.count_for(plan.every)
+        room = Memo.apart { Box.union(Array.new(count) { moment.call(plan.every * _1 / count, false).box(IDENTITY) }) }
+        frames_of(motion, plan.every, room:, delay:, &moment)
+      end
+
+      # --- pictures put together, trails, reactions ------------------------------
+
+      # The block run once with each moving part as a Live room: placed by
+      # its room, as at(t) places it, with every word on it kept on its
+      # clock part (D11).
+      def combine(motion, plan)
+        answer, baked = Room.watching_bakes do
+          lives = plan.parts.map { live(_1) }
+          Motion.quietly(motion.seed) { Motion.reach(plan.block.call(lives)) }
+        end
+        raise Unexpressible if baked
+
+        answer.is_a?(Motion) ? motion(answer) : still(answer)
+      end
+
+      # A part as a combine block gets it (see Motion#roomy).
+      def live(part)
+        return part unless part.is_a?(Motion)
+        return Live.new(part:, art: motion(part)) unless part.plan.is_a?(Motion::Plan::Combine)
+
+        answer = Motion.quietly(part.seed) { Motion.reach(part.plan.block.call(part.plan.parts.map { live(_1) })) }
+        raise Unexpressible if answer.is_a?(Motion) # at(t) takes its picture of the moment
+
+        answer
+      end
+
+      # The copies of a trail: the moving picture written once (shared) and
+      # drawn again k gaps earlier on its clocks, fainter (0.3's formula).
+      def trail(_motion, plan)
+        shared = Shared.new(motion(plan.source))
+        layers = plan.count.downto(1).map do |k|
+          copy = plan.gap.positive? ? Later.new(seconds: k * plan.gap, child: shared) : shared
+          Styled.new(copy, { opacity: Motion.trail_fade(plan.count, k) })
+        end
+        Many.new(layers + [shared])
+      end
+
+      # D1: the reaction moves the parts it meets first; the rest keeps the
+      # page clock.
+      def react(_motion, plan)
+        node = React.new(turn: plan.turn, fields: Drawing.turn(plan), child: motion(plan.source))
+        Clock.note(:d1)[node] = true
+        value = plan.turn == "value"
+        driven(node, plan.targets, value) || driven(node.with(child: bake(plan.source)), [plan.source], value)
+      end
+
+      # 0.3's reacting picture: it moves all of its motion.
+      def react_of(reaction)
+        node = React.new(turn: reaction.turn, fields: Drawing.turn(reaction), child: motion(reaction.motion))
+        value = reaction.turn == "value"
+        driven(node, Motion.targets(reaction.motion), value) ||
+          driven(node.with(child: bake(reaction.motion)), [reaction.motion], value)
+      end
+
+      # +react+ when the parts it meets first are exactly +targets+ (moved
+      # by a value when +value+), else nil. A word on the page clock right
+      # at the top (the words a one_by_one on a moving group went under)
+      # goes outside the React, which then meets the targets below it.
+      def driven(react, targets, value)
+        wanted = targets.to_h { [_1, true] }.compare_by_identity
+        owners = Clock.note(:owners)
+        met = {}.compare_by_identity
+        fine = true
+        child = Clock.first_met(react.child) do |part|
+          owner = owners[part]
+          fine &&= !owner.nil? && wanted.key?(owner)
+          met[owner] = true unless owner.nil?
+          value ? by_value(part) : part
+        end
+        return react.with(child:) if fine && met.size == wanted.size
+
+        top = react.child
+        return nil unless top.is_a?(Word) && !wanted.key?(owners[top])
+
+        inner = driven(react.with(child: top.child), targets, value)
+        inner && top.with(child: inner)
+      end
+
+      # A part a value moves: a word runs to its farthest point (or its
+      # whole loop), frames become the 61 frames of the values 0 to 1; the
+      # room is that way only (0.3's value reaction).
+      def by_value(node)
+        peak = Clock.note(:peaks)[node]
+        if node.is_a?(Word)
+          b = node.child.box(IDENTITY)
+          room = b && Motion.word_room(node.is, node.params, b, node.child, peak ? peak / node.every : 1.0)
+          return node.with(peak:, room:)
+        end
+
+        moment = Clock.note(:moments)[node]
+        Clock.note(:kept)[node]&.clear # its frames are the values' now
+        to = peak || node.every
+        every = node.every
+        frame = Clock.frame_lambda do |i, count|
+          seconds = count > 1 ? to * i / (count - 1.0) : 0.0
+          moment.call(seconds, seconds >= every)
+        end
+        key = node.key && Clock.same_key(node.key, [:value, to, moment])
+        made = node.with(count: Reaction::VALUES, value: true, frame:, key:)
+        made.with(room: Box.union(Array.new(made.count) { made.frame.call(_1, made.count).box(IDENTITY) }))
+      end
+
+      # 0.3's frames of +motion+ (its whole loop): what cannot be kept as
+      # clock parts. A value runs them to the motion's peak, as 0.3 did.
+      def bake(motion) = frames_of(motion, motion.every, peak: motion.peak) { |t, at_end| picture(motion, t, at_end) }
+    end
+
+    # Clock.at: the reel's clocks read in Ruby, with 0.3's formulas.
+    class Reading
+      def initialize(drives) = @drives = drives
+
+      # +react+: nil on the page clock, else { drive:, turn:, later: } for
+      # the parts a React moves.
+      def at(node, t, react)
+        case node
+        when Word then word(node, t, react)
+        when Frames then frames(node, t, react)
+        when React
+          drive = @drives.is_a?(Hash) ? @drives.fetch(node, 0.0) : @drives
+          at(node.child, t, { drive: drive.to_f, turn: node.turn, later: 0.0 })
+        when Later then at(node.child, t - node.seconds, react && react.merge(later: react[:later] + node.seconds))
+        when Hole, HoleArt then raise ArgumentError, "a hole outside frames"
+        when Transformed
+          inner = at(node.art, t, react)
+          inner.equal?(node.art) ? node : Asobi.transform(inner, node.matrix)
+        when Styled
+          return copy(node, t, react) if node.style.keys == [:opacity] && [Later, Shared].include?(node.art.class)
+
+          Clock.map(node) { at(_1, t, react) }
+        else Clock.map(node) { at(_1, t, react) }
+        end
+      end
+
+      private
+
+      # A copy of a trail: its opacity times the picture's own, as 0.3 did.
+      def copy(node, t, react)
+        fade = node.style[:opacity]
+        Asobi.restyle(at(node.art, t, react)) { |s| s.merge(opacity: ((s[:opacity] || 1.0) * fade).round(6)) }
+      end
+
+      def phase(node, t, react)
+        return Motion.phase(t - node.delay, node.every) unless react
+
+        later = react[:later]
+        if react[:turn] == "value"
+          tau = react[:drive] * (node.is_a?(Word) && node.peak ? node.peak : node.every) - later
+          return tau / node.every if node.delay.zero? && later.zero?
+
+          return Motion.phase(tau - node.delay, node.every)
+        end
+        drive = react[:drive]
+        drive = 0.0 if react[:turn] != "hover" && drive >= node.every # one loop, then rest
+        Motion.phase(drive - later - node.delay, node.every)
+      end
+
+      # The word's formula at its phase, as the browser's painter works it
+      # out from the reel: with an ease, its way (Asobi::Ease) where 0.3
+      # went evenly (spin, orbit), by swell, by 4p(1 - p) (bounce) or by
+      # (1 - p)² (flash); a pulse +height+ times as high; a shift_color of
+      # three colours or more round them all; a sway with an ease swings
+      # by its trip, its x*/2 already in its delay (Builder#word_on).
+      def word(node, t, react)
+        p = phase(node, t, react)
+        inner = at(node.child, t, nil)
+        q = node.params
+        e = q[:ease]
+        case node.is
+        when "spin" then Asobi.transform(inner, Affine.rotate((q[:clockwise] == false ? -1 : 1) * 360.0 * (e ? Ease.at(e, p) : p)))
+        when "pulse"
+          Asobi.transform(inner, Motion.pulse_matrix(q[:to], q[:height] || q[:to], Ease.there_and_back(e, p), nil))
+        when "sway"
+          Asobi.transform(inner, Affine.rotate(e ? q[:by] * (2 * Ease.trip(e, p) - 1) : q[:by] * Math.sin(2 * Math::PI * p)))
+        when "orbit" then Asobi.transform(inner, Affine.translate(*Geometry.polar(q[:radius], 360.0 * (e ? Ease.at(e, p) : p))))
+        when "bounce"
+          Asobi.transform(inner, Affine.translate(0, e ? -q[:height] * Ease.trip(e, p) : -q[:height] * 4 * p * (1 - p)))
+        when "drift"
+          s = Ease.there_and_back(e, p)
+          Asobi.transform(inner, Affine.translate(q[:dx] * s, q[:dy] * s))
+        when "fade" then fade(inner, q, Ease.there_and_back(e, p))
+        when "flash"
+          fall = e ? 1 - Ease.at(e, p) : (1 - p)**2
+          amount = (p.zero? ? q[:from] : q[:from] + (q[:to] - q[:from]) * fall).round(9)
+          Asobi.restyle(inner) { |s| s.merge(opacity: amount) }
+        when "shift_color" then unshift(inner, Motion.shift_mix([q[:from], q[:to], *q[:more]], p, e))
+        end
+      end
+
+      # +s+: how far out (0 to 1).
+      def fade(inner, q, s)
+        if q.key?(:from)
+          amount = (q[:from] + (q[:to] - q[:from]) * s).round(9)
+          return Asobi.restyle(inner) { |style| style.merge(opacity: amount) }
+        end
+        amount = (1 - (1 - q[:to]) * s).round(9)
+        amount == 1 ? inner : Asobi.restyle(inner) { |style| style.merge(opacity: (style[:opacity] || 1.0) * amount) }
+      end
+
+      def frames(node, t, react)
+        i =
+          if node.value then react ? (react[:drive] * (node.count - 1)).round : 0
+          else (phase(node, t, react) * node.count + 1e-9).floor
+          end
+        picture = node.frame.call(i.clamp(0, node.count - 1), node.count)
+        inside = node.child && at(node.child, t, nil)
+        at(fill(picture, inside), t, nil)
+      end
+
+      def fill(node, inside)
+        case node
+        when Hole then inside
+        when Word, Later, React then node.with(child: fill(node.child, inside))
+        when Frames then node
+        else Clock.map(node) { fill(_1, inside) }
+        end
+      end
+
+      # Every SHIFT colour of +node+ (its nearest shift_color's) as +color+.
+      def unshift(node, color)
+        changed = Clock.map(node) { unshift(_1, color) }
+        return changed unless changed.is_a?(Styled) || changed.is_a?(Many)
+
+        style = changed.style.to_h { |k, v| [k, v == SHIFT ? color : v] }
+        return changed if style == changed.style
+
+        changed.is_a?(Many) ? Many.new(changed.items, style) : Styled.new(changed.art, style)
+      end
+    end
+  end
+end

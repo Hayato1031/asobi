@@ -26,6 +26,8 @@ module DocsHelper
   # Runs a sketch the way the live view does and answers its Reel (a Hash).
   # The sketch runs in a scratch folder, so a save inside it leaves no mess.
   # beat.wav lies next to it, so play "beat.wav" works as on the site.
+  # With the default renderer, as the site, the live view and the
+  # playground run it: a Canvas reel (DESIGN.md section 16).
   def run(code)
     Dir.mktmpdir("asobi-docs") do |dir|
       FileUtils.cp(SONG, dir)
@@ -33,6 +35,13 @@ module DocsHelper
       File.write(path, %(require "asobi"\n#{code}), encoding: "UTF-8")
       Dir.chdir(dir) { Asobi::Sketch.evaluate(path) }
     end
+  end
+
+  # Does the sketch that just ran show a motion (something that moves on
+  # the clock, as the site's pages count it)?
+  def moving?
+    thing = Asobi::Sketch.shown&.thing
+    Asobi::Reel.motion?(thing) && thing.every.positive?
   end
 
   def ruby_blocks(markdown) = markdown.scan(/^```ruby\n(.*?)^```/m).flatten
@@ -55,17 +64,20 @@ module DocsAssertions
     assert_match(/\bshow\b/, code.lines.reject { _1.strip.start_with?("#") }.join, "#{where} must call show")
   end
 
-  # The site slims any reel bigger than this (and says so while building), so
-  # a documented example must fit without that.
+  # The site stops its build at a Canvas reel bigger than this, so a
+  # documented example must fit.
   MAX_REEL_BYTES = 1_500_000
 
+  # Runs +code+ as the site does and answers its Canvas reel.
   def assert_runs(code, where)
     reel = DocsHelper.run(code)
     assert_nil reel["error"], "#{where} failed:\n#{reel["error"]}\n--- code ---\n#{code}"
-    assert_operator reel["frames"].size, :>=, 1, "#{where} made no frames"
-    bytes = JSON.generate(reel).bytesize
+    assert_equal "canvas", reel["asobi"], "#{where} must make a Canvas reel"
+    # A Canvas scene can be nested deeper than JSON.generate's default 100.
+    bytes = Asobi::Reel.json(reel).bytesize
     assert_operator bytes, :<=, MAX_REEL_BYTES,
-                    "#{where} makes a #{bytes} byte reel (#{reel["frames"].size} frames); shorten `every` or use fewer shapes\n#{code}"
+                    "#{where} makes a #{bytes} byte reel; shorten `every` or use fewer shapes\n#{code}"
+    reel
   end
 end
 
@@ -124,13 +136,41 @@ class DocsTest < Minitest::Test
                   spin pulse sway orbit fade flash bounce drift shift_color one_by_one animate at bpm beats
                   when_clicked while_hovered when_pressed on_beat by sounding play
                   show save]
+    # The screen effects of show (section 16, D3: crt: chromatic: glitch:
+    # pixelated: feedback:), each with an entry of its own, named as written
+    # (crt: true), so that the live view's tint list stays the library's.
+    expected += Asobi::Screen::EFFECTS.map { "#{_1}:" }
     assert_empty expected - documented, "words with no entry in words.yml"
+  end
+
+  # The reference shows the words of 0.4.0 at work: a knob and the bands in
+  # by, a switch in when_pressed and when_clicked, and each screen effect in
+  # its own entry. Each example's Canvas reel carries what it shows.
+  def test_the_new_words_are_shown_at_work
+    reels = lambda do |word|
+      WORDS.find { _1["word"] == word }["examples"].map { DocsHelper.run(_1["code"]) }
+    ensure
+      Asobi::Sketch.forget
+    end
+    by = reels.("by")
+    assert(by.any? { _1.dig("values", "sliders")&.include?("size") }, "by shows a knob")
+    assert(by.any? { _1.dig("values", "bands") }, "by shows the bands")
+    %w[when_pressed when_clicked].each do |word|
+      codes = WORDS.find { _1["word"] == word }["examples"].map { _1["code"] }
+      assert(codes.any? { _1.include?("toggle: true") }, "#{word} shows a switch")
+    end
+    assert(reels.("when_pressed").any? { _1.dig("values", "toggles")&.include?("2") }, "when_pressed shows a switch as a value")
+    Asobi::Screen::EFFECTS.each do |effect|
+      reels.("#{effect}:").each do |reel|
+        assert_includes reel["screen"]&.keys.to_a, effect.to_s, "the examples of #{effect}: use #{effect}:"
+      end
+    end
   end
 
   def test_guide_schema
     assert_kind_of Array, GUIDE
     assert_operator GUIDE.size, :>=, 8
-    assert_operator GUIDE.size, :<=, 12
+    assert_operator GUIDE.size, :<=, 14
     ids = GUIDE.map { _1["id"] }
     assert_equal ids.uniq, ids, "guide ids must be unique"
     names = WORDS.map { _1["word"] }
@@ -150,10 +190,39 @@ class DocsTest < Minitest::Test
     end
   end
 
+  # The two chapters of 0.4.0 (DESIGN.md section 16, D8): the screen
+  # effects right after "Make it glow", the knobs, switches and keys right
+  # after "Show it live, and record it".
+  def test_the_new_chapters_follow_the_ones_they_build_on
+    ids = GUIDE.map { _1["id"] }
+    assert_equal ids.index("glow") + 1, ids.index("screen"), "the chapter on screen effects comes after glow"
+    assert_equal ids.index("live") + 1, ids.index("controls"), "the chapter on knobs and switches comes after live"
+    assert_equal "own_class", ids.last
+  end
+
+  # Two lines the guide and the reference both say, in both languages
+  # (section 16, "③ の細部"): a value inside a class (and with asobi/pure)
+  # is Asobi.by, and knobs show even with controls: false.
+  def test_the_guide_and_the_reference_say_the_two_lines_of_stage_3
+    chapter = ->(id) { GUIDE.find { _1["id"] == id }["steps"].map { _1["text"] } }
+    entry = ->(word) { [WORDS.find { _1["word"] == word }["details"]] }
+    knob = { "en" => "knob", "ja" => "つまみ" }
+    %w[en ja].each do |lang|
+      [chapter.("own_class"), entry.("by")].each do |texts|
+        assert(texts.any? { _1[lang].include?("Asobi.by(") }, "#{lang}: say that a value in a class is Asobi.by(...)")
+      end
+      [chapter.("controls"), entry.("show")].each do |texts|
+        paragraphs = texts.flat_map { _1[lang].split(/\n\s*\n/) }
+        assert(paragraphs.any? { _1.include?("controls: false") && _1.include?(knob[lang]) },
+               "#{lang}: say that knobs show even with controls: false")
+      end
+    end
+  end
+
   def test_examples_schema
     assert_kind_of Array, EXAMPLES
     assert_operator EXAMPLES.size, :>=, 8
-    assert_operator EXAMPLES.size, :<=, 18
+    assert_operator EXAMPLES.size, :<=, 22
     ids = EXAMPLES.map { _1["id"] }
     assert_equal ids.uniq, ids, "example ids must be unique"
 
@@ -238,6 +307,21 @@ class DocsTest < Minitest::Test
 
   REACTIONS = Dir[File.join(DocsHelper::ROOT, "examples", "reactions", "*.rb")].sort
 
+  # What reacts in a Canvas reel (what you get when you run one of these):
+  # the fields of each react node (turn, key, from, what, sound, note),
+  # wherever it is drawn.
+  def reacts(reel)
+    found = []
+    look = lambda do |node|
+      next unless node.is_a?(Array)
+
+      found << node[1] if node[0] == "react" && node[1].is_a?(Hash)
+      node.each { look.call(_1) }
+    end
+    reel.values_at("scene", "shared", "frames").each { look.call(_1) }
+    found
+  end
+
   REACTIONS.each do |path|
     id = File.basename(path, ".rb")
     define_method("test_runs_reactions_file_#{id}") do
@@ -246,7 +330,8 @@ class DocsTest < Minitest::Test
       assert_match(/^#/, source, "reactions/#{id}.rb needs a comment line")
       reel = Dir.chdir(Dir.tmpdir) { Asobi::Sketch.evaluate(path) }
       assert_nil reel["error"], "reactions/#{id}.rb failed:\n#{reel["error"]}"
-      refute_empty reel["parts"].to_h, "reactions/#{id}.rb must react"
+      assert_equal "canvas", reel["asobi"]
+      refute_empty reacts(reel), "reactions/#{id}.rb must react"
     ensure
       Asobi::Sketch.forget
     end
@@ -254,8 +339,8 @@ class DocsTest < Minitest::Test
 
   def test_the_instrument_makes_notes_and_named_sounds
     reel = Asobi::Sketch.evaluate(File.join(DocsHelper::ROOT, "examples", "reactions", "instrument.rb"))
-    parts = reel["parts"].values
-    assert_equal %w[bell clap hat kick pop snare], parts.filter_map { _1["sound"] }.sort
+    parts = reacts(reel)
+    assert_equal %w[bell clap hat kick pop snare], parts.filter_map { _1["sound"] }.uniq.sort
     assert_equal [60, 62, 64, 65, 67, 69, 71, 72], parts.filter_map { _1["note"] }
     assert parts.any? { _1["turn"] == "key" && _1["sound"] }, "keys make sounds too"
   ensure
@@ -267,8 +352,8 @@ class DocsTest < Minitest::Test
     beat = File.join(DocsHelper::ROOT, "examples", "reactions", "beat.wav")
     assert_equal({ "id" => Digest::SHA256.file(beat).hexdigest[0, 12], "src" => "/song/#{reel["song"]["id"]}" }, reel["song"])
     assert_equal false, reel["controls"]
-    assert_equal "black", reel["background"]
-    turns = reel["parts"].values.map { _1.slice("turn", "from", "what") }
+    assert_equal [0, 0, 0, 1], reel["background"], "black"
+    turns = reacts(reel).map { _1.slice("turn", "from", "what") }
     assert_includes turns, { "turn" => "value", "from" => "music", "what" => "low" }
     assert_includes turns, { "turn" => "beat", "from" => "music" }
   ensure
@@ -333,7 +418,8 @@ class DocsTest < Minitest::Test
       assert_match(/^#/, source, "showcase/#{id}.rb needs a comment line")
       reel = DocsHelper.run(source.sub(/^require "asobi"\n/, ""))
       assert_nil reel["error"], "showcase/#{id}.rb failed:\n#{reel["error"]}"
-      assert_operator reel["frames"].size, :>, 1, "showcase/#{id}.rb must move"
+      assert_equal "canvas", reel["asobi"]
+      assert DocsHelper.moving?, "showcase/#{id}.rb must move"
     end
   end
 

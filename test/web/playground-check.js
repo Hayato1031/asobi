@@ -7,6 +7,17 @@
 // Prints a JSON object with what happened in each scenario.
 // test/site_test.rb runs it and checks the answers.
 //
+// With Canvas reels (stage 6), test/playground_canvas_test.rb runs:
+//
+//   node --experimental-vm-modules test/web/playground-check.js \
+//     _site/assets/playground.js _site/playground.html canvas reels.json
+//
+// reels.json: { name: { code, whole, preview?, svg? } }, what the playground's
+// runner answers for each code (made by Ruby, see that test); the pretend
+// worker answers a code from it, and { type: "svg" } with its svg. The page's
+// check.js, paint.js and ruby-worker.js (next to playground.js) are the real
+// ones; import() (screen.js) is answered by a pretend module.
+//
 // The pretend worker answers like ruby-worker.js. What it does depends on
 // the code it is asked to run:
 //   "crash ..."   preview, then { id, fatal }        (Ruby broke)
@@ -31,10 +42,14 @@ const vm = require("vm");
 const nodeCrypto = require("crypto");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const [playJs, playHtml] = process.argv.slice(2);
+const [playJs, playHtml, mode, reelsFile] = process.argv.slice(2);
 const source = fs.readFileSync(playJs, "utf8");
-// The page loads the checker (safe-reel.js, next to playground.js) first.
-const safeSource = fs.readFileSync(path.join(path.dirname(playJs), "safe-reel.js"), "utf8");
+// The page loads the checkers (safe-reel.js, and check.js and paint.js from
+// the site's head, all next to playground.js) first.
+const assets = path.dirname(playJs);
+const safeSource = fs.readFileSync(path.join(assets, "safe-reel.js"), "utf8");
+const checkSource = fs.readFileSync(path.join(assets, "check.js"), "utf8");
+const paintSource = fs.readFileSync(path.join(assets, "paint.js"), "utf8");
 const ATTACK = '<image href="x:" onerror="alert(1)"/>';
 const config = fs.readFileSync(playHtml, "utf8").match(/id="play-config">([\s\S]*?)<\/script>/)[1];
 
@@ -148,6 +163,13 @@ function page(options) {
       if (m.type === "song") { this.songs[m.name] = m.id; return; } // like Asobi::Web.offer_song: no answer
       if (this.held !== null) return; // busy with "hold": never gets to this one
       setTimeout(() => {
+        const r = options.answers && options.answers(m, this.songs);
+        if (r) {
+          if (r.preview) this.say({ id: m.id, json: r.preview, pending: true });
+          if (r.hold) { this.held = m.id; return; }
+          if (r.whole !== undefined) this.say({ id: m.id, json: r.whole });
+          return;
+        }
         const s = songAnswers(m.code, this.songs);
         if (s) {
           if (s.preview) this.say({ id: m.id, json: s.preview, pending: true });
@@ -200,14 +222,18 @@ function page(options) {
   class FakeBlob {
     constructor(parts, opts) { this.text = parts.join(""); this.type = (opts && opts.type) || ""; }
   }
-  const FakeURL = {
-    createObjectURL: (blob) => { const u = "blob:" + (nextBlob++); blobs[u] = blob; return u; },
-    revokeObjectURL: () => {}
-  };
+  class FakeURL extends URL {
+    static createObjectURL(blob) { const u = "blob:" + (nextBlob++); blobs[u] = blob; return u; }
+    static revokeObjectURL() {}
+  }
+  // The site's own scripts as a saved page gets them (each ends a string with </script>).
+  const SCRIPTS = { "player.js": "/*PLAYER*/ var end = '</script>';", "check.js": "/*CHECK*/ var c = '</SCRIPT>';",
+                    "paint.js": "/*PAINT*/ var p = 1;", "screen.js": "/*SCREEN*/ var q = '</script >';" };
   const fakeFetch = (url) => {
     fetched.push(url);
-    if (url.endsWith("player.js")) {
-      return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("/*PLAYER*/ var end = '</script>';") });
+    const name = Object.keys(SCRIPTS).find((n) => url.endsWith("/" + n));
+    if (name) {
+      return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(SCRIPTS[name]) });
     }
     if (url.endsWith("beat.wav")) {
       const buf = Uint8Array.from([82, 73, 70, 70]).buffer; // "RIFF"
@@ -258,6 +284,27 @@ function page(options) {
     constructor(name) { this.name = name; channels.push(this); }
     postMessage(m) { posted.push(m); }
   }
+  // The player: it records every Reel it is given (given: as given; shown:
+  // as it plays it, the song's src asked of mount's song option and the song
+  // left out when that says null, as player.js does) and every lead.
+  const given = [];
+  const leads = [];
+  const mounts = [];
+  function asPlayed(reel, opts) {
+    if (!reel || !reel.song || !opts || typeof opts.song !== "function") return reel;
+    const out = Object.assign({}, reel), url = opts.song(reel.song.src);
+    if (url) out.song = Object.assign({}, reel.song, { src: url }); else delete out.song;
+    return out;
+  }
+  const FakePlayer = {
+    mount: (element, opts) => {
+      mounts.push(opts || {});
+      return {
+        update: (reel) => { given.push(reel); shown.push(asPlayed(reel, opts)); return reel; },
+        lead: (send) => { leads.push(given.length); send({ type: "clock", origin: 0, paused: null, hidden: false, id: "lead" }); }
+      };
+    }
+  };
   const win = {
     document, Worker: FakeWorker, JSON, Promise, Object, Number, String, Math, Date, Uint8Array,
     Blob: FakeBlob, URL: FakeURL, fetch: fakeFetch, FileReader: FakeFileReader,
@@ -266,26 +313,44 @@ function page(options) {
     Event: class { constructor(type) { this.type = type; } },
     setTimeout, clearTimeout, setInterval, clearInterval,
     performance: { now: () => Date.now() },
-    location: { protocol: options.protocol || "https:", hash: "", search: options.selftest === false ? "" : "?selftest=1", pathname: "/playground.html", href: "http://x/playground.html" },
+    location: { protocol: options.protocol || "https:", hash: "", search: options.selftest === false ? "" : "?selftest=1", pathname: "/playground.html",
+                href: JSON.parse(config).lang === "ja" ? "http://x/ja/playground.html" : "http://x/playground.html" },
     history: { replaceState: () => {} },
     navigator: {},
     btoa: (s) => Buffer.from(s, "binary").toString("base64"),
-    requestAnimationFrame: () => 0,
+    // (Canvas pages run their frames, every 16 ms, so the readout is read.)
+    requestAnimationFrame: options.frames ? (fn) => setTimeout(() => fn(Date.now()), 16) : () => 0,
     addEventListener: () => {},
     console: { error: () => {}, log: () => {} },
-    AsobiPlayer: { mount: () => ({ update: (reel) => shown.push(reel) }) },
+    AsobiPlayer: FakePlayer,
     AsobiCodeURL: { fromHash: () => null, key: () => "k", encode: () => "e" },
-    AsobiSite: { loadReel: () => {}, setLanguageHash: () => {}, pad: String, frameAt: () => 0 }
+    AsobiSite: { loadReel: (key, done) => { if (options.prebuilt) setTimeout(() => done(options.prebuilt), 0); },
+                 setLanguageHash: () => {}, pad: String, frameAt: () => 0 }
   };
   win.window = win;
   vm.createContext(win);
-  if (!options.noChecker) vm.runInContext(safeSource, win);
-  vm.runInContext(source, win);
+  if (!options.noChecker) [safeSource, checkSource, paintSource].forEach((js) => vm.runInContext(js, win));
+  // import() (screen.js): a pretend module that brings AsobiScreen, after a moment.
+  const imports = [];
+  const importHook = {
+    importModuleDynamically: async (specifier) => {
+      imports.push(specifier);
+      await sleep(100);
+      const m = new vm.SyntheticModule([], () => {}, { context: win });
+      await m.link(() => {});
+      await m.evaluate();
+      win.AsobiScreen = { pretend: true };
+      return m;
+    }
+  };
+  vm.runInContext(source, win, options.importScreen ? importHook : {});
 
   const editor = elements.code;
   return {
     workers, shown, scripts, downloads, fetched, reads, dataReads, posted, blobs, pageRuby, playEl, editor,
+    given, leads, mounts, imports, win,
     downloadBtn: elements.download,
+    readout: () => elements["play-fc"].textContent,
     status: () => elements.status.textContent,
     marker: () => { const m = extra.find((e) => e.id === "selftest"); return m ? JSON.parse(m.textContent) : null; },
     edit: (code) => { editor.value = code; editor.dispatchEvent({ type: "input" }); },
@@ -294,6 +359,7 @@ function page(options) {
     choose: (files) => { const input = elements["song-file"]; input.files = files; input.dispatchEvent({ type: "change" }); },
     // a stage window says hello on the channel
     stageHello: () => channels[0].onmessage({ data: { type: "hello", seq: null } }),
+    stageSays: (m) => channels[0].onmessage({ data: m }),
     songMessages: (w) => w.got.filter((m) => m.type === "song")
   };
 }
@@ -307,7 +373,361 @@ const brief = (p) => ({
   scripts: p.scripts.length
 });
 
+// ---- Canvas reels (stage 6) ---------------------------------------------------
+// Each scenario is a page of its own; they run side by side.
+async function canvasScenarios() {
+  const reels = JSON.parse(fs.readFileSync(reelsFile, "utf8"));
+  const AsobiCheck = require(path.resolve(assets, "check.js"));
+  const passes = (value) => { try { AsobiCheck.reel(value); return true; } catch (e) { return false; } };
+  const result = { ui: cfg.ui, assets: cfg.assets };
+  const wait = (ms = 450) => sleep(ms); // an edit is sent 350 ms after the typing stops
+  const still = JSON.parse(reels.still.whole);
+  const json = (o) => JSON.stringify(o);
+
+  // Reels the engine could send that the check must refuse, whole.
+  let deep = ["draw", 0, 0];
+  for (let i = 0; i < 1001; i++) deep = ["move", 0, 0, deep];
+  const brokenReels = { // (["__proto__"]: a name of its own, not this object's prototype)
+    "a colour as a word": json({ ...still, colors: ["red"] }),
+    "an unknown field": json({ ...still, extra: 1 }),
+    ["__proto__"]: reels.still.whole.replace('{"asobi":"canvas"', '{"__proto__":{"polluted":true},"asobi":"canvas"'),
+    "1e999": reels.still.whole.replace(/"view":\[[^,\]]+/, '"view":[1e999'),
+    "a song from javascript:": json({ ...still, song: { id: "3ff79180f05b", src: "javascript:alert(1)" } }),
+    "a song from ../assets": json({ ...still, song: { id: "3ff79180f05b", src: "../assets/beat.wav" } }),
+    "a song from another site": json({ ...still, song: { id: "3ff79180f05b", src: "https://example.com/x.mp3" } }),
+    "an error that says canvas": json({ ...still, error: "x" }),
+    "1001 levels": json({ ...still, scene: deep }),
+    "a look outside its table": json({ ...still, looks: [{ fill: 99 }] }),
+    "controls: true": json({ ...still, controls: true }),
+    "not JSON": reels.still.whole.slice(0, -1)
+  };
+  Object.keys(brokenReels).forEach((k) => { if (!brokenReels[k].length) throw new Error("no broken reel " + k); });
+
+  // What the pretend worker answers: the code's reels (a song chosen on the
+  // page gets the id the page gave it), and { type: "svg" } its svg.
+  const byCode = {};
+  Object.keys(reels).forEach((k) => { if (k !== "user") byCode[reels[k].code] = reels[k]; });
+  byCode["# hold\n" + reels.framed.code] = { preview: reels.framed.preview, hold: true };
+  const SVG_ATTACK = json({ frames: [ATTACK], fps: 1, view: [0, 0, 1, 1], code: "x", error: null });
+  byCode["# svg attack\n" + reels.still.code] = { whole: reels.still.whole, svg: SVG_ATTACK };
+  byCode["# svg error\n" + reels.still.code] = { whole: reels.still.whole, svg: json({ error: "boom", code: "x" }) };
+  Object.keys(brokenReels).forEach((k) => { byCode["# broken: " + k] = { whole: brokenReels[k] }; });
+  const answers = (m, songs) => {
+    const r = byCode[m.code];
+    if (m.type === "svg") return { whole: r && r.svg !== undefined ? r.svg : json({ error: "no svg", code: m.code }) };
+    if (r) return r;
+    if (m.code === reels.user.code && songs["mine.mp3"]) return { whole: reels.user.whole.split("0123456789ab").join(songs["mine.mp3"]) };
+    return null;
+  };
+  const canvasPage = (more = {}) => page({ selftest: false, answers, frames: true, ...more });
+  const last = (list) => list[list.length - 1];
+  const labelOf = (p) => (p.downloadBtn.textContent === cfg.ui.save_svg ? "svg" : p.downloadBtn.textContent === cfg.ui.save_html ? "html" : p.downloadBtn.textContent);
+
+  // 1. Each kind of Canvas reel reaches the player as check.js's copy (not
+  //    the engine's object), with the label and the readout it should have.
+  async function kinds() {
+    const p = canvasPage();
+    await sleep(50);
+    const out = {};
+    for (const name of ["still", "framed", "moving", "knob", "song", "screen"]) {
+      const before = p.given.length;
+      p.edit(reels[name].code);
+      await wait();
+      const g = p.given.slice(before);
+      const r = last(g);
+      out[name] = {
+        given: g.map((x) => (x.error ? "error" : x.asobi === "canvas" ? (x.pending ? "pending" : "canvas") : "svg")),
+        copy: !!r && r !== JSON.parse(reels[name].whole) && Object.keys(r).join(" ") === Object.keys(AsobiCheck.reel(JSON.parse(reels[name].whole))).join(" "),
+        label: labelOf(p), readout: p.readout()
+      };
+    }
+    // A motion of frames parts, from a picture on screen: its preview is held
+    // back (the label says HTML, the readout waits), then its whole reel.
+    const q = canvasPage();
+    await sleep(50);
+    q.edit(reels.still.code);
+    await wait();
+    const before = q.given.length;
+    q.edit("# hold\n" + reels.framed.code); // the preview comes, the whole reel not (the pretend worker holds it)
+    await wait();
+    out.framedHeld = { given: q.given.length - before, label: labelOf(q), readout: q.readout() };
+    result.kinds = out;
+  }
+
+  // 2. A Canvas reel the check refuses: the player gets only the error Reel
+  //    that says "not shown", never the reel; Object.prototype stays as it was.
+  async function refused() {
+    const out = Object.create(null); // (one of the names is "__proto__")
+    await Promise.all(Object.keys(brokenReels).map(async (k) => {
+      const p = canvasPage();
+      await sleep(50);
+      p.edit(reels.still.code);
+      await wait();
+      const before = p.given.length;
+      p.edit("# broken: " + k);
+      await wait();
+      // (the picture before stays the one saved)
+      out[k] = { given: p.given.slice(before).map((x) => (x.error ? x.error : x.asobi || "svg")), label: labelOf(p) };
+    }));
+    result.refused = { reels: out, polluted: ({}).polluted !== undefined || Object.prototype.polluted !== undefined };
+  }
+
+  // 3. "Save SVG" of a still Canvas picture asks the engine for the SVG Reel
+  //    of the same code ("Drawing the SVG..." meanwhile), once however often
+  //    it is clicked, and saves only what AsobiSafeReel lets through.
+  async function saveSvg() {
+    const p = canvasPage();
+    await sleep(50);
+    p.edit(reels.still.code);
+    await wait();
+    const w = p.workers[0];
+    const label = labelOf(p);
+    p.downloadBtn.click();
+    const statusNow = p.status();
+    p.downloadBtn.click(); // a second click while it draws
+    await sleep(60);
+    const asked = w.got.filter((m) => m.type === "svg");
+    const saved = { asked: asked.map((m) => ({ code: m.code, lang: m.lang, id: typeof m.id })), statusNow, label,
+                    download: p.downloads[0] || null, status: p.status(), downloads: p.downloads.length };
+    const bad = {};
+    for (const kind of ["attack", "error"]) {
+      const q = canvasPage();
+      await sleep(50);
+      q.edit("# svg " + kind + "\n" + reels.still.code);
+      await wait();
+      q.downloadBtn.click();
+      await sleep(60);
+      bad[kind] = { downloads: q.downloads.length, status: q.status() };
+    }
+    result.saveSvg = { saved, bad };
+  }
+
+  // 4. "Save HTML" of a Canvas reel: the site's player.js, check.js and
+  //    paint.js (and screen.js with effects), in Reel.page's order, the reel
+  //    as check.js let it through with its song inside; check.js passes the
+  //    saved reel again.
+  async function saveHtml() {
+    const out = {};
+    const read = (html) => {
+      const bodies = [];
+      html.replace(/<script>([\s\S]*?)<\/script>/g, (all, body) => { bodies.push(body); return all; });
+      const call = last(bodies) || "";
+      const at = call.indexOf(".update(");
+      const reel = at < 0 ? null : JSON.parse(call.slice(at + 8, call.lastIndexOf(");")));
+      return {
+        scripts: bodies.slice(0, -1).map((b) => b.slice(0, 12)),
+        closings: html.split("</script>").length - 1, openings: html.split("<script>").length - 1,
+        rawClose: bodies.some((b) => /<\/script/i.test(b)), lt: /\\u003c/.test(call),
+        reel: reel && { passes: passes(reel), keys: Object.keys(reel).join(" "), song: reel.song ? { id: reel.song.id, src: reel.song.src.slice(0, 22), volume: reel.song.volume } : null },
+        blob: html.includes("blob:"), user: html.includes("user/"), start: html.slice(0, 16)
+      };
+    };
+    await Promise.all(["moving", "screen", "song"].map(async (name) => {
+      const p = canvasPage();
+      await sleep(50);
+      p.edit(reels[name].code);
+      await wait();
+      p.downloadBtn.click();
+      await sleep(60);
+      const d = p.downloads[0];
+      out[name] = { filename: d && d.filename, mime: d && d.mime, ...(d ? read(d.content) : {}), fetched: p.fetched.slice().sort() };
+    }));
+    // A song chosen on the page, in a Canvas reel: it plays from its file
+    // here, and the saved page has the file inside (no blob:, no user/).
+    const p = canvasPage();
+    await sleep(50);
+    p.edit(reels.user.code.replace('play "mine.mp3"\n', ""));
+    await wait();
+    const file = p.file("mine.mp3", 3000, "audio/mpeg");
+    p.choose([file]);
+    await sleep(200);
+    const playing = last(p.shown);
+    p.downloadBtn.click();
+    await sleep(60);
+    const d = p.downloads[0];
+    out.user = { filename: d && d.filename, code: p.editor.value, playing: playing && playing.song ? playing.song.src.split(":")[0] : null,
+                 given: last(p.given).song.src.replace(/[0-9a-f]{12}$/, "ID"),
+                 ...(d ? read(d.content) : {}), dataReads: p.dataReads.slice(), fetched: p.fetched.slice().sort(),
+                 data: !!d && d.content.includes("data:audio/mpeg;base64," + Buffer.from(file.bytes()).toString("base64")) };
+    result.saveHtml = out;
+  }
+
+  // 5. Songs: the reel keeps its src; the player asks mount's song option,
+  //    which answers only the site's own and the ones chosen on this page.
+  async function songs() {
+    const p = canvasPage();
+    await sleep(50);
+    p.edit(reels.song.code);
+    await wait();
+    const kept = last(p.given).song;
+    const file = p.file("mine.mp3", 3000, "audio/mpeg");
+    p.choose([file]);
+    await sleep(200);
+    const id = p.songMessages(p.workers[0])[0].id;
+    const ask = p.mounts[0].song;
+    const srcs = ["assets/beat.wav", "assets/my-song_2.ogg", "assets/.hidden.wav", "assets/../x.wav", "assets/a/b.wav", "assets/",
+                  "../assets/beat.wav", "/assets/beat.wav", "https://example.com/x.mp3", "javascript:alert(1)",
+                  "data:audio/wav;base64,UklGRg==", "/song/" + id, "user/" + id, "user/aaaaaaaaaaaa", "user/" + id.toUpperCase(),
+                  "user/" + id + "/", "", null, undefined, 42, "user/__proto__", "user/constructor"];
+    result.songs = {
+      kept, mountKeys: Object.keys(p.mounts[0]).sort(), id,
+      answers: srcs.map((src) => { const u = ask(src); return [src === undefined ? "undefined" : src, u === null ? null : typeof u === "string" && u.startsWith("blob:") ? "blob" : u]; }),
+      blobIsTheFile: p.blobs[ask("user/" + id)] === file
+    };
+  }
+
+  // 6. The stage window: hello and here lead (player.lead with the page's
+  //    channel); a Canvas reel goes as text without its song, with canvas
+  //    and frames (1) for the stage; a bye with an id is not the stage's.
+  async function stage() {
+    const p = canvasPage({ stage: true });
+    await sleep(50);
+    p.stageHello();
+    const afterHello = { leads: p.leads.length, types: p.posted.map((m) => m.type) };
+    p.edit(reels.song.code);
+    await wait();
+    const reelMsgs = () => p.posted.filter((m) => m.type === "reel");
+    const m = last(reelMsgs());
+    const sent = JSON.parse(m.json);
+    p.stageSays({ type: "here" });
+    const afterHere = p.leads.length;
+    p.edit(reels.framed.code);
+    await wait();
+    const framed = last(reelMsgs());
+    p.stageSays({ type: "bye", id: "another-playground" });
+    p.edit(reels.still.code);
+    await wait();
+    const afterLeadBye = reelMsgs().length;
+    p.stageSays({ type: "bye" });
+    p.edit(reels.moving.code);
+    await wait();
+    const afterStageBye = reelMsgs().length;
+    result.stage = {
+      afterHello, afterHere,
+      reel: { canvas: m.canvas, frames: m.frames, fps: m.fps, parts: m.parts, seq: typeof m.seq, song: "song" in sent, passes: passes(sent),
+              text: /"song":\{|blob:|user\//.test(m.json) },
+      framed: { canvas: framed.canvas, frames: framed.frames, table: JSON.parse(reels.framed.whole).frames.length },
+      reelsBeforeByes: afterLeadBye - 1, afterLeadBye, afterStageBye
+    };
+  }
+
+  // 7. Screen effects: the first reel with "screen" brings screen.js in
+  //    (import(), once, from the site's assets), and the player gets that
+  //    reel again once it is here; the next reel with effects needs nothing.
+  async function screen() {
+    const p = canvasPage({ importScreen: true });
+    await sleep(50);
+    const before = p.given.length;
+    p.edit(reels.screen.code);
+    await sleep(400);
+    const early = { imports: p.imports.slice(), given: p.given.length - before };
+    await sleep(200);
+    const g = p.given.slice(before);
+    p.edit(reels.screen2.code);
+    await wait();
+    result.screen = { early, imports: p.imports.slice(), given: g.length, again: g[0] === g[1] && !!g[0].screen,
+                      next: p.given.length - before - g.length, window: !!p.win.AsobiScreen };
+  }
+
+  // 8. The selftest marker and the first picture (built with the site): a
+  //    Canvas reel is checked before it is shown, one that does not pass
+  //    waits for Ruby. "Save SVG" before Ruby is here says Ruby is loading.
+  async function firstPicture() {
+    const p = canvasPage({ selftest: true });
+    await sleep(50);
+    p.edit(reels.still.code);
+    await wait();
+    const marker = p.marker();
+    const pre = JSON.parse(reels.still.whole);
+    const q = canvasPage({ prebuilt: pre });
+    await sleep(2);
+    q.downloadBtn.click();
+    const early = { given: q.given.map((x) => x.asobi || x.error), copy: q.given[0] !== pre, label: labelOf(q), status: q.status() };
+    const r = canvasPage({ prebuilt: JSON.parse(brokenReels["a song from ../assets"]) });
+    await sleep(2);
+    result.firstPicture = { marker, early, brokenGiven: r.given.length };
+  }
+
+  // 9. The playground's worker (ruby-worker.js) with a pretend engine: an
+  //    svg request is not an edit. It never stops a whole Reel being made,
+  //    waits for it, and is answered in the order it came.
+  async function worker() {
+    const workerSource = fs.readFileSync(path.join(assets, "ruby-worker.js"), "utf8");
+    function startWorker() {
+      const out = [], log = [];
+      let waiting = null;
+      const engine = {
+        boot: () => Promise.resolve(),
+        run: (code) => "whole:" + code,
+        start: (code) => {
+          log.push("start " + code);
+          waiting = code.startsWith("motion") ? { code, left: 12 } : null;
+          return { json: (waiting ? "preview:" : "whole:") + code, pending: !!waiting };
+        },
+        step: () => {
+          if (!waiting) return { done: true, json: null };
+          const end = Date.now() + 3;
+          while (Date.now() < end) { /* work */ }
+          if (--waiting.left > 0) return { done: false };
+          const done = { done: true, json: "whole:" + waiting.code };
+          waiting = null;
+          return done;
+        },
+        drop: () => { log.push("drop"); waiting = null; },
+        svg: (code, lang) => { log.push("svg " + code + " " + lang + (waiting ? " (while building)" : "")); return "svg:" + code; },
+        offerSong: () => true
+      };
+      class QueuedChannel {
+        constructor() {
+          const self = this;
+          this.port1 = { onmessage: null };
+          this.port2 = { postMessage: (data) => setTimeout(() => self.port1.onmessage({ data }), 0) };
+        }
+      }
+      const hash = Buffer.from(JSON.stringify({ api: "api.js", wasm: "ruby.wasm" })).toString("base64");
+      const sandbox = { location: { hash: "#" + hash }, atob: (x) => Buffer.from(x, "base64").toString("binary"), MessageChannel: QueuedChannel,
+                        importScripts: () => { sandbox.AsobiRubyEngine = engine; }, postMessage: (m) => out.push(m) };
+      sandbox.self = sandbox;
+      vm.createContext(sandbox);
+      vm.runInContext(workerSource, sandbox);
+      const send = (m) => setTimeout(() => sandbox.onmessage({ data: m }), 0);
+      return { out, log, send };
+    }
+    const until = async (fn) => { const end = Date.now() + 3000; while (Date.now() < end && !fn()) await sleep(5); };
+    const brief = (w) => w.out.filter((m) => !m.working && !m.type).map((m) => [m.id, m.pending ? "pending" : m.skipped ? "skipped" : m.json]);
+    const out = {};
+    {
+      const w = startWorker();
+      w.send({ type: "svg", id: 1, code: "still", lang: "ja" });
+      await until(() => w.out.some((m) => m.id === 1));
+      out.idle = { out: brief(w), log: w.log };
+    }
+    {
+      const w = startWorker();
+      w.send({ id: 1, code: "motion a", lang: "en", preview: true });
+      await until(() => w.out.some((m) => m.id === 1 && m.working));
+      w.send({ type: "svg", id: 2, code: "still", lang: "en" });
+      await until(() => w.out.some((m) => m.id === 2));
+      out.building = { out: brief(w), log: w.log };
+    }
+    {
+      const w = startWorker();
+      w.send({ id: 1, code: "motion a", lang: "en", preview: true });
+      await until(() => w.out.some((m) => m.id === 1 && m.working));
+      w.send({ type: "svg", id: 2, code: "still", lang: "en" });
+      w.send({ id: 3, code: "motion b", lang: "en", preview: true });
+      await until(() => w.out.some((m) => m.id === 3 && m.json && !m.pending));
+      out.newer = { out: brief(w), log: w.log };
+    }
+    result.worker = out;
+  }
+
+  await Promise.all([kinds(), refused(), saveSvg(), saveHtml(), songs(), stage(), screen(), firstPicture(), worker()]);
+  return result;
+}
+
 (async () => {
+  if (mode === "canvas") { console.log(JSON.stringify(await canvasScenarios())); process.exit(0); }
   const result = { crashed: cfg.ui.crashed, ruby_failed: cfg.ui.ruby_failed, blocked: cfg.ui.blocked };
 
   // 1. Ruby breaks while running a sketch ({ id, fatal }): a new worker, a

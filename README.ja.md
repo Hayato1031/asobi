@@ -314,6 +314,19 @@ show glow, on: :black, grain: true
 </tr>
 </table>
 
+### 画面全体に効果をかける
+
+`show` に1語足すだけで、背景も含めた画面全体に効果がかかります。`crt:` は古いテレビ、`chromatic:` は赤・緑・青のずれ、`glitch:` は画面の乱れ、`pixelated:` は大きな四角い画素、`feedback:` は前の画面を少し大きく回して重ねる残像です。`true` はその効果にちょうどよい強さ、0 から 1 の数は自分で決めた強さです。値を渡すと、再生しながら強さが動きます。この例では、曲の低い音で花がふくらみ、拍ごとに色がずれます。
+
+```ruby
+play "beat.wav"
+petals = petal(50, 18).repeat(12).in_fan.colored(:hotpink, :cyan)
+flower = petals.spin(every: 8).pulse(to: 1.3).by(:music, :low)
+show flower.glowing, on: :black, crt: true, chromatic: on_beat(:music), feedback: 0.3
+```
+
+効果がかかるのは絵だけで、その上のつまみやメーターにはかかりません。効果は WebGL で描きます。録画にも、`save("x.html", crt: true)` で保存したページにも効果が入りますが、止まった絵の `.svg` には入りません。
+
 ### 拍に合わせ、さまよい、映し合う
 
 VJ 用のスケッチです。`bpm 128` でテンポを決め、`animate(beats: 8)` で2小節ごとにループさせ、`pulse(beats: 1)` で拍ごとに脈打たせます。その中で `noise` が、波の糸1本ずつに、なめらかに移ろう高さと角度を与えます。`loop: t` を渡しているので、ループの終わりにはぴったり最初の値に戻り、継ぎ目ができません。`kaleidoscope(6)` は真上のすぐ右の1切れを切り取り、鏡で映し合う6組にして一周に並べます。3本の糸が、形を変え続けるレースになります。
@@ -358,6 +371,19 @@ show bass.on(kick).glowing, on: :black, controls: false
 
 `by(:mic, :low)` は低音の強さで星を膨らませます。`:mid` と `:high` は中音と高音、`:pitch` は音の高さ、何も付けなければ音量です。`on_beat` は拍が聞こえるたびに1回動きます。ブラウザの決まりで、マイクは画面を1回クリックしてから開きます。`controls: false` を付けると録画とコードのボタンが出なくなり、**F** キーで全画面になります。
 
+### 曲を帯に分ける
+
+動きの後ろではなく単独で書いた `by` は「値」です。0 から 1 の数で、再生しながら変わります。`bands:` を付けると、音を低い音から高い音までの帯に分けて、帯ごとに1つずつ値をくれるので、スペクトラムが4行で書けます。`map` で棒ごとに帯を渡し、`pulse(height: 4, from: :bottom)` で棒を足もとから伸ばし、`to_art(align: :bottom, gap: 2)` で棒を1本の線の上に立てます。
+
+```ruby
+play "beat.wav"
+bar = rect(6, 40).pulse(height: 4, from: :bottom)
+bars = by(:music, bands: 32).map { |band| bar.by(band) }
+show bars.to_art(align: :bottom, gap: 2).colored(from: :cyan, to: :hotpink), on: :black, crt: true
+```
+
+`:mic` にすれば部屋の音のスペクトラムになり、帯は64本まで分けられます。値は1つで、いくつものものを動かせます。変数に入れて、どの動きの `by` にも、画面効果にも渡せます。たとえば `glitch: by(:music, bands: 32).first`。
+
 ### 音を鳴らす
 
 `play` は曲のファイルをくり返し流し、`sounding` は反応が始まるたびに音を鳴らします。
@@ -376,6 +402,19 @@ show keys.to_art.in_row(gap: 16).on(beat), on: :black
 
 `beat.wav` は [examples/reactions](examples/reactions/) にある4秒のループです。自分の曲を使うときは、スケッチと同じフォルダに置いて、ファイル名を書き換えてください。スケッチを書き換えて保存しても、同じ曲なら途切れずに流れ続けます。音は画面を1回クリックすると出て、**M** キーで消せます。
 
+### 手元で操る：つまみ、スイッチ、メーター
+
+`by(:slider, :size)` と書くと、絵の右下に size という名前のつまみ（0 から 1）が出ます。`when_pressed("1", toggle: true)` は、押すたびに動きを入れたり切ったりします。切ったときは、いまの1回転を終えてから休みます。単独で書いたスイッチは値になるので、画面効果も入れたり切ったりできます。
+
+```ruby
+size = by(:slider, :size)
+flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold).pulse(to: 2.5).by(size)
+show flower.spin(every: 2).when_pressed("1", toggle: true), on: :black,
+     glitch: when_pressed("g", toggle: true)
+```
+
+つまみを動かすと花がふくらみ、**1** キーで回る・止まる、**G** キーで画面が乱れます。つまみは、ライブ表示・遊び場・保存した HTML・サイトのページに出て、`controls: false` でも消えません。**P** キーは曲ごと絵を一時停止し（つまみは効いたまま）、**L** キーは絵が聞いている音のメーターを出します。本番の前に、マイクを確かめるのに使います。別ウィンドウにはつまみは出ませんが、手元のつまみに合わせて動きます。
+
 ### 保存するたびに、絵が変わる
 
 スケッチを実行している間、asobi はファイルを見張っています。エディタで保存すると、ページを読み込み直さなくても絵が差し替わります。アニメーションの時計は止まらないので、動きを見ながら数字を調整できます。新しい動きを作っている間は前の動きが流れ続け、隅に小さな点が灯ります。できあがった瞬間に、曲ごと新しい動きに入れ替わります。
@@ -388,8 +427,10 @@ show keys.to_art.in_row(gap: 16).on(beat), on: :black
 | **R** キーを押し、もう一度押す | 録画を開始し、2回目で動画をダウンロードします。対応ブラウザに応じて MP4 または WebM になります。asobi が鳴らした音も入ります。 |
 | **F** キーを押す | 全画面に切り替えます。もう一度押すと戻ります。 |
 | **M** キーを押す | asobi が鳴らす音を消します。もう一度押すと戻ります。 |
+| **P** キーを押す | 曲や音の値も含めて、絵ごと一時停止します。つまみは効いたままです。もう一度押すと、止めたところから続きます。 |
+| **L** キーを押す | 絵が聞いている音の小さなメーター（低い音・中くらいの音・高い音と、拍のランプ）を出したり消したりします。 |
 | マウスを動かす | 数秒だけ上に小さなバーが出て、同じ操作と「別ウィンドウ」のボタンが並びます。 |
-| 「別ウィンドウ」を選ぶ | プロジェクター用のきれいな2つ目のウィンドウが開きます。同じ絵とコードを映し、ボタンも音も出さないので、曲は自分のウィンドウから1回だけ流れます。反応する絵は別ウィンドウでもそのまま動きます。 |
+| 「別ウィンドウ」を選ぶ | プロジェクター用のきれいな2つ目のウィンドウが開きます。同じ絵とコードを映し、ボタンも音も出さないので、曲は自分のウィンドウから1回だけ流れます。反応する絵は別ウィンドウでもそのまま動きます。つまみは出ませんが、手元のつまみに合わせて動きます。 |
 | エラーのあるスケッチを保存する | 直前に描けた絵が残り、その下にエラーメッセージが表示されます。メッセージには、直し方の例も書かれています。 |
 
 ## 作品ギャラリー
@@ -444,17 +485,20 @@ show keys.to_art.in_row(gap: 16).on(beat), on: :black
 | **遊びの形** | `heart` `petal` |
 | **線を描く** | `arc` `wave` `ring` `path` |
 | **重ねる・並べる** | `+` `on` `under` `beside` `above` `repeat`（`*`）、辺でそろえる `align:` |
-| **配置する** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each`、棒グラフは `in_row(align: :bottom)` |
-| **集まりから選ぶ** | `take` `drop` `first(n)` `last(n)` `[1..3]` `select` `reject`（元の場所のまま、絵のまま） |
+| **配置する** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each`、棒グラフは `in_row(align: :bottom)` か `to_art(align: :bottom, gap: 2)` |
+| **集まりから選ぶ** | `take` `drop` `first(n)` `last(n)` `[1..3]` `select` `reject`（元の場所のまま、絵のまま。動いていても選べる） |
 | **形を変える** | `move` `rotate` `scale` `mirror` `flip`、基準の点を選ぶ `rotate(30, around: :bottom)` `scale(2, from: :bottom)` |
 | **色を付ける** | `colored` `outlined` `stroke` `opacity` `hsl`、グラデーションは `colored(from: :gold, to: :crimson)`（Oklab で混ぜるので途中も鮮やか） |
 | **効果をかける** | `glowing` `blurred` `blended` `shadowed` `clipped_by` `kaleidoscope` `trail`、ざらつきは `show` の `grain: true` |
 | **動かす** | `spin` `pulse` `sway` `orbit` `fade` `flash` `bounce` `drift` `shift_color` `animate` `one_by_one`、拍で数える `bpm` と `beats:`（`beats(4)`） |
+| **動き方を整える** | 速さの付け方 `ease:`（`:smooth` `:linear` `:snap` `:bounce`）、3色以上を巡る `shift_color(:magenta, :cyan, :gold)`、点から一方向に伸ばす `pulse(height: 4, from: :bottom)` |
 | **なめらかに変える** | 0 から 1 のなめらかな乱数 `noise(x, y)`、`animate` の中で継ぎ目なくループする `noise(x, loop: t)` |
-| **反応させる** | `when_clicked` `while_hovered` `when_pressed` `on_beat`、値に合わせる `by`（`:mouse_x` `:mouse_y` `:mic` `:music`） |
+| **反応させる** | `when_clicked` `while_hovered` `when_pressed` `on_beat`、値に合わせる `by`（`:mouse_x` `:mouse_y` `:mic` `:music`）、帯ごとの値 `by(:music, bands: 32)` |
+| **手元で操る** | つまみ `by(:slider, :size)`、スイッチは `when_pressed` と `when_clicked` の `toggle: true`、使い回す値は単独で書いた `by(...)` `on_beat` `when_pressed("1")`。**P** で一時停止、**L** で音のメーター |
 | **音を鳴らす** | `play` で曲、`sounding` で効果音と音階 |
 | **値を絵にする** | 数値・配列・範囲・ハッシュ・文字列・シンボルの `to_art`、自作クラスに定義する `to_art` |
-| **表示する・保存する** | `show`（`on:` で背景色、`paper:` で用紙の寸法、`controls: false` でボタンなし）、`save` で SVG または HTML、`at` で途中の1コマ |
+| **画面に効果をかける** | `show` の `crt:` `chromatic:` `glitch:` `pixelated:` `feedback:`。強さは `true`、0 から 1 の数、値 |
+| **表示する・保存する** | `show`（`on:` で背景色、`paper:` で用紙の寸法、`controls: false` でボタンなし）、`save` で SVG または HTML、`at` で途中の1コマ、0.3 と同じ描き方の `renderer: :svg` |
 
 ## 作品の保存と録画
 
@@ -471,7 +515,7 @@ show motion
 
 アニメーションの途中を静止画にするには、`motion.at(1).save("frame.svg")` のように秒数を指定します。動画にするには、ライブ表示で **R** キーを押して録画します。
 
-反応する絵は、保存した HTML でも反応します。`play` で流す曲も HTML の中に入るので（20MB まで）、ファイル1つで音ごと渡せます。SVG には、反応する前の止まった絵が入ります。
+反応する絵は、保存した HTML でも反応します。`play` で流す曲も HTML の中に入るので（20MB まで）、ファイル1つで音ごと渡せます。つまみも使え、画面効果も入ります（`motion.save("flower.html", crt: true)`）。SVG には、反応する前の止まった絵が、効果なしで入ります。
 
 ## 既存の Ruby プログラムに組み込む
 
@@ -513,6 +557,10 @@ p5.js や Processing は `setup` / `draw` の中でミュータブルなキャ�
 **Q: クリックや音楽、マイクに反応させたり、音を鳴らしたりできますか？**
 
 できます。動きのあとに1語足すと、時計の代わりに何がコマを進めるかを決められます。`when_clicked`、`while_hovered`、`when_pressed("a")`、`on_beat`、そして `by(:mouse_x)`、`by(:mic, :low)`、`by(:music)` です。`play "song.mp3"` は曲をくり返し流し、反応のあとに `sounding(:kick)` や `sounding(:c4)` と書くと、太鼓の音や音階がブラウザの中で作られて鳴ります（音のファイルは不要）。コードを書き換えても曲は途切れないので、ライブコーディングや VJ に向いています。保存した HTML でも反応し、曲も一緒に入ります。
+
+**Q: asobi はブラウザでどう描いていますか？ 0.3 の描き方に戻せますか？**
+
+0.4.0 から、ブラウザは asobi の絵を Canvas 2D で、画面効果を WebGL で描きます。スケッチがキャンバスに触ることはなく、絵は不変の Ruby の値のままです。Ruby は動きを言葉と数にしてブラウザへ送るので、どの部品も自分の周期でくり返し、1分で切れることもありません。`save("x.svg")` と `to_svg` は、これまでと同じ SVG を書きます。0.3 の描き方が要るスケッチは、`show art, renderer: :svg` か `save("x.html", renderer: :svg)` と書くと、0.3.0 と1バイトも違わないものを作ります。ただし、つまみ・スイッチ・値・帯・画面効果は使えません。
 
 **Q: ImageMagick や SDL、Node.js などの外部ソフトは必要ですか？**
 

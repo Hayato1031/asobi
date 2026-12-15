@@ -1,0 +1,129 @@
+# frozen_string_literal: true
+
+module Asobi
+  # The screen effects (0.4.0, DESIGN.md section 16: 画面効果 and ④ の細部):
+  # show and save("x.html") take them as options, beside on:, paper: and
+  # grain:, and the browser lays them over the whole picture (screen.js).
+  #
+  #   show flower, crt: true
+  #   show flower, crt: 0.6, chromatic: 0.3, glitch: on_beat, pixelated: by(:slider, :pixels)
+  #
+  # A strength is nil or false (no effect), true (the strength in STRENGTH),
+  # a number from 0 to 1, or a value (Asobi::Value: a slider, a key, a
+  # switch, a beat, the pointer, how loud or high a sound is). The reel
+  # writes them in its "screen" field (Canvas.reel), in the order they are
+  # laid on, whatever order they were written in.
+  module Screen
+    # The effects, in the order they are laid on: each works on what the one
+    # before it made, so crt, the last, is the monitor.
+    EFFECTS = %i[feedback pixelated glitch chromatic crt].freeze
+
+    # What true means for each effect. One table, so the numbers can change
+    # in one place.
+    STRENGTH = { feedback: 0.5, pixelated: 0.4, glitch: 0.5, chromatic: 0.5, crt: 0.5 }.freeze
+
+    module_function
+
+    # The strengths of the effects in +options+ (the keywords of show that
+    # no other word takes: crt:, chromatic: ...) that are on, as a Hash in
+    # the order they were written: name => a Float, or a Value. Raises the
+    # teaching error of the first strength that is wrong, and Ruby's own for
+    # a keyword that is no effect.
+    def read(options)
+      unknown = options.keys - EFFECTS
+      unless unknown.empty?
+        raise ArgumentError, "unknown keyword#{"s" if unknown.size > 1}: #{unknown.map(&:inspect).join(", ")}"
+      end
+
+      options.each_with_object({}) do |(name, given), out|
+        strength = strength(name, given)
+        out[name] = strength unless strength.nil?
+      end
+    end
+
+    # The strength of effect +name+ given as +given+: nil for none, a Float,
+    # or a Value.
+    def strength(name, given)
+      return nil if given.nil? || given == false
+      return STRENGTH.fetch(name) if given == true
+      return given if given.is_a?(Value)
+
+      raise Messages.error(ArgumentError, :screen_bands, name:, got: given.inspect) if given.is_a?(Array)
+      return given.to_f if Check.number?(given) && given >= 0 && given <= 1
+
+      raise Messages.error(ArgumentError, :screen_strength, name:, got: given.inspect)
+    end
+
+    # The "screen" field of a reel for the strengths +read+ made: effect name
+    # => a number from 0 to 1, or the head of the react node that value
+    # makes (as .by(value) writes it: {"turn" => "value", "slider" => "size"}),
+    # in the order the effects are laid on.
+    def field(read)
+      EFFECTS.each_with_object({}) do |name, out|
+        next unless read.key?(name)
+
+        strength = read[name]
+        out[name.to_s] = strength.is_a?(Value) ? Canvas.react_fields(turn: "value", **strength.reaction) : strength
+      end
+    end
+
+    # The "values" of a reel with the sliders and the keys of the switches
+    # the effects use added to what the picture declares (+base+, or nil):
+    # sliders in the order they were made, keys after the picture's, in the
+    # order the effects were written. Counted with the picture's against
+    # Canvas::MAX_SLIDERS and Canvas::MAX_TOGGLES.
+    #
+    # A band of a sound (glitch: by(:music, bands: 32).first) declares the
+    # bands too: how many the picture's values said (+declared+, or nil)
+    # and the effects' must be one number (:bands_differ), and the reel
+    # listens to as many as they say.
+    def values(read, base, declared = nil)
+      sliders = []
+      toggles = []
+      bands = declared
+      read.each_value do |strength|
+        next unless strength.is_a?(Value)
+
+        sliders << strength.args.first if strength.source == "slider"
+        toggles << strength.args.first if strength.source == "toggle"
+        next unless strength.banded?
+
+        n = strength.args.last # args: sound, band, bands
+        raise Messages.error(ArgumentError, :bands_differ, a: bands, b: n) if bands && bands != n
+
+        bands = n
+      end
+      return base if sliders.empty? && toggles.empty? && bands == declared
+
+      base ||= {}
+      sliders = Values.in_order((base["sliders"] || []) | sliders)
+      toggles = (base["toggles"] || []) | toggles
+      raise Messages.error(ArgumentError, :too_many_sliders, count: sliders.size) if sliders.size > Canvas::MAX_SLIDERS
+      raise Messages.error(ArgumentError, :too_many_toggles, count: toggles.size) if toggles.size > Canvas::MAX_TOGGLES
+
+      out = {}
+      out["sliders"] = sliders unless sliders.empty?
+      out["toggles"] = toggles unless toggles.empty?
+      listened = [base.fetch("bands", 0), bands || 0].max
+      out["bands"] = listened if listened.positive?
+      out
+    end
+
+    # renderer: :svg, and what has no screen (a saved .svg), cannot draw
+    # effects: :svg_screen when any is on (+read+ is not empty).
+    def no_svg!(read)
+      raise Messages.error(ArgumentError, :svg_screen) unless read.empty?
+    end
+
+    # +options+ of to_svg and save("x.svg") without the screen keywords: an
+    # effect that is on is :svg_file_screen (save an .html, or leave it out),
+    # and false and nil pass (SVG.document never sees them).
+    def for_svg(options)
+      screen = options.slice(*EFFECTS)
+      return options if screen.empty?
+      raise Messages.error(ArgumentError, :svg_file_screen) if screen.any? { |_, given| !given.nil? && given != false }
+
+      options.except(*EFFECTS)
+    end
+  end
+end

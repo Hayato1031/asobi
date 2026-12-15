@@ -9,6 +9,10 @@ require "tmpdir"
 class ReactionTest < Minitest::Test
   def dot = Asobi.circle(radius: 5)
   def reel(thing, **options) = Asobi::Reel.of(thing, **options)
+  # The reel of 0.3 (renderer: :svg): a reacting part is a marker in the
+  # frames, and its own frames are in "parts". (A Canvas reel has react
+  # nodes instead: test/canvas_test.rb.)
+  def svg_reel(thing, **options) = Asobi::Reel.of(thing, **options, renderer: :svg)
 
   # --- the words ---------------------------------------------------------
 
@@ -62,12 +66,95 @@ class ReactionTest < Minitest::Test
     staggered = part.repeat(3).in_row.spin.one_by_one
     assert_kind_of Asobi::Motion, staggered
     assert_kind_of Asobi::Motion, part.repeat(3).in_row.spin.trail(3)
-    assert_includes reel(staggered.trail(2), fps: 2)["frames"].first, "<!--asobi:p1-->"
+    assert_includes Asobi::Reel.json(reel(staggered.trail(2))), '["react",{"turn":"click"}'
   end
 
   def test_a_list_that_becomes_a_motion_works_too
     part = [dot, dot.pulse].to_art.when_clicked
     assert_kind_of Asobi::Reaction, part
+  end
+
+  # --- picking goes through the reaction (0.4.0, DESIGN.md section 16) ---------
+  # 0.3 took a reacting picture as a group of one (the whole ring); now the
+  # picking words pick from its motion and put the same reaction back.
+
+  def stars = Asobi.star(radius: 6).repeat(12).in_ring
+
+  def test_picking_from_a_reacting_picture_picks_from_its_motion_and_reacts_the_same
+    pulse = stars.pulse(every: 0.5, to: 1.5)
+    part = pulse.when_clicked.take(3)
+    assert_kind_of Asobi::Reaction, part
+    assert_equal "click", part.turn
+    again = pulse.take(3).when_clicked
+    assert_equal again.rest, part.rest
+    assert_equal again.pictures, part.pictures
+    assert_equal stars.items.first(3), part.rest.items, "three stars, where they stood"
+    room = Asobi::Box.union(stars.items.first(3).map { Asobi::Box.union([_1.bounds, _1.scale(1.5).bounds]) })
+    assert_box part.bounds, room.x0, room.y0, room.x1, room.y1
+    { pulse.when_clicked[0..2] => 3, pulse.when_clicked.slice(9, 3) => 3, pulse.when_clicked.first(4) => 4,
+      pulse.when_clicked.last(2) => 2, pulse.when_clicked.drop(10) => 2 }.each do |picked, size|
+      assert_kind_of Asobi::Reaction, picked
+      assert_equal size, picked.rest.items.size
+    end
+    one = pulse.when_clicked.first
+    assert_kind_of Asobi::Reaction, one
+    assert_equal stars.items.first, one.rest
+    assert_equal stars.items.last, pulse.when_clicked[-1].rest
+    assert_nil pulse.when_clicked[12]
+    assert_nil pulse.when_clicked.take(0).first
+  end
+
+  def test_picking_keeps_every_field_of_the_reaction
+    pulse = stars.pulse(every: 0.5, to: 2)
+    [pulse.when_pressed("1", toggle: true).sounding(:c4), pulse.when_clicked(toggle: true), pulse.while_hovered,
+     pulse.on_beat(:music).sounding(:kick), pulse.by(:mic, :low), pulse.by(Asobi.by(:slider, :size)),
+     pulse.by(Asobi.on_beat(:music)), pulse.by(Asobi.when_pressed("2", toggle: true))].each do |part|
+      picked = part.drop(6)
+      assert_kind_of Asobi::Reaction, picked, part.inspect
+      assert_equal part.to_h.except(:motion), picked.to_h.except(:motion), part.inspect
+      assert_equal 6, picked.rest.items.size
+    end
+    valued = pulse.by(:mic).last(4)
+    assert_equal [61, nil], [valued.moments.first.size, valued.moments.last]
+    assert_equal 0.25, valued.moments.first.last, "still to the farthest point of the pulse"
+  end
+
+  def test_the_block_sees_the_pictures_at_rest_once
+    part = stars.spin(every: 2).when_pressed("a")
+    seen = []
+    right = part.select { |star| seen << star; star.bounds.cx > 1e-9 }
+    assert_equal stars.items, seen
+    assert_kind_of Asobi::Reaction, right
+    assert_equal ["key", "a"], [right.turn, right.key]
+    assert_equal stars.items.values_at(1, 2, 3, 4, 5), right.rest.items
+    assert_equal stars.spin(every: 2).at(0.5).items.values_at(1, 2, 3, 4, 5), right.picture_at(0.5).items
+    even = part.select.with_index { |_, i| i.even? }
+    assert_kind_of Asobi::Reaction, even
+    assert_equal stars.items.values_at(0, 2, 4, 6, 8, 10), even.rest.items
+    assert_equal even.rest, part.filter.with_index { |_, i| i.even? }.rest
+    assert_equal even.rest, part.reject.with_index { |_, i| i.odd? }.rest
+    %i[select filter reject].each { assert_instance_of Enumerator, part.public_send(_1) }
+  end
+
+  def test_parts_put_together_are_picked_part_by_part
+    both = [Asobi.circle(4).spin, Asobi.square(5).pulse].to_art.when_clicked
+    assert_kind_of Asobi::Reaction, both
+    circle_only = both.take(1)
+    assert_kind_of Asobi::Reaction, circle_only
+    assert_equal 1, circle_only.rest.items.size
+    assert_equal both.rest.items.first, circle_only.rest.items.first, "where it stood in the row"
+    assert_equal both.rest.items.last, both.last.rest
+  end
+
+  def test_picking_teaches_a_wrong_count_through_the_reaction
+    part = stars.pulse.when_clicked
+    e = assert_raises(ArgumentError) { part.take(-1) }
+    assert_includes e.message, "take needs a whole number of count (0 or more), like dots.take(3)"
+    assert_raises(ArgumentError) { part.first("2") }
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { part.drop(1.5) }
+      assert_includes e.message, "drop の count には 0 以上の整数を渡してください（いまは 1.5）"
+    end
   end
 
   # --- teaching errors ---------------------------------------------------
@@ -93,7 +180,6 @@ class ReactionTest < Minitest::Test
     chains = {
       "flash" => -> { dot.flash.by(:mic) },
       "flash.colored" => -> { dot.flash.colored(:red).by(:mouse_x) },
-      "flash.spin" => -> { dot.flash.spin.by(:mic) },
       "spin.flash" => -> { dot.spin.flash.by(:mic) },
       "flash.trail" => -> { dot.flash.trail.by(:mic) },
       "flash.one_by_one" => -> { dot.flash.repeat(3).in_row.one_by_one.by(:mic) },
@@ -107,6 +193,11 @@ class ReactionTest < Minitest::Test
       e = assert_raises(ArgumentError) { dot.flash.by(:mic) }
       assert_includes e.message, "fade を使ってください"
     end
+    # D1: by moves only the nearest word. Here it is spin; the flash keeps
+    # blinking on the clock, so the answer is a motion.
+    spun = dot.flash.spin.by(:mic)
+    assert_instance_of Asobi::Motion, spun
+    assert_equal 0.5, spun.every
   end
 
   def test_flash_still_works_where_it_makes_sense
@@ -154,6 +245,62 @@ class ReactionTest < Minitest::Test
     end
   end
 
+  # --- 0.4.0: a slider to follow, and switches (values: test/values_test.rb) ---
+
+  def test_by_can_follow_a_slider
+    part = dot.spin.by(:slider, :angle)
+    assert_kind_of Asobi::Reaction, part
+    assert_equal ["value", "angle", nil, nil], [part.turn, part.slider, part.from, part.what]
+    e = assert_raises(ArgumentError) { dot.pulse.by(:volume) }
+    assert_includes e.message, ":mouse_x, :mouse_y, :mic, :music, :slider"
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { dot.pulse.by(:volume) }
+      assert_includes e.message, ":music, :slider"
+    end
+  end
+
+  def test_switch_words_remember_that_they_switch
+    pulse = dot.pulse
+    [
+      [pulse.when_clicked(toggle: true), "click", nil],
+      [pulse.when_pressed("1", toggle: true), "key", "1"],
+      [pulse.when_pressed(:space, toggle: true), "key", " "],
+      [[dot, pulse].to_art.when_clicked(toggle: true), "click", nil]
+    ].each do |part, turn, key|
+      assert_kind_of Asobi::Reaction, part
+      assert_equal [turn, key, true], [part.turn, part.key, part.toggle], part.inspect
+      assert_includes part.inspect, " toggle "
+    end
+    assert_equal pulse.when_clicked, pulse.when_clicked(toggle: false), "toggle: false is the word as it was"
+    assert_equal pulse.when_pressed("a"), pulse.when_pressed("a", toggle: false)
+    assert_nil pulse.when_clicked.toggle
+    refute_equal pulse.when_clicked, pulse.when_clicked(toggle: true)
+    refute_equal pulse.when_pressed("1"), pulse.when_pressed("1", toggle: true)
+    assert_equal pulse.when_pressed("1", toggle: true), pulse.when_pressed("1", toggle: true)
+  end
+
+  def test_parts_of_old_read_as_before
+    pulse = dot.pulse
+    assert_match(/\A#<Asobi::Reaction click #<Asobi::Motion /, pulse.when_clicked.inspect)
+    assert_match(/\A#<Asobi::Reaction value mic low #<Asobi::Motion /, pulse.by(:mic, :low).inspect)
+    assert_match(/\A#<Asobi::Reaction key a pop #<Asobi::Motion /, pulse.when_pressed("a").sounding(:pop).inspect)
+    assert_equal %i[motion turn key from what sound slider toggle beat band bands], pulse.when_clicked.to_h.keys
+  end
+
+  def test_colored_all_keeps_what_a_part_follows
+    blue = dot.colored(:blue)
+    [
+      [blue.pulse.when_pressed("1", toggle: true), { key: "1", toggle: true }],
+      [blue.pulse.by(Asobi.by(:slider, :size)), { slider: "size" }],
+      [blue.pulse.by(Asobi.on_beat(:music)), { beat: "music" }]
+    ].each do |part, fields|
+      repainted = part.colored(:red, all: true).art
+      assert_kind_of Asobi::Reaction, repainted
+      refute_same part, repainted, "its frames were painted again"
+      fields.each { |name, want| assert_equal want, repainted.public_send(name), name }
+    end
+  end
+
   # --- which way a motion goes ---------------------------------------------
 
   def test_motions_know_whether_they_go_out_and_come_back
@@ -180,7 +327,8 @@ class ReactionTest < Minitest::Test
     assert_nil dot.pulse.spin.peak, "out and back with one way round: the whole loop"
     assert_nil (dot.pulse + dot.fade).peak, "different loops"
     assert_nil dot.repeat(3).in_row.pulse.one_by_one.peak, "staggered: never all at rest"
-    assert_nil dot.pulse.trail.peak
+    assert_equal 0.5, dot.pulse.trail.peak, "D1: a reaction goes through trail to the pulse"
+    assert_equal 0.5, dot.spin.pulse.peak, "D1: only the nearest word counts"
   end
 
   # --- the frames of a part ----------------------------------------------
@@ -301,10 +449,10 @@ class ReactionTest < Minitest::Test
     end
   end
 
-  # --- the reel ------------------------------------------------------------
+  # --- the reel of 0.3 (renderer: :svg) -------------------------------------
 
   def test_a_part_is_a_marker_in_the_frames_and_its_frames_in_parts
-    r = reel(dot.pulse(every: 0.1, to: 2).when_clicked)
+    r = svg_reel(dot.pulse(every: 0.1, to: 2).when_clicked)
     assert_equal ["<!--asobi:p1-->"], r["frames"]
     assert_equal 1, r["fps"]
     assert_equal %w[p1], r["parts"].keys
@@ -319,8 +467,8 @@ class ReactionTest < Minitest::Test
   end
 
   def test_part_fields_follow_the_contract
-    parts = reel([dot.pulse.when_pressed("a"), dot.pulse.on_beat(:music), dot.spin.by(:mic, :pitch),
-                  dot.pulse.by(:mouse_y)].to_art)["parts"]
+    parts = svg_reel([dot.pulse.when_pressed("a"), dot.pulse.on_beat(:music), dot.spin.by(:mic, :pitch),
+                      dot.pulse.by(:mouse_y)].to_art)["parts"]
     assert_equal({ "turn" => "key", "key" => "a" }, parts["p1"].except("frames", "fps"))
     assert_equal({ "turn" => "beat", "from" => "music" }, parts["p2"].except("frames", "fps"))
     assert_equal %w[frames turn from what], parts["p3"].keys
@@ -330,14 +478,14 @@ class ReactionTest < Minitest::Test
   end
 
   def test_part_fps_follows_the_reel_fps
-    r = reel(dot.pulse(every: 2).when_clicked.spin(every: 1), fps: 10)
+    r = svg_reel(dot.pulse(every: 2).when_clicked.spin(every: 1), fps: 10)
     assert_equal 10, r["fps"]
     assert_equal 20, r["parts"]["p1"]["frames"].size
     assert_equal 10, r["parts"]["p1"]["fps"]
   end
 
   def test_twelve_copies_are_one_part_with_twelve_markers_in_each_frame
-    r = reel(dot.pulse.when_clicked.repeat(12).in_ring.spin(every: 1), fps: 4)
+    r = svg_reel(dot.pulse.when_clicked.repeat(12).in_ring.spin(every: 1), fps: 4)
     assert_equal %w[p1], r["parts"].keys
     assert_equal 4, r["frames"].size
     r["frames"].each { assert_equal 12, _1.scan("<!--asobi:p1-->").size }
@@ -346,7 +494,7 @@ class ReactionTest < Minitest::Test
   def test_ids_go_by_first_appearance_and_equal_parts_share_one
     a = dot.pulse.when_clicked
     b = dot.spin.while_hovered
-    r = reel([b, a, b, a].to_art)
+    r = svg_reel([b, a, b, a].to_art)
     assert_equal %w[p1 p2], r["parts"].keys
     assert_equal "hover", r["parts"]["p1"]["turn"]
     assert_equal "click", r["parts"]["p2"]["turn"]
@@ -356,7 +504,7 @@ class ReactionTest < Minitest::Test
   def test_parts_inside_parts_are_found_and_built
     inner = dot.pulse.when_clicked.repeat(2).in_row
     outer = inner.spin(every: 1).while_hovered
-    r = reel(outer.repeat(2).in_column, fps: 4)
+    r = svg_reel(outer.repeat(2).in_column, fps: 4)
     assert_equal %w[p1 p2], r["parts"].keys
     assert_equal "hover", r["parts"]["p1"]["turn"]
     assert_equal "click", r["parts"]["p2"]["turn"]
@@ -366,7 +514,7 @@ class ReactionTest < Minitest::Test
   end
 
   def test_effects_around_a_part_keep_its_marker
-    r = reel(dot.pulse.on_beat.glowing.shadowed)
+    r = svg_reel(dot.pulse.on_beat.glowing.shadowed)
     assert_includes r["frames"].first, "<!--asobi:p1-->"
     assert_includes r["frames"].first, "filter"
   end
@@ -374,7 +522,7 @@ class ReactionTest < Minitest::Test
   def test_nothing_reacting_means_the_reel_of_old
     flower = Asobi.petal.repeat(6).in_fan
     [flower, flower.spin(every: 1)].each do |thing|
-      r = reel(thing, fps: 6)
+      r = reel(thing, fps: 6, renderer: :svg)
       assert_equal %w[frames fps view background code error], r.keys
       refute_includes JSON.generate(r), "asobi:p"
     end
@@ -388,11 +536,11 @@ class ReactionTest < Minitest::Test
       [[dot.spin.by(:mouse_x), dot.pulse.on_beat].to_art, { code: "show it\n" }]
     ]
     cases.each do |thing, options|
-      steps = Asobi::Reel.steps(thing, **options)
+      steps = Asobi::Reel.steps(thing, **options, renderer: :svg)
       calls = 0
       whole = nil
       (whole = steps.step(0); calls += 1) until steps.done?
-      assert_equal JSON.generate(reel(thing, **options)), JSON.generate(whole)
+      assert_equal JSON.generate(svg_reel(thing, **options)), JSON.generate(whole)
       assert_operator calls, :>, 10
       assert_nil Thread.current[Asobi::Parts::SLOT], "nothing is left in the thread between pieces"
     end
@@ -400,12 +548,19 @@ class ReactionTest < Minitest::Test
 
   def test_the_preview_draws_parts_at_rest
     motion = dot.pulse.when_clicked.repeat(3).in_row.spin(every: 2)
-    preview = Asobi::Reel.preview(motion)
-    whole = reel(motion)
+    preview = Asobi::Reel.preview(motion, renderer: :svg)
+    whole = svg_reel(motion)
     refute preview.key?("parts")
     refute_includes preview["frames"].first, "<!--"
     assert_includes preview["frames"].first, '<circle r="5"/>'
-    assert_equal whole["view"], preview["view"] # the parts' room is already known
+    # the parts' room is already known; the preview guesses the turning
+    # row from a few moments, so its view is never bigger than the reel's
+    px, py, pw, ph = preview["view"]
+    wx, wy, ww, wh = whole["view"]
+    assert_operator px, :>=, wx
+    assert_operator py, :>=, wy
+    assert_operator px + pw, :<=, wx + ww
+    assert_operator py + ph, :<=, wy + wh
   end
 
   # --- sounding ----------------------------------------------------------------
@@ -501,8 +656,8 @@ class ReactionTest < Minitest::Test
 
   def test_parts_carry_their_sound_or_their_note_never_both
     pulse = dot.pulse(every: 0.1)
-    parts = reel([pulse.when_clicked.sounding(:pop), pulse.when_pressed("a").sounding(:c4),
-                  pulse.on_beat(:music).sounding("C#4"), pulse.while_hovered, pulse.by(:mouse_x)].to_art)["parts"]
+    parts = svg_reel([pulse.when_clicked.sounding(:pop), pulse.when_pressed("a").sounding(:c4),
+                      pulse.on_beat(:music).sounding("C#4"), pulse.while_hovered, pulse.by(:mouse_x)].to_art)["parts"]
     assert_equal({ "fps" => 30, "turn" => "click", "sound" => "pop" }, parts["p1"].except("frames"))
     assert_equal %w[frames fps turn key note], parts["p2"].keys
     assert_equal({ "turn" => "key", "key" => "a", "note" => 60 }, parts["p2"].except("frames", "fps"))
@@ -513,7 +668,7 @@ class ReactionTest < Minitest::Test
 
   def test_the_same_motion_with_two_sounds_is_two_parts
     clicked = dot.pulse(every: 0.1).when_clicked
-    r = reel([clicked.sounding(:pop), clicked.sounding(:kick), clicked.sounding(:pop), clicked].to_art)
+    r = svg_reel([clicked.sounding(:pop), clicked.sounding(:kick), clicked.sounding(:pop), clicked].to_art)
     assert_equal %w[p1 p2 p3], r["parts"].keys
     assert_equal ["pop", "kick", nil], r["parts"].values.map { _1["sound"] }
     assert_equal %w[p1 p2 p1 p3], r["frames"].first.scan(/<!--asobi:(p\d+)-->/).flatten
@@ -522,9 +677,11 @@ class ReactionTest < Minitest::Test
 
   def test_steps_build_sounding_parts_the_same_byte_for_byte
     thing = [dot.pulse.when_clicked.sounding(:bell), dot.spin.when_pressed("b").sounding(:bb4)].to_art.spin(every: 1)
-    steps = Asobi::Reel.steps(thing, fps: 6)
-    whole = steps.step(0) until steps.done?
-    assert_equal JSON.generate(reel(thing, fps: 6)), JSON.generate(whole)
+    [{}, { renderer: :svg }].each do |options| # the Canvas reel's react nodes, and the parts of 0.3
+      steps = Asobi::Reel.steps(thing, fps: 6, **options)
+      whole = steps.step(0) until steps.done?
+      assert_equal JSON.generate(reel(thing, fps: 6, **options)), JSON.generate(whole)
+    end
   end
 
   def test_the_data_form_carries_the_sound
@@ -548,7 +705,10 @@ class ReactionTest < Minitest::Test
     refute reel(dot, controls: true).key?("controls")
     refute reel(dot).key?("controls")
     assert_equal false, Asobi::Reel.preview(dot.spin, controls: false)["controls"]
-    keys = reel(dot.pulse.when_clicked, controls: false).keys
+    assert_equal false, Asobi::Reel.preview(dot.spin, controls: false, renderer: :svg)["controls"]
+    assert_equal false, reel(dot.pulse.when_clicked, controls: false)["controls"]
+    refute reel(dot.pulse.when_clicked).key?("controls")
+    keys = svg_reel(dot.pulse.when_clicked, controls: false).keys
     assert_equal %w[frames fps view background code error controls parts], keys
     e = assert_raises(ArgumentError) { reel(dot, controls: "no") }
     assert_includes e.message, "controls: false"
@@ -574,19 +734,83 @@ class ReactionTest < Minitest::Test
     e = assert_raises(ArgumentError) { show dot, controls: :off }
     assert_includes e.message, "controls"
 
-    first = Asobi::Sketch.run("show circle.pulse.when_clicked.spin, controls: false\n", preview: true)
+    # A Canvas reel of words only is whole at once; one with frames is a
+    # first look, then the whole reel; both keep controls: false.
+    whole = Asobi::Sketch.run("show circle.pulse.when_clicked.spin, controls: false\n", preview: true)
+    refute whole.key?("pending")
+    assert_equal false, whole["controls"]
+    assert_includes Asobi::Reel.json(whole), '["react",{"turn":"click"}'
+    refute Asobi::Sketch.waiting?
+    first = Asobi::Sketch.run("show circle.pulse.when_clicked.animate(2) { |c, t| c.rotate(360 * t) }, controls: false\n",
+                              preview: true)
+    assert first["pending"]
+    assert_equal false, first["controls"]
+    whole = Asobi::Sketch.finish
+    assert_equal false, whole["controls"]
+    assert_includes Asobi::Reel.json(whole), '["react",{"turn":"click"}'
+
+    # The reel of 0.3 (renderer: :svg, the site's until stage 6): the first frame, then every frame and part.
+    first = Asobi::Sketch.run("show circle.pulse.when_clicked.spin, controls: false, renderer: :svg\n", preview: true)
     assert first["pending"]
     assert_equal false, first["controls"]
     refute first.key?("parts")
     whole = Asobi::Sketch.finish
     assert_equal false, whole["controls"]
     assert_equal "click", whole["parts"]["p1"]["turn"]
-
-    Asobi::Sketch.run("show circle.spin, controls: false\n", preview: true)
+    Asobi::Sketch.run("show circle.spin, controls: false, renderer: :svg\n", preview: true)
     whole = Asobi::Sketch.finish_some(0.01) while Asobi::Sketch.waiting?
     assert_equal false, whole["controls"]
     refute Asobi::Sketch.run("show circle\n").key?("controls")
   ensure
     Asobi::Sketch.forget
+  end
+
+  # --- the bands of a sound (by(:music, bands: n); DESIGN.md section 16, 値) ---------
+
+  def test_a_reaction_to_a_band_carries_the_band_and_how_many
+    band = Asobi.by(:music, bands: 8)[3]
+    part = Asobi.circle(radius: 5).pulse.by(band)
+    assert_equal [3, 8, "music"], [part.band, part.bands, part.from]
+    assert_includes part.inspect, "band 3 of 8"
+    assert_equal({ turn: "value", from: "music", band: 3, bands: 8 }, Asobi::Drawing.turn(part))
+    plain = Asobi.circle(radius: 5).pulse.by(:music, :low)
+    assert_nil plain.band
+    assert_equal({ turn: "value", from: "music", what: "low" }, Asobi::Drawing.turn(plain), "no bands, no new fields")
+    pulse = Asobi.circle(radius: 5).pulse
+    assert_equal pulse.by(Asobi.by(:music, bands: 8)[3]), pulse.by(Asobi.by(:music, bands: 8)[3])
+    refute_equal pulse.by(Asobi.by(:music, bands: 8)[3]), pulse.by(Asobi.by(:music, bands: 8)[4])
+  end
+
+  def test_a_band_cannot_sound_and_teaches_the_list_it_came_from
+    e = assert_raises(ArgumentError) { Asobi.circle(radius: 5).pulse.by(Asobi.by(:mic, bands: 8)[3]).sounding(:pop) }
+    assert_includes e.message, "by(by(:mic, bands: 8)[3]) follows a value, so there is no moment to play a sound at."
+    e = assert_raises(ArgumentError) { Asobi.circle(radius: 5).spin.pulse.by(Asobi.by(:music, bands: 4)[0]).sounding(:pop) }
+    assert_includes e.message, "by(by(:music, bands: 4)[0]) follows a value"
+  end
+
+  def deep_reacts(node)
+    return [] unless node.is_a?(Array)
+
+    (node[0] == "react" ? [node] : []) + node.flat_map { deep_reacts(_1) }
+  end
+
+  def test_bars_by_bands_make_a_canvas_reel_that_listens_in_that_many_bands
+    bars = Asobi.by(:music, bands: 16).map { Asobi.rect(10, 40).pulse(to: 2).by(_1) }
+    reel = Asobi::Reel.of(bars.to_art)
+    assert_equal "canvas", reel["asobi"]
+    assert_equal({ "bands" => 16 }, reel["values"])
+    reacts = deep_reacts(reel["scene"])
+    assert_equal((0..15).to_a, reacts.map { _1[1]["band"] }.sort)
+    assert(reacts.all? { _1[1] == { "turn" => "value", "from" => "music", "band" => _1[1]["band"] } }, "bands is not in a react")
+  end
+
+  def test_a_band_in_a_saved_page_and_in_the_ruby_picture
+    bars = Asobi.by(:mic, bands: 4).map { Asobi.circle(radius: 4).fade(from: 0, to: 1).by(_1) }.to_art
+    Dir.mktmpdir do |dir|
+      html = File.join(dir, "bars.html")
+      bars.save(html)
+      assert_includes File.read(html, encoding: "UTF-8"), '"values":{"bands":4}'
+    end
+    assert_equal 4, bars.to_svg.scan("<circle").size
   end
 end

@@ -12,6 +12,31 @@ module Asobi
   module Reel
     MAX_FRAMES = 900
     PLAYER = File.join(__dir__, "web", "player.js")
+    # What a page needs besides the player to draw a Canvas reel: its check and its painter.
+    PAINTER = %w[check.js paint.js].map { File.join(__dir__, "web", _1) }.freeze
+    # What a page needs besides, only when its reel has "screen" (the screen effects).
+    SCREEN = File.join(__dir__, "web", "screen.js")
+    RENDERERS = %i[canvas svg].freeze
+    # A moving picture, or a picture with a reacting part, is a Canvas reel
+    # for the default renderer too (DESIGN.md section 16; it was false while
+    # stage 2 was made, when only renderer: :canvas made them Canvas reels).
+    CANVAS_MOVES_BY_DEFAULT = true
+
+    @default_renderer = :canvas
+
+    class << self
+      # The renderer a reel is made for when renderer: does not say:
+      # :canvas (a Canvas reel, see Asobi::Canvas) or :svg (this module's
+      # reel of SVG frames). :canvas, the player draws both (DESIGN.md
+      # section 16); the site stays on :svg until stage 6.
+      attr_reader :default_renderer
+
+      def default_renderer=(value)
+        raise Messages.error(ArgumentError, :bad_renderer, got: value.inspect) unless RENDERERS.include?(value)
+
+        @default_renderer = value
+      end
+    end
 
     module_function
 
@@ -22,6 +47,22 @@ module Asobi
     #   Reel.of(flower, grain: true)            fine grain on every frame
     #   Reel.of(flower, controls: false)        the player never shows its buttons
     #   Reel.of(flower, song: song)             with a song (an Asobi::Song, made by play)
+    #   Reel.of(flower, renderer: :svg)         SVG frames, whatever the default renderer
+    #   Reel.of(flower, crt: true)              screen effects (Asobi::Screen): the reel's "screen"
+    #
+    # renderer: :canvas makes a Canvas reel (Asobi::Canvas, DESIGN.md
+    # section 16): a motion, or a picture with reacting parts, as its clock
+    # parts (Asobi::Clock.of), which the browser turns. renderer: :svg is
+    # always the reel below, exactly as before, and a teaching error for
+    # what it cannot draw (D13: a reaction word that leaves other motion
+    # words on the clock, heart.spin.pulse.when_clicked; a reaction that
+    # moves parts each in its own loop, (a.spin(every: 2) + b.pulse(every:
+    # 3)).when_clicked; ③: a slider, a switch, a value of a key or of the
+    # beat, :svg_values). Without renderer:, Reel.default_renderer: :canvas
+    # (the default) makes every picture a Canvas reel, moving and reacting
+    # ones too (CANVAS_MOVES_BY_DEFAULT); :svg, the reel below. A motion
+    # that is your own object with every and at(t) is the reel below
+    # either way (planned?).
     #
     # Grain is a small constant fragment (a noise filter and one rectangle
     # over the view) added to the end of every frame, so the player needs
@@ -71,7 +112,11 @@ module Asobi
     # at least one piece), then answers the reel, or nil if it is not
     # ready yet. step without seconds does everything.
     class Steps
-      def initialize(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil)
+      def initialize(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
+                     renderer: nil, **screen)
+        @screen = Screen.read(screen)
+        canvas = Reel.renderer(renderer) == :canvas
+        @moves = canvas && Reel.canvas_moves?(renderer) # moving and reacting pictures as Canvas reels too
         @background = Color.css(on)
         @strength = SVG.grain_strength(grain)
         @paper = paper
@@ -89,6 +134,10 @@ module Asobi
           @fps = 1
           @pictures = [Asobi.art(thing)]
         end
+        @canvas = canvas && (!@motion || (@moves && Reel.planned?(@motion))) # a Canvas reel is tried first (see work_once)
+        @build = nil # the Canvas reel being made (Canvas::Build)
+        Screen.no_svg!(@screen) unless @canvas # before the errors of the SVG reel: it has no effects
+        Reel.svg_draws!(@motion) if @motion && !@canvas
         @boxes = []
         @svgs = []
         @notes = {} # Memo notes kept for the whole build
@@ -121,8 +170,42 @@ module Asobi
       def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
       # One small piece of work: one picture, one box or one SVG (of the
-      # reel, then of each reacting part found while writing them).
+      # reel, then of each reacting part found while writing them). A still
+      # picture for the Canvas renderer is first tried as a Canvas reel, in
+      # one piece: when a part of it reacts, it is made again from its
+      # clock parts (when moving pictures are Canvas reels), or the work
+      # goes on as an SVG reel. A motion for the Canvas renderer is made
+      # from its clock parts, a piece at a time (Canvas::Build).
       def work_once
+        return canvas_piece if @canvas
+
+        work_on_svg
+      end
+
+      def canvas_piece
+        @build ||= canvas_build(@motion || @pictures.first, clock: !@motion.nil?)
+        @build.step
+        return unless @build.done?
+
+        @reel = @build.reel
+        return if @reel
+
+        if @moves && !@build.clock?
+          @build = canvas_build(@pictures.first, clock: true)
+        else
+          Screen.no_svg!(@screen)
+          @canvas = false # on as an SVG reel (a motion's clock parts never have a Reaction left)
+          @build = nil
+          Reel.svg_draws!(@motion) if @motion
+        end
+      end
+
+      def canvas_build(art, clock:)
+        Canvas::Build.new(art, paper: @paper, clock:, background: @background, grain: @strength, code: @code,
+                               controls: @controls, song: @song, screen: @screen)
+      end
+
+      def work_on_svg
         if @pictures.size < @moments.size
           @pictures << Asobi.art(@motion.at(@moments[@pictures.size]))
         elsif @boxes.size < @pictures.size
@@ -141,6 +224,8 @@ module Asobi
       # join the end of the list and are built in their turn.
       def work_on_part(reaction)
         unless @part
+          Reel.svg_values!(reaction)
+          Reel.svg_reacts!(reaction)
           seconds, fps = reaction.moments(@part_fps)
           @part = { seconds:, fps:, pictures: [], svgs: [] }
         end
@@ -204,18 +289,43 @@ module Asobi
     # - The "song", when there is one, so the music can start (or go on)
     #   before the motion is ready.
     #
-    # A still picture has nothing to wait for: the answer is nil.
+    # A still picture has nothing to wait for: the answer is nil. A motion
+    # for the Canvas renderer (see Reel.of) is its Canvas reel with only the
+    # first frame of each frames part and "pending" => true; a motion of
+    # words only has nothing more to make, and its preview is its whole
+    # Canvas reel (no "pending").
     #
     # Like Reel.of, it reuses what it has already worked out while it runs
     # (see Asobi::Memo).
-    def preview(thing, **options) = motion?(thing) ? Memo.during { build_preview(thing, **options) } : nil
+    def preview(thing, **options)
+      renderer = options[:renderer]
+      moves = Reel.renderer(renderer) == :canvas && canvas_moves?(renderer) && planned?(thing)
+      return nil unless motion?(thing)
+
+      Memo.during { moves ? canvas_preview(thing, **options) : build_preview(thing, **options) }
+    end
+
+    # Reel.preview of a motion for the Canvas renderer.
+    def canvas_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
+                       renderer: nil, **screen)
+      Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1)
+      build = Canvas::Build.new(thing, paper:, clock: true, background: Color.css(on), grain: SVG.grain_strength(grain),
+                                       code:, controls: Reel.controls(controls), song: Reel.song(song), preview: true,
+                                       screen: Screen.read(screen))
+      build.step until build.done?
+      build.reel
+    end
 
     # Reel.preview itself, without the Memo around it.
-    def build_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil)
+    def build_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
+                      renderer: nil, **screen)
+      Reel.renderer(renderer)
+      Screen.no_svg!(Screen.read(screen))
       background = Color.css(on)
       strength = SVG.grain_strength(grain)
       shows_controls = Reel.controls(controls)
       song = Reel.song(song)
+      svg_draws!(thing)
 
       # The same loop as Reel.moments: frame i is at every * i / count seconds.
       fps = Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1)
@@ -243,6 +353,104 @@ module Asobi
       reel
     end
 
+    # Does +renderer+ (as given: nil for the default) make moving and
+    # reacting pictures Canvas reels? (See CANVAS_MOVES_BY_DEFAULT.)
+    def canvas_moves?(renderer) = renderer == :canvas || (renderer.nil? && CANVAS_MOVES_BY_DEFAULT)
+
+    # Can the motion +thing+ be a Canvas reel? Every motion asobi makes can
+    # (Asobi::Clock.of reads its plan). Your own object with every and
+    # at(t) has no plan to read: it stays an SVG reel, as in 0.3, whichever
+    # renderer is asked for.
+    def planned?(thing) = thing.is_a?(Motion)
+
+    # D13 (DESIGN.md section 16): the SVG reel cannot draw a reaction word
+    # that leaves other motion words of +motion+ on the page clock (D1:
+    # heart.spin.pulse.when_clicked; the Motion's plan has a Plan::React);
+    # nor one with a slider, a switch, a band of a sound or a value of a key
+    # or of the beat (svg_values!): when one of those is such a word, :svg_values is the
+    # error (leaving out renderer: :svg is the way for both).
+    def svg_draws!(motion)
+      found = []
+      clock_reactions(motion, {}.compare_by_identity, found)
+      return if found.empty?
+
+      raise Messages.error(ArgumentError, found.any? { svg_values?(_1) } ? :svg_values : :svg_reaction_clock)
+    end
+
+    # The Plan::React of +motion+ and of the motions it is made of, into
+    # +found+.
+    def clock_reactions(motion, seen, found)
+      return if seen[motion] || !motion.respond_to?(:plan)
+
+      seen[motion] = true
+      plan = motion.plan
+      case plan
+      when Motion::Plan::React then found << plan
+      when Motion::Plan::Combine then plan.parts.each { clock_reactions(_1, seen, found) if _1.is_a?(Motion) }
+      end
+      source = plan.respond_to?(:source) ? plan.source : nil
+      clock_reactions(source, seen, found) if source.is_a?(Motion)
+    end
+
+    # ③ (DESIGN.md section 16, "③ の細部"): the SVG reel, 0.3's, cannot
+    # play a slider, a switch (toggle: true: a click's, a key's, or a
+    # value's) or a value of a key or of the beat (by(when_pressed("1")),
+    # by(on_beat)): its parts would only rest, and nothing would say why.
+    # A teaching error says to leave out renderer: :svg. A still picture
+    # saved as .svg draws them at rest, as always (no reel).
+    def svg_values!(reaction)
+      raise Messages.error(ArgumentError, :svg_values) if svg_values?(reaction)
+    end
+
+    # Does +reaction+ (a Reaction or a Plan::React) use a slider, a switch,
+    # a band of a sound, or a value of a key or of the beat?
+    def svg_values?(reaction)
+      !reaction.slider.nil? || !reaction.band.nil? || reaction.toggle == true || !reaction.beat.nil? ||
+        (reaction.turn == "value" && !reaction.key.nil?)
+    end
+
+    # D13: nor a reaction (a click, a key, a beat or a value) that moves
+    # parts each in its own loop (D12: (a.spin(every: 2) + b.pulse(every:
+    # 3)).when_clicked), where the loops differ: 0.3's reel turned them as
+    # one. A value moves each part to v times its own peak (or its every),
+    # where 0.3 moved them all to v times one peak (when every part had the
+    # same every and the same peak) or the whole loop: for a value the
+    # parts must have the same every and the same peak. A hover is the same
+    # in both (the loop plays while the pointer is over it).
+    def svg_reacts!(reaction)
+      return if reaction.turn == "hover" || !reaction.motion.respond_to?(:plan)
+
+      value = reaction.turn == "value"
+      loops = Motion.targets(reaction.motion).map { loop_of(_1.plan, value) }
+      return if loops.all? { same_loop?(_1, loops.first) }
+
+      raise Messages.error(ArgumentError, :svg_reaction_periods)
+    end
+
+    # How a reaction moves a part of +plan+: [every, peak], the peak (for a
+    # value) the seconds to its farthest point as Clock.of has it, or nil
+    # (the whole loop).
+    def loop_of(plan, value)
+      every = plan.every.to_f
+      far = value && plan.is_a?(Motion::Plan::Word) && plan.farthest && !plan.stagger
+      [every, far ? every * plan.farthest : nil]
+    end
+
+    def same_loop?(one, other)
+      return false unless (one[0] - other[0]).abs <= 1e-9
+      return other[1].nil? if one[1].nil?
+
+      !other[1].nil? && (one[1] - other[1]).abs <= 1e-9
+    end
+
+    # :canvas or :svg (nil is the default renderer), or a teaching error.
+    def renderer(value)
+      return Reel.default_renderer if value.nil?
+      raise Messages.error(ArgumentError, :bad_renderer, got: value.inspect) unless RENDERERS.include?(value)
+
+      value
+    end
+
     # true or false (nil counts as true: the buttons show), or a teaching error.
     def controls(value)
       return true if value.nil?
@@ -266,10 +474,14 @@ module Asobi
     # A complete page that plays the reel by itself, full window. With a
     # song (song: an Asobi::Song), the whole file goes inside the page, so
     # the page plays it anywhere; a song over Song::EMBED_LIMIT is a
-    # teaching error.
+    # teaching error. A Canvas reel brings its check and painter (PAINTER)
+    # into the page too, and is drawn with its grain, and with screen.js
+    # when it has "screen" (the screen effects); the page of an SVG reel is
+    # as it always was.
     def html(thing, title: "asobi", song: nil, **options)
+      Reel.renderer(options[:renderer])
       src = Reel.song(song) && song.data_uri # the song is checked before the work of the reel
-      reel = thing.is_a?(Hash) && thing.key?("frames") ? thing : of(thing, song:, **options)
+      reel = reel?(thing) ? thing : of(thing, song:, **options)
       reel = reel.merge("song" => song.entry(src)) if song
       page(reel, title)
     end
@@ -286,11 +498,22 @@ module Asobi
     # The song the sketch running now asked for, or nil.
     def sketch_song = defined?(Asobi::Sketch) && Asobi::Sketch.respond_to?(:song) ? Asobi::Sketch.song : nil
 
+    # Is +thing+ a reel already (an SVG reel or a Canvas reel)?
+    def reel?(thing) = thing.is_a?(Hash) && (thing.key?("frames") || thing["asobi"] == "canvas")
+
     # The player program, safe to put between <script> tags.
-    def player_js = File.read(PLAYER, encoding: "UTF-8").gsub("</script", "<\\/script")
+    def player_js = inline_js(PLAYER)
+
+    # A browser file of lib/asobi/web, safe to put between <script> tags.
+    def inline_js(path) = File.read(path, encoding: "UTF-8").gsub("</script", "<\\/script")
+
+    # A reel as JSON. A Canvas reel's scene can nest deeper than
+    # JSON.generate goes by itself (100 levels); Canvas.reel keeps it to
+    # Canvas::MAX_DEPTH nodes.
+    def json(reel) = JSON.generate(reel, max_nesting: false)
 
     # JSON that can sit inside a <script> tag: "<" never appears raw.
-    def script_json(data) = JSON.generate(data).gsub("<", "\\u003c")
+    def script_json(data) = json(data).gsub("<", "\\u003c")
 
     def motion?(thing) = thing.respond_to?(:at) && thing.respond_to?(:every)
 
@@ -311,6 +534,10 @@ module Asobi
     end
 
     def page(reel, title)
+      canvas = reel["asobi"] == "canvas"
+      files = canvas ? PAINTER : []
+      files += [SCREEN] if canvas && reel.key?("screen")
+      painter = files.map { "<script>#{inline_js(_1)}</script>\n" }.join
       <<~HTML
         <!doctype html>
         <html>
@@ -326,7 +553,7 @@ module Asobi
         <body>
         <div id="stage"></div>
         <script>#{player_js}</script>
-        <script>
+        #{painter}<script>
           AsobiPlayer.mount(document.getElementById("stage")).update(#{script_json(reel)});
         </script>
         </body>
@@ -334,6 +561,28 @@ module Asobi
       HTML
     end
   end
+
+  Messages.add(:bad_renderer,
+               en: "renderer can be :canvas or :svg, like show flower, renderer: :svg. You gave %{got}.",
+               ja: "renderer には :canvas か :svg を渡してください（いまは %{got}）。例：show flower, renderer: :svg")
+
+  Messages.add(:svg_reaction_clock,
+               en: "renderer: :svg cannot draw a reaction word that leaves other motion words on the clock, like " \
+                   "heart.spin.pulse.when_clicked (the spin keeps turning, the pulse waits for a click). Without " \
+                   "renderer: :svg (with the Canvas renderer, renderer: :canvas) it is drawn as written.",
+               ja: "renderer: :svg では、反応の言葉の前に時計で動く言葉が残る形（例：heart.spin.pulse.when_clicked。" \
+                   "spin は回り続け、pulse はクリックを待つ）は描けません。renderer: :svg を外せば（Canvas で描けば。" \
+                   "renderer: :canvas）、書いたとおりに描けます。")
+
+  Messages.add(:svg_reaction_periods,
+               en: "renderer: :svg cannot draw a reaction that moves parts each in its own loop, like " \
+                   "(a.spin(every: 2) + b.pulse(every: 3)).when_clicked (each part moves once, in its own loop). " \
+                   "Without renderer: :svg (with the Canvas renderer, renderer: :canvas) it is drawn as written; " \
+                   "with renderer: :svg, give the parts the same every: (for a value, the same motion word too).",
+               ja: "renderer: :svg では、自分の周期で動く部品をまとめて反応させる形（例：(a.spin(every: 2) + " \
+                   "b.pulse(every: 3)).when_clicked。部品ごとに自分の周期で1回動く）は描けません。renderer: :svg を" \
+                   "外せば（Canvas で描けば。renderer: :canvas）、書いたとおりに描けます。renderer: :svg のままなら、" \
+                   "部品の every をそろえてください（値で動かすときは動きの言葉も）。")
 
   Messages.add(:bad_controls,
                en: "controls can be true or false, like show flower, controls: false. You gave %{got}.",

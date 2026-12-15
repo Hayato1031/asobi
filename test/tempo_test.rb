@@ -178,8 +178,10 @@ class TempoTest < Minitest::Test
 
   def test_beats_on_a_word_must_be_above_0
     WORDS.each do |name, word|
-      assert_raises(ArgumentError, name) { word.call(circle, beats: 0) }
-      assert_raises(TypeError, name) { word.call(circle, beats: "8") }
+      # The message must be a String: minitest 6.1 takes anything else for
+      # one more error class.
+      assert_raises(ArgumentError, name.to_s) { word.call(circle, beats: 0) }
+      assert_raises(TypeError, name.to_s) { word.call(circle, beats: "8") }
     end
     error = assert_raises(ArgumentError) { circle.pulse(beats: -1) }
     assert_includes error.message, "pulse(beats: 1)"
@@ -205,9 +207,11 @@ class TempoTest < Minitest::Test
       File.write(plain, "show circle.pulse(beats: 1)\n")
       assert_nil Asobi::Sketch.evaluate(fast)["error"]
       assert_equal 0.4, Asobi::Sketch.shown.thing.every
-      assert_nil Asobi::Sketch.evaluate(plain, preview: true)["error"]
+      first = Asobi::Sketch.evaluate(plain, preview: true)
+      assert_nil first["error"]
       assert_equal 0.5, Asobi::Sketch.shown.thing.every
-      assert_equal 0.5, Asobi::Sketch.finish["frames"].size / 30.0
+      assert_includes Asobi::Reel.json(first), '["word",{"is":"pulse","every":0.5,' # words only: the whole reel at once
+      assert_nil Asobi::Sketch.finish
     end
   end
 
@@ -232,8 +236,8 @@ class TempoTest < Minitest::Test
   def test_frames_made_later_keep_the_sketchs_tempo
     whole = Asobi::Sketch.run(SWING, name: "swing.rb")
     assert_nil whole["error"]
-    assert_includes whole["frames"][0], "translate(4.286 0)" # 60 / 140 * 10, not 5
-    assert_equal 51, whole["frames"].size                    # 4 beats at 140 bpm: 1.714 seconds
+    assert_equal ["move", 4.286, 0], whole["frames"][0][0][0].first(3) # 60 / 140 * 10, not 5
+    assert_equal [103], whole["frames"].map(&:size) # 4 beats at 140 bpm: 1.714 seconds, 60 frames a second
 
     first = Asobi::Sketch.run(SWING, name: "swing.rb", preview: true)
     assert first["pending"]
@@ -272,7 +276,7 @@ class TempoTest < Minitest::Test
 
   def test_a_preview_is_made_at_the_sketchs_tempo_too
     first = Asobi::Sketch.run(SWING, name: "swing.rb", preview: true)
-    assert_includes first["frames"][0], "translate(4.286 0)"
+    assert_equal ["move", 4.286, 0], first["frames"][0][0][0].first(3)
     Asobi::Sketch.forget
     assert_nil Asobi::Sketch.finish
     assert_equal 120.0, bpm
@@ -298,7 +302,7 @@ class TempoTest < Minitest::Test
       end
       print "ok"
     RUBY
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+    out, err, status = capture3_utf8(RbConfig.ruby, "-I", lib, "-e", script)
     assert status.success?, err
     assert_equal "ok", out
   end

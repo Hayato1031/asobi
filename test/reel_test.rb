@@ -16,7 +16,7 @@ class ReelTest < Minitest::Test
   KEYS = %w[frames fps view background code error].sort
 
   def test_still_picture_is_one_frame
-    reel = Asobi::Reel.of(Asobi.circle(radius: 10))
+    reel = Asobi::Reel.of(Asobi.circle(radius: 10), renderer: :svg)
     assert_equal 1, reel["frames"].size
     assert_equal 1, reel["fps"]
     assert_equal ['<circle r="10"/>'], reel["frames"]
@@ -65,7 +65,7 @@ class ReelTest < Minitest::Test
   def test_frames_spread_evenly_over_one_loop
     # 1.05 s at 30 fps: 32 frames (31.5 rounded), each 1.05 / 32 s apart
     motion = Asobi.circle(3).spin(every: 1.05)
-    reel = Asobi::Reel.of(motion, fps: 30)
+    reel = Asobi::Reel.of(motion, fps: 30, renderer: :svg)
     assert_equal 32, reel["frames"].size
     assert_instance_of Float, reel["fps"]
     assert_in_delta 32 / 1.05, reel["fps"], 1e-9
@@ -74,14 +74,14 @@ class ReelTest < Minitest::Test
   end
 
   def test_whole_fps_stays_an_integer_in_json
-    reel = Asobi::Reel.of(Asobi.circle.spin(every: 2), fps: 24)
+    reel = Asobi::Reel.of(Asobi.circle.spin(every: 2), fps: 24, renderer: :svg)
     assert_equal 24, reel["fps"]
     assert_instance_of Integer, reel["fps"]
     assert_includes Asobi::Reel.script_json(reel), '"fps":24,'
   end
 
   def test_background_and_paper
-    reel = Asobi::Reel.of(Asobi.circle, on: :black, paper: [800, 600])
+    reel = Asobi::Reel.of(Asobi.circle, on: :black, paper: [800, 600], renderer: :svg)
     assert_equal "black", reel["background"]
     assert_equal [-400.0, -300.0, 800, 600], reel["view"]
   end
@@ -96,7 +96,7 @@ class ReelTest < Minitest::Test
   end
 
   def test_json_round_trip_matches_the_contract
-    reel = Asobi::Reel.of(Asobi.circle, code: "show circle\n")
+    reel = Asobi::Reel.of(Asobi.circle, code: "show circle\n", renderer: :svg)
     back = JSON.parse(JSON.generate(reel))
     assert_equal KEYS, back.keys.sort
     assert_equal "show circle\n", back["code"]
@@ -110,7 +110,7 @@ class ReelTest < Minitest::Test
   end
 
   def test_html_has_player_and_reel_and_no_raw_script_end
-    html = Asobi::Reel.html(Asobi.circle(radius: 3), title: "a <b> title")
+    html = Asobi::Reel.html(Asobi.circle(radius: 3), title: "a <b> title", renderer: :svg)
     assert_includes html, "AsobiPlayer.mount"
     assert_includes html, "&lt;b&gt; title"
     assert_includes html, '\\u003ccircle r=\\"3\\"/>'
@@ -172,10 +172,14 @@ class ReelTest < Minitest::Test
   end
 
   def test_without_a_song_the_reel_is_what_it_always_was
+    with_renderer(:svg) { without_a_song_the_reel_is_what_it_always_was }
+  end
+
+  def without_a_song_the_reel_is_what_it_always_was
     assert_equal '{"frames":["<circle r=\"3\"/>"],"fps":1,"view":[-5.0,-5.0,10.0,10.0],"background":"white","code":null,"error":null}',
                  JSON.generate(Asobi::Reel.of(Asobi.circle(radius: 3)))
     parts = Asobi.circle(radius: 3).pulse(every: 0.1).when_clicked
-    assert_equal '{"frames":["<!--asobi:p1-->"],"fps":1,"view":[-5.45,-5.45,10.9,10.9],"background":"white","code":null,' \
+    assert_equal '{"frames":["<!--asobi:p1-->"],"fps":1,"view":[-5.6,-5.6,11.2,11.2],"background":"white","code":null,' \
                  '"error":null,"controls":false,"parts":{"p1":{"frames":["<circle r=\"3\"/>","<g transform=\"matrix(1.15 0 0 1.15 0 0)\">' \
                  '<circle r=\"3\"/></g>","<g transform=\"matrix(1.15 0 0 1.15 0 0)\"><circle r=\"3\"/></g>"],"fps":30,"turn":"click"}}}',
                  JSON.generate(Asobi::Reel.of(parts, controls: false))
@@ -216,10 +220,10 @@ class ReelTest < Minitest::Test
 
   def test_the_reel_carries_the_song_after_controls_and_before_parts
     with_song(volume: 0.25) do |song|
-      reel = Asobi::Reel.of(Asobi.circle, song:)
+      reel = Asobi::Reel.of(Asobi.circle, song:, renderer: :svg)
       assert_equal %w[frames fps view background code error song], reel.keys
       assert_equal({ "id" => song.id, "src" => "/song/#{song.id}", "volume" => 0.25 }, reel["song"])
-      keys = Asobi::Reel.of(Asobi.circle.pulse.when_clicked.sounding(:pop), song:, controls: false).keys
+      keys = Asobi::Reel.of(Asobi.circle.pulse.when_clicked.sounding(:pop), song:, controls: false, renderer: :svg).keys
       assert_equal %w[frames fps view background code error controls song parts], keys
       steps = Asobi::Reel.steps(Slide.new(0.2), song:)
       whole = steps.step(0) until steps.done?
@@ -230,7 +234,7 @@ class ReelTest < Minitest::Test
 
   def test_a_preview_carries_the_song_and_still_no_parts
     with_song do |song|
-      preview = Asobi::Reel.preview(Asobi.circle.pulse.when_clicked.spin(every: 1), song:)
+      preview = Asobi::Reel.preview(Asobi.circle.pulse.when_clicked.spin(every: 1), song:, renderer: :svg)
       assert preview["pending"]
       assert_equal song.entry, preview["song"]
       refute preview.key?("parts")
@@ -289,8 +293,8 @@ class ReelTest < Minitest::Test
 
   def test_preview_is_the_first_frame_marked_pending
     motion = Asobi.circle(3).move(right: 20).spin(every: 2)
-    preview = Asobi::Reel.preview(motion, on: :black, code: "show x\n")
-    whole = Asobi::Reel.of(motion, on: :black, code: "show x\n")
+    preview = Asobi::Reel.preview(motion, on: :black, code: "show x\n", renderer: :svg)
+    whole = Asobi::Reel.of(motion, on: :black, code: "show x\n", renderer: :svg)
     assert_equal (KEYS + ["pending"]).sort, preview.keys.sort
     assert_equal true, preview["pending"]
     assert_equal [whole["frames"].first], preview["frames"]
@@ -303,10 +307,11 @@ class ReelTest < Minitest::Test
 
   def test_preview_view_guesses_the_whole_loop
     # A circle that orbits: at 0 s it is only on the right, but the guess
-    # already covers the whole circle it travels on.
+    # already covers the whole circle it travels on. (The first frame of
+    # an SVG reel guesses; a Canvas reel's first look knows.)
     motion = Asobi.circle(3).move(right: 20).spin(every: 2)
-    view = Asobi::Reel.preview(motion)["view"]
-    whole = Asobi::Reel.of(motion)["view"]
+    view = Asobi::Reel.preview(motion, renderer: :svg)["view"]
+    whole = Asobi::Reel.of(motion, renderer: :svg)["view"]
     assert_operator view[0], :<, -20
     view.zip(whole).each { |guess, real| assert_in_delta real, guess, 0.05 * whole[2] }
   end
@@ -321,8 +326,10 @@ class ReelTest < Minitest::Test
   end
 
   def test_preview_uses_the_paper_when_there_is_one
-    preview = Asobi::Reel.preview(Asobi.circle.spin, paper: [300, 200])
-    assert_equal [-150.0, -100.0, 300, 200], preview["view"]
+    [nil, :svg].each do |renderer|
+      preview = Asobi::Reel.preview(Asobi.circle.spin, paper: [300, 200], renderer:)
+      assert_equal [-150.0, -100.0, 300, 200], preview["view"], renderer.inspect
+    end
   end
 
   def test_preview_looks_at_only_a_few_moments
@@ -336,8 +343,8 @@ class ReelTest < Minitest::Test
 
   def test_preview_has_the_same_grain_as_the_whole_reel
     motion = Asobi.circle(3).spin
-    preview = Asobi::Reel.preview(motion, grain: true)
-    assert_equal Asobi::Reel.of(motion, grain: true)["frames"].first, preview["frames"].first
+    preview = Asobi::Reel.preview(motion, grain: true, renderer: :svg)
+    assert_equal Asobi::Reel.of(motion, grain: true, renderer: :svg)["frames"].first, preview["frames"].first
   end
 
   def test_a_still_picture_needs_no_preview
@@ -350,27 +357,36 @@ class ReelTest < Minitest::Test
   end
 
   # Every moving example: the guessed view is close to the real one, so the
-  # picture does not jump in size when the whole reel arrives.
+  # picture does not jump in size when the whole reel arrives. (The first
+  # frame of an SVG reel guesses its view, the site's and the playground's
+  # until stage 6; a Canvas reel's first look guesses the rooms of its
+  # frames parts from the same frames: test/canvas_test.rb.) A piece with
+  # knobs, bands or a screen effect plays only on the Canvas renderer: its
+  # whole SVG reel is that lesson, so it has no view to compare.
   def test_preview_view_is_close_for_every_example
     root = File.expand_path("..", __dir__)
     files = Dir[File.join(root, "examples", "**", "*.rb")].sort
     checked = 0
-    files.each do |file|
-      next if File.basename(file) == "hanabi.rb" # slow; it has a paper, checked below
+    with_renderer(:svg) do
+      files.each do |file|
+        next if File.basename(file) == "hanabi.rb" # slow; it has a paper, checked below
 
-      preview = Asobi::Sketch.evaluate(file, preview: true)
-      next unless preview["pending"]
+        preview = Asobi::Sketch.evaluate(file, preview: true)
+        next unless preview["pending"]
 
-      whole = Asobi::Sketch.finish
-      side = [whole["view"][2], whole["view"][3]].max
-      preview["view"].zip(whole["view"]).each do |guess, real|
-        assert_in_delta real, guess, 0.05 * side, File.basename(file)
+        whole = Asobi::Sketch.finish
+        next if %i[svg_values svg_screen].any? { whole["error"] == Asobi::Messages.text(_1) }
+
+        side = [whole["view"][2], whole["view"][3]].max
+        preview["view"].zip(whole["view"]).each do |guess, real|
+          assert_in_delta real, guess, 0.05 * side, File.basename(file)
+        end
+        checked += 1
       end
-      checked += 1
+      assert_operator checked, :>=, 10
+      hanabi = Asobi::Sketch.evaluate(File.join(root, "examples", "showcase", "hanabi.rb"), preview: true)
+      assert_equal [-180.0, -100.0, 360, 200], hanabi["view"]
     end
-    assert_operator checked, :>=, 10
-    hanabi = Asobi::Sketch.evaluate(File.join(root, "examples", "showcase", "hanabi.rb"), preview: true)
-    assert_equal [-180.0, -100.0, 360, 200], hanabi["view"]
   ensure
     Asobi::Sketch.forget
   end
@@ -400,11 +416,11 @@ class ReelTest < Minitest::Test
   def test_steps_make_exactly_the_reel_of_makes
     flower = Asobi.circle(radius: 4).move(right: 10).repeat(6).colored(:gold)
     cases = [
-      [flower.spin(every: 2), {}],
-      [flower.spin(every: 1).trail, { fps: 12, on: :black }],
-      [flower.pulse(every: 1), { paper: [200, 100], grain: true, code: "show flower\n" }],
+      [flower.spin(every: 2), { renderer: :svg }],
+      [flower.spin(every: 1).trail, { fps: 12, on: :black, renderer: :svg }],
+      [flower.pulse(every: 1), { paper: [200, 100], grain: true, code: "show flower\n", renderer: :svg }],
       [Slide.new(0), {}],
-      [flower, { grain: true }]
+      [flower, { grain: true, renderer: :svg }]
     ]
     cases.each do |thing, options|
       reel, calls = all_steps(Asobi::Reel.steps(thing, **options), 0)
@@ -457,5 +473,265 @@ class ReelTest < Minitest::Test
 
   def test_steps_check_their_options_at_once_like_of
     assert_raises(ArgumentError) { Asobi::Reel.steps(Slide.new(1.0), on: :nocolour) }
+  end
+
+  # ---- the default renderer (DESIGN.md section 16): Canvas for still pictures -----
+
+  WEB = File.expand_path("../lib/asobi/web", __dir__)
+
+  def test_by_default_a_still_picture_is_a_canvas_reel
+    assert_equal :canvas, Asobi::Reel.default_renderer
+    reel = Asobi::Reel.of(Asobi.circle(radius: 10), on: :black)
+    assert_equal ["canvas", 1, [["circle", 10]], [0, 0, 0, 1]], reel.values_at("asobi", "v", "shapes", "background")
+    assert_equal reel, Asobi::Reel.of(Asobi.circle(radius: 10), on: :black, renderer: :canvas)
+    assert_nil Asobi::Reel.preview(Asobi.circle(radius: 10)), "a still picture has no first look"
+    shown = Asobi::Sketch.run("show circle(radius: 10), on: :black\n", name: "still.rb")
+    assert_equal reel.merge("code" => "show circle(radius: 10), on: :black\n"), shown
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # By default moving and reacting pictures are Canvas reels too (DESIGN.md
+  # section 16); renderer: :svg still makes the reels of 0.3.
+  def test_by_default_motions_and_reacting_pictures_are_canvas_reels
+    motion = Asobi.circle(3).move(right: 20).spin(every: 2)
+    whole = Asobi::Reel.of(motion)
+    assert_equal "canvas", whole["asobi"]
+    assert_equal whole, Asobi::Reel.of(motion, renderer: :canvas)
+    assert_equal whole, Asobi::Reel.preview(motion), "words only: the first look is the whole reel"
+    assert_equal 60, Asobi::Reel.of(motion, renderer: :svg)["frames"].size
+    reacting = [Asobi.circle, Asobi.square.pulse.when_clicked].to_art
+    assert_equal Asobi::Reel.of(reacting, renderer: :canvas), Asobi::Reel.of(reacting)
+    assert_includes Asobi::Reel.json(Asobi::Reel.of(reacting)), '["react",{"turn":"click"}'
+    assert Asobi::Reel.of(reacting, renderer: :svg)["parts"]
+    shown = Asobi::Sketch.run("show circle(3).move(right: 20).spin(every: 2)\n", name: "m.rb")
+    assert_equal whole.merge("code" => "show circle(3).move(right: 20).spin(every: 2)\n"), shown
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # renderer: :svg is the reel of 0.3.0, whatever the default.
+  def test_renderer_svg_is_the_reel_as_before
+    assert_equal({ "frames" => ['<circle r="10"/>'], "fps" => 1, "view" => [-12.0, -12.0, 24.0, 24.0], "background" => "white",
+                   "code" => nil, "error" => nil }, Asobi::Reel.of(Asobi.circle(radius: 10), renderer: :svg))
+    reel = Asobi::Reel.of(Asobi.circle(radius: 10), on: :black, grain: true, controls: false, renderer: :svg)
+    assert_equal %w[frames fps view background code error controls], reel.keys
+    assert_equal 1, reel["frames"].size
+    assert_includes reel["frames"][0], "<feTurbulence"
+    shown = Asobi::Sketch.run("show circle(radius: 10), renderer: :svg\n", name: "svg.rb")
+    assert_equal ['<circle r="10"/>'], shown["frames"]
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # Sliders, switches and the values of a key or of the beat play only on
+  # the Canvas renderer (DESIGN.md section 16, "③ の細部"): renderer: :svg
+  # teaches :svg_values when such a picture is shown or saved, in English
+  # and in Japanese, wherever the part is and before the D13 errors (taking
+  # renderer: :svg away is the way for both). 0.3's reactions are SVG reels
+  # as before.
+  def test_renderer_svg_teaches_about_sliders_switches_and_values_of_keys_and_beats
+    size = Asobi.by(:slider, :size)
+    star = Asobi.star(radius: 10)
+    stage3 = [star.pulse(to: 3).by(size), star.spin(every: 4).when_pressed("1", toggle: true), star.spin.when_clicked(toggle: true),
+              star.fade(from: 0, to: 1).by(Asobi.when_pressed("2", toggle: true)), star.pulse.by(Asobi.when_pressed("a")),
+              star.pulse.by(Asobi.on_beat(:music)), star.spin.pulse.when_pressed("1", toggle: true),
+              [Asobi.circle, star.pulse.by(size)].to_art.spin(every: 2),
+              (star.spin(every: 2) + Asobi.circle.pulse(every: 3)).when_pressed("1", toggle: true)]
+    text = "Sliders, switches (toggle: true), the bands of a sound (bands:) and values from when_pressed and on_beat " \
+           "play only on the Canvas renderer. Leave out renderer: :svg"
+    stage3.each do |picture|
+      assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }.message, text, picture.inspect
+      assert_equal "canvas", Asobi::Reel.of(picture)["asobi"], picture.inspect
+    end
+    assert_raises(ArgumentError) { Asobi::Reel.preview(stage3[6], renderer: :svg) }
+    assert_raises(ArgumentError) { Asobi::Reel.steps(stage3[6], renderer: :svg) }
+    in_language(:ja) do
+      assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(stage3[0], renderer: :svg) }.message,
+                      "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値は Canvas でだけ動きます。renderer: :svg を外してください"
+      assert_includes Asobi::Sketch.run("show circle.spin.when_clicked(toggle: true), renderer: :svg\n", name: "s.rb")["error"],
+                      "Canvas でだけ動きます"
+    end
+    assert_includes Asobi::Sketch.run("show circle.pulse.by(by(:slider, :size)), renderer: :svg\n", name: "s.rb")["error"], text
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "x.html")
+      assert_includes assert_raises(ArgumentError) { stage3[3].save(path, renderer: :svg) }.message, text
+      refute File.exist?(path)
+      assert_includes Asobi::Sketch.run("circle.pulse.by(on_beat).save(#{path.inspect}, renderer: :svg)\n", name: "s.rb")["error"], text
+      stage3[3].save(path)
+      assert_includes File.read(path, encoding: "UTF-8"), '"toggles":["2"]', "the Canvas reel plays it"
+    end
+    [star.spin.when_pressed("a"), star.pulse.on_beat, star.pulse.by(:mouse_x), star.pulse.when_clicked, star.spin.while_hovered,
+     star.pulse.by(:mic, :low)].each do |picture|
+      assert Asobi::Reel.of(picture, renderer: :svg)["parts"], picture.inspect
+    end
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # Saved as .svg, a picture with sliders, switches and values of a key or
+  # of the beat is a pure vector, as before: each part at rest, exactly as
+  # the same picture with one of 0.3's reactions saves it.
+  def test_a_saved_svg_draws_sliders_switches_and_values_at_rest
+    star = Asobi.star(radius: 10).colored(:gold)
+    rest = Asobi.circle(4).colored(:teal)
+    pairs = [[star.pulse(to: 3).by(Asobi.by(:slider, :size)), star.pulse(to: 3).by(:mouse_x)],
+             [star.spin(every: 4).when_pressed("1", toggle: true), star.spin(every: 4).when_pressed("1")],
+             [star.spin.when_clicked(toggle: true), star.spin.when_clicked],
+             [star.fade(from: 0, to: 1).by(Asobi.when_pressed("2", toggle: true)), star.fade(from: 0, to: 1).by(:mouse_y)],
+             [star.pulse.by(Asobi.when_pressed("a")), star.pulse.by(:mouse_x)],
+             [star.pulse.by(Asobi.on_beat), star.pulse.by(:mic)]]
+    Dir.mktmpdir do |dir|
+      new_path = File.join(dir, "new.svg")
+      old_path = File.join(dir, "old.svg")
+      pairs.each do |stage3, before|
+        [stage3, rest + stage3].zip([before, rest + before]).each do |a, b|
+          a.save(new_path)
+          b.save(old_path)
+          svg = File.read(new_path, encoding: "UTF-8")
+          assert_equal File.read(old_path, encoding: "UTF-8"), svg, a.inspect
+          assert svg.start_with?("<svg"), a.inspect
+          refute_match(/<script|asobi-part/, svg)
+        end
+      end
+    end
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # Stage 5's words (DESIGN.md section 16, "⑤ の細部" and D13): saved as
+  # .svg, a picture is at rest, exactly as without them (every ease starts
+  # at 0, three colours at the first, a pulse across and down at its own
+  # size); the SVG renderer's frames are at(t)'s.
+  def test_stage_5_s_words_save_their_picture_at_rest_and_play_as_at_does
+    star = Asobi.star(radius: 10).colored(:gold)
+    bar = Asobi.rect(6, 40).colored(:hotpink)
+    pairs = [[star.spin(beats: 8, ease: :snap).when_clicked, star.spin(beats: 8).when_clicked],
+             [star.pulse(to: 1.6, ease: :bounce).by(:mouse_x), star.pulse(to: 1.6).by(:mouse_x)],
+             [star.sway(by: 10, ease: :bounce).when_clicked, star.sway(by: 10).when_clicked]]
+    pairs << [star.shift_color(:magenta, :cyan, :gold).when_clicked, star.shift_color(:magenta, :cyan).when_clicked]
+    Dir.mktmpdir do |dir|
+      new_path = File.join(dir, "new.svg")
+      old_path = File.join(dir, "old.svg")
+      pairs.each do |stage5, before|
+        stage5.save(new_path)
+        before.save(old_path)
+        assert_equal File.read(old_path, encoding: "UTF-8"), File.read(new_path, encoding: "UTF-8"), stage5.inspect
+      end
+      bar.pulse(height: 4, from: :bottom).when_clicked.save(new_path)
+      svg = File.read(new_path, encoding: "UTF-8")
+      assert svg.start_with?("<svg"), "a pure vector"
+      assert svg.end_with?(%(<g fill="hotpink"><rect x="-3" y="-20" width="6" height="40"/></g></svg>\n)), "the bar at rest"
+      refute_match(/<script|transform/, svg)
+    end
+    motions = [star.spin(every: 2, ease: :snap), star.sway(by: 20, ease: :bounce)]
+    motions << star.shift_color(:magenta, :cyan, :gold, every: 3)
+    motions << bar.pulse(height: 4, from: :bottom, ease: :bounce)
+    motions.each do |motion|
+      reel = Asobi::Reel.of(motion, renderer: :svg)
+      assert_equal motion.frames(fps: reel["fps"]).map(&:svg).to_a, reel["frames"]
+    end
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # A saved page of a Canvas reel brings the check and the painter; the page
+  # of an SVG reel is 0.3.0's, byte for byte (only the player in it is newer).
+  def test_a_saved_still_picture_has_the_check_the_painter_and_the_canvas_reel
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "x.html")
+      Asobi.circle(radius: 10).colored(:gold).save(path)
+      page = File.read(path, encoding: "UTF-8")
+      reel = Asobi::Reel.of(Asobi.circle(radius: 10).colored(:gold))
+      scripts = %w[player.js check.js paint.js].map { File.read(File.join(WEB, _1), encoding: "UTF-8") }
+      scripts.each { assert_includes page, "<script>#{_1}</script>\n" }
+      assert_operator page.index(scripts[2]), :<, page.rindex("AsobiPlayer.mount("), "the painter is there before the reel"
+      assert_includes page, "AsobiPlayer.mount(document.getElementById(\"stage\")).update(#{Asobi::Reel.script_json(reel)});"
+      assert_equal 4, page.scan("<script>").size
+      assert_equal 4, page.scan(%r{</script}i).size, "no other end of a script"
+      scripts.drop(1).each { refute_match(/<!--|<script/i, _1, "nothing that changes how a page reads a script") }
+    end
+  end
+
+  # So does the saved page of a moving picture (words only, or with frames)
+  # and of a picture with a reacting part: by default they are Canvas reels
+  # too.
+  def test_a_saved_moving_or_reacting_picture_has_the_painter_and_its_canvas_reel
+    painter = File.read(File.join(WEB, "paint.js"), encoding: "UTF-8")
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "x.html")
+      [Asobi.circle(radius: 3).move(right: 10).spin(every: 2), Asobi.circle.animate(1) { |c, t| c.scale(1 + t) },
+       [Asobi.circle, Asobi.square.pulse.when_clicked].to_art].each do |thing|
+        thing.save(path)
+        page = File.read(path, encoding: "UTF-8")
+        reel = Asobi::Reel.of(thing)
+        assert_equal "canvas", reel["asobi"]
+        assert_includes page, "<script>#{painter}</script>\n"
+        assert_includes page, "AsobiPlayer.mount(document.getElementById(\"stage\")).update(#{Asobi::Reel.script_json(reel)});"
+      end
+    end
+  end
+
+  def test_the_page_of_an_svg_reel_is_as_it_always_was
+    reel = Asobi::Reel.of(Asobi.circle(radius: 3), renderer: :svg)
+    page = <<~HTML
+      <!doctype html>
+      <html>
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>a &lt;b&gt; title</title>
+      <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; }
+        #stage { position: fixed; inset: 0; }
+      </style>
+      </head>
+      <body>
+      <div id="stage"></div>
+      <script>#{Asobi::Reel.player_js}</script>
+      <script>
+        AsobiPlayer.mount(document.getElementById("stage")).update(#{JSON.generate(reel).gsub("<", "\\u003c")});
+      </script>
+      </body>
+      </html>
+    HTML
+    assert_equal page, Asobi::Reel.html(Asobi.circle(radius: 3), title: "a <b> title", renderer: :svg)
+    assert_equal page, Asobi::Reel.html(reel, title: "a <b> title")
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "m.html")
+      Asobi.circle.spin.save(path, renderer: :svg)
+      refute_includes File.read(path, encoding: "UTF-8"), File.read(File.join(WEB, "paint.js"), encoding: "UTF-8"),
+                      "the page of a motion's SVG reel has no painter"
+    end
+  end
+
+  # The bands of a sound (by(:music, bands: n)) play only on the Canvas
+  # renderer too: :svg_values, whichever way the band is written.
+  def test_renderer_svg_teaches_about_the_bands_of_a_sound
+    star = Asobi.star(radius: 10)
+    band = Asobi.by(:music, bands: 8)[2]
+    bars = [star.pulse(to: 3).by(band), star.spin.pulse.by(band), Asobi.by(:mic, bands: 4).map { star.fade(from: 0, to: 1).by(_1) }.to_art,
+            (star.spin(every: 2) + Asobi.circle.pulse(every: 2)).by(band)]
+    bars.each do |picture|
+      e = assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }
+      assert_equal Asobi::Messages.text(:svg_values), e.message, picture.inspect
+      assert_includes e.message, "the bands of a sound (bands:)"
+      assert_equal "canvas", Asobi::Reel.of(picture)["asobi"]
+    end
+    in_language(:ja) do
+      assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(bars[0], renderer: :svg) }.message, "音の帯（bands:）"
+    end
+    assert_includes Asobi::Sketch.run("show circle.pulse.by(by(:music, bands: 4).first), renderer: :svg\n", name: "s.rb")["error"],
+                    "the bands of a sound (bands:)"
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "x.html")
+      assert_raises(ArgumentError) { bars[0].save(path, renderer: :svg) }
+      refute File.exist?(path)
+      bars[0].save(path)
+      assert_includes File.read(path, encoding: "UTF-8"), '"bands":8'
+    end
+    refute_nil Asobi::Reel.of(star.pulse.by(:music, :low), renderer: :svg), "a sound's part is 0.3's, on SVG as before"
+  ensure
+    Asobi::Sketch.forget
   end
 end

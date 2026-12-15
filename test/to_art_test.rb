@@ -138,6 +138,107 @@ class ToArtTest < Minitest::Test
     assert_equal Asobi::Many.new([circle(1), circle(2)]).in_row(gap: 4), (1..2).to_art
   end
 
+  # --- to_art(gap:, align:) (0.4.0, DESIGN.md section 16) ----------------------
+
+  def lists = [[circle(3), square(10), circle(8)], [[1, 20, 3], [15, 2, 8]], [text("scores"), [4, 9], [7, 3]],
+               { ruby: 6, art: 11 }, 1..3, [], [[], [nil]]]
+
+  def test_without_gap_and_align_to_art_is_as_it_was
+    lists.each do |list|
+      plain = list.to_art
+      [list.to_art(gap: 4), list.to_art(align: :center), list.to_art(gap: 4.0, align: "Center")].each do |same|
+        assert_equal plain, same, list.inspect
+        assert_equal plain.svg, same.svg, list.inspect
+      end
+    end
+  end
+
+  def test_a_list_or_a_range_is_a_row_as_in_row_lays_it_out
+    shapes = [circle(3), square(10), circle(8)]
+    row = shapes.to_art(gap: 2, align: :bottom)
+    assert_equal Asobi::Many.new(shapes).in_row(gap: 2, align: :bottom), row
+    assert_equal [8.0], row.map { _1.bounds.y1.round(9) }.uniq, "their bottoms on one line"
+    assert_close 36.0, row.width # 6 + 10 + 16, and two gaps of 2
+    assert_close 35.0, [10, 10].to_art(gap: -5).width
+    assert_equal Asobi::Many.new(shapes).in_row(gap: 4, align: :top), shapes.to_art(align: :top)
+    assert_equal Asobi::Many.new([circle(1), circle(2), circle(3)]).in_row(gap: 10), (1..3).to_art(gap: 10)
+    words = [text("a", size: 10), text("b", size: 30)].to_art(align: :bottom)
+    assert_equal Asobi::Many.new([text("a", size: 10), text("b", size: 30)]).in_row(gap: 4, align: :bottom), words
+    stars = [1, 2].to_art(as: star, gap: 10)
+    assert_equal Asobi::Many.new([1.to_art(as: star), 2.to_art(as: star)]).in_row(gap: 10), stars
+  end
+
+  def test_a_table_takes_the_gap_between_its_columns_and_its_rows_and_lines_cells_up_across_a_row
+    table = [[1, 20, 3], [15, 2, 8]].to_art(gap: 10)
+    # Columns 30, 40 and 16 wide, rows 40 and 30 tall, now 10 apart.
+    assert_equal [[-38, -20], [7, -20], [45, -20]], centres(table[0])
+    assert_equal [[-38, 25], [7, 25], [45, 25]], centres(table[1])
+    assert_box table.bounds, -53, -40, 53, 40
+    top = [[1, 20, 3], [15, 2, 8]].to_art(align: :top)
+    assert_equal [[-37.0] * 3, [7.0] * 3], top.map { |row| row.map { _1.bounds.y0.round(9) } }
+    bottom = [[1, 20, 3], [15, 2, 8]].to_art(align: :bottom)
+    assert_equal [[3.0] * 3, [37.0] * 3], bottom.map { |row| row.map { _1.bounds.y1.round(9) } }
+    assert_equal centres(top[0]).map(&:first), centres(bottom[0]).map(&:first), "across a row only"
+    # Words in a cell keep to that side, as in_row(align:) has them.
+    cells = [[text("a", size: 10), text("b", size: 30)]].to_art(align: :bottom)[0]
+    assert_equal %i[bottom bottom], cells.map { _1.art.align }
+  end
+
+  def test_a_hash_takes_the_gap_and_the_align_and_keeps_its_columns
+    t = { ruby: 6, art: 11 }.to_art(gap: 8, align: :bottom)
+    keys = t.map { _1[0].bounds }
+    values = t.map { _1[1].bounds }
+    assert_close 8.0, values[0].x0 - keys[0].x1
+    assert_equal [keys[0].x1.round(9)], keys.map { _1.x1.round(9) }.uniq, "the keys flush right"
+    assert_equal [values[0].x0.round(9)], values.map { _1.x0.round(9) }.uniq, "the values flush left"
+    t.each { |row| assert_close row[0].bounds.y1, row[1].bounds.y1 }
+    assert_close t[0].bounds.y1 + 8, t[1].bounds.y0
+  end
+
+  def test_only_this_list_is_laid_out_a_list_inside_by_the_plain_rules
+    table = [[5, [2, 3]], [5, 7]].to_art(gap: 10) # columns 10 and 14 wide: [2, 3] is 4 + 4 + 6
+    pair = table[0][1]
+    assert_in_delta 4.0, pair[1].bounds.x0 - pair[0].bounds.x1, 1e-6, "the row in a cell: gap 4, as [2, 3].to_art"
+    assert_in_delta 10.0, table[1][1].bounds.x0 - table[1][0].bounds.x1, 1e-6, "the table's columns: gap 10"
+  end
+
+  def test_a_list_with_a_motion_in_it_is_laid_out_by_its_room_at_every_moment
+    row = [circle(4).pulse(to: 2), square(6)].to_art(align: :bottom, gap: 2)
+    assert_instance_of Asobi::Motion, row
+    # The pulse's room is 16 by 16 (D11): the square stands 2 to the right
+    # of it, its bottom on the room's, and never moves.
+    [0, 0.25, 0.5].each { |t| assert_box row.at(t)[1].bounds, 6, 2, 12, 8 }
+    assert_box row.at(0.5)[0].bounds, -12, -8, 4, 8
+  end
+
+  def test_gap_and_align_teach_as_in_row_does_with_to_art_s_name
+    example = "[circle, square].to_art(gap: 10, align: :bottom)"
+    { -> { [1, 2].to_art(gap: "x") } => [TypeError, "to_art needs a number for gap, like #{example}. You gave \"x\"."],
+      -> { [].to_art(gap: :wide) } => [TypeError, "to_art needs a number for gap"],
+      -> { (1..3).to_art(align: :left) } => [ArgumentError, "to_art puts pictures side by side, so align: can be :top, :center, :bottom, like #{example}. You gave :left"],
+      -> { [[1, 2]].to_art(align: :botom) } => [ArgumentError, "to_art can line pictures up by :top, :center, :bottom, like #{example}. You gave :botom (did you mean :bottom?)."],
+      -> { { a: 1 }.to_art(align: 3) } => [ArgumentError, "You gave 3."] }.each do |call, (klass, text)|
+      e = assert_raises(klass) { call.call }
+      assert_includes e.message, text
+    end
+    in_language(:ja) do
+      e = assert_raises(TypeError) { [1, 2].to_art(gap: "x") }
+      assert_includes e.message, "to_art の gap には数を渡してください（いまは \"x\"）。例：#{example}"
+      e = assert_raises(ArgumentError) { [1, 2].to_art(align: :right) }
+      assert_includes e.message, "to_art は横に並べる言葉なので"
+      e = assert_raises(ArgumentError) { [1, 2].to_art(align: :centre) }
+      assert_includes e.message, "（:center のことですか？）"
+    end
+  end
+
+  def test_one_thing_takes_no_gap_or_align
+    [8, 2.5, Rational(1, 2), "hi", :hi, nil].each do |thing|
+      e = assert_raises(ArgumentError) { thing.to_art(gap: 2) }
+      assert_includes e.message, "unknown keyword: :gap"
+      assert_raises(ArgumentError) { thing.to_art(align: :top) }
+    end
+  end
+
   def test_strings_and_symbols
     assert_equal text("hi"), "hi".to_art
     assert_equal text("hi"), :hi.to_art

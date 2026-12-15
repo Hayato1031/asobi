@@ -51,6 +51,17 @@ module Asobi
       safely(source) { Sketch.run(source.to_s, name: "play.rb") }
     end
 
+    # The same code run again with the SVG drawer, answered as the SVG
+    # reel's JSON (an error becomes an error reel). Only "Save SVG" asks:
+    # a still picture is always drawable as SVG.
+    def svg(source, language)
+      was = Reel.default_renderer
+      Reel.default_renderer = :svg
+      run(source, language)
+    ensure
+      Reel.default_renderer = was
+    end
+
     def start(source, language)
       Asobi.language = language.to_s == "ja" ? :ja : :en
       safely(source) { Sketch.run(source.to_s, name: "play.rb", preview: true) }
@@ -62,19 +73,19 @@ module Asobi
     # nil when start already answered the whole Reel.
     def finish
       whole = Sketch.finish
-      whole && JSON.generate(whole)
+      whole && Reel.json(whole)
     rescue Exception => e # rubocop:disable Lint/RescueException -- the VM must survive anything a sketch does
-      JSON.generate(Reel.error("#{e.class}: #{e.message}"))
+      Reel.json(Reel.error("#{e.class}: #{e.message}"))
     end
 
     # One slice of finish: the whole Reel as JSON once it is ready, nil
     # while it is not (waiting? stays true), nil when nothing is waiting.
     def finish_some(seconds)
       whole = Sketch.finish_some(seconds.to_f)
-      whole && JSON.generate(whole)
+      whole && Reel.json(whole)
     rescue Exception => e # rubocop:disable Lint/RescueException -- the VM must survive anything a sketch does
       Sketch.forget # nothing half-made is left behind
-      JSON.generate(Reel.error("#{e.class}: #{e.message}"))
+      Reel.json(Reel.error("#{e.class}: #{e.message}"))
     end
 
     # A newer edit came: forget the motion waiting for finish.
@@ -108,9 +119,9 @@ module Asobi
     end
 
     def safely(source)
-      JSON.generate(yield)
+      Reel.json(yield)
     rescue Exception => e # rubocop:disable Lint/RescueException -- the VM must survive anything a sketch does
-      JSON.generate(Reel.error("#{e.class}: #{e.message}", code: source.to_s))
+      Reel.json(Reel.error("#{e.class}: #{e.message}", code: source.to_s))
     end
   end
 

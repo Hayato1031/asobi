@@ -75,6 +75,132 @@ module Asobi
       bad_language: {
         en: "the language can be :en or :ja, like Asobi.language = :ja. You gave %{got}.",
         ja: "言語は :en か :ja を選んでください（いまは %{got}）。例：Asobi.language = :ja"
+      },
+
+      # Motion words: ease: and shift_color's colours (0.4.0, DESIGN.md
+      # section 16: ease: and ⑤ の細部).
+      bad_ease: {
+        en: "%{word} can move with ease: %{names}, like %{example}. You gave %{got}%{hint}.",
+        ja: "%{word} の ease: には %{names} のどれかを渡してください（いまは %{got}）%{hint}。例：%{example}"
+      },
+      colors_and_from_to: {
+        en: "shift_color goes round the colours in the order you list them, so with three or more it takes no from: or to:. " \
+            "List them all in order, like shift_color(:magenta, :cyan, :gold, every: 6)",
+        ja: "shift_color は並べた順に色を巡るので、3色以上のときは from: と to: は書けません。色を全部、順に並べてください。" \
+            "例：shift_color(:magenta, :cyan, :gold, every: 6)"
+      },
+
+      # Values, sliders and switches (0.4.0, DESIGN.md section 16: 値, トグル,
+      # 上限 and ③ の細部). All of them are here, also those the reel
+      # raises (too_many_sliders, too_many_toggles, svg_values).
+      value_in_class: {
+        en: "Inside a class that includes Asobi::Art, %{word} without a receiver is the picture's own reaction word, " \
+            "so to_art would wait for itself. Write a value with Asobi. in front, and a reaction right after a " \
+            "motion word, like %{example}",
+        ja: "Asobi::Art を include したクラスの中では、受け手なしの %{word} はその絵自身の反応の言葉なので、" \
+            "to_art が自分を待ち続けます。値は前に Asobi. を付けて、反応は動きの言葉のすぐ後ろに書いてください。例：%{example}"
+      },
+      value_math: {
+        en: "asobi 0.4.0 can't do sums with values (%{got}). Give each value to a motion with by, " \
+            "like flower.pulse(to: 3).by(by(:slider, :size))",
+        ja: "asobi 0.4.0 では値の計算はできません（いまは %{got}）。値は動きの後ろの by に渡してください。" \
+            "例：flower.pulse(to: 3).by(by(:slider, :size))"
+      },
+      value_as_number: {
+        en: "%{word} needs a number for %{name}; a value like %{got} can't stand in for one. To let a value move " \
+            "a motion, write it after the motion with by, like flower.pulse(to: 3).by(by(:slider, :size))",
+        ja: "%{word} の %{name} には数を渡してください。%{got} のような値は数の代わりになりません。" \
+            "値で動きを進めるときは、動きの後ろに by で付けます。例：flower.pulse(to: 3).by(by(:slider, :size))"
+      },
+      slider_needs_name: {
+        en: "A slider needs a name, which is also its label, like by(:slider, :size). You gave %{got}.",
+        ja: "つまみには名前を付けてください。名前がそのままラベルになります（いまは %{got}）。例：by(:slider, :size)"
+      },
+      bad_slider_name: {
+        en: "A slider's name starts with a letter and has up to 32 letters, digits, spaces, _ or -, " \
+            "like by(:slider, :size) or by(:slider, \"trail length\"). You gave %{got}.",
+        ja: "つまみの名前は文字で始め、文字・数字・空白・_・- で 32 字までにしてください（いまは %{got}）。" \
+            "例：by(:slider, :size)、by(:slider, :大きさ)"
+      },
+      too_many_sliders: {
+        en: "This picture has %{count} sliders, more than the 16 asobi can show. Use fewer, " \
+            "or give one slider to several motions, like knob = by(:slider, :size)",
+        ja: "この絵のつまみは %{count} 個で、出せる 16 個を超えています。減らすか、1つのつまみをいくつもの動きに" \
+            "使ってください。例：knob = by(:slider, :size)"
+      },
+      too_many_toggles: {
+        en: "This picture switches with %{count} keys (toggle: true), more than the 16 asobi can keep. " \
+            "Use fewer keys: one key can switch many motions, like [flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)",
+        ja: "この絵で toggle: true に使うキーは %{count} 個で、16 個を超えています。キーを減らしてください。" \
+            "1つのキーでいくつもの動きを入・切できます。例：[flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)"
+      },
+      bad_toggle: {
+        en: "toggle: can be true or false (true: each press switches it on or off), " \
+            "like flower.spin.when_pressed(\"1\", toggle: true). You gave %{got}.",
+        ja: "toggle: には true か false を渡してください（いまは %{got}）。true にすると、押すたびに入・切が変わります。" \
+            "例：flower.spin.when_pressed(\"1\", toggle: true)"
+      },
+      value_needs_key: {
+        en: "when_pressed needs its key here (as a value, or with toggle: true), " \
+            "like when_pressed(\"1\") or flower.spin.when_pressed(\"1\", toggle: true).",
+        ja: "値として使う when_pressed と、toggle: true の when_pressed には、キーを書いてください。" \
+            "例：when_pressed(\"1\")、flower.spin.when_pressed(\"1\", toggle: true)"
+      },
+      toggle_not_here: {
+        en: "%{word} has no toggle:. To switch a motion on and off, use when_pressed or when_clicked, " \
+            "like flower.spin.when_clicked(toggle: true).",
+        ja: "%{word} には toggle: はありません。押して入・切にするときは when_pressed か when_clicked を使います。" \
+            "例：flower.spin.when_clicked(toggle: true)"
+      },
+      svg_values: {
+        en: "Sliders, switches (toggle: true), the bands of a sound (bands:) and values from when_pressed and on_beat " \
+            "play only on the Canvas renderer. Leave out renderer: :svg, like show flower",
+        ja: "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値は Canvas でだけ動きます。" \
+            "renderer: :svg を外してください。例：show flower"
+      },
+      bands_on_motion: {
+        en: "bands: makes a list of values, one for each band, so it can't move one motion. " \
+            "Make the list and give each bar its band, like by(:music, bands: 32).map { |band| bar.by(band) }",
+        ja: "bands: は帯ごとの値の並びを作るので、1つの動きには付けられません。" \
+            "並びを作ってから棒ごとに帯を渡してください。例：by(:music, bands: 32).map { |band| bar.by(band) }"
+      },
+      bands_differ: {
+        en: "This picture listens in %{a} bands and in %{b} bands; one picture uses one number of bands. " \
+            "Make the bands once and use them again, like bands = by(:music, bands: 32)",
+        ja: "この絵は %{a} 本の帯と %{b} 本の帯を使っています。1つの絵の帯の数は1つです。" \
+            "帯を1回作って使い回してください。例：bands = by(:music, bands: 32)"
+      },
+      bands_need_sound: {
+        en: "bands: splits a sound into bands, so it goes with :mic or :music alone, like by(:music, bands: 32). " \
+            "You gave %{got}.",
+        ja: "bands: は音を帯に分けるので、:mic か :music だけと一緒に書きます（いまは %{got}）。" \
+            "例：by(:music, bands: 32)"
+      },
+
+      # Screen effects (0.4.0, DESIGN.md section 16: 画面効果 and ④ の細部).
+      screen_strength: {
+        en: "%{name}: can be true, a number from 0 to 1, or a value (a slider, a key, a beat ...), " \
+            "like show flower, %{name}: 0.5 or show flower, %{name}: by(:slider, :%{name}). You gave %{got}.",
+        ja: "%{name}: には true、0 から 1 までの数、値（つまみ・キー・拍など）のどれかを渡してください（いまは %{got}）。" \
+            "例：show flower, %{name}: 0.5、show flower, %{name}: by(:slider, :%{name})"
+      },
+      screen_bands: {
+        en: "%{name}: follows one value, not the bands of a sound (%{got}). Give it one value, " \
+            "like show flower, %{name}: by(:music, :low).",
+        ja: "%{name}: は音の帯ではなく、値を1つ渡してください（いまは %{got}）。" \
+            "例：show flower, %{name}: by(:music, :low)"
+      },
+      svg_screen: {
+        en: "Screen effects (crt:, chromatic:, glitch:, pixelated:, feedback:) play only on the Canvas renderer, " \
+            "never in an .svg file. Leave out renderer: :svg, or the effect, like show flower, crt: true",
+        ja: "画面効果（crt:・chromatic:・glitch:・pixelated:・feedback:）は Canvas でだけ効き、.svg には入りません。" \
+            "renderer: :svg か効果を外してください。例：show flower, crt: true"
+      },
+      svg_file_screen: {
+        en: "Screen effects (crt:, chromatic:, glitch:, pixelated:, feedback:) never go into SVG. " \
+            "Save an .html to keep them, or leave the effect out, like flower.save(\"flower.html\", crt: true)",
+        ja: "画面効果（crt:・chromatic:・glitch:・pixelated:・feedback:）は SVG には入りません。" \
+            "効果ごと残すなら .html で保存するか、効果を外してください。例：flower.save(\"flower.html\", crt: true)"
       }
     }
 
@@ -124,16 +250,18 @@ module Asobi
   end
 
   # Checks for numbers given to the words. Each answers the value as a Float
-  # (or Integer for whole) or raises a teaching error.
+  # (or Integer for whole) or raises a teaching error. A value
+  # (by(:slider, :size) ...) where a number belongs is :value_as_number,
+  # which shows how a value moves a motion instead (DESIGN.md section 16).
   module Check
     module_function
 
     def number?(value) = value.is_a?(Numeric) && value.real? && value.finite?
 
     def number(value, word:, name:, example:, min: nil, max: nil)
-      raise Messages.error(TypeError, :need_number, **talk(value, word, name, example)) unless number?(value)
+      raise not_a_number(value, word, name, example) unless number?(value)
 
-      if min && max && !(min..max).cover?(value)
+      if min && max && !(min <= value && value <= max)
         raise Messages.error(ArgumentError, :need_between, min:, max:, **talk(value, word, name, example))
       end
       if min && value < min
@@ -145,11 +273,23 @@ module Asobi
 
     def whole(value, word:, name:, example:, min: 0)
       ok = number?(value) && value == value.round && value >= min
-      raise Messages.error(ArgumentError, :need_whole, min:, **talk(value, word, name, example)) unless ok
+      unless ok
+        raise not_a_number(value, word, name, example) if value.is_a?(Value)
+
+        raise Messages.error(ArgumentError, :need_whole, min:, **talk(value, word, name, example))
+      end
 
       value.round
     end
 
     def talk(value, word, name, example) = { word:, name:, example:, got: value.inspect }
+
+    # The error for +value+, which is no number: :need_number, or
+    # :value_as_number for a value.
+    def not_a_number(value, word, name, example)
+      return Messages.error(TypeError, :value_as_number, word:, name:, got: value.code) if value.is_a?(Value)
+
+      Messages.error(TypeError, :need_number, **talk(value, word, name, example))
+    end
   end
 end

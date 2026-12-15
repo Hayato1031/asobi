@@ -345,23 +345,26 @@ class EffectsTest < Minitest::Test
   end
 
   def test_grain_in_reels_is_the_same_on_every_frame
-    reel = Asobi::Reel.of(flower.spin, grain: true, fps: 10)
+    reel = Asobi::Reel.of(flower.spin, grain: true, fps: 10, renderer: :svg)
     noise = reel["frames"].map { _1[/<defs><filter[^>]*><feTurbulence.*\z/] }
     assert_equal 1, noise.uniq.size
     refute_nil noise.first
     assert_operator noise.first.bytesize, :<, 600
-    assert_includes Asobi::Reel.html(circle, grain: 0.2), "feTurbulence"
-    still = Asobi::Reel.of(circle, grain: true)
+    assert_includes Asobi::Reel.html(circle, grain: 0.2, renderer: :svg), "feTurbulence"
+    still = Asobi::Reel.of(circle, grain: true, renderer: :svg)
     assert_includes still["frames"].first, "feTurbulence"
   end
 
   def test_show_carries_grain
     ENV["ASOBI_LIVE"] = "0"
     Asobi::Sketch.forget
-    show circle, grain: true
+    show circle, grain: true, renderer: :svg
     assert_equal true, Asobi::Sketch.shown.grain
     assert_includes Asobi::Sketch.reel["frames"].first, "feTurbulence"
     reel = Asobi::Sketch.run("show circle.spin, on: :black, grain: 0.3\n")
+    assert_nil reel["error"]
+    assert_equal 0.3, reel["grain"], "a Canvas reel: the page lays the grain over every frame"
+    reel = Asobi::Sketch.run("show circle.spin, on: :black, grain: 0.3, renderer: :svg\n")
     assert_nil reel["error"]
     assert(reel["frames"].all? { _1.include?("1.2 0 0 0 -0.6") })
     show circle
@@ -384,7 +387,7 @@ class EffectsTest < Minitest::Test
       raise "trail" unless Asobi.circle.spin.trail.at(1).size == 6
       print "ok"
     RUBY
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+    out, err, status = capture3_utf8(RbConfig.ruby, "-I", lib, "-e", script)
     assert status.success?, err
     assert_equal "ok", out
   end

@@ -96,6 +96,12 @@ of the nested Reels in `frames.json` is drawn:
 
     node test/web/stage-check.mjs _site/assets/stage/svgframe.js frames.json
 
+With `--saved` (run by `test/live_test.rb`), it opens a page that `save("x.html")` wrote, from the disk,
+in headless Chrome: the page's sliders show once the mouse moves, and moving one (set, or clicked on
+its track) drives the part it turns; the area in the given colour shows how far the part moved:
+
+    node test/web/stage-check.mjs --saved rehearsal.html 255,105,180
+
 Headless example:
 
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \
@@ -143,6 +149,10 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   reaches the player as an error Reel with the `blocked` text, never as frames; odd worker messages
   are ignored; on http/https a worker that cannot start never leads to Ruby on the page (only on
   `file://`).
+  Its `canvas` mode (run with `node --experimental-vm-modules`, from `test/playground_canvas_test.rb`)
+  sends Canvas reels: each reaches the player only as the copy `check.js` gives back; a reel `check.js`
+  refuses shows the `blocked` text and draws nothing; "Save SVG" asks the worker for `{ type: "svg" }`
+  and "Save HTML" carries `check.js` and `paint.js` (and `screen.js` for a reel with a screen).
 - `safe-reel-check.js` checks `site/assets/safe-reel.js`, the playground's checker for what an
   engine sends (a link can carry any Ruby, and that Ruby can change how asobi writes SVG). Every
   Reel in the built site's `reels/` must pass with the same frames and parts; a list of attacks
@@ -193,3 +203,103 @@ What to look for: the picture area says Ruby stopped and was started again; the 
 "Loading Ruby…" then "Ruby is ready". Change the code to `show circle(radius: 5).spin`: it runs.
 For a worker `error` event instead, replace the `JS.eval` line with
 `JS.eval(%q{ setTimeout(function () { throw new Error("simulated"); }, 0); })`.
+
+# Phase 0 measuring sticks (pixels and speed)
+
+Two tools for comparing renderers (SVG now, Canvas later). Node built-ins only; Chrome at the usual
+macOS place, as `google-chrome` / `chromium` on Linux, or `CHROME=/path`. Temporary output goes under
+`tmp/pixels/` and `tmp/bench/`.
+
+## Pixel comparison: `pixels.mjs`
+
+    node test/web/pixels.mjs A B [--size 512x512] [--scale 1] [--threshold 8] [--required 99.5] [--report tmp/pixels/report.html]
+
+`A` and `B` are an SVG file, a frame of a reel JSON drawn the way the player draws it (`reel.json@40`;
+make one with `ruby docs/readme/tools/reel.rb sketch.rb reel.json`), or a Canvas reel (`X.canvas.json`)
+painted by `lib/asobi/web/paint.js` (`--grain on|off`, `--filter off` blurs as where `ctx.filter` is
+missing; an SVG next to a Canvas reel is drawn over the reel's background). Both are drawn into a canvas in
+headless Chrome (from a Blob made in the page, so the canvas stays readable), then compared per pixel.
+It prints JSON (`fractionWithin`, `maxDiff`, `meanDiff`, `overThreshold`, `bboxOver`) and writes an HTML
+report with A, B and a diff map (white = same, red = different, amplified). Exit code 0 when at least
+`--required` percent of the pixels differ by no more than `--threshold` (of 255, largest channel), 1 when
+not, 2 on bad input or no Chrome. A new kind of picture (a Canvas reel drawn by a new painter) is one
+entry in `LOAD` (Node: file to spec) and one in `DRAW` (page: spec into a canvas) in `pixels.mjs`.
+`test/pixels_test.rb` runs it on a tiny pair (skipped without node or Chrome).
+
+## The Canvas painter against SVG: `pixels-corpus.mjs` (`rake pixels`)
+
+    rake canvas_fixtures                    # the Canvas reels and SVGs of tmp/canvas (examples and kinds)
+    rake pixels                             # every one at device scale 1 and 2, about 10 s
+    node test/web/pixels-corpus.mjs --only kinds/glow --paint other-paint.js
+
+Each pair is compared by what it has: words 99 % of pixels within 32/255, glow, blur or shadow 99 % within
+16/255, anything else 99.5 % within 8/255; a picture with grain without it, plus the grain's mean and
+standard deviation against the SVG's. Pictures with effects are also painted as where `ctx.filter` is
+missing. Writes `tmp/pixels/summary.json` and `tmp/pixels/report.html` (worst first, with the images of the
+worst 16). `test/paint_test.rb` checks the painter in plain Node on fake canvases (`paint-check.js`).
+
+## Painter speed: `paint-bench.mjs`
+
+    node test/web/paint-bench.mjs [--draws 30] [--paint other-paint.js]
+
+Still grids of 1,000 / 5,000 / 20,000 circles, in one colour and in five, and three blurred pictures (a
+canvas shadow and two blurs, also as where `ctx.filter` is missing), drawn by the painter in headless Chrome
+at 1280 x 800 and 2560 x 1600 pixels: prepare, the first draw, then the median draw (commands only) and
+flush (until the pixels are there).
+
+## Speed page: `bench.mjs`
+
+    node test/web/bench.mjs                 # headless Chrome, 2 s warm-up + 10 s per workload, about 2.5 min
+    node test/web/bench.mjs --visible       # a real Chrome window (headful, real GPU): the one for real numbers
+    node test/web/bench.mjs --only spin-5000,example-hanabi --seconds 5
+
+It makes the reels with `bench-reels.rb` (grids of 1,000 / 5,000 / 10,000 / 20,000 circles, still and
+spinning in a 2 s loop, plus `examples/showcase/hanabi.rb` and `examples/kaleidoscope_lace.rb`; build time
+and size go to `tmp/bench/manifest.json`; a reel over 60 s or 200 MB is dropped and said so), plays each in
+the real `lib/asobi/web/player.js` through `bench.html`, and prints a table (p50 / p95 / p99 frame interval,
+long frames over 1.5x the display interval, estimated dropped frames, time in the innerHTML set and in the
+player's whole rAF callback, JS heap after a collection). The full numbers are written to
+`tmp/bench/results-headless.json` / `results-visible.json`. For `--visible`, leave the window in front and
+the machine quiet while it runs. `--rebuild` makes the reels again; `--warm S` and `--seconds S` change the times.
+
+# Screen effects (`screen.js`)
+
+The five screen effects of a Canvas reel (DESIGN.md section 16, "④ の細部") run on one WebGL context
+per page. The tools open a page under the site's Content-Security-Policy (`screen-page.mjs`: no eval, no
+inline script, no blob: worker) in headless Chrome through `chrome-lib.mjs`.
+
+## Checks: `screen-check.mjs` (`test/screen_effects_test.rb`)
+
+    node test/web/screen-check.mjs [path/to/screen.js]
+
+Each effect at 0.25, 0.6 and 1 on a smooth test pattern (with a transparent border, to show the background
+laid under it) against a reference written in plain JS (the formulas of "④ の細部", sampled as WebGL's
+LINEAR filter does, rounded to 8 bits after each pass): every pixel within 2/255. Also: drawing twice gives
+the same pixels; all strengths 0 copy the source with no WebGL call; a strength 0 skips its pass; the fixed
+order; glitch's pattern from the step only; two targets of different sizes with their own feedback;
+`reset()`; a lost context (`WEBGL_lose_context`: `draw` answers false, then works once restored); crt's
+band (it moves with t and comes round every 7 s); chromatic's curve (0.5 and 1 against A's formula at 0.5
+and 1.6, red and blue moved half as far again at 1, at least); `prefers-reduced-motion` (glitch a quarter as
+strong, its pattern changing at most twice a second; crt with no band, the same pixels at another t);
+without WebGL, `AsobiScreen.ok` is false. Exit code 0 when all pass, 1 on a failure, 2 without Chrome, 3
+without WebGL (the Ruby test skips on 2 and 3).
+
+## Looks: `screen-look.mjs`
+
+    node test/web/screen-look.mjs REEL.json T "crt=0.6,glitch=0.5" OUT.png [WIDTH HEIGHT]
+
+The frame at T seconds painted by `paint.js` (with grain, as a recording has it) at WIDTH x HEIGHT (default
+1280 x 720), with the effects named, as a PNG. With feedback the second before T is drawn first at 60 fps.
+Make a reel with `Asobi::Reel.json(Asobi::Reel.of(picture, renderer: :canvas))`, or a sketch's with
+`Asobi::Reel.json(Asobi::Sketch.evaluate("sketch.rb"))`.
+
+## Speed: `screen-bench.mjs`
+
+    node test/web/screen-bench.mjs              # headless Chrome
+    node test/web/screen-bench.mjs --visible    # a real Chrome window: the one for real numbers
+
+All five effects on a new 1920 x 1080 picture every frame, 600 frames at `true` and at 1, then each effect
+alone: `draw()` until its WebGL work is done (a one-pixel readPixels), the GPU's own time
+(`EXT_disjoint_timer_query`) and the frame interval, p50 / p95 / max; then the time a frame costs when
+frames are drawn back to back. `--size WxH` and `--frames N` change the picture and the count. For
+`--visible`, leave the window in front and the machine quiet while it runs (about a minute).

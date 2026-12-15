@@ -1,0 +1,154 @@
+# Differences from v0.3.0 that are expected, on purpose.
+#
+# One entry per item, with the reason. The item is the id the golden check
+# prints (see tmp/golden/report.md); all of its outputs are allowed to differ.
+# Leave the list empty ([]) while nothing is meant to change.
+#
+# The golden check also sorts every difference into a kind: "same shapes,
+# numbers within 0.5", "same shapes, numbers moved more", or "other (the
+# shapes differ)". Every difference below has the same shapes (the same SVG
+# once the numbers are taken out); the kind says how far the numbers moved.
+#
+# Example:
+#   - item: "examples/reactions/click_and_hover.rb"
+#     reason: "0.4.0 changes reactions chained after several motion words."
+
+# --- D11: a reacting part's box is its room, worked out from the formulas -----
+# (DESIGN.md section 16, "場所の出し方": Reaction#box is the room, as the
+# rooms of the moving parts; 0.3 used the boxes of its 30fps frames, which
+# miss the farthest point between two frames.) Same shapes; the views and
+# the places of the parts arranged next to them move a little.
+
+- item: "examples.yml: chimes"
+  reason: "D11: the reacting chimes and bell take their rooms from the formulas (view 190.572 -> 190.704; filter ids follow the region)."
+- item: "examples/chimes.rb"
+  reason: "D11: the reacting chimes and bell take their rooms from the formulas (view 190.572 -> 190.704; filter ids follow the region)."
+- item: "examples/reactions/click_and_hover.rb"
+  reason: "D11: the reacting blooms and stars are placed by their rooms from the formulas (numbers within 0.31)."
+- item: "examples/reactions/instrument.rb"
+  reason: "D11: the reacting bars, pads, bell and dots are placed by their rooms from the formulas (the pulse to 1.8 every 0.3 s peaks between two 30fps frames; view 348.746 -> 350.448)."
+- item: "examples/reactions/self_portrait.rb"
+  reason: "D11: the reacting rings take their rooms from the formulas (view 640.709 -> 640.722; filter ids follow the region)."
+- item: "guide.yml: react, step 2"
+  reason: "D11: the reacting parts are placed by their rooms from the formulas (numbers within 0.49)."
+- item: "guide.yml: react, step 4"
+  reason: "D11: the reacting parts are placed by their rooms from the formulas (view 243.821 -> 245.92)."
+- item: "words.yml: sounding, example 1"
+  reason: "D11: the reacting part's room comes from the formulas (view 68.9 -> 69.6)."
+- item: "words.yml: sounding, example 2"
+  reason: "D11: the reacting parts are placed by their rooms from the formulas (view 127.56 -> 128.064)."
+- item: "words.yml: when_clicked, example 1"
+  reason: "D11: the reacting part's room comes from the formulas (numbers within 0.16)."
+- item: "words.yml: while_hovered, example 1"
+  reason: "D11: the reacting parts are placed by their rooms from the formulas (view 217.19 -> 218.08)."
+
+# (A reacting part inside a word that turns it, as in follow_the_pointer,
+# mic_vj and music_vj, turns within its reach, not its room's corners: the
+# same as 0.3, so it is not listed here.)
+
+# --- D11: a gradient on a moving part is one sheet over its room ---------------
+# (DESIGN.md section 16, "ほかに場所を使う決まり": showcase/moire, lace and
+# kaleidoscope_lace change a little; the sheet no longer stretches in time.)
+
+- item: "examples/showcase/lace.rb"
+  reason: "D11: the gradients around: true spread over the room of each fold, the same at every moment (radius 126.283..127.2 -> 127.2, the centre still; the sheets' rects and masks cover the room: 257.705..258.618 -> 260.488)."
+- item: "examples/showcase/moire.rb"
+  reason: "D11: the gradient on the rings and their moving copy is one sheet over their rooms, the same at every moment, as the Canvas reel draws it (0.3 spread it over the box of each moment: x1 y1 216.772..260.055 -425.999..-403.263 -> 272.44 -471.88; the sheet's rect and mask cover the room: 687.16 x 723.16 -> 814.715 x 814.715)."
+- item: "examples.yml: kaleidoscope_lace"
+  reason: "D11: the kaleidoscope's slices are cut from the room of the moving lace (numbers within 0.003; clip ids follow), and its gradient around: true is one sheet over that room, the same at every moment, as the Canvas reel draws it (radius 98.406..102.198 -> 113.324 at rest, with the outer pulse on it; the sheet's mask covers the room: width 188.181 -> 232.181)."
+- item: "examples/kaleidoscope_lace.rb"
+  reason: "D11: the kaleidoscope's slices are cut from the room of the moving lace (numbers within 0.003; clip ids follow), and its gradient around: true is one sheet over that room, the same at every moment, as the Canvas reel draws it (radius 98.406..102.198 -> 113.324 at rest, with the outer pulse on it; the sheet's mask covers the room: width 188.181 -> 232.181)."
+
+# --- ⑤: examples new in the reference (words.yml), with words 0.3.0 does not know -----
+# (These examples exist only in 0.4.0, so the 0.3.0 run of them fails with
+# unknown keyword / NoMethodError and there is nothing to compare with.)
+
+- item: "words.yml: spin, example 4"
+  reason: "new in 0.4.0 (stage 5): spin(ease: :snap); 0.3.0 has no ease:."
+- item: "words.yml: pulse, example 3"
+  reason: "new in 0.4.0 (stage 5): pulse(height:, from: :bottom); 0.3.0's pulse has no height: or from:."
+- item: "words.yml: pulse, example 4"
+  reason: "new in 0.4.0 (stage 5): pulse(ease: :bounce); 0.3.0 has no ease:."
+- item: "words.yml: shift_color, example 3"
+  reason: "new in 0.4.0 (stage 5): shift_color with three colours and ease:; 0.3.0 takes two colours and has no ease:."
+- item: "words.yml: repeat, example 4"
+  reason: "new in 0.4.0 (stage 5): picking from a motion, ring.spin.take(6); 0.3.0 has no take on a motion."
+- item: "words.yml: to_art, example 4"
+  reason: "new in 0.4.0 (stage 5): to_art(gap:, align:); 0.3.0's to_art has no gap: or align:."
+
+# --- ⑥: examples new in the guide and the reference, with words 0.3.0 does not know -----
+# (These examples exist only in 0.4.0. The golden check draws both sides with
+# the SVG renderer: the 0.3.0 run fails with unknown keyword / NoMethodError /
+# ArgumentError, and the current run either draws the words of stage 5, or
+# stops at the teaching error that says knobs, switches, bands and values
+# (:svg_values) or screen effects (:svg_screen) need the Canvas renderer,
+# which the pages draw them with.)
+
+- item: "guide.yml: repeat, step 4"
+  reason: "new in 0.4.0 (stage 6): picking from a motion, ring.select.with_index on a spinning ring; 0.3.0 has no select on a motion."
+- item: "guide.yml: color, step 6"
+  reason: "new in 0.4.0 (stage 6): shift_color with three colours; 0.3.0 takes two colours."
+- item: "guide.yml: move, step 9"
+  reason: "new in 0.4.0 (stage 6): spin(beats: 4, ease: :snap); 0.3.0 has no ease:."
+- item: "guide.yml: react, step 7"
+  reason: "new in 0.4.0 (stage 6): by(:music, bands: 16) with pulse(height:, from: :bottom); 0.3.0 has neither, and the SVG run stops at :svg_values."
+- item: "guide.yml: screen, step 1"
+  reason: "new in 0.4.0 (stage 6): show ..., crt: true; 0.3.0 has no crt:, and the SVG run stops at :svg_screen."
+- item: "guide.yml: screen, step 2"
+  reason: "new in 0.4.0 (stage 6): show ..., chromatic: true; 0.3.0 has no chromatic:, and the SVG run stops at :svg_screen."
+- item: "guide.yml: screen, step 3"
+  reason: "new in 0.4.0 (stage 6): show ..., glitch: true; 0.3.0 has no glitch:, and the SVG run stops at :svg_screen."
+- item: "guide.yml: screen, step 4"
+  reason: "new in 0.4.0 (stage 6): show ..., pixelated: true; 0.3.0 has no pixelated:, and the SVG run stops at :svg_screen."
+- item: "guide.yml: screen, step 5"
+  reason: "new in 0.4.0 (stage 6): show ..., feedback: true; 0.3.0 has no feedback:, and the SVG run stops at :svg_screen."
+- item: "guide.yml: screen, step 6"
+  reason: "new in 0.4.0 (stage 6): crt: 0.3 with glitch: by(:music, :low); 0.3.0 has no top-level by, and the SVG run stops at :svg_screen."
+- item: "guide.yml: controls, step 1"
+  reason: "new in 0.4.0 (stage 6): a knob, by(:slider, :size); 0.3.0 has no top-level by, and the SVG run stops at :svg_values."
+- item: "guide.yml: controls, step 2"
+  reason: "new in 0.4.0 (stage 6): a knob that also drives chromatic:; 0.3.0 has no top-level by, and the SVG run stops at :svg_screen."
+- item: "guide.yml: controls, step 3"
+  reason: "new in 0.4.0 (stage 6): when_pressed(\"1\", toggle: true); 0.3.0's when_pressed has no toggle:, and the SVG run stops at :svg_values."
+- item: "guide.yml: controls, step 4"
+  reason: "new in 0.4.0 (stage 6): a switch as a value, and glitch: when_pressed(\"g\", toggle: true); 0.3.0 has no top-level when_pressed, and the SVG run stops at :svg_screen."
+- item: "words.yml: by, example 3"
+  reason: "new in 0.4.0 (stage 6): a knob, by(:slider, :size); 0.3.0 has no top-level by, and the SVG run stops at :svg_values."
+- item: "words.yml: by, example 4"
+  reason: "new in 0.4.0 (stage 6): by(:music, bands: 16) with pulse(height:, from: :bottom); 0.3.0 has neither, and the SVG run stops at :svg_values."
+- item: "words.yml: when_clicked, example 3"
+  reason: "new in 0.4.0 (stage 6): when_clicked(toggle: true); 0.3.0's when_clicked takes nothing, and the SVG run stops at :svg_values."
+- item: "words.yml: when_pressed, example 2"
+  reason: "new in 0.4.0 (stage 6): when_pressed(\"1\", toggle: true); 0.3.0's when_pressed has no toggle:, and the SVG run stops at :svg_values."
+- item: "words.yml: when_pressed, example 3"
+  reason: "new in 0.4.0 (stage 6): a switch as a value, by(when_pressed(\"2\", toggle: true)); 0.3.0 has no top-level when_pressed, and the SVG run stops at :svg_values."
+- item: "words.yml: show, example 6"
+  reason: "new in 0.4.0 (stage 6): show ..., crt: true, chromatic: 0.3; 0.3.0 has neither, and the SVG run stops at :svg_screen."
+- item: "words.yml: crt:, example 1"
+  reason: "new in 0.4.0 (stage 6): show ..., crt: true; 0.3.0 has no crt:, and the SVG run stops at :svg_screen."
+- item: "words.yml: chromatic:, example 1"
+  reason: "new in 0.4.0 (stage 6): show ..., chromatic: 1; 0.3.0 has no chromatic:, and the SVG run stops at :svg_screen."
+- item: "words.yml: glitch:, example 1"
+  reason: "new in 0.4.0 (stage 6): glitch: on_beat(:music); 0.3.0 has no top-level on_beat, and the SVG run stops at :svg_screen."
+- item: "words.yml: pixelated:, example 1"
+  reason: "new in 0.4.0 (stage 6): pixelated: by(:slider, :pixels); 0.3.0 has no top-level by, and the SVG run stops at :svg_screen."
+- item: "words.yml: feedback:, example 1"
+  reason: "new in 0.4.0 (stage 6): show ..., feedback: true; 0.3.0 has no feedback:, and the SVG run stops at :svg_screen."
+
+# The gallery's four new pieces (examples.yml and examples/<id>.rb, stage 6).
+- item: "examples.yml: knob_flower"
+  reason: "new in 0.4.0 (stage 6): two knobs, by(:slider, :twist) and by(:slider, :open); 0.3.0 has no top-level by, and the SVG run stops at :svg_values."
+- item: "examples/knob_flower.rb"
+  reason: "new in 0.4.0 (stage 6): two knobs, by(:slider, :twist) and by(:slider, :open); 0.3.0 has no top-level by, and the SVG run stops at :svg_values."
+- item: "examples.yml: crt_radar"
+  reason: "new in 0.4.0 (stage 6): show ..., crt: true, glitch: when_pressed(\"g\", toggle: true); 0.3.0 has neither crt: nor a top-level when_pressed, and the SVG run stops at :svg_screen."
+- item: "examples/crt_radar.rb"
+  reason: "new in 0.4.0 (stage 6): show ..., crt: true, glitch: when_pressed(\"g\", toggle: true); 0.3.0 has neither crt: nor a top-level when_pressed, and the SVG run stops at :svg_screen."
+- item: "examples.yml: crown"
+  reason: "new in 0.4.0 (stage 6): by(:music, bands: 36), a ring for each band; 0.3.0 has no top-level by and no bands:, and the SVG run stops at :svg_values."
+- item: "examples/crown.rb"
+  reason: "new in 0.4.0 (stage 6): by(:music, bands: 36), a ring for each band; 0.3.0 has no top-level by and no bands:, and the SVG run stops at :svg_values."
+- item: "examples.yml: twist"
+  reason: "new in 0.4.0 (stage 6): spin(ease: :snap) on each beat, shift_color with three colours and glitch: on_beat(:music); 0.3.0 has no ease:, and the SVG run stops at :svg_screen."
+- item: "examples/twist.rb"
+  reason: "new in 0.4.0 (stage 6): spin(ease: :snap) on each beat, shift_color with three colours and glitch: on_beat(:music); 0.3.0 has no ease:, and the SVG run stops at :svg_screen."

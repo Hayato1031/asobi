@@ -7,8 +7,23 @@
 // nested.json ([{ name, reel }]): Reels with reacting parts inside reacting
 // parts, made by asobi; every copy in them must be drawn.
 // Prints a JSON object; test/site_test.rb runs it and checks the answers.
+//
+// Stage 3 (手元, DESIGN.md section 16) runs players on pretend pages (out.hand):
+// values and their speeds, switches, toggles stopping after their round, P, the
+// sliders' places, the meter's rows, takes(), follow() refusing bad messages and
+// lead -> follow drawing the same (also paused, the sound moving every frame, and on
+// a beat's frame). The painter there is a stub standing in for paint.js (it hands over
+// the reel's own `reacts` and writes down each draw's t, drive and halt, its size and
+// canvas), so these checks need nothing of paint.js's stage 3.
+//
+// Stage 4 (画面効果, DESIGN.md section 16, ④ の細部) loads screen.js (beside
+// player.js) on such pages (out.screen): the strengths from values, glitch's step,
+// when it draws again (paused, also by the mic), the size it works at, the fallback
+// and its notice, a recording's own target, lead -> follow giving the same strengths
+// and steps.
 "use strict";
 const fs = require("fs");
+const path = require("path");
 const vm = require("vm");
 
 const sandbox = {};
@@ -157,6 +172,53 @@ out.listener = {
   quietKicks: last(listen((t) => ({ volume: -95, low: -95, mid: -99, high: -Infinity, centre: 60, onset: t % 0.5 < 1 / 60 ? 28 : 0 }), 10)).beats
 };
 
+// ---- bands (DESIGN.md section 16, 値): n of them from 40 Hz to 16 kHz -------
+// bandDb on spectra of 4096 at 48 kHz (bins 11.7 Hz apart), then the listener's levels.
+{
+  const hz = 48000 / 4096;
+  const spec = (f) => Float32Array.from({ length: 2048 }, (_, i) => f(i * hz, i));
+  const db = (s, n) => {
+    const e = Array.from({ length: n + 1 }, (_, k) => 40 * Math.pow(400, k / n)), o = [];
+    P.bandDb(s, hz, e, -20, o);
+    return o.map((v) => +v.toFixed(2));
+  };
+  const pink = spec((f) => (f > 0 ? -10 * Math.log10(f) - 20 : -Infinity)); // the same power in each octave
+  const quiet = spec(() => -Infinity);
+  // the levels of n bands after the series of spectra, as 0..1 (two decimals)
+  const levels = (n, steps) => {
+    const L = P.makeListener(), at = [];
+    for (let j = 0; j < n; j++) at.push(L.band(n, j)); // asking makes them; they are measured from the next step on
+    steps.forEach(([s, volume, seconds], k) => {
+      for (let i = 0; i < seconds * 60; i++) L.step({ volume, low: volume, mid: volume, high: volume, centre: 1000, onset: 0, spec: s, hz }, k * 10 + i / 60, 1 / 60);
+    });
+    return { before: at, after: Array.from({ length: n }, (_, j) => +L.band(n, j).toFixed(2)) };
+  };
+  const tone = spec((f, i) => (i === 85 ? -20 : -Infinity)); // 996 Hz: band 4 of 8 (800 to 1692 Hz)
+  out.bands = {
+    spike: db(tone, 8),
+    edge: db(spec((f, i) => (i === 68 ? -20 : -Infinity)), 8), // 791 to 803 Hz: bands 3 and 4 share it
+    pink8: db(pink, 8),
+    pink64: db(pink, 64),
+    white: db(spec(() => -30), 8), // the same power at every frequency: more in the wider bands
+    one: db(pink, 1),
+    silence: db(quiet, 4),
+    none: db(undefined, 4),
+    tone: levels(8, [[tone, -20, 1]]),
+    even: levels(8, [[pink, -20, 1]]),
+    many: levels(64, [[pink, -20, 1]]),
+    hushed: levels(8, [[pink, -20, 1], [quiet, -Infinity, 1]])
+  };
+}
+
+// ---- a Canvas reel's reacts as parts (prepare's list) ------------------------
+{
+  const reacts = [{ turn: "click", length: 1 }, { turn: "hover", length: 1 }, { turn: "key", key: "a", length: 1 },
+                  { turn: "beat", from: "music", sound: "pop", length: 1 }, { turn: "value", from: "mouse_y", length: 1 },
+                  { turn: "value", from: "mic", band: 2, length: 1 }];
+  const prep = P.prepare({ asobi: "canvas" }, reacts);
+  out.reacts = { ids: prep.ids, has: prep.has, same: prep.parts === reacts, none: P.prepare({ asobi: "canvas" }, []) };
+}
+
 // ---- asobi's own sound: which parts sound, which song a Reel plays -----------
 out.sound = {
   partSound: [
@@ -177,4 +239,812 @@ out.sound = {
   ].map((r) => P.songOf(r))
 };
 
+// ==== stage 3: the hand (手元) on pretend pages ===================================
+const SOURCE = fs.readFileSync(process.argv[2], "utf8");
+
+// A pretend page with its own clock (performance.now, timeOrigin) and frames.
+// page.frame(ms) runs one animation frame at that time; page.key(k) presses k.
+function page(timeOrigin) {
+  const pg = { now: 0, queue: [], draws: [], doc: {}, win: {} };
+  const listeners = (table) => ({
+    addEventListener(type, fn) { (table[type] = table[type] || []).push(fn); },
+    removeEventListener(type, fn) { table[type] = (table[type] || []).filter((f) => f !== fn); }
+  });
+  function classList() {
+    const set = new Set();
+    return { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c),
+             toggle: (c, on) => { const want = on === undefined ? !set.has(c) : !!on; if (want) set.add(c); else set.delete(c); return want; },
+             toString: () => [...set].join(" ") };
+  }
+  function element(tag) {
+    const table = {};
+    let text = "", html = "";
+    const node = {
+      tagName: tag.toUpperCase(), children: [], attributes: {}, style: { setProperty() {} }, parentNode: null,
+      appendChild(child) { child.parentNode = node; node.children.push(child); return child; },
+      removeChild(child) { node.children = node.children.filter((c) => c !== child); return child; },
+      remove() { if (node.parentNode) node.parentNode.removeChild(node); },
+      get firstChild() { return node.children[0] || null; },
+      setAttribute(k, v) { node.attributes[k] = String(v); }, getAttribute(k) { return k in node.attributes ? node.attributes[k] : null; },
+      removeAttribute(k) { delete node.attributes[k]; },
+      matches() { return false; }, querySelector() { return null; }, querySelectorAll() { return []; },
+      getContext(kind) { return kind === "webgl" ? null : node.ctx || (node.ctx = { canvas: node }); }, // no WebGL here
+      captureStream: (fps) => ({ fps, addTrack() {} }), getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; },
+      addEventListener(type, fn) { (table[type] = table[type] || []).push(fn); },
+      removeEventListener(type, fn) { table[type] = (table[type] || []).filter((f) => f !== fn); },
+      fire(type, e) { (table[type] || []).forEach((fn) => fn(e)); },
+      // textContent "" empties an element (as in a browser)
+      get textContent() { return text; }, set textContent(v) { text = String(v); if (text === "") node.children = []; },
+      get innerHTML() { return html; }, set innerHTML(v) { html = String(v); }
+    };
+    node.classList = classList();
+    Object.defineProperty(node, "className", { get: () => node.classList.toString(), set: (v) => String(v).split(/\s+/).filter(Boolean).forEach(node.classList.add) });
+    return node;
+  }
+  const document = Object.assign(listeners(pg.doc), {
+    head: element("head"), documentElement: element("html"), hidden: false,
+    createElement: element, createElementNS: (ns, tag) => element(tag), getElementById: () => null
+  });
+  const sb = Object.assign(listeners(pg.win), {
+    document, navigator: { language: "en" }, console, performance: { now: () => pg.now, timeOrigin },
+    requestAnimationFrame: (fn) => { pg.queue.push(fn); return pg.queue.length; }, cancelAnimationFrame() {},
+    setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}
+  });
+  sb.window = sb;
+  // The painter stub: the reel's own reacts; every draw written down (hit takes
+  // the pixels of the last draw, W by H, as paint.js's does).
+  sb.AsobiCheck = { reel: (r) => r };
+  sb.AsobiPaint = { prepare: (r) => ({ moving: !!r.moving, reacts: r.reacts, hit: (x) => (r.hit ? r.hit(x) : []),
+    draw(ctx, w, h, o) {
+      this.W = w; this.H = h;
+      pg.draws.push({ t: o.t, drive: Array.from(o.drive || []), halt: Array.from(o.halt || []), at: pg.now, w, h, canvas: ctx.canvas });
+    } }) };
+  vm.createContext(sb);
+  vm.runInContext(SOURCE, sb);
+  pg.sb = sb; pg.document = document; pg.element = element;
+  pg.frame = (ms) => { pg.now = ms; const q = pg.queue; pg.queue = []; q.forEach((fn) => fn(ms)); };
+  pg.run = (from, to) => { for (let t = from; t <= to + 1e-9; t += 1000 / 60) pg.frame(t); };
+  pg.key = (key, extra) => (pg.doc.keydown || []).forEach((fn) => fn(Object.assign({ key, repeat: false, target: { tagName: "BODY" } }, extra)));
+  pg.last = () => pg.draws[pg.draws.length - 1];
+  pg.mount = (options) => {
+    const host = element("div"), player = sb.AsobiPlayer.mount(host, options), root = host.children[0];
+    const find = (cls, from = root) => from.children.find((c) => c.classList.contains(cls));
+    const corner = find("asobi-corner"), paper = root.children.find((c) => c.tagName === "CANVAS");
+    return { player, root, paper, badge: find("asobi-paused"), corner, meter: find("asobi-meter", corner), knobs: find("asobi-knobs", corner),
+             controls: find("asobi-controls"),
+             click: (x) => root.fire("pointerdown", { clientX: x, clientY: 10, target: paper, pointerType: "mouse" }),
+             knob: (i, v) => { const input = find("asobi-knobs", corner).children[i].children[0]; input.value = String(v); input.oninput(); } };
+  };
+  return pg;
+}
+// A hand-written Canvas reel for the stub: its reacts as paint.js lists them.
+const canvasReel = (reacts, values, extra) => Object.assign({ asobi: "canvas", v: 1, view: [0, 0, 100, 100], background: [0, 0, 0, 1],
+  reacts: reacts.map((r) => Object.assign({ length: 1 }, r)), values: values || {}, code: null, error: null }, extra);
+const near = (a, b) => Math.abs(a - b) < 1e-9;
+const hand = {};
+
+// ---- values and their speeds (値 → 速さ) -------------------------------------
+{
+  const pg = page(1e12), h = pg.mount();
+  h.player.update(canvasReel([{ turn: "value", key: "v" }, { turn: "value", key: "t", toggle: true },
+                              { turn: "value", beat: "mic" }, { turn: "value", slider: "size" }],
+                             { sliders: ["size"], toggles: ["t"] }));
+  pg.frame(0);
+  const at = (i, ms) => (pg.frame(ms), pg.last().drive[i]);
+  const taus = [0, 250, 500, 600];
+  pg.now = 1000; pg.key("v");
+  const pressed = taus.map((ms) => at(0, 1000 + ms));
+  pg.now = 2000; pg.key("t");
+  const switched = taus.map((ms) => at(1, 2000 + ms));
+  pg.frame(2900); pg.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, beat: true });
+  const beat = taus.map((ms) => at(2, 3000 + ms));
+  pg.sb.AsobiPlayer._internals.feed("mic", null);
+  // the switch back after 0.2 s: from where it is, never a jump
+  pg.frame(4000); pg.key("t"); // off (it was on)
+  pg.run(4000 + 1000 / 60, 4800);
+  pg.now = 5000; pg.key("t"); // on
+  const trace = [];
+  for (let ms = 5000; ms <= 5900; ms += 1000 / 60) {
+    if (Math.abs(ms - 5200) < 1e-6 || (ms > 5200 && trace.length && trace[trace.length - 1][0] < 5200)) { pg.now = 5200; pg.key("t"); } // off again
+    trace.push([ms, at(1, ms)]);
+  }
+  let step = 0;
+  for (let i = 1; i < trace.length; i++) step = Math.max(step, Math.abs(trace[i][1] - trace[i - 1][1]));
+  const top = Math.max(...trace.map((x) => x[1]));
+  h.knob(0, 0.7); pg.frame(6000);
+  const slider = pg.last().drive[3];
+  h.knob(0, 3); pg.frame(6100); // a range input never gives more than its max; 0..1 anyway
+  hand.values = { pressed, switched, beat, back: { step, top, end: trace[trace.length - 1][1] }, slider, clamped: pg.last().drive[3] };
+}
+
+// ---- switches: one a key, together, kept across a new Reel ------------------
+{
+  const pg = page(1e12), h = pg.mount();
+  const reacts = [{ turn: "key", key: "1", toggle: true, everys: [2], length: 2 }, { turn: "value", key: "1", toggle: true },
+                  { turn: "key", key: "1", toggle: true, everys: [1] }, { turn: "key", key: "1", length: 1 }];
+  h.player.update(canvasReel(reacts, { toggles: ["1"] }));
+  pg.frame(0);
+  pg.now = 500; pg.key("1");
+  pg.frame(1000);
+  const on = pg.last();
+  h.player.update(canvasReel(reacts.concat([{ turn: "key", key: "1", toggle: true, everys: [0.5] }]), { toggles: ["1"] })); // a new Reel, one more react
+  pg.frame(1100);
+  const kept = pg.last();
+  pg.now = 1200; pg.key("1", { repeat: true }); // held: not a press
+  pg.frame(1300);
+  const held = pg.last();
+  pg.now = 1400; pg.key("1"); // off: each goes on to the end of its round
+  pg.frame(1500);
+  const off = pg.last();
+  pg.run(1500, 3000);
+  hand.switches = {
+    on: { drive: on.drive, halt: on.halt },
+    kept: { drive: kept.drive, halt: kept.halt }, held: held.drive,
+    off: { drive: off.drive, halt: off.halt }, rest: pg.last().drive, restHalt: pg.last().halt
+  };
+}
+
+// ---- pressed again while stopping: 1,000 seeded presses against the rules ----
+// A toggle react with two words (every 1.5 s and 2 s, D12). Each frame the
+// player's drive and halt must be what the rules give, and each word's motion
+// (paint.js's q) must move on smoothly or rest, never jump.
+{
+  const pg = page(1e12), h = pg.mount(), E = [1.5, 2];
+  h.player.update(canvasReel([{ turn: "key", key: "1", toggle: true, everys: E, length: 2 }], { toggles: ["1"] }));
+  let s = 7;
+  const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const presses = [];
+  for (let t = 0.3, i = 0; i < 1000; i++) presses.push(t += 0.05 + rand() * 1.2); // seconds
+  // the rules (DESIGN.md section 16, トグル): rest | on(start) | stopping(start, h, again)
+  let st = { on: false }, frame = 0, bad = 0, worst = 0, jumps = 0, rests = 0;
+  const end = (x) => Math.max(...E.map((e) => Math.ceil(x / e - 1e-9) * e));
+  const settle = (t) => {
+    if (st.on && st.h !== undefined && t - st.start >= end(st.h - st.start)) {
+      st = st.again ? { on: true, start: st.start + end(st.h - st.start) } : { on: false };
+    }
+  };
+  const want = (t) => (settle(t), st.on ? [t - st.start, st.h === undefined ? Infinity : st.h - st.start] : [0, Infinity]);
+  const q = (v, hh, e) => ((v < Math.ceil(hh / e - 1e-9) * e ? v : 0) / e) % 1; // a word's place in its round (0..1)
+  let prev = null, p = 0;
+  const last = presses[presses.length - 1] + 6;
+  for (let t = 0; t <= last; t += 1 / 60, frame++) {
+    while (p < presses.length && presses[p] <= t) {
+      const tp = presses[p++];
+      settle(tp);
+      if (!st.on) st = { on: true, start: tp };
+      else if (st.h === undefined) st.h = tp, st.again = false;
+      else st.again = !st.again;
+      pg.now = tp * 1000; pg.key("1");
+    }
+    pg.frame(t * 1000);
+    const d = pg.last(), [v, hh] = want(t);
+    const err = Math.abs(d.drive[0] - v) + (d.halt[0] === hh ? 0 : Math.abs(d.halt[0] - hh) || 1);
+    worst = Math.max(worst, err);
+    if (err > 1e-6) bad++;
+    const places = E.map((e) => q(d.drive[0], d.halt[0], e));
+    if (prev) places.forEach((x, k) => {
+      const moved = (x - prev[k] + 1) % 1; // forward, a round wraps
+      if (x === 0 && prev[k] !== 0) { if (prev[k] < 1 - 2 / 60 / E[k] && prev[k] > 2 / 60 / E[k]) jumps++; else rests++; } // rests only at the end of its round
+      else if (x !== 0 && moved > 1.5 / 60 / E[k] + 1e-9) jumps++;
+    });
+    prev = places;
+  }
+  hand.repress = { presses: presses.length, frames: frame, bad, worst, jumps, rests };
+}
+
+// ---- P: the whole picture stops; only sliders move it -------------------------
+{
+  const pg = page(1e12), h = pg.mount();
+  const reel = canvasReel([{ turn: "value", slider: "a" }, { turn: "value", from: "mouse_x" }, { turn: "click" }, { turn: "key", key: "k" },
+                           { turn: "value", beat: "mic" }, { turn: "value", from: "mic" }, { turn: "value", key: "v" },
+                           { turn: "key", key: "1", toggle: true, everys: [1] }, { turn: "value", key: "1", toggle: true }],
+                          { sliders: ["a"], toggles: ["1"] }, { moving: true, hit: () => [2] });
+  h.player.update(reel);
+  pg.run(0, 1000);
+  // P comes 10 ms after the frame at 1 s: the picture as it is on screen, 1 s. (A frame's time,
+  // Chrome's, can even be before a key handled ahead of that frame: the clock is the frames'.)
+  pg.frame(1000); pg.now = 1010; pg.key("p");
+  const n = pg.draws.length;
+  pg.frame(1000 + 1000 / 60);
+  const frozen = pg.last();
+  const before = JSON.stringify(frozen.drive);
+  h.click(10); pg.key("k"); pg.key("v"); pg.key("1");
+  h.root.fire("pointermove", { clientX: 700, clientY: 10 }); // the mouse moves (mouse_x 1 once going again)
+  pg.sb.AsobiPlayer._internals.feed("mic", { volume: 0.9, beat: true });
+  pg.run(1100, 2000);
+  const still = { draws: pg.draws.length - n, drive: JSON.stringify(pg.last().drive) === before, t: pg.last().t };
+  h.knob(0, 0.6); pg.frame(2100);
+  const slid = pg.last().drive;
+  // a new Reel while paused: drawn at the paused moment, still paused
+  h.player.update(reel); pg.frame(2200);
+  const rebuilt = { t: pg.last().t, paused: !h.badge.hidden };
+  pg.sb.AsobiPlayer._internals.feed("mic", null);
+  pg.frame(3000); pg.now = 3020; pg.key("P"); // on again 20 ms after the frame at 3 s, later than the next frame's time
+  pg.frame(3000 + 1000 / 60);
+  const next = pg.last().t; // that frame: one frame on from 1 s, never back
+  pg.frame(3500);
+  const after = pg.last(), badgeAfter = !h.badge.hidden;
+  // on a slider, the arrows (and Home, End, Page) are the slider's; 1 and P are still the player's
+  const knob = h.knobs.children[0].children[0];
+  pg.now = 3600; pg.key("ArrowRight", { target: knob }); pg.key("Home", { target: knob }); pg.key("1", { target: knob });
+  pg.frame(4100);
+  const onKnob = pg.last().drive.slice(7);
+  pg.key("p", { target: knob });
+  const knobPaused = !h.badge.hidden;
+  const ja = page(1e12).mount({ language: "ja" }).badge.textContent;
+  hand.pause = { text: [h.badge.textContent, ja], badge: rebuilt.paused, frozenT: frozen.t, still, slid, rebuilt, next, after: { t: after.t, drive: after.drive },
+                 badgeAfter, onKnob, knobPaused };
+}
+
+// ---- the sliders' places, by name: rebuilds, gone and back, the 65th ----------
+{
+  const pg = page(1e12), h = pg.mount();
+  const reel = (...names) => canvasReel(names.map((n) => ({ turn: "value", slider: n })), { sliders: names });
+  const places = () => (pg.frame(pg.now + 20), pg.last().drive.slice());
+  h.player.update(reel("a", "b")); pg.frame(0);
+  h.knob(0, 0.3); h.knob(1, 0.6);
+  const first = places();
+  h.player.update(reel("b", "c"));
+  const swapped = places();
+  const labels = h.knobs.children.map((l) => [l.textContent, l.children[0].getAttribute("aria-label"), l.children[0].type, l.children[0].max]);
+  h.player.update(reel("a"));
+  const back = places();
+  h.knob(0, 0.9);
+  for (let i = 1; i <= 64; i++) h.player.update(reel("x" + i)); // a is the 64th gone name now: kept
+  h.player.update(reel("a"));
+  const kept = places();
+  for (let i = 1; i <= 65; i++) h.player.update(reel("y" + i)); // a is the 65th: forgotten
+  h.player.update(reel("a"));
+  const forgotten = places();
+  hand.sliders = { first, swapped, labels, back, kept, forgotten };
+}
+
+// ---- sliders on show: the Reel's controls: false keeps them, the page's hides them
+{
+  const pg = page(1e12);
+  const reel = canvasReel([{ turn: "value", slider: "s" }], { sliders: ["s"] }, { controls: false });
+  const shown = pg.mount(), hidden = pg.mount({ controls: false });
+  shown.player.update(reel); hidden.player.update(reel);
+  shown.root.fire("mousemove", {}); hidden.root.fire("mousemove", {});
+  hand.controls = { reelOff: { knobs: shown.knobs.children.length, on: shown.knobs.classList.contains("asobi-on"), buttons: shown.controls.classList.contains("asobi-on") },
+                    pageOff: { knobs: hidden.knobs.children.length, on: hidden.knobs.classList.contains("asobi-on") } };
+}
+
+// ---- knobs: true: the sliders alone when the page hides the controls (stage 6, T4)
+{
+  const pg = page(1e12);
+  const reel = canvasReel([{ turn: "value", slider: "s" }], { sliders: ["s"] }, { moving: true });
+  const shape = (h) => { h.root.fire("mousemove", {}); return { knobs: h.knobs.children.length, on: h.knobs.classList.contains("asobi-on"), buttons: h.controls.classList.contains("asobi-on"), hidden: h.controls.style.display === "none" }; };
+  const pq = page(1e12), alone = pq.mount({ controls: false, knobs: true });
+  alone.player.update(reel);
+  const only = pg.mount({ controls: false, knobs: true }), off = pg.mount({ controls: false }), on = pg.mount({ controls: true, knobs: true }), plain = pg.mount();
+  [only, off, on, plain].forEach((h) => h.player.update(reel));
+  const seen = { only: shape(only), off: shape(off), on: shape(on), plain: shape(plain) };
+  pq.frame(0); alone.knob(0, 0.4); pq.frame(6000);
+  const moved = pq.last().drive[0];
+  alone.knob(0, 0.9); pq.frame(12000);
+  hand.knobsOnly = Object.assign(seen, { moved, again: pq.last().drive[0] });
+}
+
+// ---- the meter's rows (L) -----------------------------------------------------
+{
+  const rows = (reacts, options) => {
+    const pg = page(1e12), h = pg.mount(options);
+    h.player.update(canvasReel(reacts));
+    pg.frame(0); pg.key("l"); pg.frame(20);
+    const out = { on: h.meter.classList.contains("asobi-on"), rows: h.meter.children.map((r) => [r.textContent, r.children.length]) };
+    pg.key("L"); pg.frame(40);
+    out.off = !h.meter.classList.contains("asobi-on");
+    return out;
+  };
+  hand.meter = {
+    mic: rows([{ turn: "value", from: "mic" }]), music: rows([{ turn: "beat", from: "music" }]),
+    both: rows([{ turn: "value", beat: "mic" }, { turn: "value", from: "music", what: "low" }]), none: rows([{ turn: "click" }]),
+    ja: rows([{ turn: "click" }], { language: "ja" }).rows[0][0]
+  };
+  // L never starts the microphone: "click to listen" stays (another key starts it; this page has none)
+  const pg = page(1e12), h = pg.mount();
+  h.player.update(canvasReel([{ turn: "value", from: "mic" }]));
+  const hint = () => (pg.frame(pg.now + 20), h.root.children.find((c) => c.classList.contains("asobi-listen")).textContent);
+  const before = hint();
+  pg.key("l");
+  const afterL = hint();
+  pg.key("x");
+  hand.meter.hint = { before, afterL, afterX: hint() };
+}
+
+// ---- takes(): a key the code names is the code's, P and L too ----------------
+{
+  const pg = page(1e12), h = pg.mount();
+  h.player.update(canvasReel([{ turn: "value", key: "p" }, { turn: "key", key: "1", toggle: true, everys: [1] }], { toggles: ["1"] }));
+  pg.frame(0);
+  const takes = ["p", "P", "1", "l", "x"].map((k) => h.player.takes(k));
+  pg.key("p"); pg.frame(20);
+  hand.takes = { takes, paused: !h.badge.hidden };
+}
+
+// ---- a stage: lead -> follow draws the same; bad messages are dropped ---------
+// The hand's page opened 2.5 s before the stage's (another timeOrigin); each
+// message goes over as a structured clone, at once, as BroadcastChannel's would.
+{
+  const A = 1e12, B = A + 2500;
+  const hp = page(A), sp = page(B);
+  const hand0 = hp.mount(), stage = sp.mount({ controls: false, keys: false, sound: false });
+  const reacts = [{ turn: "click", toggle: true, everys: [2] }, { turn: "key", key: "1", toggle: true, everys: [1, 1.5] },
+                  { turn: "value", key: "1", toggle: true }, { turn: "value", key: "v" }, { turn: "value", slider: "s" },
+                  { turn: "value", from: "mouse_x" }, { turn: "hover" }, { turn: "beat", from: "mic" }, { turn: "value", from: "mic", band: 1 },
+                  { turn: "value", beat: "mic" }, { turn: "key", key: "k" }];
+  const reel = () => canvasReel(reacts, { sliders: ["s"], toggles: ["1"], bands: 4 }, { moving: true, hit: (x) => (x < 400 ? [0] : [6]) });
+  hand0.player.update(reel()); stage.player.update(reel());
+  const sent = [];
+  const deliver = (m) => { sent.push(m.type); stage.player.follow(structuredClone(m)); };
+  const FR = 1000 / 60, OPEN = 150; // the stage opens on the hand's frame 150 (2.5 s)
+  let f = 0, worst = 0, frames = 0, differ = 0;
+  const step = (n) => {
+    for (const end = f + n; f < end; f++) {
+      if (f >= OPEN && (f - OPEN) % 120 === 0) hand0.player.lead(deliver); // hello as it opens, then every 2 s
+      hp.frame(f * FR); if (f >= OPEN) sp.frame(f * FR - 2500);
+      const a = hp.last(), b = sp.last();
+      if (f >= OPEN) {
+        frames++;
+        const d = Math.max(Math.abs(a.t - b.t), ...a.drive.map((x, i) => Math.abs(x - b.drive[i])),
+                           ...a.halt.map((x, i) => (x === b.halt[i] ? 0 : Math.abs(x - b.halt[i]) || 1)));
+        worst = Math.max(worst, d);
+        if (d > 1e-6) differ++;
+      }
+    }
+  };
+  const now = () => (hp.now = (f - 0.5) * FR); // an event between two frames
+  step(180);
+  now(); hand0.click(10);                             // the pad on
+  step(24); now(); hp.key("1");                       // the key's switch on
+  step(18); now(); hp.key("v");                       // a pressed value
+  step(18); hand0.knob(0, 0.42);                      // a slider
+  hand0.root.fire("pointermove", { clientX: 600, clientY: 10 }); // the mouse, and over the hover react
+  hp.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, low: 0.2, mid: 0.3, high: 0.4, pitch: 0.5, bands: [0.1, 0.2, 0.3, 0.4], beat: true });
+  step(30);
+  hp.sb.AsobiPlayer._internals.feed("mic", { volume: 0.6, low: 0.25, mid: 0.35, high: 0.45, pitch: 0.55, bands: [0.4, 0.3, 0.2, 0.1] });
+  step(30); now(); hp.key("1");                       // the switch off: rounds end
+  step(42); now(); hp.key("1");                       // on again while stopping
+  step(24); now(); hand0.click(10);                   // the pad off (the mouse leaves the hover react)
+  step(36); now(); hp.key("p");                       // pause
+  step(48); hand0.knob(0, 0.8); step(18);             // a slider while paused
+  now(); hp.key("p");                                 // on again
+  step(90);
+  const wall = A + f * FR;
+  const same = { frames, differ, worst, types: [...new Set(sent)].sort() };
+
+  // ---- 50 kinds of bad messages: all dropped, nothing changed --------------------
+  let lead = null;
+  hand0.player.lead((m) => { if (!lead) lead = m.id; });
+  const good = {
+    clock: { type: "clock", id: lead, origin: A, paused: null, hidden: false },
+    values: { type: "values", id: lead, sliders: { s: 0.5 }, mouse: [0.5, 0.5] },
+    sound: { type: "sound", id: lead, mic: { volume: 0.5, low: 0.5, mid: 0.5, high: 0.5, pitch: 0.5, bands: [0, 0, 0, 0], beat: 1 }, music: null },
+    react: { type: "react", id: lead, n: reacts.length, plays: [[0, 1, null, false]], hovers: [[6, 1]], switches: { 1: [true, 1, 1] }, presses: { v: 1 } }
+  };
+  const bad = [
+    null, 7, "clock", [], {}, { type: "clock" }, { type: "nope", id: lead }, { type: "hello" }, { type: "picture", id: lead, markup: "<g/>" },
+    Object.assign({}, good.clock, { id: "x".repeat(33) }), Object.assign({}, good.clock, { id: 5 }), Object.assign({}, good.clock, { origin: "1" }),
+    Object.assign({}, good.clock, { origin: NaN }), Object.assign({}, good.clock, { origin: Infinity }), Object.assign({}, good.clock, { paused: "1" }),
+    Object.assign({}, good.clock, { paused: -Infinity }), Object.assign({}, good.clock, { paused: undefined }), Object.assign({}, good.clock, { hidden: "no" }),
+    Object.assign({}, good.values, { sliders: { s: "0.5" } }), Object.assign({}, good.values, { sliders: { s: NaN } }), Object.assign({}, good.values, { mouse: [1] }),
+    Object.assign({}, good.values, { mouse: ["1", 0] }), Object.assign({}, good.values, { mouse: undefined }), Object.assign({}, good.values, { sliders: null }),
+    Object.assign({}, good.values, { id: "someone-else" }),
+    Object.assign({}, good.sound, { mic: { volume: 0.5 } }), Object.assign({}, good.sound, { mic: 0.5 }), Object.assign({}, good.sound, { music: undefined }),
+    Object.assign({}, good.sound, { mic: Object.assign({}, good.sound.mic, { beat: null }) }), Object.assign({}, good.sound, { mic: Object.assign({}, good.sound.mic, { pitch: Infinity }) }),
+    Object.assign({}, good.sound, { mic: Object.assign({}, good.sound.mic, { bands: [0, 0, 0, "x"] }) }),
+    Object.assign({}, good.react, { n: 3 }), Object.assign({}, good.react, { plays: [[99, 1, null, false]] }), Object.assign({}, good.react, { plays: [["0", 1, null, false]] }),
+    Object.assign({}, good.react, { plays: [[0.5, 1, null, false]] }), Object.assign({}, good.react, { plays: [[3, 1, null, false]] }),  // a value react
+    Object.assign({}, good.react, { plays: [[6, 1, null, false]] }),                                                                   // a hover react
+    Object.assign({}, good.react, { plays: [[7, 1, 2, false]] }),                                                                      // a halt on no toggle
+    Object.assign({}, good.react, { plays: [[0, "1", null, false]] }), Object.assign({}, good.react, { plays: [[0, NaN, null, false]] }),
+    Object.assign({}, good.react, { hovers: [[0, 1]] }), Object.assign({}, good.react, { hovers: [[6, Infinity]] }),
+    Object.assign({}, good.react, { plays: new Array(reacts.length + 1).fill([0, 1, null, false]) }),
+    Object.assign({}, good.react, { switches: { 1: [true, "1", 1] } }), Object.assign({}, good.react, { switches: { 1: 5 } }),
+    Object.assign({}, good.react, { switches: null }), Object.assign({}, good.react, { presses: { v: "now" } }), Object.assign({}, good.react, { plays: null }),
+    Object.assign({}, good.react, { plays: [null] }),
+    JSON.parse('{"type":"values","id":"' + lead + '","sliders":{"__proto__":{"polluted":1},"constructor":{"prototype":{"polluted":1}}},"mouse":"ab"}'),
+    JSON.parse('{"type":"react","id":"' + lead + '","n":11,"plays":[],"hovers":[],"switches":{"__proto__":[true,1,1]},"presses":{"__proto__":{"polluted":1},"v":"x"}}')
+  ];
+  const T = wall - B + 20, look = () => (sp.frame(T), JSON.stringify([sp.last().t, sp.last().drive, sp.last().halt]));
+  const drawnBefore = look();
+  const answers = bad.map((m) => { try { return stage.player.follow(m); } catch (e) { return "threw"; } });
+  hand.stage = {
+    same, bad: bad.length, dropped: answers.filter((a) => a === false).length, threw: answers.filter((a) => a === "threw").length,
+    unchanged: look() === drawnBefore,
+    prototype: [({}).polluted, Object.prototype.polluted, vm.runInContext("({}).polluted", sp.sb), Object.keys(Object.prototype).length],
+    good: Object.keys(good).map((k) => stage.player.follow(structuredClone(good[k])))
+  };
+}
+
+// ---- which lead a stage follows, and when it lets go --------------------------
+{
+  const A = 1e12, sp = page(A + 1000), st = sp.mount({ controls: false, keys: false, sound: false });
+  st.player.update(canvasReel([{ turn: "value", slider: "s" }, { turn: "hover" }, { turn: "value", from: "mic" }, { turn: "click" }],
+                              { sliders: ["s"] }, { moving: true }));
+  sp.frame(0);
+  const clock = (id, origin, extra) => st.player.follow(Object.assign({ type: "clock", id, origin, paused: null, hidden: false }, extra));
+  const t = () => (sp.frame(sp.now + 20), sp.last().t);
+  const answers = {};
+  answers.hiddenFirst = clock("a", A, { hidden: true });          // a hidden lead: not followed
+  answers.first = clock("a", A);                                  // the first visible: followed
+  const t1 = t();
+  answers.other = clock("b", A - 50000);                          // another visible: not followed
+  const t2 = t();
+  answers.values = st.player.follow({ type: "values", id: "a", sliders: { s: 0.25 }, mouse: null });
+  answers.sound = st.player.follow({ type: "sound", id: "a", mic: { volume: 0.7, low: 0, mid: 0, high: 0, pitch: 0, bands: [], beat: 0 }, music: null });
+  answers.react = st.player.follow({ type: "react", id: "a", n: 4, plays: [[3, t2 - 0.1, null, false]], hovers: [[1, t2]], switches: {}, presses: {} });
+  sp.frame(sp.now + 20);
+  const attached = sp.last().drive.slice();
+  sp.frame(sp.now + 600);                                         // no sound for 0.6 s: silence
+  const quiet = sp.last().drive[2];
+  answers.otherValues = st.player.follow({ type: "values", id: "b", sliders: { s: 1 }, mouse: null }); // not its lead
+  answers.hides = clock("a", A, { hidden: true });                // its lead hides...
+  answers.switch = clock("b", A - 50000);                         // ...and another shows: that one
+  const t3 = t();
+  answers.byeOther = st.player.follow({ type: "bye", id: "a" });  // not its lead any more
+  answers.pause = clock("b", A - 50000, { paused: 77 });          // its lead paused at 77 s
+  const t4 = t(); sp.frame(sp.now + 1000); const t5 = sp.last().t;
+  const F = sp.now; sp.now = F + 20;                              // the bye comes 20 ms after the frame on screen:
+  answers.bye = st.player.follow({ type: "bye", id: "b" });       // gone: goes on from 77 s by itself, from that frame
+  sp.frame(F + 1000 / 60); const byeNext = sp.last().t;           // the next frame (its time before the bye's): never back
+  sp.frame(F + 1000);
+  const left = sp.last();
+  answers.again = clock("c", A);                                  // a new lead: its clock (one jump)
+  const t6 = t();
+  sp.frame(sp.now + 5100);                                        // 5 s without a word: let go
+  answers.afterQuiet = st.player.follow({ type: "values", id: "c", sliders: { s: 0.5 }, mouse: null });
+  // a closed channel throws on send: the hand goes on drawing, and stops sending
+  const hp = page(A), h = hp.mount();
+  h.player.update(canvasReel([{ turn: "value", slider: "s" }], { sliders: ["s"] }, { moving: true }));
+  let tries = 0;
+  h.player.lead(() => { tries++; throw new Error("closed"); });
+  hp.run(0, 500);
+  const drawn = hp.draws.length;
+  hand.leads = { answers, t1, t2, t3, t4, t5, byeNext, attached, quiet, left: { t: left.t, drive: left.drive }, t6, closed: { drawn, tries } };
+}
+
+// ---- P while the sound changes every frame: the hand stays on the sound of the frame on
+// screen, and its stage draws the same (DESIGN.md section 16, D14; paused, the canvases the
+// same). Only the slider moves them. A new Reel while paused keeps that sound; its bands
+// only for as many bands (another number: none, as the stage takes them).
+{
+  const A = 1e12, hp = page(A), sp = page(A); // one timeOrigin: the two clocks the same to the last bit (a beat's frame too)
+  const hand1 = hp.mount(), stage = sp.mount({ controls: false, keys: false, sound: false });
+  const reacts = [{ turn: "value", from: "mic" }, { turn: "value", from: "mic", what: "low" }, { turn: "value", from: "mic", band: 2 },
+                  { turn: "value", from: "music", what: "pitch" }, { turn: "value", from: "music", band: 0 }, { turn: "value", slider: "s" },
+                  { turn: "value", beat: "mic" }, { turn: "value", key: "v" }, { turn: "value", key: "1", toggle: true }, { turn: "value", from: "mouse_x" }];
+  const reel = (bands) => canvasReel(reacts, { sliders: ["s"], toggles: ["1"], bands }, { moving: true });
+  const I = hp.sb.AsobiPlayer._internals, FR = 1000 / 60;
+  // What the analysis gives in frame f (measured as the frame begins): every value moves every frame, a beat every 20 frames.
+  const heard = (f, k) => {
+    const v = (i) => 0.05 + ((f * 7 + i * 3 + k) % 19) / 20;
+    return { volume: v(0), low: v(1), mid: v(2), high: v(3), pitch: v(4), bands: [v(5), v(6), v(7), v(8)], beat: f % 20 === 0 };
+  };
+  hand1.player.update(reel(4)); stage.player.update(reel(4));
+  let f = 0, frames = 0, differ = 0, worst = 0;
+  const step = (n) => {
+    for (const end = f + n; f < end; f++) {
+      I.feed("mic", heard(f, 0)); I.feed("music", heard(f, 7));
+      if (f % 120 === 0) hand1.player.lead((m) => stage.player.follow(structuredClone(m))); // hello every 2 s
+      hp.frame(f * FR); sp.frame(f * FR);
+      const a = hp.last(), b = sp.last(), d = Math.max(Math.abs(a.t - b.t), ...a.drive.map((x, i) => Math.abs(x - b.drive[i])));
+      frames++; worst = Math.max(worst, d); if (d > 1e-9) differ++;
+    }
+  };
+  const between = () => (hp.now = (f - 0.5) * FR); // an event between two frames
+  const both = () => ({ hand: hp.last().drive, stage: sp.last().drive });
+  const update = (bands) => { hand1.player.update(reel(bands)); stage.player.update(reel(bands)); step(2); return both(); };
+  step(40); between(); hp.key("1");                     // the switch on
+  step(12); between(); hp.key("v");                     // a pressed value
+  hand1.root.fire("pointermove", { clientX: 200, clientY: 10 });
+  step(10);
+  const onScreen = hp.last();
+  between(); hp.key("p");                               // P after the frame on screen (onScreen), before the next frame's sound
+  step(1);
+  const paused = hp.last(), n0 = hp.draws.length;
+  hand1.root.fire("pointermove", { clientX: 700, clientY: 10 });
+  between(); hp.key("v"); hp.key("1");                  // paused: keys, the mouse, the sound and its beats change nothing
+  step(60);
+  const still = { draws: hp.draws.length - n0, drive: hp.last().drive };
+  hand1.knob(0, 0.7); step(2);
+  const slid = both();
+  const rebuilt = update(4), eight = update(8), back = update(4); // new Reels while paused (8 bands, then 4 again)
+  between(); hp.key("p"); step(2);                      // on again: the sound as heard now
+  const live = { hand: hp.last().drive[0], heard: heard(f - 1, 0).volume };
+  step(30);
+  hand.pausedSound = { onScreen: { t: onScreen.t, drive: onScreen.drive }, paused: { t: paused.t, drive: paused.drive }, still, slid,
+                       rebuilt, eight, back, live, same: { frames, differ, worst } };
+}
+
+// ---- a beat's frame on a stage of another timeOrigin (opened 0.7 s before the hand's):
+// its clock there may be a hair (1e-16 s) under the hand's. A since within 1e-9 s under 0
+// counts as 0, as the part clock's phase does (DESIGN.md section 16), so both show the hit.
+{
+  const A = 1e12, hp = page(A), sp = page(A - 700), FR = 1000 / 60;
+  const h = hp.mount(), st = sp.mount({ controls: false, keys: false, sound: false });
+  const reel = () => canvasReel([{ turn: "value", beat: "mic" }], {}, { moving: true });
+  h.player.update(reel()); st.player.update(reel());
+  let beats = 0, both = 0, differ = 0;
+  for (let f = 0; f < 3600; f++) {
+    if (f % 120 === 0) h.player.lead((m) => st.player.follow(structuredClone(m))); // hello every 2 s
+    hp.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, low: 0.5, mid: 0.5, high: 0.5, pitch: 0.5, bands: [], beat: f % 7 === 3 });
+    hp.frame(f * FR); sp.frame(f * FR + 700);
+    const a = hp.last().drive[0], b = sp.last().drive[0];
+    if (a === 1) beats++, both += b > 1 - 1e-9;
+    differ += Math.abs(a - b) > 1e-9;
+  }
+  hand.beatFrame = { beats, both, differ };
+}
+
+out.hand = hand;
+
+// ==== stage 4: the screen effects (画面効果) on pretend pages ======================
+// screen.js on the page; its targets are stand-ins writing down each draw (the
+// source's size, the canvas filled, the strengths, t, glitch's step, the frame)
+// and answering pg.ok (screen-check.mjs checks the effects' pixels in Chrome).
+const SCREEN = fs.readFileSync(path.join(path.dirname(process.argv[2]), "screen.js"), "utf8");
+function screenPage(timeOrigin, standIns) {
+  const pg = page(timeOrigin);
+  vm.runInContext(SCREEN, pg.sb);
+  pg.fx = []; pg.targets = []; pg.ok = true;
+  if (standIns !== false) pg.sb.AsobiScreen.target = () => {
+    const T = { id: pg.targets.length, resets: 0, freed: false, reset() { T.resets++; }, free() { T.freed = true; },
+      draw(src, out, L, t, step, frame) {
+        pg.fx.push({ id: T.id, w: src.width, h: src.height, out: out.canvas, L: Object.assign({}, L), t, step, frame });
+        return pg.ok;
+      } };
+    pg.targets.push(T);
+    return T;
+  };
+  pg.lastFx = () => pg.fx[pg.fx.length - 1];
+  return pg;
+}
+const fxReel = (screen, values, extra) => canvasReel([], values, Object.assign({ screen }, extra));
+const HEADS = { feedback: { turn: "value", from: "mouse_x" }, pixelated: { turn: "value", slider: "pix" }, glitch: { turn: "value", beat: "mic" },
+                chromatic: { turn: "value", key: "c", toggle: true }, crt: { turn: "value", key: "v" } };
+const fx = {};
+
+// ---- strengths from values, glitch's step, what the heads make the player hear --
+{
+  const pg = screenPage(1e12), h = pg.mount();
+  h.player.update(fxReel(HEADS, { sliders: ["pix"], toggles: ["c"] }));
+  pg.frame(0); // all 0: no effects, the picture as it is
+  const first = { targets: pg.fx.length, painted: pg.draws.length, onPaper: pg.draws.every((d) => d.canvas === h.paper && d.w === 800) };
+  const L = (name, ms) => (pg.frame(ms), pg.lastFx().L[name]);
+  const taus = [0, 250, 500];
+  h.knob(0, 0.42);
+  const slider = L("pixelated", 500);
+  pg.now = 1000; pg.key("v");
+  const pressed = taus.map((ms) => L("crt", 1000 + ms));
+  pg.now = 2000; pg.key("c");
+  const switched = taus.map((ms) => L("chromatic", 2000 + ms));
+  h.root.fire("pointermove", { clientX: 600, clientY: 10 });
+  const mouse = L("feedback", 3100);
+  pg.frame(3900); pg.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, beat: true });
+  const beat = taus.map((ms) => L("glitch", 4000 + ms));
+  const steps = [];
+  pg.frame(4000 + 1000 / 60); steps.push(pg.lastFx().step);
+  pg.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, beat: true });
+  pg.frame(4600); steps.push(pg.lastFx().step);
+  pg.sb.AsobiPlayer._internals.feed("mic", null);
+  pg.key("l"); pg.frame(4700);
+  const rows = h.meter.children.map((r) => [r.textContent, r.children.length]);
+  const takes = ["c", "C", "v", "x"].map((k) => h.player.takes(k));
+  const last = pg.lastFx();
+  // glitch by a number: 12 patterns a second, from the clock
+  const pg2 = screenPage(1e12), h2 = pg2.mount();
+  h2.player.update(fxReel({ glitch: 0.5 }));
+  const clockSteps = [0, 500, 1000, 1040, 2500].map((ms) => (pg2.frame(ms), pg2.lastFx().step));
+  fx.values = { first, pressed, switched, slider, mouse, beat, steps, rows, takes,
+                frame: { under: last.frame.under, side: last.frame.side, size: [last.w, last.h], paper: last.out === h.paper }, clockSteps };
+}
+
+// ---- when it draws: a still picture; glitch, feedback and crt; paused -----------
+{
+  // calm: the page prefers reduced motion (screen.js asks matchMedia once, when it first needs to know)
+  const count = (screen, values, run, calm) => {
+    const pg = screenPage(1e12);
+    if (calm) pg.sb.matchMedia = (q) => ({ matches: q === "(prefers-reduced-motion: reduce)" });
+    const h = pg.mount();
+    h.player.update(fxReel(screen, values));
+    pg.frame(0);
+    const n = pg.fx.length;
+    run = run || ((pg) => pg.run(1000 / 60, 1000));
+    run(pg, h);
+    return { first: n, then: pg.fx.length - n, painted: pg.draws.length };
+  };
+  fx.redraw = {
+    crt: count({ crt: 0.6 }),                         // its band moves: every frame
+    crtCalm: count({ crt: 0.6 }, null, null, true),   // no band when calm: once
+    glitch: count({ glitch: 0.5, crt: 0.6 }),
+    feedback: count({ feedback: 0.3 }),
+    zero: count({ crt: 0 }),
+    paused: count({ glitch: 0.5 }, null, (pg) => { pg.frame(100); pg.key("p"); pg.run(120, 1100); }),
+    // a strength from the mic, its volume moving every frame: P after frame 30 keeps the strength of that frame
+    pausedMic: count({ chromatic: { turn: "value", from: "mic" } }, null, (pg) => {
+      for (let i = 1; i <= 60; i++) { pg.sb.AsobiPlayer._internals.feed("mic", { volume: 0.1 + (i % 7) / 10 }); pg.frame(i * 1000 / 60); if (i === 30) pg.key("p"); }
+    }),
+    pausedSlider: count({ crt: { turn: "value", slider: "k" }, feedback: 0.4 }, { sliders: ["k"] }, (pg, h) => {
+      pg.frame(100); pg.key("p"); pg.run(120, 600);
+      h.knob(0, 0.5); pg.run(620, 1100);
+    }),
+    slider: count({ chromatic: { turn: "value", slider: "k" } }, { sliders: ["k"] }, (pg, h) => { pg.run(20, 500); h.knob(0, 0.5); pg.run(520, 1000); })
+  };
+  // paused at the same t: drawn again only when a strength moves, at that t
+  const pg = screenPage(1e12), h = pg.mount();
+  h.player.update(fxReel({ crt: { turn: "value", slider: "k" }, feedback: 0.4 }, { sliders: ["k"] }));
+  pg.run(0, 500); pg.key("p"); pg.run(520, 700);
+  const n = pg.fx.length;
+  h.knob(0, 0.7); pg.run(720, 900);
+  fx.redraw.pausedAt = { draws: pg.fx.length - n, t: pg.fx.slice(n).map((d) => d.t), crt: pg.lastFx().L.crt };
+}
+
+// ---- the size the effects work at: at most 1920 x 1080's pixels ----------------
+{
+  const pg = screenPage(1e12), S = pg.sb.AsobiScreen;
+  const reel = fxReel({ crt: 0.6 }, {}, { view: [0, 0, 200, 100], background: [10, 20, 30, 1] });
+  const pic = pg.sb.AsobiPaint.prepare(reel), out = pg.element("canvas");
+  const at = (w, h, view) => {
+    out.width = w; out.height = h;
+    S.player(() => 0, {}, "en").paint(out.getContext("2d"), w, h, pic, { t: 1, view }, reel, true, true);
+    const d = pg.lastFx(), p = pg.draws[pg.draws.length - 1];
+    return { source: [d.w, d.h], painted: [p.w, p.h], side: +d.frame.side.toFixed(3), out: d.out === out };
+  };
+  fx.size = { uhd: at(3840, 2160), retina: at(3024, 1964), small: at(1280, 720), wide: at(1600, 600, [-50, 0, 300, 100]) };
+}
+
+// ---- no WebGL, or a draw that fails: the picture as it is, a notice once ---------
+{
+  const fallback = (options, standIns) => {
+    const pg = screenPage(1e12, standIns), h = pg.mount(options);
+    pg.ok = false;
+    h.player.update(fxReel({ glitch: 0.5 }));
+    pg.run(0, 300);
+    const note = h.controls.children[0], first = note.textContent;
+    note.textContent = "";
+    pg.run(320, 600);
+    return { note: first, again: note.textContent, tried: pg.fx.length, painted: pg.draws.length,
+             onPaper: pg.draws.filter((d) => d.canvas === h.paper && d.w === 800).length };
+  };
+  fx.fallback = { failed: fallback(), noWebgl: fallback(undefined, false), ja: fallback({ language: "ja" }).note };
+  // the page without screen.js: the picture as it is, no notice
+  const pg = page(1e12), h = pg.mount();
+  h.player.update(fxReel({ glitch: 0.5 }));
+  pg.run(0, 300);
+  fx.fallback.noScript = { painted: pg.draws.length, note: h.controls.children[0].textContent };
+}
+
+// ---- a recording: its own target, freed when it stops; the player's on destroy ---
+{
+  const pg = screenPage(1e12), h = pg.mount(), recorders = [];
+  pg.sb.MediaRecorder = class {
+    constructor(stream, o) { this.stream = stream; this.state = "inactive"; recorders.push(this); }
+    start() { this.state = "recording"; }
+    stop() { this.state = "inactive"; }
+    static isTypeSupported(m) { return m === "video/webm"; }
+  };
+  h.player.update(fxReel({ crt: 0.6 }, {}, { view: [0, 0, 160, 90] }));
+  pg.run(0, 200);
+  pg.key("r");
+  const from = pg.fx.length;
+  pg.run(220, 1220);
+  const film = pg.fx.slice(from).filter((d) => d.id === 1);
+  pg.key("r");
+  const freed = pg.targets.map((T) => T.freed);
+  h.player.destroy();
+  fx.recording = { fps: recorders[0].stream.fps, frames: film.length, sizes: [...new Set(film.map((d) => d.w + "x" + d.h))],
+                   notPaper: film.every((d) => d.out !== h.paper), screen: pg.fx.slice(from).filter((d) => d.id === 0).length,
+                   freed, destroyed: pg.targets.map((T) => T.freed) };
+  // no MediaRecorder: the note says so (in its language)
+  const q = page(1e12), g = q.mount(), j = q.mount({ language: "ja" });
+  g.player.update(fxReel({ crt: 0.6 })); j.player.update(fxReel({ crt: 0.6 }));
+  q.key("r");
+  fx.recording.unavailable = [g.controls.children[0].textContent, j.controls.children[0].textContent];
+}
+
+// ---- a new reel, a jump in the clock: the feedback forgotten -------------------
+{
+  const pg = screenPage(1e12), h = pg.mount(), reel = fxReel({ feedback: 0.5 });
+  h.player.update(reel);
+  pg.run(0, 500);
+  const T = pg.targets[0], r0 = T.resets;
+  h.player.update(fxReel({ feedback: 0.5 }));
+  pg.run(520, 700);
+  const r1 = T.resets;
+  pg.key("p"); pg.run(720, 900); pg.key("p"); pg.run(920, 1100); // P twice: the clock goes on, never jumps
+  const r2 = T.resets;
+  h.player.follow({ type: "clock", id: "lead", origin: 1e12 - 60000, paused: null, hidden: false }); // a lead's clock, a minute on
+  pg.run(1120, 1300);
+  // A stage's clock set a little back (as when its lead pauses a frame behind it): kept. A second back: forgotten.
+  const r3 = T.resets, t3 = pg.lastFx().t;
+  const lead = (ms) => h.player.follow({ type: "clock", id: "lead", origin: 1e12 - 60000 + ms, paused: null, hidden: false });
+  lead(40); pg.run(1320, 1500);
+  const r4 = T.resets, t4 = pg.fx.find((d, i) => i > 0 && d.t < pg.fx[i - 1].t).t - t3; // how far back it went
+  lead(1040); pg.run(1520, 1700);
+  fx.reset = { first: r0, newReel: r1 - r0, pause: r2 - r1, jump: r3 - r2, littleBack: r4 - r3, secondBack: T.resets - r4, back: Math.round(t4 * 1000) };
+}
+
+// ---- a stage: the lead's strengths and steps, from its messages -----------------
+{
+  const A = 1e12, B = A + 2500;
+  const hp = screenPage(A), sp = screenPage(B);
+  const hand = hp.mount(), stage = sp.mount({ controls: false, keys: false, sound: false });
+  const reel = () => fxReel(HEADS, { sliders: ["pix"], toggles: ["c"] });
+  hand.player.update(reel()); stage.player.update(reel());
+  const deliver = (m) => stage.player.follow(structuredClone(m));
+  const FR = 1000 / 60, OPEN = 150;
+  let f = 0, frames = 0, differ = 0, worst = 0;
+  const step = (n) => {
+    for (const end = f + n; f < end; f++) {
+      if (f >= OPEN && (f - OPEN) % 120 === 0) hand.player.lead(deliver);
+      hp.frame(f * FR); if (f >= OPEN) sp.frame(f * FR - 2500);
+      const a = hp.lastFx(), b = sp.lastFx();
+      if (f >= OPEN + 1 && a && b) {
+        frames++;
+        const d = Math.max(Math.abs(a.t - b.t), Math.abs(a.step - b.step), ...Object.keys(HEADS).map((k) => Math.abs(a.L[k] - b.L[k])));
+        worst = Math.max(worst, d);
+        if (d > 1e-6) differ++;
+      }
+    }
+  };
+  const now = () => (hp.now = (f - 0.5) * FR);
+  step(180);
+  now(); hp.key("v");
+  step(20); now(); hp.key("c");
+  step(20); hand.knob(0, 0.6);
+  hand.root.fire("pointermove", { clientX: 500, clientY: 10 });
+  hp.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, beat: true });
+  step(30);
+  hp.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, beat: true });
+  step(40);
+  hp.sb.AsobiPlayer._internals.feed("mic", null);
+  step(10); now(); hp.key("c");
+  step(60);
+  const seen = new Set(sp.fx.map((d) => d.step)).size;
+  fx.stage = { frames, differ, worst, steps: seen, levels: Object.keys(HEADS).filter((k) => sp.fx.some((d) => d.L[k] > 0)) };
+}
+
+// ==== stage 6 (T4): mount's `song` function: where a Reel's song plays from (a Canvas ==
+// reel after check.js passed it; an SVG reel as the page checked it, e.g. the playground's
+// renderer: :svg). A refused reel never gets that far.
+// A song's place in the page's sound state (the snapshot's song: id and src), with
+// a check.js stub that refuses a reel marked `bad`.
+{
+  const song = { id: "s1", src: "assets/beat.wav", volume: 0.5 };
+  const mountWith = (options) => {
+    const pg = page(1e12), calls = [];
+    pg.sb.AsobiCheck = { reel: (r) => { if (r.bad) throw new Error("refused"); return Object.assign({}, r); } };
+    const opts = Object.assign({}, options);
+    if (options && options.song) opts.song = (src) => { calls.push(src); return options.song(src); };
+    const h = pg.mount(opts);
+    return { pg, h, calls, heard: () => { const s = pg.sb.AsobiPlayer._internals.sound().song; return s && { id: s.id, src: s.src, volume: s.volume }; } };
+  };
+  const play = (m, reel) => (m.h.player.update(reel), m.pg.frame(0), m.heard());
+  const none = mountWith(), url = mountWith({ song: (src) => "https://page.test/" + src });
+  const nul = mountWith({ song: () => null }), empty = mountWith({ song: () => "" });
+  const bad = mountWith({ song: () => "x.wav" }), svg = mountWith({ song: () => "x.wav" });
+  const mute = mountWith({ sound: false, song: () => "x.wav" }), swap = mountWith({ song: (src) => "/p/" + src });
+  const first = play(swap, canvasReel([], {}, { song }));
+  const second = play(swap, canvasReel([], {}, { song: { id: "s2", src: "assets/other.wav" } }));
+  out.song = {
+    today: play(none, canvasReel([], {}, { song })),
+    url: play(url, canvasReel([], {}, { song })),
+    urlCalls: url.calls,
+    null: play(nul, canvasReel([], {}, { song })),
+    empty: play(empty, canvasReel([], {}, { song })),
+    noSong: play(url, canvasReel([], {}, {})),
+    noSongCalls: url.calls.length,
+    refused: play(bad, canvasReel([], {}, { bad: true, song })),
+    refusedCalls: bad.calls,
+    svg: play(svg, { frames: ["<g/>"], fps: 1, view: [0, 0, 10, 10], background: "#000", song }),
+    svgCalls: svg.calls,
+    muted: play(mute, canvasReel([], {}, { song })),
+    mutedCalls: mute.calls,
+    switched: [first, second]
+  };
+}
+
+out.screen = fx;
 console.log(JSON.stringify(out));

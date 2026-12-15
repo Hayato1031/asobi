@@ -10,6 +10,8 @@ $LOAD_PATH.unshift File.expand_path("../../../lib", __dir__)
 ENV["ASOBI_LIVE"] = "0"
 require "asobi"
 require "json"
+# Every frame as SVG (gif.mjs draws them), whatever asobi's default renderer.
+Asobi::Reel.default_renderer = :svg
 
 sketch, out = ARGV
 abort "usage: ruby reel.rb SKETCH.rb OUT.json" unless sketch && out

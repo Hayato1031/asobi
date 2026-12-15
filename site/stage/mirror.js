@@ -22,6 +22,7 @@ export class MirrorFlat extends Flat {
     super(root);
     this.onShown = onShown || (() => {});
     this.observer = null;
+    this.ticking = 0;        // a Canvas reel's animation frame (see watch)
     this.pics = root.querySelector(".pics");
     this.markup = null;      // the newest mirrored picture, without grain (as it came otherwise)
     this.fitBox = null;      // the viewBox that fills the image's box (null: leave the picture's own)
@@ -32,10 +33,26 @@ export class MirrorFlat extends Flat {
     this.next = null;
   }
 
+  // True when the player shows the Reel (flat.js).
   play(reel, lang) {
     this.pics.hidden = true;
-    if (!super.play(reel, lang) || this.observer) return;
-    // Only to note when the picture changed (asobiStage.artTimes): one note per animation frame.
+    if (!super.play(reel, lang)) return false;
+    this.watch(reel.asobi === "canvas");
+    return true;
+  }
+
+  // Only to note when the picture changed (asobiStage.artTimes), once per
+  // animation frame: an SVG Reel's player changes its svg then; a Canvas
+  // reel's draws on its canvas in its animation frames, so each one counts.
+  watch(canvas) {
+    if (canvas) {
+      if (this.observer) { this.observer.disconnect(); this.observer = null; }
+      const tick = () => { if (this.ticking) { this.onShown(); this.ticking = requestAnimationFrame(tick); } };
+      if (!this.ticking) this.ticking = requestAnimationFrame(tick);
+      return;
+    }
+    if (this.ticking) { cancelAnimationFrame(this.ticking); this.ticking = 0; }
+    if (this.observer) return;
     let queued = false;
     this.observer = new MutationObserver(() => {
       if (queued) return;
@@ -58,8 +75,10 @@ export class MirrorFlat extends Flat {
   // Leaves the player (a mirrored picture or a 3D world takes over).
   stop() {
     if (this.observer) this.observer.disconnect();
+    if (this.ticking) cancelAnimationFrame(this.ticking);
     if (this.player) this.player.destroy();
     this.player = this.observer = this.reel = null;
+    this.ticking = 0;
     this.live.hidden = true;
   }
 

@@ -5,6 +5,7 @@ ENV["ASOBI_LIVE"] = "0"
 $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 require "asobi"
 require "minitest/autorun"
+require "open3"
 
 module AsobiTestHelper
   # Run a block with the message language fixed, then restore it.
@@ -14,6 +15,25 @@ module AsobiTestHelper
   ensure
     Asobi.language = :en
   end
+
+  # Open3.capture3 with its output read as UTF-8, whatever the shell's locale
+  # (Open3 tags it with the default external encoding, US-ASCII under LANG=C).
+  def capture3_utf8(*args, **opts)
+    out, err, status = Open3.capture3(*args, **opts)
+    [out.force_encoding(Encoding::UTF_8), err.force_encoding(Encoding::UTF_8), status]
+  end
+
+  # Run a block with Asobi::Reel.default_renderer set, then restore it.
+  # A test about the SVG reel says :svg, so it stays one whatever the
+  # default is (DESIGN.md section 16).
+  def with_renderer(renderer)
+    before = Asobi::Reel.default_renderer
+    Asobi::Reel.default_renderer = renderer
+    yield
+  ensure
+    Asobi::Reel.default_renderer = before
+  end
+  module_function :with_renderer
 
   def assert_close(expected, actual, delta = 1e-6)
     assert_in_delta expected, actual, delta
@@ -30,12 +50,16 @@ end
 class Minitest::Test
   include AsobiTestHelper
 
-  # Every test starts at 120 bpm, even after a test that said bpm 140
-  # outside a sketch (a sketch's own run already starts at 120). Here, not
-  # in setup, so a test class with its own setup cannot skip it.
+  # Every test starts afresh: nothing shown or played, at 120 bpm. What a
+  # sketch showed and played stays until the next run (by design), so
+  # without this a test sees what an earlier one left: at 120 bpm even
+  # after a test that said bpm 140 outside a sketch, and no song from a
+  # test that played one from a folder it then deleted (a saved .html
+  # would try to put that gone song inside). Here, not in setup, so a
+  # test class with its own setup cannot skip it.
   def before_setup
     super
-    Asobi::Tempo.reset!
+    Asobi::Sketch.forget
   end
 
   def setup

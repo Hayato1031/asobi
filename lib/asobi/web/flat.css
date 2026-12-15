@@ -63,6 +63,9 @@
   width: var(--pw); height: var(--ph); overflow: visible;
 }
 .flat.side .asobi-root { overflow: visible; }
+/* A Canvas reel's canvas paints only its box: here it is the window as the art
+   sees it after the glide (as the stage's .pics), the paper where the svg is. */
+.flat.side .live canvas.asobi-canvas { inset: auto; left: calc(var(--glide) - var(--code)); top: calc(-1 * var(--m)); width: 100vw; height: 100vh; }
 /* Toward the code the art fades under a band of the window's colour (solid
    under the code); it goes as C glides the art. */
 .flat .fade { display: none; }
@@ -95,6 +98,7 @@
   .flat.side.nocode .art { transform: translateY(var(--glide)); }
   .flat.side .fade { background: linear-gradient(to bottom, transparent var(--art), var(--ground, #fff) calc(var(--art) + var(--fade))); }
   .flat.side .beside { top: var(--art); right: 0; width: auto; padding: var(--fade) 7vw var(--m); }
+  .flat.side .live canvas.asobi-canvas { left: calc(-1 * var(--m)); top: calc(-1 * var(--m) - var(--glide)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .subs .caret, .beside .caret { animation: none; }

@@ -1,5 +1,7 @@
 // Checks asobi's own sound in the player (lib/asobi/web/player.js) in headless
-// Chrome: the song, the effect sounds, the "music" analysis, mute, recording.
+// Chrome: the song, the effect sounds, the "music" analysis, mute, recording;
+// the bands of a Canvas reel's values, and the sounds of its reacts (with
+// check.js and paint.js from the same folder).
 // Node 24 (no packages) and Google Chrome are needed; real input events are
 // sent over the DevTools protocol, so the browser's "sound only after a click"
 // rule is the real one.
@@ -60,6 +62,8 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>asobi sound check</tit
   addEventListener("error", function (e) { errs.push(String(e.message)); });
   addEventListener("unhandledrejection", function (e) { errs.push("rejection: " + (e.reason && e.reason.message || e.reason)); });
 </script>
+<script src="/check.js"></script>
+<script src="/paint.js"></script>
 <script src="/player.js"></script>
 <script>
   var I = AsobiPlayer._internals;
@@ -172,6 +176,50 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>asobi sound check</tit
     } catch (e) { audio = null; }
     return { type: b.type, bytes: b.size, soundTrack: /soun|A_OPUS|A_AAC|mp4a|Opus/.test(text), audio: audio };
   };
+  // The bands of a sound as the player measures them (I.analysis of the node make
+  // gives): their dB (the mean power after the first 0.3 s) and their levels at the end.
+  window.bands = function (make, n, ms) {
+    var ctx = new AudioContext(), node = make(ctx), A = I.analysis(ctx, node), sum = [], frames = 0, t0 = performance.now(), last = t0;
+    for (var j = 0; j < n; j++) { A.band(n, j); sum.push(0); }
+    return new Promise(function (done) {
+      requestAnimationFrame(function tick(now) {
+        A.read(now, Math.min(0.1, Math.max(0.001, (now - last) / 1000))); last = now;
+        if (now - t0 > 300) { frames++; A.sets[n].db.forEach(function (d, k) { sum[k] += Math.pow(10, d / 10); }); }
+        if (now - t0 < ms) return requestAnimationFrame(tick);
+        var out = { db: sum.map(function (p) { return +(10 * Math.log10(p / frames)).toFixed(1); }), level: [] };
+        for (j = 0; j < n; j++) out.level.push(+A.band(n, j).toFixed(2));
+        A.disconnect(); ctx.close();
+        done(out);
+      });
+    });
+  };
+  window.sine = function (hz) { return function (ctx) { var o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = hz; g.gain.value = 0.3; o.connect(g); o.start(); return g; }; };
+  window.pink = function (ctx) { // white noise through Paul Kellet's pink filter, 4 s, looped
+    var n = ctx.sampleRate * 4, buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0), b = [0, 0, 0, 0, 0, 0, 0];
+    for (var i = 0; i < n; i++) {
+      var w = Math.random() * 2 - 1;
+      b[0] = 0.99886 * b[0] + w * 0.0555179; b[1] = 0.99332 * b[1] + w * 0.0750759; b[2] = 0.969 * b[2] + w * 0.153852;
+      b[3] = 0.8665 * b[3] + w * 0.3104856; b[4] = 0.55 * b[4] + w * 0.5329522; b[5] = -0.7616 * b[5] - w * 0.016898;
+      d[i] = (b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + w * 0.5362) * 0.1; b[6] = w * 0.115926;
+    }
+    var s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.start(); return s;
+  };
+  window.hush = function (ctx) { var s = ctx.createConstantSource(); s.offset.value = 0; s.start(); return s; };
+  // A Canvas reel: 12 click copies (0-11, a ring), 12 copies of a key react (12-23), a hover react (24), a beat react (25).
+  window.canvasReel = function () {
+    var dot = function (x, y, react, k) { return ["move", x, y, ["react", react, ["word", { is: "pulse", every: 0.5, to: 1.3 }, ["draw", 0, k || 0], [-13, -13, 26, 26]]]]; };
+    var list = [], i, a;
+    for (i = 0; i < 12; i++) { a = i / 12 * 2 * Math.PI; list.push(dot(60 * Math.cos(a), 60 * Math.sin(a), { turn: "click", sound: "pop" })); }
+    for (i = 0; i < 12; i++) { a = i / 12 * 2 * Math.PI; list.push(dot(25 * Math.cos(a), 25 * Math.sin(a), { turn: "key", key: "a", sound: "kick" }, 1)); }
+    list.push(dot(-80, 80, { turn: "hover", sound: "hat" }), dot(80, 80, { turn: "beat", from: "mic", sound: "snare" }));
+    return { asobi: "canvas", v: 1, view: [-100, -100, 200, 200], background: [255, 255, 255, 1], fps: 60, colors: [[255, 99, 71, 1], [70, 130, 180, 1]],
+             gradients: [], looks: [{ fill: 0 }, { fill: 1 }], shapes: [["circle", 10]], fonts: [], shared: [], scene: ["group", list], code: "# sound check", error: null };
+  };
+  // Where a point of the Canvas reel's view is on the page.
+  window.at = function (x, y) {
+    var c = document.querySelector("#stage canvas.asobi-canvas").getBoundingClientRect(), s = Math.min(c.width / 200, c.height / 200);
+    return [Math.round(c.left + c.width / 2 + x * s), Math.round(c.top + c.height / 2 + y * s)];
+  };
   window.oldMime = function () { // the player's choice before asobi made sound
     var list = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
     for (var i = 0; i < list.length; i++) if (MediaRecorder.isTypeSupported(list[i])) return list[i].split(";")[0];
@@ -185,6 +233,7 @@ const server = http.createServer((req, res) => {
   const url = req.url.split("?")[0];
   if (url === "/" || url === "/page.html") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(PAGE); return; }
   if (url === "/player.js") { res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" }); res.end(fs.readFileSync(PLAYER)); return; }
+  if (url === "/check.js" || url === "/paint.js") { res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" }); res.end(fs.readFileSync(path.join(path.dirname(PLAYER), url.slice(1)))); return; }
   const m = url.match(/^\/song\/(\w+)$/);
   if (!m || !SONGS[m[1]]) { res.writeHead(404); res.end(); return; }
   const body = SONGS[m[1]], range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || "");
@@ -276,6 +325,7 @@ try {
   await open();
   await ev(`window.p = mount(reel({ top: ring("p1", 12) + '<!--asobi:p2-->', parts: { p1: part("click"), p2: part("key", { key: "a" }) } }))`);
   await sleep(200);
+  for (let i = 0; i < 50 && !(await ev("!!document.querySelector('#stage [data-asobi-part]')")); i++) await sleep(100); // a cold start
   const [x1, y1] = await ev("centre('p1', 3)");
   await click(x1, y1); await key("a"); await key("r"); await sleep(1500); await key("r"); await sleep(800);
   out.noSound = { contexts: await ev("contexts"), state: await ev("S()"), hint: await ev("hint()"), recording: await ev("inspectBlob()"), oldMime: await ev("oldMime()") };
@@ -483,6 +533,55 @@ try {
   expect("mic + sound: the hint is the mic's", md.hintBefore === "click to listen", md.hintBefore);
   expect("refusing the mic does not stop asobi's sound", md.state === "refused" && md.running && md.song.playing && md.played.p3 === 1 && md.musicBeatsPerSecond > 1.5, md);
   expect("mic allowed: both heard, separately", mg.state === "on" && mg.song.playing && mg.micBeatsPerSecond > 1.5 && mg.musicBeatsPerSecond > 1.5, mg);
+
+  // 11. Bands (DESIGN.md section 16, 値): a second analysis of 4096; n bands from 40 Hz to 16 kHz.
+  await open();
+  await click(5, 5); // the page may make sound from now on
+  const bd = {};
+  bd.sine = await ev("bands(sine(1000), 8, 1500)"); // 1 kHz: band 4 (800 to 1692 Hz)
+  bd.pink = await ev("bands(pink, 8, 2500)");
+  bd.hush = await ev("bands(hush, 8, 1000)");
+  bd.one = await ev("bands(pink, 1, 800)");
+  bd.many = await ev("bands(pink, 64, 1500)");
+  out.bands = bd;
+  const loudest = (l) => l.indexOf(Math.max(...l));
+  expect("bands: a 1 kHz tone is band 4 of 8, its neighbours 20 dB and more below", loudest(bd.sine.db) === 4 && bd.sine.db[4] - Math.max(bd.sine.db[3], bd.sine.db[5]) >= 20 && bd.sine.level[4] > 0.9 && bd.sine.level.filter((v, j) => j !== 4).every((v) => v === 0), bd.sine);
+  expect("bands: pink noise is even (within 6 dB)", Math.max(...bd.pink.db) - Math.min(...bd.pink.db) <= 6, bd.pink.db);
+  expect("bands: silence is 0", bd.hush.level.every((v) => v === 0), bd.hush.level);
+  expect("bands: 1 and 64 of them", bd.one.level.length === 1 && bd.one.level[0] > 0.5 && bd.many.level.length === 64 && bd.many.db.every(Number.isFinite), [bd.one, bd.many.db]);
+  errorsSeen.push(...(await pageErrors()).map((e) => "bands: " + e));
+
+  // 12. A Canvas reel's reacts (DESIGN.md section 16): a sound for each copy pressed;
+  // a key or a beat sounds once however many copies; a hover on entering.
+  await open("denied");
+  await ev("window.p = mount(canvasReel())");
+  await sleep(300);
+  const cc = {};
+  t = await ev("performance.now()");
+  const [qx, qy] = await ev("at(60 * Math.cos(Math.PI * 2 / 3), 60 * Math.sin(Math.PI * 2 / 3))"); // copy 4
+  await click(qx, qy); await sleep(400);
+  cc.oneClick = await ev(`playedBy(${t})`);
+  t = await ev("performance.now()");
+  await key("a"); await sleep(300); await key("a", true); await key("a", true); await sleep(300);
+  cc.keyPressPlusTwoRepeats = await ev(`playedBy(${t})`);
+  t = await ev("performance.now()");
+  await mouse("mouseMoved", 5, 5); await sleep(200);
+  const [vx, vy] = await ev("at(-80, 80)");
+  await mouse("mouseMoved", vx, vy); await sleep(1500); // it pulses 3 times
+  cc.hover = await ev(`playedBy(${t})`);
+  await mouse("mouseMoved", 5, 5); await sleep(300); await mouse("mouseMoved", vx, vy); await sleep(300);
+  cc.hoverLeaveAndBack = await ev(`playedBy(${t})`);
+  await mouse("mouseMoved", 5, 5);
+  t = await ev("performance.now()");
+  await ev("I.feed('mic', { volume: 0.5, beat: true })"); await sleep(400);
+  cc.oneBeat = await ev(`playedBy(${t})`);
+  await ev("I.feed('mic', null)");
+  out.canvasCounts = cc;
+  expect("Canvas: one click on one of 12 copies: 1 sound", JSON.stringify(cc.oneClick) === '{"4":1}', cc.oneClick);
+  expect("Canvas: a key with 12 copies: 1 sound; auto-repeat: none", Object.values(cc.keyPressPlusTwoRepeats).join() === "1", cc.keyPressPlusTwoRepeats);
+  expect("Canvas: hover: 1 on entering, not per loop; again after leaving", JSON.stringify(cc.hover) === '{"24":1}' && JSON.stringify(cc.hoverLeaveAndBack) === '{"24":2}', [cc.hover, cc.hoverLeaveAndBack]);
+  expect("Canvas: a beat: 1 sound", JSON.stringify(cc.oneBeat) === '{"25":1}', cc.oneBeat);
+  errorsSeen.push(...(await pageErrors()).map((e) => "canvas: " + e));
 
   // 10. (slow) The context stays open while sound is wanted, and closes after.
   if (SLOW) {

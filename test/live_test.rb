@@ -12,8 +12,12 @@ require "open3"
 require "rbconfig"
 
 class LiveTest < Minitest::Test
+  # The live view's tests read the SVG of the frames it sends: every reel
+  # here is an SVG reel, whatever the default renderer.
   def setup
     super
+    @renderer = Asobi::Reel.default_renderer
+    Asobi::Reel.default_renderer = :svg
     ENV["ASOBI_LIVE"] = "0"
     ENV["ASOBI_BROWSER"] = "0"
     @dir = Dir.mktmpdir
@@ -26,6 +30,7 @@ class LiveTest < Minitest::Test
     @server&.stop
     @runner&.join(3)
     FileUtils.remove_entry(@dir)
+    Asobi::Reel.default_renderer = @renderer
   end
 
   def write(source)
@@ -296,6 +301,24 @@ class LiveTest < Minitest::Test
     late = events # a new tab: the last good picture (the preview), then the error
     assert late.next_event["pending"]
     assert late.next_event["error"]
+  end
+
+  # The helper keeps nothing once it has pushed: what its thread answers
+  # lasts as long as the helper does (until the next save), and the whole
+  # Ruby reel of a big motion is a great many small objects that every
+  # garbage collection of the next build would go through. The server
+  # keeps the JSON.
+  def test_the_whole_reel_helper_keeps_nothing_once_it_has_pushed
+    server = Asobi::Live.start(port: 0, open: false)
+    @server = server
+    stream = events
+    first = Asobi::Sketch.run("show circle(radius: 3).move(right: 10).spin(every: 1)\n", preview: true)
+    assert first["pending"]
+    helper = Asobi::Live.finish_later(server, code: first["code"])
+    assert_nil Timeout.timeout(10) { helper.instance_variable_get(:@thread).value }
+    assert_equal 30, stream.next_event(5)["frames"].size
+  ensure
+    Asobi::Sketch.forget
   end
 
   def test_irb_show_pushes_a_preview_then_the_whole_reel
@@ -729,18 +752,32 @@ class LiveTest < Minitest::Test
 
   WEB = File.expand_path("../lib/asobi/web", __dir__)
 
-  # Spec rule: "lib/ への追加サイズは合計 50 KB 未満". What v0.3.0 adds to
-  # lib/asobi/web (the new files in full, plus how much player.js and live.html
-  # grew) stays under 50,000 bytes. 61,374 and 1,343 are those two files' sizes
-  # in 0.2.2 (git show main:lib/asobi/web/player.js | wc -c, and live.html).
-  PLAYER_BYTES_0_2_2 = 61_374
-  LIVE_HTML_BYTES_0_2_2 = 1_343
+  # D7 (DESIGN.md section 16, "大きさ"): what 0.4.0 adds to lib/asobi/web,
+  # counted the way 0.3.0 counted its own (it added 48,831 bytes to 0.2.2):
+  # a new file whole, and a file 0.3.0 had by how much it grew since. These
+  # are their sizes in 0.3.0 (git show v0.3.0:lib/asobi/web/player.js | wc -c).
+  # The everyday parts stay under 85,000 bytes (50,000 until the end of stage 1,
+  # then 75,000 until stage 3, raised each time the plan needed more); the screen
+  # effects, a file of their own that only the pages using them load, under
+  # 20,000 apart.
+  SIZES_0_3_0 = { "player.js" => 64_788, "live.html" => 9_296, "side.js" => 8_757, "flat.css" => 7_146,
+                  "grain.js" => 6_869, "code.js" => 4_583, "flat.js" => 4_125, "subtitles.js" => 3_929,
+                  "tint.js" => 2_055 }.freeze
+  SCREEN_EFFECTS = %w[screen.js].freeze
 
-  def test_what_v030_adds_to_lib_web_stays_under_50_kb
-    size = ->(name) { File.size(File.join(WEB, name)) }
-    new_files = %w[code.js flat.css flat.js grain.js side.js subtitles.js tint.js].sum(&size)
-    total = new_files + (size["player.js"] - PLAYER_BYTES_0_2_2) + (size["live.html"] - LIVE_HTML_BYTES_0_2_2)
-    assert_operator total, :<, 50_000, "lib/ への追加サイズは合計 50 KB 未満 (spec): now #{total} bytes"
+  # What each browser file of lib/asobi/web adds to 0.3.0, in bytes: everyday
+  # parts and screen effects, each { name => bytes }.
+  def added_since_0_3_0
+    added = Dir.glob("*.{js,css,html}", base: WEB).sort.to_h { [_1, File.size(File.join(WEB, _1)) - SIZES_0_3_0.fetch(_1, 0)] }
+    [added.reject { SCREEN_EFFECTS.include?(_1) }, added.slice(*SCREEN_EFFECTS)]
+  end
+
+  def test_what_v040_adds_to_lib_web_stays_under_85_kb_and_screen_effects_under_20_kb
+    everyday, screen = added_since_0_3_0
+    say = ->(sizes) { "#{sizes.values.sum} bytes (#{sizes.reject { _2.zero? }.map { |name, n| "#{name} #{n}" }.join(", ")})" }
+    assert_operator everyday.values.sum, :<, 85_000, "D7: ふだんの部品は 85 KB 未満 / everyday parts under 85 KB: now #{say[everyday]}"
+    assert_operator screen.values.sum, :<, 20_000, "D7: 画面効果は別枠 20 KB 未満 / screen effects under 20 KB: now #{say[screen]}"
+    assert_equal SIZES_0_3_0.keys.sort, (SIZES_0_3_0.keys & Dir.children(WEB)).sort, "every file 0.3.0 had is still there"
   end
 
   # The page: the flat and side views (flat.js, subtitles.js, side.js), the
@@ -774,7 +811,8 @@ class LiveTest < Minitest::Test
   def test_the_pages_modules_are_served_from_a_fixed_list
     write "show circle\n"
     start_run
-    assert_equal %w[code.js flat.css flat.js grain.js side.js subtitles.js tint.js], Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
+    assert_equal %w[check.js code.js flat.css flat.js grain.js paint.js screen.js side.js subtitles.js tint.js],
+                 Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
     Asobi::Live::WEB_FILES.each do |address, (path, _)|
       status, headers, body = request(address)
       assert_equal "HTTP/1.1 200 OK", status, address
@@ -795,6 +833,59 @@ class LiveTest < Minitest::Test
       assert_equal "HTTP/1.1 404 Not Found", status, address
       assert_equal "not found\n", body, address
     end
+  end
+
+  # A Canvas reel needs its check and its painter: the page loads both as
+  # classic scripts. With them, screen.js (the screen effects, which the page
+  # loads only for a reel that has "screen") are the only addresses 0.4.0 adds.
+  def test_the_page_loads_the_check_and_the_painter_and_nothing_else_is_new
+    write "show circle\n"
+    start_run
+    page = get("/").force_encoding(Encoding::UTF_8)
+    assert_includes page, %(<script src="/web/check.js"></script>\n<script src="/web/paint.js"></script>\n<script type="module">)
+    %w[check.js paint.js screen.js].each do |name|
+      status, headers, body = request("/web/#{name}")
+      assert_equal "HTTP/1.1 200 OK", status, name
+      assert_equal "text/javascript; charset=utf-8", headers["Content-Type"], name
+      assert_equal File.binread(File.join(WEB, name)), body, name
+    end
+    v030 = %w[flat.js flat.css grain.js code.js subtitles.js side.js tint.js].map { "/web/#{_1}" }
+    assert_equal %w[/web/check.js /web/paint.js /web/screen.js], Asobi::Live::WEB_FILES.keys - v030
+    %w[/web/screen /web/Screen.js /web/screen.js/ /web/screen.js.map /screen.js /web/paint /web/Paint.js /web/check.js/ /web/paint.js.map /check.js /paint.js].each do |address|
+      assert_equal "HTTP/1.1 404 Not Found", request(address).first, address
+    end
+  end
+
+  # With the library's own default, every picture comes to the live view
+  # (and its stage window: the same stream) as a Canvas reel: a still
+  # picture, a motion of words only (whole at once), a motion with frames
+  # (a first look with the first frame of each frames part, then the whole
+  # reel); and back again.
+  def test_the_live_view_gets_canvas_reels_by_default
+    assert_equal :canvas, @renderer, "the library's default renderer"
+    Asobi::Reel.default_renderer = @renderer
+    write "show circle(radius: 7), on: :black, grain: true\n"
+    start_run
+    stream = events
+    still = stream.next_event
+    assert_equal %w[canvas 1], still.values_at("asobi", "v").map(&:to_s)
+    assert_equal [[0, 0, 0, 1], 0.12, [["circle", 7]]], still.values_at("background", "grain", "shapes")
+    assert_equal "show circle(radius: 7), on: :black, grain: true\n", still["code"]
+    assert_nil still["error"]
+    write "show circle(radius: 3).move(right: 10).spin(every: 2)\n"
+    words = stream.next_event
+    assert_equal "canvas", words["asobi"]
+    refute words.key?("pending"), "words only: nothing more to make"
+    assert_equal "word", words["scene"][0]
+    write "show circle(radius: 3).animate(1) { |c, t| c.scale(1 + t) }\n"
+    first = stream.next_event
+    assert_equal ["canvas", true, [1]], [first["asobi"], first["pending"], first["frames"].map(&:size)]
+    whole = stream.next_event
+    assert_equal ["canvas", nil, [60]], [whole["asobi"], whole["pending"], whole["frames"].map(&:size)]
+    write "show circle(radius: 9)\n"
+    back = stream.next_event
+    assert_equal ["canvas", [["circle", 9]]], back.values_at("asobi", "shapes")
+    assert_equal back, events.next_event, "a new tab (or the stage window) gets the same"
   end
 
   def test_the_new_addresses_answer_only_our_own_host_names
@@ -895,7 +986,7 @@ class LiveTest < Minitest::Test
       end
       puts JSON.generate(Asobi::Live.words)
     RUBY
-    out, err, status = Open3.capture3({ "ASOBI_LIVE" => "0" }, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script)
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => "0" }, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script)
     assert status.success?, err
     words = JSON.parse(out)
     assert_includes words, "sparkle_test_word"
@@ -903,16 +994,20 @@ class LiveTest < Minitest::Test
     refute_includes words, "hidden_helper_test"
   end
 
-  # The non-stop hot reload, in plain Node (test/web/pending-check.js): a
-  # motion's first look shows at once over nothing, but over a whole Reel it
-  # is held back (the motion, its parts and its song go on; only the wait dot
-  # lights) until the whole Reel swaps in.
-  def test_a_first_look_never_stops_the_motion_on_screen
+  # What the player did in a pretend page, in plain Node (test/web/pending-check.js).
+  def pending_check
     node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
     skip "node is not installed" unless node
-    out, err, status = Open3.capture3(node, File.expand_path("web/pending-check.js", __dir__), File.join(WEB, "player.js"))
+    out, err, status = capture3_utf8(node, File.expand_path("web/pending-check.js", __dir__), File.join(WEB, "player.js"))
     assert status.success?, err
-    r = JSON.parse(out)
+    JSON.parse(out)
+  end
+
+  # The non-stop hot reload: a motion's first look shows at once over
+  # nothing, but over a whole Reel it is held back (the motion, its parts and
+  # its song go on; only the wait dot lights) until the whole Reel swaps in.
+  def test_a_first_look_never_stops_the_motion_on_screen
+    r = pending_check
 
     assert_equal({ "answer" => true, "shown" => "<a-0/>", "dot" => true, "error" => false }, r["first"], "over nothing: at once")
     assert_equal "<b-0/>", r["firstAgain"]["shown"], "a newer first look replaces a first look"
@@ -944,5 +1039,497 @@ class LiveTest < Minitest::Test
     assert_equal ["<mirrored/>"], r["hold"]["heldFrames"]
     assert_operator r["hold"]["ownAgain"].size, :>=, 2
     assert_equal [0, 0], r["clickEarly"], "a click just after the frame's clock still plays"
+  end
+
+  # Canvas reels in the same pretend page (test/web/pending-check.js, with a
+  # pretend check and painter): checked, then drawn once, and again only when
+  # a box or the pixel ratio (2 at most) changes; the view fits the svg's box
+  # and is widened where the canvas reaches past it (the side view); swapped
+  # with SVG reels both ways; refused, or with no check and painter on the
+  # page, never drawn, and the error box says so (English and Japanese).
+  def test_a_canvas_reel_is_checked_drawn_once_and_swaps_with_svg_reels
+    r = pending_check
+    lone = r["noPainter"]
+    assert lone["kept"], "the picture on screen stays"
+    assert_equal({ "dot" => false, "error" => true, "canvas" => "none" }, lone.slice("dot", "error", "canvas"))
+    assert_equal "このページではこの絵を描けません。asobi の check.js と paint.js が要ります。", lone["text"]
+    assert_operator lone["moving"].size, :>=, 2
+
+    c = r["canvas"]
+    first = c["first"]
+    assert first["answer"]
+    assert_equal [[800, 600, true, "-10 -10 20 20", true]], first["draws"], "drawn once, CSS size x 1, with grain"
+    assert_equal({ "canvas" => "", "svg" => "hidden", "content" => "", "background" => "rgba(1,2,3,0.5)", "error" => false },
+                 first.except("answer", "draws"))
+    assert_equal 1, c["still"], "a still picture is not drawn again frame after frame"
+    assert_equal [[400, 300, true, "-10 -10 20 20", true]], c["resized"], "a new box: drawn again, once"
+    assert_equal [[800, 600, true, "-10 -10 20 20", true]], c["ratio"], "pixel ratio 2, then 3 (2 at most)"
+    assert_equal 0, c["side"]["prepared"], "prepared once a reel: the view is given when drawn"
+    assert_equal [1600, 1200, true, "-40 -20 160 120", true], c["side"]["drawn"], "the view widened to the canvas"
+    assert_equal [1600, 1200, true, "-10 -10 20 20", true], c["flat"]
+
+    assert_equal({ "answer" => true, "dot" => true, "error" => false, "canvas" => "", "content" => "", "draws" => 0 },
+                 c["whileHeld"], "a motion's first look waits over the Canvas picture")
+    motion = c["motionOn"]
+    assert_operator motion["moving"].size, :>=, 2
+    assert(motion["moving"].all? { _1.start_with?("<m-") })
+    assert_equal({ "svg" => "", "canvas" => "none", "width" => 0, "dot" => false, "error" => false }, motion.except("moving"))
+    assert_equal({ "draws" => 1, "canvas" => "", "svg" => "hidden", "content" => "" }, c["back"], "back to a still picture")
+    assert_equal "", c["hold"], "no mirrored frames over a Canvas picture"
+    assert_equal({ "answer" => true, "text" => "This picture did not pass asobi's check, so it was not drawn.",
+                   "dot" => false, "error" => true, "draws" => 0 }, c["check"])
+    assert_equal ["not a Canvas reel"], c["warned"], "the check's reason goes to the console"
+    assert_equal "oops", c["error"], "an error reel shows its own message"
+    assert_equal({ "dot" => false, "error" => false, "draws" => 1 }, c["again"])
+    assert_equal false, c["grainless"], "grain: false (the live view lays the grain over the window)"
+  end
+
+  # Moving and reacting Canvas reels in the same pretend page, with asobi's
+  # own check and painter (DESIGN.md section 16, 再生画面 and 録画): drawn
+  # every frame on the page's clock while something moves, once when nothing
+  # does; each react driven by its click, hover, key, beat or value, at rest
+  # after its length, kept across new reels and first looks by its number,
+  # turn, key and from; a recording of its own at 60 frames a second.
+  def test_a_moving_canvas_reel_plays_on_the_page_clock_and_reacts
+    m = pending_check["moving"]
+    assert_equal({ "draws" => 1, "drive" => [0] * 7, "sizes" => [1, 1, 1, 1], "reacts" => true, "later" => 0 }, m["atRest"],
+                 "nothing moves: drawn once, every react in its first pose")
+
+    click = m["click"]
+    assert_in_delta 30, click["draws"], 1, "drawn every frame while it plays"
+    assert_in_delta 0.5, click["drive"], 0.02
+    assert_equal 2, click["size"], "half way: the pulse at twice the size"
+    assert_equal [0, 4], click["moved"], "the circle pressed (and mouse_x, as the pointer is on the page)"
+    assert_in_delta 0.1, click["again"], 0.02, "pressed again: from the start"
+    assert_equal({ "drive" => 0, "size" => 1 }, click["over"], "past its length: at rest")
+    assert_equal 0, click["overDraws"], "at rest: nothing more is drawn"
+    assert_equal [4], click["elsewhere"], "a press on nothing or on a key's circle starts no click"
+
+    hover = m["hover"]
+    assert_equal 0, hover["first"], "found after drawing: it starts on the next frame"
+    assert_in_delta 1.0 / 60, hover["second"], 0.002
+    assert hover["on"], "it goes on while the pointer stays"
+    assert_equal({ "drive" => 0, "size" => 1 }, hover["left"], "the pointer left: at rest")
+
+    keys = m["keys"]
+    assert_equal [true, true, false], keys["takes"], "a react's key is its own (the player's keys are off here)"
+    assert_in_delta 0.2, keys["pressed"], 0.02
+    assert_in_delta 0.3, keys["held"], 0.02, "a key held down does not start it again"
+    assert_in_delta 0.1, keys["again"], 0.02
+    assert_in_delta 0.15, keys["other"], 0.02, "another key leaves it be"
+
+    sound = m["sound"]
+    assert_in_delta 0.1, sound["beat"], 0.02, "a beat starts the beat react"
+    assert_equal 0.75, sound["band"], "band 2 of 4"
+    assert_equal 0.5, sound["volume"]
+    assert_equal 0, sound["quiet"][1] + sound["quiet"][2], "the values go back to 0; the beat plays on"
+    assert_equal [0.5, 0, 1, 0.25], m["mouse"], "mouse_x from edge to edge of the view as drawn (clamped)"
+
+    update = m["update"]
+    assert_equal [0.4, 0.4], update["kept"].map { _1.round(2) }, "the same reacts: they go on (#{update["before"]} before)"
+    assert_equal 0, update["changed"][1], "a react with another key: at rest"
+    assert_in_delta 0.5, update["changed"][0], 0.02
+    assert_equal 2, update["fewer"], "one drive for each react"
+
+    pending = m["pending"]
+    assert_equal({ "shown" => 1, "dot" => true }, pending.slice("shown", "dot"), "a first look over nothing is shown")
+    assert_equal [0.2, 0.3, 0.4, 0.5], [pending["pressed"], *pending.values_at("whole", "held", "swapped").map { _1["drive"] }].map { _1.round(2) },
+                 "its click goes on into the whole reel, through a first look held back and the reel after it"
+    assert_equal [false, true, false], pending.values_at("whole", "held", "swapped").map { _1["dot"] }
+
+    clock = m["clock"]
+    assert_in_delta 60, clock["perSecond"], 1, "a moving picture: every frame"
+    assert clock["same"] && clock["t"] && clock["after"], "one clock for the page, from its first player, never restarted"
+    assert clock["stage"], "the stage's player (no keys, no sound): its reacts rest"
+    assert_equal 1, clock["still"], "a still picture: drawn once"
+    assert_equal({ "draws" => 30, "views" => ["-160 -80 640 480"], "size" => ["800x600"] }, clock["side"],
+                 "the side view: each frame with the view widened to the canvas")
+
+    rec = m["recording"]
+    assert_equal({ "fps" => 60, "state" => "inactive", "startedAt" => 1, "same" => true, "size" => ["1080x1080"], "grain" => true,
+                   "clicked" => true, "prepared" => 1, "afterStop" => 0, "still" => 30, "reacting" => 60 },
+                 rec.except("frames", "fast", "renewed"), "its own picture and canvas, the screen's t and drive, with grain")
+    assert_in_delta 61, rec["frames"], 1, "a frame when it starts, then 60 a second"
+    assert_in_delta 60, rec["fast"], 1, "60 a second at 120 Hz too"
+    assert_equal({ "frames" => 30, "prepared" => 2 }, rec["renewed"], "a new reel while recording: its own picture again")
+  end
+
+  # The bands of a Canvas reel's values (DESIGN.md section 16, 値) and its
+  # reacts taken as parts, in plain Node (test/web/player-check.js; the rest
+  # of its answers are test/site_test.rb's).
+  def test_the_player_measures_bands_and_takes_a_canvas_reels_reacts_as_parts
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+    out, err, status = capture3_utf8(node, File.expand_path("web/player-check.js", __dir__), File.join(WEB, "player.js"))
+    assert status.success?, err
+    r = JSON.parse(out)
+    b = r["bands"]
+    assert_equal [-100, -100, -100, -100, -20, -100, -100, -100], b["spike"], "996 Hz: all in band 4 of 8 (800 to 1692 Hz)"
+    shared = b["edge"].values_at(3, 4)
+    assert_in_delta(-20, 10 * Math.log10(shared.sum { 10**(_1 / 10) }), 0.01, "a bin across an edge: its power split, none lost")
+    assert_operator shared[0], :>, shared[1], "more of 791 to 803 Hz lies under 800 Hz"
+    assert_operator b["pink8"].minmax.then { _2 - _1 }, :<, 0.05, "the same power in each octave: the same in each band"
+    assert_in_delta(-20 - 10 * Math.log10(8), b["pink8"].first, 0.05)
+    assert_operator b["pink64"].minmax.then { _2 - _1 }, :<, 1, "64 bands: even too, the narrowest a bin wide"
+    assert(b["white"].each_cons(2).all? { |x, y| (y - x - 10 * Math.log10(400**(1.0 / 8))).abs < 0.05 }, "white noise: wider bands, more power")
+    assert_equal [-20], b["one"]
+    assert_equal [-100] * 4, b["silence"]
+    assert_equal [-100] * 4, b["none"], "no spectrum yet"
+    assert_equal({ "before" => [0] * 8, "after" => [0, 0, 0, 0, 1, 0, 0, 0] }, b["tone"], "a tone: its band only")
+    assert_equal [1] * 8, b["even"]["after"]
+    assert_equal [1] * 64, b["many"]["after"]
+    assert_equal [0] * 8, b["hushed"]["after"], "silence: exactly 0"
+
+    reacts = r["reacts"]
+    assert_equal %w[0 1 2 3 4 5], reacts["ids"], "a react's number is its part id"
+    assert_equal({ "click" => true, "hover" => true, "key" => true, "beat" => true, "mouse" => true, "mic" => true, "music" => true,
+                   "sound" => true }, reacts["has"])
+    assert reacts["same"], "the painter's list itself"
+    assert_nil reacts["none"], "no reacts: nothing to drive"
+
+    k = r["hand"]["knobsOnly"]
+    assert_equal({ "knobs" => 1, "on" => true, "buttons" => false, "hidden" => true }, k["only"], "controls: false, knobs: true: the sliders, no buttons")
+    assert_equal({ "knobs" => 0, "on" => false, "buttons" => false, "hidden" => true }, k["off"], "controls: false alone: nothing, as before")
+    assert_equal({ "knobs" => 1, "on" => true, "buttons" => true, "hidden" => false }, k["on"], "controls: true ignores knobs")
+    assert_equal k["on"], k["plain"]
+    assert_in_delta 0.4, k["moved"], 0.01, "the knob sets the value the picture reads"
+    assert_in_delta 0.9, k["again"], 0.01
+
+    song = r["song"]
+    beat = { "id" => "s1", "src" => "assets/beat.wav", "volume" => 0.5 }
+    assert_equal beat, song["today"], "no option: the reel's own song, as before"
+    assert_equal beat.merge("src" => "https://page.test/assets/beat.wav"), song["url"], "the URL the page's function returns plays"
+    assert_equal ["assets/beat.wav"], song["urlCalls"], "the function is given the checked src"
+    assert_nil song["null"], "null: no sound"
+    assert_nil song["empty"]
+    assert_nil song["noSong"]
+    assert_equal 1, song["noSongCalls"], "a reel without a song never asks"
+    assert_nil song["refused"], "a reel check.js refused plays nothing"
+    assert_empty song["refusedCalls"], "and the function never sees it"
+    assert_equal beat.merge("src" => "x.wav"), song["svg"], "an SVG reel's song goes through the function too (the playground's renderer: :svg)"
+    assert_equal ["assets/beat.wav"], song["svgCalls"]
+    assert_nil song["muted"], "sound: false stays silent"
+    assert_empty song["mutedCalls"]
+    assert_equal ["/p/assets/beat.wav", "/p/assets/other.wav"], song["switched"].map { _1["src"] }, "another song id switches to its URL"
+  end
+
+  # The live page itself in headless Chrome (test/web/stage-check.mjs --live)
+  # with a moving Canvas reel: the flat view, the side view and the stage
+  # window each draw every frame on their own page clock (DESIGN.md section 16,
+  # 別ウィンドウと3D舞台). Skipped without node or Chrome. One run answers the
+  # three tests below.
+  def live_check
+    path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
+    node = path.map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+    chrome = ENV["CHROME"] ? File.executable?(ENV["CHROME"]) : File.executable?("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") ||
+      %w[google-chrome google-chrome-stable chromium chromium-browser].any? { |n| path.any? { File.executable?(File.join(_1, n)) } }
+    skip "Chrome is not installed (set CHROME=/path/to/chrome)" unless chrome
+    self.class.live_answer ||= begin
+      out, err, status = capture3_utf8(node, File.expand_path("web/stage-check.mjs", __dir__), "--live", WEB)
+      skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
+      assert status.success?, err
+      JSON.parse(out)
+    end
+  end
+
+  class << self
+    attr_accessor :live_answer
+  end
+
+  # node, when it and Chrome are installed; skips the test otherwise.
+  def node_with_chrome
+    path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
+    node = path.map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+    chrome = ENV["CHROME"] ? File.executable?(ENV["CHROME"]) : File.executable?("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") ||
+      %w[google-chrome google-chrome-stable chromium chromium-browser].any? { |n| path.any? { File.executable?(File.join(_1, n)) } }
+    skip "Chrome is not installed (set CHROME=/path/to/chrome)" unless chrome
+    node
+  end
+
+  # The windows' messages (DESIGN.md section 16, 窓どうしのメッセージ): every
+  # type and its fields.
+  MESSAGES = { "hello" => %w[type], "clock" => %w[type id origin paused hidden], "values" => %w[type id sliders mouse],
+               "sound" => %w[type id mic music], "react" => %w[type id n plays hovers switches presses],
+               "picture" => %w[type markup view], "bye" => %w[type id] }.freeze
+
+  def test_the_live_view_side_view_and_stage_play_a_moving_canvas_reel
+    r = live_check
+    assert_nil r["failed"]
+    assert_empty r["errors"]
+    windows = r["flat"].merge(r["stage"].transform_keys { "stage #{_1}" }).merge("side" => r["side"], "alone" => r["alone"], "alone later" => r["alone"]["later"])
+    windows.each do |name, w|
+      next unless w.is_a?(Hash)
+      assert_operator w["draws"], :>=, 10, "#{name}: drawn every frame"
+      assert w["rising"], "#{name}: the clock rises"
+      assert_in_delta 1, w["clock"], 0.1, "#{name}: one second a second"
+    end
+    %w[flat stage side alone].each { |w| assert r[w]["moves"], "#{w}: the pixels change" }
+    flat = r["flat"]
+    assert_equal [0, 0, 0, 0], flat["rest"]["max"], "at rest until something happens"
+    assert_operator flat["click"]["last"][0], :>, 0.4, "a click on the click react starts it"
+    assert_equal [0, 0], flat["key"]["last"].values_at(0, 1), "the click over after its 1 s"
+    assert_operator flat["key"]["last"][2], :>, 0.4, "the key a"
+    assert_operator flat["hover"]["last"][1], :>, 0.4, "the pointer over the hover react"
+    assert_equal 0, flat["away"]["last"][1], "and away again"
+    assert_in_delta 0.75, flat["away"]["last"][3], 0.01, "mouse_x across the view"
+    again = flat["again"]
+    assert_equal 1, again["prepared"], "the same reel again: checked and prepared again"
+    assert_operator again["t"][0], :>, flat["away"]["t"][1], "its clock goes on"
+    assert_operator again["first"][0], :>, 0.15, "the click goes on"
+    assert_operator r["stage"]["again"]["t"][0], :>, r["stage"]["hover"]["t"][1]
+    assert_operator r["side"]["view"][2], :>, 200, "the side view: drawn out to the window's edges"
+    if r["wiring"]["native"]
+      stage = r["stage"]
+      assert_operator stage["click"]["last"][0], :>, 0.4, "the stage shows the click the live view got"
+      assert_operator stage["key"]["last"][2], :>, 0.4, "and the key"
+      assert_operator stage["hover"]["last"][1], :>, 0.4, "and the pointer over the hover react"
+    else
+      r["stage"].each { |k, w| assert_equal [0, 0, 0, 0], w["max"], "the stage: #{k}, nothing mirrored (no lead / follow yet)" if w.is_a?(Hash) }
+    end
+    assert_equal [0, 0, 0, 0], r["alone"]["max"], "the stage alone: its reacts rest under the pointer and keys"
+    assert_equal [0, 0, 0, 0], r["alone"]["later"]["max"], "and its mouse_x is 0"
+  end
+
+  # The wiring of live.html: hello every 2 s, the live view leads for 5 s after
+  # each, the stage hands everything to player.follow, bye when the live view
+  # closes, the stage's player without controls, keys and sound, and a message
+  # is one of the table's types, only a picture carrying long strings. It runs
+  # on the player's own lead / follow once they are there (B1) and on a
+  # stand-in kept in test/web/stage-check.mjs until then.
+  def test_the_live_view_leads_and_the_stage_follows_over_the_channel
+    w = live_check["wiring"]
+    assert_operator w["hello"]["count"], :>=, 3, "hello when it opens, then every 2 s"
+    assert_operator w["hello"]["first"], :<, 1500
+    w["hello"]["gaps"].each { assert_includes 1500..2600, _1, "every 2 s" }
+    assert_operator w["leads"]["flat"], :>=, w["hello"]["count"] - 1, "the live view leads at each hello"
+    assert_equal 0, w["leads"]["stage"], "the stage never leads"
+    assert_equal 0, w["follows"]["flat"], "the live view never follows"
+    assert_operator w["follows"]["stage"], :>, 3, "the stage follows what it hears"
+    assert_empty w["follows"]["stageTypes"] - %w[clock values sound react bye picture], "hello is not for the stage"
+    assert_equal [{ "controls" => false, "keys" => false, "sound" => false }], w["mounts"]["stage"], "the stage's player: no buttons, keys or sound"
+    assert_nil w["mounts"]["flat"][0]["controls"]
+    assert_nil w["mounts"]["flat"][0]["keys"]
+    assert_equal 0, w["stageInputs"], "no slider (no input at all) on the stage"
+    w["seen"].each do |seen|
+      seen.each do |type, s|
+        assert MESSAGES.key?(type), "#{type.inspect} is a type of the table"
+        assert_equal MESSAGES[type].sort, s["keys"].sort, "#{type}: its fields"
+        assert s["ofObject"], "#{type}: a message is an object"
+        assert_operator s["idLongest"], :<=, 32, "#{type}: an id of 32 characters or less"
+        assert_empty s["long"], "#{type}: no long string" unless type == "picture"
+      end
+    end
+    assert_equal %w[clock hello react values], (w["seen"][1].keys & %w[clock hello react values]).sort, "the stage heard the first answer of the live view"
+    assert_operator w["within"]["sent"], :>=, 1, "1 s after a hello the live view still sends what changes (#{w["within"]["ms"]} ms)"
+    assert_equal 0, w["after"]["sent"], "5 s after the last hello it sends nothing (#{w["after"]["ms"]} ms)"
+    assert_equal 0, w["alone"]["sent"], "no stage window: nothing is sent"
+    assert_operator w["aloneHello"], :>=, 1, "a stage with no live view says hello"
+    assert_equal 0, w["aloneFollows"], "and hears nobody"
+
+    c = w["closing"]
+    assert_equal 1, c["ids"].size, "one live view: one id on every message"
+    assert_equal c["ids"], c["bye"], "bye carries that id when the live view closes"
+    assert_equal c["heard"], c["followed"], "every message but hello went to player.follow"
+    [c["stage"], c["later"]].each do |s|
+      assert_operator s["draws"], :>=, 40, "the stage goes on after the live view closed"
+      assert s["rising"]
+      assert_in_delta 1, s["clock"], 0.1
+    end
+  end
+
+  # What needs the player's lead / follow (B1) and check.js's fields for values
+  # (B2) both merged: the hand-written reel with a slider, a toggle, a click and
+  # a hover, on the live view with its stage window. Until then stage-check.mjs
+  # says ready: false and this test is skipped, not passed.
+  def test_the_stage_follows_the_live_views_hands_and_pause
+    b = live_check["b3"]
+    skip "waiting for player.lead / follow (B1) and the stage-3 fields in check.js (B2)" unless b["ready"]
+    %w[sliders slider arrows click\ and\ hover pause no\ controls recording pixels resume two\ controllers closing].each { assert_nil b[_1]["failed"], "#{_1}: #{b[_1]["failed"]}" }
+
+    assert_equal 1, b["sliders"]["flat"].size, "one slider on the live view"
+    assert_match(/size/, b["sliders"]["flat"][0].values_at("label", "text").join, "named size")
+    assert_equal [], b["sliders"]["stage"], "none on the stage"
+    assert_equal 0, b["sliders"]["stageInputs"]
+    assert_in_delta 0.8, b["slider"]["flat"], 0.05
+    assert_in_delta 0.8, b["slider"]["stage"], 0.05, "the slider reaches the stage"
+    assert_operator b["arrows"]["moved"], :>, 0.5, "an arrow moves the slider"
+    assert_operator b["arrows"]["toggleFlat"], :>, 0, "1 starts the toggle's react (the key goes to the player)"
+    assert_operator b["arrows"]["toggleStage"], :>, 0, "and the stage shows it"
+    assert_operator b["click and hover"]["click"].min, :>, 0.4, "a click on the live view reaches the stage"
+    assert_operator b["click and hover"]["hover"].min, :>, 0.4, "and the pointer over the hover react"
+
+    p = b["pause"]
+    assert_operator p["flat"][0], :<=, 2, "P stops the live view's picture"
+    # The stage stops when the paused clock reaches it (a frame or two later), then draws once as it is; going on, it would draw about 40.
+    assert_operator p["stage"][0], :<=, 4, "and the stage's"
+    assert p["badge"], "the live view says it is paused"
+    refute p["stageBadge"], "the stage does not"
+    assert_operator p["meterAdds"], :>, 0, "L brings the meter to the live view"
+    assert_equal p["stageNodes"][0], p["stageNodes"][1], "and none of it to the stage's page"
+    assert_operator p["resumed"].min, :>=, 20, "P again: both move"
+    nc = b["no controls"]
+    assert_operator nc["sliders"], :>=, 1, "controls: false: the mouse brings the slider"
+    assert_equal 0, nc["buttons"], "and no button"
+    assert_operator nc["buttonsWithControls"], :>=, 1, "(with controls the buttons do come)"
+    assert_equal 0, nc["stageButtons"], "the stage shows neither"
+    assert_operator b["recording"]["detached"], :>, 0, "the recording is drawn on a canvas that is not on the page, so no slider, meter or badge is in it"
+
+    px = b["pixels"]
+    assert_equal px["size"][0], px["size"][1], "the same size"
+    assert px["same"], "paused: the canvases match in pixels"
+    assert px["later"], "and 2 s later"
+    px["draws"].each { assert_operator _1, :<=, 1, "paused: nothing is drawn" }
+    rs = b["resume"]
+    rs["from"].each { assert_includes 0..0.5, _1, "the clock goes on from where it stopped" }
+    assert_equal [true, true], rs["rising"]
+    rs["clock"].each { assert_in_delta 1, _1, 0.1 }
+    rs["step"].each { assert_operator _1, :<, 0.1, "no jump" }
+    assert_operator rs["together"], :<, 0.1, "the two windows show the same moment"
+    assert_in_delta 0.9, b["two controllers"]["first"], 0.05, "with two live views the stage stays with the first"
+    assert_in_delta 0.9, b["two controllers"]["later"], 0.05
+    assert b["closing"]["stage"]["rising"]
+    assert_in_delta 1, b["closing"]["stage"]["clock"], 0.1, "both closed: the stage goes on"
+  end
+
+  # P while the sound moves every frame (found in stage 5's rehearsal, row 7):
+  # the live view goes on drawing with the sound of the frame on screen and its
+  # stage gets that sound, so the two canvases match in pixels (DESIGN.md
+  # section 16, D14 and ③ の細部); a slider still moves both, nothing else does.
+  def test_paused_with_the_sound_moving_the_stage_matches_the_live_view
+    b = live_check["b3"]
+    skip "waiting for player.lead / follow (B1) and the stage-3 fields in check.js (B2)" unless b["ready"]
+    s = b["paused sound"]
+    assert_nil s["failed"]
+    assert_operator s["volumes"], :>=, 3, "before P the music's volume moves from frame to frame"
+    assert_equal s["size"][0], s["size"][1], "the same size"
+    stage, live = s["drives"]
+    assert_equal live, stage, "paused: the stage draws the values the live view drew"
+    assert s["same"], "paused: the canvases match in pixels"
+    stage, live = s["slid"]["drives"]
+    assert_equal live, stage, "a slider while paused reaches the stage"
+    assert_in_delta 0.6, live[3], 1e-9
+    assert_equal s["drives"][1][0, 3], live[0, 3], "the sound's values stay as they were"
+    assert s["slid"]["moved"], "the slider moves the picture"
+    assert s["slid"]["same"], "and the canvases still match"
+    assert s["later"], "1.5 s on, the sound still moving: nothing changes"
+  end
+
+  # Stage 4 (DESIGN.md section 16, ④ の細部): the live view and its stage
+  # window load /web/screen.js with the first reel that has a screen, once,
+  # and draw with its effects from then on, the picture painted on a canvas
+  # off the page; before it, and for a reel without one after it, the picture
+  # as it is, on the page's canvas. ([requests, typeof AsobiScreen] per window.)
+  def test_the_live_view_loads_the_screen_effects_only_for_a_reel_with_a_screen
+    r = live_check
+    assert_nil r["failed"]
+    s = r["screen"]
+    assert_equal [[0, "undefined"]] * 2, s["without"].values_at("flat", "stage"), "no screen: no screen.js, on the live view nor the stage"
+    assert_equal [[1, "object"]] * 2, s["with"].values_at("flat", "stage"), "a reel with a screen brings it to both"
+    assert_equal [[1, "object"]] * 2, s["again"].values_at("flat", "stage"), "once: the next reel with a screen asks for nothing"
+    # (draws in half a second: a few at least, also where WebGL is SwiftShader's, slow)
+    s["with"]["draws"].each do |n, off|
+      assert_operator n, :>=, 3, "it goes on drawing"
+      assert_equal s["with"]["ok"] ? n : 0, off, s["with"]["ok"] ? "every draw on the canvas off the page" : "no WebGL: the picture as it is"
+    end
+    (s["without"]["draws"] + s["after"]["draws"]).each do |n, off|
+      assert_operator n, :>=, 3
+      assert_equal 0, off, "without a screen: on the page's canvas"
+    end
+  end
+
+  # A saved page with screen effects (DESIGN.md section 16, ④ の細部), opened
+  # from the disk in headless Chrome (test/web/stage-check.mjs --looks) on a
+  # Retina-like screen (a canvas of 3024 x 1964): the same picture without
+  # them has no screen.js and is painted at the canvas's size; with them, at
+  # most at 1920 x 1080's pixel count, in the canvas's proportions, and drawn
+  # up over the canvas with the effects, its colours otherwise. A click finds
+  # the part under it either way. Without WebGL, the picture as it is and a
+  # note. Skipped without node or Chrome.
+  def test_a_saved_page_draws_its_screen_effects
+    node = node_with_chrome
+    picture = [Asobi.circle(60).colored(:deeppink),
+               Asobi.square(30).colored(:gold).pulse(to: 2).when_clicked.move(right: 70, down: 40)].to_art
+    plain = File.join(@dir, "plain.html")
+    fx = File.join(@dir, "effects.html")
+    picture.save(plain, on: :black, renderer: :canvas)
+    picture.save(fx, on: :black, renderer: :canvas, crt: true, chromatic: 0.35)
+    # each page at W x H CSS pixels and a scale, clicked where the first shows gold
+    looks = lambda do |width, height, scale, *files|
+      out, err, status = capture3_utf8(node, File.expand_path("web/stage-check.mjs", __dir__), "--looks", width, height, scale, "255,215,0", *files)
+      skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
+      assert status.success?, err
+      got = JSON.parse(out)
+      assert_nil got["failed"]
+      assert_empty got["errors"]
+      got["looks"]
+    end
+    pink = [255, 20, 147]
+    without, with = looks.call("1512", "982", "2", plain, fx)
+    assert_equal [[3024, 1964]] * 2, [without["canvas"], with["canvas"]]
+    assert_equal ["undefined", "", [3024, 1964], pink, 1], without.values_at("screen", "note", "painted", "mean", "colours"),
+                 "no effects: no screen.js, the picture as it is at the canvas's size"
+    assert_operator without["clicked"], :>, 0, "a click on the gold square starts it"
+    nogl, = looks.call("800", "600", "1", "--no-webgl", fx)
+    assert_equal ["object", false, [800, 600], pink], nogl.values_at("screen", "ok", "painted", "mean"), "no WebGL: the picture as it is"
+    assert_match(/WebGL/, nogl["note"], "and a note")
+    assert_operator nogl["clicked"], :>, 0
+    assert_equal "object", with["screen"]
+    skip "this Chrome has no WebGL" unless with["ok"]
+    assert_equal "", with["note"]
+    w, h = with["painted"]
+    assert_operator w * h, :<=, 1920 * 1080, "painted at 1920 x 1080's pixel count at most"
+    assert_operator w * h, :>, 1920 * 1080 * 0.99, "and no fewer"
+    assert_in_delta 3024.0 / 1964, w.fdiv(h), 0.002, "in the canvas's proportions"
+    assert_operator with["colours"], :>, 1, "the effects' lines in the pink"
+    assert_operator with["mean"].zip(pink).sum { |a, b| (a - b).abs }, :>, 20, "its colours otherwise"
+    assert_operator with["clicked"], :>, 0, "a click finds the gold square through the smaller picture"
+  end
+
+  # The rehearsal sketch of DESIGN.md section 16 (③), saved as .html and
+  # opened from the disk in headless Chrome (test/web/stage-check.mjs
+  # --saved): its slider shows, named as in the sketch, and moving it (set,
+  # or clicked on its track) moves the hot pink circle it turns, and nothing
+  # else. The circle's area follows pulse(to: 3): (2 - cos(pi v))^2 times its
+  # area at rest. Skipped without node or Chrome.
+  def test_a_saved_page_shows_its_slider_and_the_slider_moves_its_part
+    path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
+    node = path.map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+    chrome = ENV["CHROME"] ? File.executable?(ENV["CHROME"]) : File.executable?("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") ||
+      %w[google-chrome google-chrome-stable chromium chromium-browser].any? { |n| path.any? { File.executable?(File.join(_1, n)) } }
+    skip "Chrome is not installed (set CHROME=/path/to/chrome)" unless chrome
+    size = Asobi.by(:slider, :size)
+    picture = [Asobi.star(radius: 40).colored(:white).spin(every: 4).when_pressed("1", toggle: true),
+               Asobi.circle(20).colored(:hotpink).pulse(to: 3).by(size),
+               Asobi.circle(10).colored(:gold).pulse(to: 2).by(Asobi.on_beat),
+               Asobi.star(radius: 30).colored(:cyan).fade(from: 0, to: 1).by(Asobi.when_pressed("2", toggle: true)),
+               Asobi.square(20).colored(:white).spin.when_clicked(toggle: true)].to_art
+    file = File.join(@dir, "rehearsal.html")
+    picture.save(file, on: :black, renderer: :canvas)
+    reacts = File.read(file, encoding: "UTF-8").scan(/\["react",(\{[^}]*\})/).map { JSON.parse(_1[0]) }
+    knob = reacts.index { _1["slider"] == "size" }
+    assert_equal 1, knob, "the second react, depth first"
+    out, err, status = capture3_utf8(node, File.expand_path("web/stage-check.mjs", __dir__), "--saved", file, "255,105,180")
+    skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
+    assert status.success?, err
+    got = JSON.parse(out)
+    assert_nil got["failed"]
+    assert_empty got["errors"]
+    assert_equal [{ "label" => "size", "text" => "size", "max" => "1", "step" => "any", "value" => "0" }],
+                 got["sliders"].map { _1.except("min") }, "one slider, named as in the sketch, at 0"
+    assert got["hidden"], "out of the way until the mouse moves"
+    assert got["shown"], "the mouse brings it"
+    rest = got["steps"][0]["area"]
+    assert_operator rest, :>, 1000, "the circle at rest"
+    (got["steps"] + [got["click"]]).each do |step|
+      v = step["slider"]
+      assert_in_delta step["value"], v, 1e-9 unless step["value"] == "click"
+      assert_equal [0] * reacts.size, step["drive"].each_with_index.map { |d, i| i == knob ? 0 : d }, "only the slider's part is driven"
+      assert_in_delta v, step["drive"][knob], 1e-9, "the painter gets the slider's place"
+      assert_in_delta (2 - Math.cos(Math::PI * v))**2, step["area"].fdiv(rest), 0.05 * (2 - Math.cos(Math::PI * v))**2, "at #{v}"
+    end
+    assert_operator got["click"]["slider"], :>, 0.6, "a click on the track's three quarters moves it there"
   end
 end
