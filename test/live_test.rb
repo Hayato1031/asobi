@@ -1186,6 +1186,31 @@ class LiveTest < Minitest::Test
                    "sound" => true }, reacts["has"])
     assert reacts["same"], "the painter's list itself"
     assert_nil reacts["none"], "no reacts: nothing to drive"
+
+    k = r["hand"]["knobsOnly"]
+    assert_equal({ "knobs" => 1, "on" => true, "buttons" => false, "hidden" => true }, k["only"], "controls: false, knobs: true: the sliders, no buttons")
+    assert_equal({ "knobs" => 0, "on" => false, "buttons" => false, "hidden" => true }, k["off"], "controls: false alone: nothing, as before")
+    assert_equal({ "knobs" => 1, "on" => true, "buttons" => true, "hidden" => false }, k["on"], "controls: true ignores knobs")
+    assert_equal k["on"], k["plain"]
+    assert_in_delta 0.4, k["moved"], 0.01, "the knob sets the value the picture reads"
+    assert_in_delta 0.9, k["again"], 0.01
+
+    song = r["song"]
+    beat = { "id" => "s1", "src" => "assets/beat.wav", "volume" => 0.5 }
+    assert_equal beat, song["today"], "no option: the reel's own song, as before"
+    assert_equal beat.merge("src" => "https://page.test/assets/beat.wav"), song["url"], "the URL the page's function returns plays"
+    assert_equal ["assets/beat.wav"], song["urlCalls"], "the function is given the checked src"
+    assert_nil song["null"], "null: no sound"
+    assert_nil song["empty"]
+    assert_nil song["noSong"]
+    assert_equal 1, song["noSongCalls"], "a reel without a song never asks"
+    assert_nil song["refused"], "a reel check.js refused plays nothing"
+    assert_empty song["refusedCalls"], "and the function never sees it"
+    assert_equal beat, song["svg"], "an SVG reel is not asked: it is as before"
+    assert_empty song["svgCalls"]
+    assert_nil song["muted"], "sound: false stays silent"
+    assert_empty song["mutedCalls"]
+    assert_equal ["/p/assets/beat.wav", "/p/assets/other.wav"], song["switched"].map { _1["src"] }, "another song id switches to its URL"
   end
 
   # The live page itself in headless Chrome (test/web/stage-check.mjs --live)
