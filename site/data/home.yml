@@ -99,7 +99,7 @@ articles:
     date: { en: "Nov 23, 2026", ja: "2026年11月23日" }
     lang: ja
 
-# The two-way loop: Object -> Art and Art -> Object, with real Ruby -> SVG examples.
+# The two-way loop: Object -> Art and Art -> Object, with real Ruby examples drawn on the page.
 cycle:
   sides:
     - label: "01 · Object → Art"
@@ -107,8 +107,8 @@ cycle:
         en: "Ruby objects become art"
         ja: "あらゆる Ruby オブジェクトが絵になる"
       text:
-        en: "Just as `to_s` turns an object into a string, `to_art` turns numbers, strings, arrays, ranges, hashes, and your own classes into SVG art."
-        ja: "`to_s` が文字列を返すように、`to_art` は数字・文字・配列・範囲・ハッシュ・自作クラスをそのまま SVG の絵に変えます。"
+        en: "Just as `to_s` turns an object into a string, `to_art` turns numbers, strings, arrays, ranges, hashes, and your own classes into pictures."
+        ja: "`to_s` が文字列を返すように、`to_art` は数字・文字・配列・範囲・ハッシュ・自作クラスをそのまま絵に変えます。"
       code: |
         fib = [2, 3, 5, 8, 13]
         show fib.to_art(as: star).colored(:gold, :orange), on: :black

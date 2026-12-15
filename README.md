@@ -314,6 +314,19 @@ show glow, on: :black, grain: true
 </tr>
 </table>
 
+### Put an effect on the whole screen
+
+One word in `show` lays an effect over the whole screen, background and all: `crt:` turns it into an old TV, `chromatic:` pulls red, green and blue apart, `glitch:` breaks it up, `pixelated:` draws it in big square pixels, and `feedback:` lays each frame over a bigger, turned copy of the one before. `true` picks a strength that suits the effect, a number from 0 to 1 sets your own, and a value moves it while the picture plays. Here the bass of the song swells the flower, and every beat pulls the colours apart.
+
+```ruby
+play "beat.wav"
+petals = petal(50, 18).repeat(12).in_fan.colored(:hotpink, :cyan)
+flower = petals.spin(every: 8).pulse(to: 1.3).by(:music, :low)
+show flower.glowing, on: :black, crt: true, chromatic: on_beat(:music), feedback: 0.3
+```
+
+The effects cover the picture but not the knobs or the meter on top of it, and they are drawn with WebGL. A recording and a page saved with `save("x.html", crt: true)` keep them; a still `.svg` file does not.
+
 ### Keep time, wander, and mirror
 
 A sketch for a VJ set. `bpm 128` sets the tempo: `animate(beats: 8)` loops every two bars, and `pulse(beats: 1)` kicks on every beat. Inside, `noise` gives each wavy thread a height and an angle that drift smoothly, and with `loop: t` they come back exactly where they started, so the loop has no seam. `kaleidoscope(6)` cuts the slice just right of straight up and lays it round in six mirrored pairs: three threads become lace that keeps changing shape.
@@ -358,6 +371,19 @@ show bass.on(kick).glowing, on: :black, controls: false
 
 `by(:mic, :low)` swells the star with the strength of the bass. `:mid` and `:high` follow the middle and high sounds, `:pitch` follows how high the sound is, and with no second word it follows the volume. `on_beat` plays the motion once on every beat. Browsers open the microphone only after a click, so click the page once. `controls: false` hides the record and code buttons, and **F** switches to full screen.
 
+### Split a song into bands
+
+Written on its own, not after a motion, `by` is a value: a number from 0 to 1 that changes as the picture plays. With `bands:`, it splits the sound into bands, from the lowest notes to the highest, and gives one value for each, so a spectrum takes four lines. `map` hands each bar its band, `pulse(height: 4, from: :bottom)` grows a bar up from its foot, and `to_art(align: :bottom, gap: 2)` stands the bars on one line.
+
+```ruby
+play "beat.wav"
+bar = rect(6, 40).pulse(height: 4, from: :bottom)
+bars = by(:music, bands: 32).map { |band| bar.by(band) }
+show bars.to_art(align: :bottom, gap: 2).colored(from: :cyan, to: :hotpink), on: :black, crt: true
+```
+
+`:mic` works too, for a spectrum of the room, with up to 64 bands. A value can drive more than one thing: keep it in a variable and give it to any motion with `by`, or to a screen effect, as in `glitch: by(:music, bands: 32).first`.
+
 ### Make sound
 
 `play` plays a song file in a loop, and `sounding` plays a sound each time a reaction starts.
@@ -376,6 +402,19 @@ Click the gold circles to hear C, E, G and C. Write a note as `:c4` or `"C#4"`. 
 
 `beat.wav` is a four-second loop in [examples/reactions](examples/reactions/). To use your own song, put the file in the same folder as the sketch and change the name. When you edit and save the sketch, the same song keeps playing without a break. Sound starts after you click the page once, and **M** mutes it.
 
+### Play it by hand: knobs, switches and a meter
+
+`by(:slider, :size)` puts a knob named size at the bottom right of the picture, from 0 to 1. `when_pressed("1", toggle: true)` switches a motion on and off with each press; switched off, it finishes the turn it is in, then rests. Written on its own, a switch is a value, so it can switch a screen effect too.
+
+```ruby
+size = by(:slider, :size)
+flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold).pulse(to: 2.5).by(size)
+show flower.spin(every: 2).when_pressed("1", toggle: true), on: :black,
+     glitch: when_pressed("g", toggle: true)
+```
+
+Drag the knob to swell the flower, press **1** to start and stop the spin, and press **G** for the glitch. Knobs show in the live view, the playground, a saved HTML page and the website's pages, even with `controls: false`. **P** pauses the whole picture and its song while the knobs still work, and **L** shows a meter of the sound the picture hears, to check the microphone before a set. The Stage window shows no knobs, but follows yours.
+
 ### Save the file, see the change
 
 While a sketch runs, asobi watches its file. Save it in your editor and the picture in the browser is replaced without a page reload. The animation clock keeps running, so you can tune a number while watching the motion. While a new motion is being built, the old one keeps playing and a small dot lights up in the corner; the new one, with its song, takes over the moment it is ready.
@@ -388,8 +427,10 @@ While a sketch runs, asobi watches its file. Save it in your editor and the pict
 | Press **R**, then **R** again | Start recording, then download the clip as MP4 or WebM in a supported browser. The clip includes the sound asobi plays. |
 | Press **F** | Switch to full screen. Press again to go back. |
 | Press **M** | Mute the sound asobi plays. Press again to hear it. |
+| Press **P** | Pause the whole picture, its song and the sound it follows; the knobs still work. Press again to go on from there. |
+| Press **L** | Show or hide a small meter of the sound the picture hears: low, mid and high, and a lamp for the beat. |
 | Move the mouse | A small bar appears at the top for a few seconds, with the same choices and a **Stage window** button. |
-| Select **Stage window** | A second, clean window for a projector: the same picture and code, no buttons, and no sound, so the song plays once, from your own window. Pictures that react still move on the stage. |
+| Select **Stage window** | A second, clean window for a projector: the same picture and code, no buttons, and no sound, so the song plays once, from your own window. Pictures that react still move on the stage. It shows no knobs, but follows yours. |
 | Save a sketch with an error | The last picture stays visible, with the error message underneath. The message includes an example of how to fix it. |
 
 ## Sketch gallery
@@ -444,17 +485,20 @@ Look up arguments and defaults in the [method reference](https://asobi.myura.me/
 | **Playful shapes** | `heart` `petal` |
 | **Draw lines** | `arc` `wave` `ring` `path` |
 | **Layer and combine** | `+` `on` `under` `beside` `above` `repeat` (`*`), and `align:` to line two pictures up by an edge |
-| **Arrange** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each`, and `in_row(align: :bottom)` for a bar chart |
-| **Pick from a group** | `take` `drop` `first(n)` `last(n)` `[1..3]` `select` `reject`: a group that stays where it was, still a picture |
+| **Arrange** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each`, and `in_row(align: :bottom)` or `to_art(align: :bottom, gap: 2)` for a bar chart |
+| **Pick from a group** | `take` `drop` `first(n)` `last(n)` `[1..3]` `select` `reject`: a group that stays where it was, still a picture, even while it moves |
 | **Transform** | `move` `rotate` `scale` `mirror` `flip`, and `rotate(30, around: :bottom)` or `scale(2, from: :bottom)` around a point you name |
 | **Colour** | `colored` `outlined` `stroke` `opacity` `hsl`, and `colored(from: :gold, to: :crimson)` for a gradient, mixed in Oklab so its middle stays bright |
 | **Add effects** | `glowing` `blurred` `blended` `shadowed` `clipped_by` `kaleidoscope` `trail`, and `grain: true` in `show` |
 | **Set in motion** | `spin` `pulse` `sway` `orbit` `fade` `flash` `bounce` `drift` `shift_color` `animate` `one_by_one`, and `bpm` with `beats:` (or `beats(4)`) to count in beats |
+| **Shape a motion** | `ease:` (`:smooth` `:linear` `:snap` `:bounce`) for how it speeds up and slows down, `shift_color(:magenta, :cyan, :gold)` to go round three colours or more, and `pulse(height: 4, from: :bottom)` to grow one way from a point |
 | **Vary smoothly** | `noise(x, y)` for a smooth random number from 0 to 1, and `noise(x, loop: t)` inside `animate` for a loop with no seam |
-| **React** | `when_clicked` `while_hovered` `when_pressed` `on_beat`, and `by` to follow a value (`:mouse_x` `:mouse_y` `:mic` `:music`) |
+| **React** | `when_clicked` `while_hovered` `when_pressed` `on_beat`, and `by` to follow a value (`:mouse_x` `:mouse_y` `:mic` `:music`), with `by(:music, bands: 32)` for a value per band |
+| **Play by hand** | `by(:slider, :size)` for a knob, `toggle: true` on `when_pressed` and `when_clicked` for a switch, and `by(...)`, `on_beat` or `when_pressed("1")` on their own for a value to share; **P** to pause and **L** for a sound meter |
 | **Make sound** | `play` for a song, `sounding` for effect sounds and notes |
 | **Turn values into pictures** | `to_art` on numbers, arrays, ranges, hashes, strings and symbols, and the `to_art` you define in your own class |
-| **Show and save** | `show` (`on:` for the background, `paper:` for page dimensions, `controls: false` for no buttons), `save` for SVG or HTML, `at` for one moment of a motion |
+| **Effects on the screen** | `crt:` `chromatic:` `glitch:` `pixelated:` `feedback:` in `show`, each `true`, a strength from 0 to 1, or a value |
+| **Show and save** | `show` (`on:` for the background, `paper:` for page dimensions, `controls: false` for no buttons), `save` for SVG or HTML, `at` for one moment of a motion, and `renderer: :svg` to draw as 0.3 did |
 
 ## Export and record
 
@@ -471,7 +515,7 @@ show motion
 
 To save a particular frame, use `motion.at(1).save("frame.svg")` for the picture one second into the loop. For a video, press **R** in the live preview to record.
 
-A picture that reacts keeps reacting in the saved HTML file. A song you `play` is stored inside the file too (up to 20 MB), so one file carries the picture and its sound. An SVG file holds the still picture from before any reaction.
+A picture that reacts keeps reacting in the saved HTML file. A song you `play` is stored inside the file too (up to 20 MB), so one file carries the picture and its sound. Knobs work there as well, and so do screen effects: `motion.save("flower.html", crt: true)`. An SVG file holds the still picture from before any reaction, with no effects.
 
 ## Use asobi from an existing Ruby program
 
@@ -513,6 +557,10 @@ p5.js and Processing draw imperatively inside `setup` and `draw` loops with muta
 **Q: Can asobi react to clicks, music, or a microphone, and can it make sound?**
 
 Yes. A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_pressed("a")`, `on_beat`, and `by(:mouse_x)`, `by(:mic, :low)` or `by(:music)`. `play "song.mp3"` plays a song in a loop, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a drum sound or a note made in the browser, with no sound files. Editing the code does not restart the song, so it suits live coding and VJ sets, and a saved HTML page still reacts and carries its song.
+
+**Q: How does asobi draw in the browser, and can I still get the 0.3 drawing?**
+
+Since 0.4.0, the browser draws asobi's pictures with Canvas 2D, and screen effects with WebGL. Your sketch never touches a canvas: pictures stay immutable Ruby values, and Ruby sends each motion to the browser as words and numbers, so every part loops on its own period, with no cut at a minute. `save("x.svg")` and `to_svg` still write the same SVG as before. For a sketch that needs the 0.3 way, write `show art, renderer: :svg` or `save("x.html", renderer: :svg)`: it makes exactly what 0.3.0 made, byte for byte, but knobs, switches, values, bands and screen effects do not work there.
 
 **Q: Do I need external tools like ImageMagick, SDL, or Node.js?**
 

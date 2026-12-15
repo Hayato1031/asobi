@@ -1159,7 +1159,7 @@
 
       A motion is a function from time to a picture. It has no frame counter and no memory, so the same moment is always the same picture. Motion words can follow each other: `flower.spin(every: 8).pulse(every: 1)`. All the picture words work on a motion too: `flower.spin.colored(:crimson)`.
 
-      The loop length of a combination is the least common multiple of the parts (or the longest part, if that would be more than a minute).
+      In a combination, each motion keeps its own loop: `spin(every: 7)` with `pulse(every: 11)` never jumps, however long it plays.
 
       `ease:` is how the motion speeds up and slows down on its way. There are four: `:smooth` starts and ends gently, `:linear` keeps one steady speed, `:snap` is fastest at the start and arrives in a quarter of the time, then waits, and `:bounce` lands and bounces on the floor like a ball (it never goes past the end). `spin` and `orbit` use `:linear` unless you say otherwise, so `:smooth` makes each turn slow almost to a stop. Every motion word takes `ease:` the same way. `spin(beats: 4, ease: :snap)` spins once in the first beat of every four, then waits for the rest.
     ja: |-
@@ -1169,7 +1169,7 @@
 
       動きは「時刻から絵を返す関数」です。フレーム番号も記憶も持たないので、同じ時刻なら必ず同じ絵になります。動きの言葉は続けて書けます。`flower.spin(every: 8).pulse(every: 1)`。絵の言葉は、動きにもそのまま使えます。`flower.spin.colored(:crimson)`。
 
-      組み合わせた動きの1周は、それぞれの周期の最小公倍数です(1分を超えるときは、いちばん長いもの)。
+      組み合わせた動きは、それぞれが自分の周期でくり返します。`spin(every: 7)` と `pulse(every: 11)` を合わせても、どれだけ再生しても飛びません。
 
       `ease:` は、動きの途中の速さの付け方です。4つあります。`:smooth` はゆっくり始まってゆっくり終わり、`:linear` は一定の速さ、`:snap` は始めがいちばん速く、4分の1の時間で着いてから待ち、`:bounce` はボールのように床に着いて弾みます(終わりの先へは行きません)。`spin` と `orbit` は、書かなければ `:linear` です。`:smooth` にすると、1回転ごとに止まりかけます。動きの言葉はどれも、同じように `ease:` を書けます。`spin(beats: 4, ease: :snap)` は、4拍のうちの最初の1拍でくるっと1回転して、残りの3拍は待ちます。
   examples:
@@ -1564,17 +1564,21 @@
 
 - word: when_clicked
   group: react
-  signature: "when_clicked"
-  summary: { en: "Play a motion once when the picture is clicked.", ja: "クリックしたときに、動きを1回だけ再生する。" }
+  signature: "when_clicked(toggle: false)"
+  summary: { en: "Play a motion once when the picture is clicked, or switch it on and off.", ja: "クリックしたときに、動きを1回だけ再生する。入れたり切ったりもできる。" }
   details:
     en: |-
       Write it right after a motion. Until you click, the picture rests on the first moment of the motion. A tap on a phone works too.
 
       The answer is a picture, so the other words still work on it. With `repeat`, only the copy you click plays.
+
+      With `toggle: true`, each click switches the motion on and off, like a pad. The first click starts it, and it keeps going; the next one lets it finish the loop it is in, then it rests. With `repeat`, each copy is a switch of its own.
     ja: |-
       動きのすぐ後ろに書きます。クリックするまでは、動きの最初の瞬間で止まっています。スマートフォンのタップでも動きます。
 
       答えは絵なので、ほかの言葉もそのまま使えます。`repeat` で増やすと、クリックした1つだけが動きます。
+
+      `toggle: true` にすると、パッドのように、クリックするたびに動きが入ったり切れたりします。1回目で動き始めて、そのまま動き続けます。次のクリックで、いまの1周を終えてから休みます。`repeat` で増やすと、1つずつが別のスイッチです。
   examples:
     - code: |
         show heart(30).colored(:crimson).pulse(every: 0.5, to: 1.4).when_clicked
@@ -1583,6 +1587,10 @@
         dot = circle(8).colored(:teal).pulse(every: 0.4, to: 1.8).when_clicked
         show dot.repeat(12).in_ring(40)
       caption: { en: "Only the dot you click plays.", ja: "クリックした丸だけが動きます。" }
+    - code: |
+        pad = square(30).colored(:deeppink).pulse(every: 0.5, to: 1.3).when_clicked(toggle: true)
+        show pad.repeat(4).in_row(gap: 12), on: :black
+      caption: { en: "Four pads: click one to switch it on, and again to switch it off.", ja: "4つのパッド。クリックで入り、もう一度クリックで切れます。" }
   see: [while_hovered, when_pressed, sounding, pulse]
 
 - word: while_hovered
@@ -1601,22 +1609,40 @@
 
 - word: when_pressed
   group: react
-  signature: "when_pressed(key = nil)"
-  summary: { en: "Play a motion once when a key is pressed.", ja: "キーを押したときに、動きを1回だけ再生する。" }
+  signature: "when_pressed(key = nil, toggle: false)"
+  summary: { en: "Play a motion once when a key is pressed, or switch it on and off.", ja: "キーを押したときに、動きを1回だけ再生する。入れたり切ったりもできる。" }
   details:
     en: |-
       Write it right after a motion. Name the key as a string, like `when_pressed("a")` or `when_pressed("ArrowUp")`, or `:space` for the space bar. Leave it out, and any key plays it.
 
       Holding a key down plays it once. Every copy of the picture plays together.
+
+      With `toggle: true`, each press switches the motion on and off. The first press starts it, and it keeps going; the next one lets it finish the loop it is in, then it rests. A switch needs a key, and all the switches of one key go on and off together.
+
+      Written on its own, not after a motion, `when_pressed("1")` is a value (see `by`): it jumps to 1 when you press the key and falls back to 0 in half a second. `when_pressed("1", toggle: true)` glides from 0 to 1 in half a second when you switch it on, and back when you switch it off. So `ring.fade(from: 0, to: 1).by(when_pressed("1", toggle: true))` brings a ring in and out, like a scene.
     ja: |-
       動きのすぐ後ろに書きます。キーは文字列で書きます。`when_pressed("a")`、`when_pressed("ArrowUp")`。スペースキーは `:space` です。省くと、どのキーでも動きます。
 
       押したままにしても1回だけです。絵を増やしてあれば、全部がいっしょに動きます。
+
+      `toggle: true` にすると、押すたびに動きが入ったり切れたりします。1回目で動き始めて、そのまま動き続けます。次に押すと、いまの1周を終えてから休みます。スイッチにはキーが要ります。同じキーのスイッチは、全部いっしょに入ったり切れたりします。
+
+      動きの後ろではなく単独で書くと、`when_pressed("1")` は値になります(`by` を見てください)。キーを押すと 1 になり、半秒で 0 に戻ります。`when_pressed("1", toggle: true)` は、入れると半秒かけて 0 から 1 へ、切ると 1 から 0 へ、なめらかに動きます。だから `ring.fade(from: 0, to: 1).by(when_pressed("1", toggle: true))` で、シーンのように輪を出したり消したりできます。
   examples:
     - code: |
         show circle(25).colored(:dodgerblue).bounce(height: 30, every: 0.6).when_pressed("a")
       caption: { en: "Press a.", ja: "a キーを押してみてください。" }
-  see: [when_clicked, sounding, bounce]
+    - code: |
+        wheel = petal(40, 14).repeat(12).in_fan.colored(:teal, :gold)
+        show wheel.spin(every: 2).when_pressed("1", toggle: true)
+      caption: { en: "Press 1 to start the wheel, and 1 again to stop it at the end of its turn.", ja: "1 のキーで回り始め、もう一度 1 を押すと、1回転を終えて止まります。" }
+    - code: |
+        scene = when_pressed("2", toggle: true)
+        sun = circle(30).colored(:gold)
+        halo = ring(radius: 50, thickness: 3).colored(:orange).fade(from: 0, to: 1).by(scene)
+        show sun + halo, on: :black
+      caption: { en: "Press 2: the ring fades in. Press 2 again, and it fades out.", ja: "2 のキーで輪が現れ、もう一度押すと消えます。" }
+  see: [when_clicked, by, sounding, bounce]
 
 - word: on_beat
   group: react
@@ -1627,10 +1653,14 @@
       Write it right after a motion. A beat is a sudden low sound, like a kick drum or a knock on the table.
 
       `:mic` (the default) listens to the microphone. Click the picture once, and the browser asks if asobi may listen. `:music` listens to the sound asobi makes itself: its song (`play`) and its sounds (`sounding`).
+
+      Written on its own, not after a motion, `on_beat` is a value (see `by`): 1 on the beat, falling back to 0 in half a second. It suits the strength of a screen effect: `show flower, glitch: on_beat(:music)`.
     ja: |-
       動きのすぐ後ろに書きます。拍は、急に鳴る低い音です。バスドラムや、机をたたく音など。
 
       `:mic`(省いたときの値)はマイクを聞きます。絵を1回クリックすると、聞いてよいかブラウザがたずねます。`:music` は、asobi が自分で鳴らしている音(`play` の曲と `sounding` の音)を聞きます。
+
+      動きの後ろではなく単独で書くと、`on_beat` は値になります(`by` を見てください)。拍で 1 になり、半秒で 0 に戻ります。画面効果の強さに向いています。`show flower, glitch: on_beat(:music)`。
   examples:
     - code: |
         show ring(radius: 40, thickness: 4).colored(:deeppink).pulse(every: 0.4, to: 1.3).on_beat, on: :black
@@ -1640,28 +1670,40 @@
 - word: by
   group: react
   signature: "by(from, what = nil, bands: nil)"
-  summary: { en: "Let a value choose the moment of a motion.", ja: "値で、動きのどの瞬間を見せるか決める。" }
+  summary: { en: "Let a value choose the moment of a motion. On its own, make a value.", ja: "値で、動きのどの瞬間を見せるか決める。単独で書くと、値を作る。" }
   details:
     en: |-
       Write it right after a motion. The value goes from 0 to 1, and the motion follows it instead of the clock.
 
-      `from` is where the value comes from. `:mouse_x` is the pointer from left (0) to right (1). `:mouse_y` is from top (0) to bottom (1). `:mic` is the microphone, and `:music` is the sound asobi makes itself (`play` and `sounding`).
+      `from` is where the value comes from. `:mouse_x` is the pointer from left (0) to right (1). `:mouse_y` is from top (0) to bottom (1). `:mic` is the microphone, `:music` is the sound asobi makes itself (`play` and `sounding`), and `:slider` is a knob you move by hand (below).
 
       For sound, `what` chooses what to follow: `:low` (the bass), `:mid`, `:high`, or `:pitch` (how high the sound is). Leave it out to follow the loudness.
 
       A motion that goes and comes back, like `pulse`, only goes: a bigger value takes it further. A motion that goes one way, like `spin`, goes once round from 0 to 1.
 
-      `bands:` splits a sound into bands, from the lowest sound to the highest. Written on its own, not after a motion, `by(:music, bands: 32)` is a list of 32 values (`:mic` works too, from 1 to 64 bands). Give each picture its own band with `map`: `by(:music, bands: 32).map { |band| bar.by(band) }`. One picture uses one number of bands. Like the other values, bands move only on the Canvas renderer.
+      Written on its own, not after a motion, `by` makes a value. Keep it in a variable and give it to motions with `by`: `knob = by(:slider, :size)`, then `flower.pulse(to: 3).by(knob)`. One value can move several motions, and the strength of a screen effect too: `show flower, glitch: knob`. `on_beat` and `when_pressed("1")` on their own are values as well.
+
+      `by(:slider, :size)` is a knob named size, at the bottom right of the picture: in the live view, in the playground, in a saved `.html` page and on these pages. It goes from 0 to 1 and starts at 0. A name is a symbol or a string of 1 to 32 letters that starts with a letter, so `:大きさ` and `"trail length"` work too. One picture can have up to 16 knobs. In the live view, a knob keeps its place when you save, as long as its name stays the same.
+
+      `bands:` splits a sound into bands, from the lowest sound to the highest. Written on its own, `by(:music, bands: 32)` is a list of 32 values (`:mic` works too, from 1 to 64 bands). Give each picture its own band with `map`: `by(:music, bands: 32).map { |band| bar.by(band) }`. One picture uses one number of bands. Like every value, bands need the Canvas renderer, which is the default.
+
+      Inside a class with `include Asobi::Art`, a bare `by` is the picture's own `by`, as `spin` there is its own `spin`. Write a value there as `Asobi.by(...)` (and `Asobi.on_beat`, `Asobi.when_pressed(...)`), as you do with `require "asobi/pure"`: `pulse(to: 2).by(Asobi.by(:slider, :size))`.
     ja: |-
       動きのすぐ後ろに書きます。値は 0 から 1 で、動きは時計の代わりにその値についていきます。
 
-      `from` は値の出どころです。`:mouse_x` はマウスの左右の位置で、左が 0、右が 1。`:mouse_y` は上が 0、下が 1。`:mic` はマイク、`:music` は asobi が自分で鳴らしている音(`play` と `sounding`)です。
+      `from` は値の出どころです。`:mouse_x` はマウスの左右の位置で、左が 0、右が 1。`:mouse_y` は上が 0、下が 1。`:mic` はマイク、`:music` は asobi が自分で鳴らしている音(`play` と `sounding`)、`:slider` は手で動かすつまみです(下)。
 
       音のときは、`what` で何についていくか選べます。`:low`(低い音)、`:mid`、`:high`、`:pitch`(音の高さ)。省くと音の大きさです。
 
       `pulse` のように行って戻る動きは、行くほうだけを使います。値が大きいほど遠くまで行きます。`spin` のように一方向の動きは、0 から 1 で1周します。
 
-      `bands:` は音を、低い音から高い音まで、帯に分けます。動きの後ろではなく単独で書くと、`by(:music, bands: 32)` は32個の値の並びになります(`:mic` も使え、帯は1〜64本)。`map` で、絵ごとに自分の帯を渡します。`by(:music, bands: 32).map { |band| bar.by(band) }`。1つの絵で使える帯の数は1つです。ほかの値と同じく、帯が動くのは Canvas でだけです。
+      動きの後ろではなく単独で書くと、`by` は値を作ります。値は変数に入れておき、動きの後ろの `by` に渡します。`knob = by(:slider, :size)` と書いて、`flower.pulse(to: 3).by(knob)`。1つの値で、いくつもの動きも、画面効果の強さも動かせます。`show flower, glitch: knob`。単独で書いた `on_beat` と `when_pressed("1")` も値です。
+
+      `by(:slider, :size)` は、絵の右下に出る size という名前のつまみです。ライブ表示、遊び場、保存した `.html` のページ、このサイトのページに出ます。0 から 1 で、最初は 0 です。名前はシンボルか文字列で、文字で始まる1〜32字です。`:大きさ` や `"trail length"` も使えます。つまみは1つの絵に16個までです。ライブ表示では、保存し直しても、名前が同じつまみは位置を覚えています。
+
+      `bands:` は音を、低い音から高い音まで、帯に分けます。単独で書くと、`by(:music, bands: 32)` は32個の値の並びになります(`:mic` も使え、帯は1〜64本)。`map` で、絵ごとに自分の帯を渡します。`by(:music, bands: 32).map { |band| bar.by(band) }`。1つの絵で使える帯の数は1つです。ほかの値と同じく、帯は既定の Canvas の描き手で動きます。
+
+      `include Asobi::Art` したクラスの中では、受け手なしの `by` は、そこでの `spin` と同じく、その絵自身の `by` です。そこでは値を `Asobi.by(...)` と書きます(`Asobi.on_beat`、`Asobi.when_pressed(...)` も)。`require "asobi/pure"` のときと同じ書き方です。`pulse(to: 2).by(Asobi.by(:slider, :size))`。
   examples:
     - code: |
         flower = petal(40, 14).repeat(12).in_fan.colored(:crimson, :navy)
@@ -1671,7 +1713,18 @@
         burst = star(points: 8, radius: 30, inner: 12).colored(:orange)
         show burst.pulse(to: 1.6).by(:mic, :low), on: :black
       caption: { en: "Click once, allow the microphone, and play some music.", ja: "1回クリックしてマイクを許可し、音楽を鳴らしてみてください。" }
-  see: [on_beat, play, spin, pulse]
+    - code: |
+        knob = by(:slider, :size)
+        flower = petal(40, 14).repeat(12).in_fan.colored(:crimson, :navy)
+        show flower.pulse(to: 2.5).by(knob)
+      caption: { en: "Drag the knob at the bottom right of the picture.", ja: "絵の右下のつまみを動かしてみてください。" }
+    - code: |
+        play "beat.wav"
+        bar = rect(6, 40).pulse(height: 4, from: :bottom)
+        bars = by(:music, bands: 16).map { |band| bar.by(band) }
+        show bars.to_art(align: :bottom, gap: 2).colored(from: :cyan, to: :hotpink), on: :black
+      caption: { en: "Sixteen bands, the bass on the left and the highest sounds on the right. Click once to start the song.", ja: "16本の帯。左が低い音、右が高い音です。1回クリックすると曲が始まります。" }
+  see: [on_beat, when_pressed, play, spin, pulse]
 
 - word: sounding
   group: react
@@ -1739,7 +1792,7 @@
 
 - word: show
   group: show
-  signature: "show(picture, on: :white, paper: nil, grain: nil, controls: true)"
+  signature: "show(picture, on: :white, paper: nil, grain: nil, controls: true, crt: nil, chromatic: nil, glitch: nil, pixelated: nil, feedback: nil)"
   summary: { en: "Show a picture (or a motion) on screen.", ja: "絵(や動き)を画面に出す。" }
   details:
     en: |-
@@ -1749,15 +1802,23 @@
 
       `grain:` lays a fine film grain over the whole picture, like paper or old film. `grain: true` is a gentle grain (0.12), and a number from 0 to 1 sets the strength: `grain: 0.3`. It belongs to the way the picture is shown, not to the picture, so it covers everything, background included.
 
+      Five more words lay an effect over the whole screen, background included: `crt:` (an old TV), `chromatic:` (red, green and blue pulled apart), `glitch:` (the screen breaks up), `pixelated:` (big square pixels) and `feedback:` (each frame over a bigger, turned copy of the one before). Each takes `true`, a strength from 0 to 1, or a value, like `glitch: on_beat`. Each has its own entry below.
+
+      Like `grain:`, the effects belong to the way the picture is shown: they cover the picture, but not the knobs or the meter on top of it. Whatever order you write them in, they go on in one order, with `crt:` last. A key or a switch that turns an effect on turns it on fully; for less, use a knob. Recordings and saved `.html` pages keep the effects. They are drawn with WebGL: a browser without it shows the picture with no effect, and says so in a small note.
+
       If you call `show` several times, the last one is what appears.
 
       Run a sketch with `ruby flower.rb` or `asobi flower.rb` and a browser opens. Save the file, and the picture changes. A motion keeps playing while the new one is made, and the new one takes over the moment it is ready. Press Ctrl-C to stop. A mistake in your code does not close anything: the last good picture stays, and the error is written below it, with a hint.
 
-      In that live view, press `0` for the picture alone, filling the window, and `1` or `3` to put the code beside it: the code on the left, the picture on the right. `c` shows or hides the code; over the picture it runs like subtitles, and the line you just changed lights up. Move the mouse and a small bar at the top offers the same choices for a few seconds, and a Stage window button. That opens a clean second window for a projector, with the same picture and code but no buttons and no sound: the sound plays only in your own window.
+      In that live view, press `0` for the picture alone, filling the window, and `1` or `3` to put the code beside it: the code on the left, the picture on the right. `c` shows or hides the code; over the picture it runs like subtitles, and the line you just changed lights up. Move the mouse and a small bar at the top offers the same choices for a few seconds, and a Stage window button. That opens a clean second window for a projector, with the same picture and code but no buttons and no sound: the sound plays only in your own window. It shows no knobs either, but follows your knobs, switches and pauses.
 
       Press `r` to start and stop recording a video (the browser saves the file). A recording has asobi's own sound in it too (`play` and `sounding`), but never the microphone. Press `f` for full screen, and `m` to mute asobi's sound. Muting quiets only the speakers: the pictures still follow the sound, and a recording still has it. In a saved `.html` page, `c` lays the code over the picture.
 
-      `controls: false` keeps the controls hidden, even when the mouse moves. It suits a picture on a big screen. The keys still work.
+      `P` pauses the whole picture, with its song and its sound values, and `P` again goes on from there; the knobs still work while it waits. `L` shows a small meter of the sound the picture hears: low, mid and high, and a lamp for the beat. `P` and `L` work in the live view, the playground and a saved `.html` page.
+
+      `controls: false` keeps the controls hidden, even when the mouse moves. It suits a picture on a big screen. The keys still work, and the knobs still show: a knob (`by(:slider, ...)`) is part of your sketch, like a key it reacts to.
+
+      asobi draws on a canvas in the browser. `renderer: :svg` draws the way 0.3 did, with frames of SVG, the same as 0.3.0 byte for byte, for an old sketch that needs it. Knobs, switches, values, bands and screen effects cannot be drawn that way, so with `renderer: :svg` they are an error that says so.
     ja: |-
       絵は画面にぴったり収まります。ウィンドウの大きさを考える必要はありません。
 
@@ -1765,15 +1826,23 @@
 
       `grain:` は、紙やフィルムのような細かい粒を全体に乗せます。`grain: true` はやわらかい粒(0.12)で、0 から 1 の数字で強さを決められます。`grain: 0.3`。これは絵ではなく出し方の指定なので、背景も含めて全体にかかります。
 
+      画面全体(背景も)に効果をかける言葉が、あと5つあります。`crt:`(古いテレビ)、`chromatic:`(赤・緑・青のずれ)、`glitch:`(画面の乱れ)、`pixelated:`(大きな四角い画素)、`feedback:`(前の画面を少し大きく回して重ねる)。どれも `true`、0 から 1 の強さ、値(`glitch: on_beat` など)を受け取ります。それぞれの説明は、この下にあります。
+
+      効果も `grain:` と同じく出し方の指定で、絵にかかり、その上のつまみやメーターにはかかりません。どの順に書いても、かかる順は同じで、`crt:` が最後です。キーやスイッチで入れた効果は、いちばん強く入ります。弱くしたいときは、つまみを使います。録画にも、保存した `.html` のページにも効果が入ります。効果は WebGL で描くので、WebGL のないブラウザでは効果なしで絵を出し、小さく知らせます。
+
       `show` を何度か呼んだら、最後のものが出ます。
 
       `ruby flower.rb` か `asobi flower.rb` で実行するとブラウザが開きます。ファイルを保存するたびに、絵が変わります。新しい動きを作っている間も前の動きは止まらず、できた瞬間に入れ替わります。止めるときは Ctrl-C です。書き間違いがあっても閉じたりしません。最後に出せた絵を残したまま、画面の下にエラーとヒントが出ます。
 
-      このライブ表示では、`0` キーで絵だけをウィンドウいっぱいに、`1` か `3` キーでコードと並べて出します(左にコード、右に絵)。`c` キーでコードを出したり消したりします。絵の上では字幕のように流れ、いま書き換えた行が光ります。マウスを動かすと、数秒だけ上に小さなバーが出て、同じことと「別ウィンドウ」を選べます。別ウィンドウはプロジェクター用のきれいな画面で、同じ絵とコードを映しますが、ボタンも音も出しません。音は自分のウィンドウだけで鳴ります。
+      このライブ表示では、`0` キーで絵だけをウィンドウいっぱいに、`1` か `3` キーでコードと並べて出します(左にコード、右に絵)。`c` キーでコードを出したり消したりします。絵の上では字幕のように流れ、いま書き換えた行が光ります。マウスを動かすと、数秒だけ上に小さなバーが出て、同じことと「別ウィンドウ」を選べます。別ウィンドウはプロジェクター用のきれいな画面で、同じ絵とコードを映しますが、ボタンも音も出しません。音は自分のウィンドウだけで鳴ります。つまみも出しませんが、自分のウィンドウのつまみ・スイッチ・一時停止についてきます。
 
       `r` キーで動画の録画を始めたり止めたりします(ファイルはブラウザが保存します)。録画には asobi 自身の音(`play` と `sounding`)も入ります。マイクの音は入りません。`f` キーで全画面、`m` キーで asobi の音を消します。消えるのはスピーカーだけで、絵は音についていき続け、録画にも音が入ります。保存した `.html` のページでは、`c` キーでコードが絵の上に重なります。
 
-      `controls: false` にすると、マウスを動かしても操作が出ません。大きな画面に映すときに向いています。キーはそのまま使えます。
+      `P` キーは、曲や音の値も含めて絵ごと一時停止し、もう一度押すと、止めたところから続きます。止めている間も、つまみは効きます。`L` キーは、絵が聞いている音の小さなメーター(低い音・中くらいの音・高い音と、拍のランプ)を出します。`P` と `L` は、ライブ表示・遊び場・保存した `.html` のページで使えます。
+
+      `controls: false` にすると、マウスを動かしても操作が出ません。大きな画面に映すときに向いています。キーはそのまま使え、つまみ(`by(:slider, ...)`)も出ます。つまみは、反応するキーと同じく、スケッチの一部だからです。
+
+      asobi はブラウザの canvas に描きます。`renderer: :svg` と書くと、0.3 と同じように SVG のコマで描きます(0.3.0 と1バイトも同じ)。それが要る古いスケッチのための書き方です。つまみ・スイッチ・値・帯・画面効果はこの描き方では描けないので、`renderer: :svg` と一緒に書くとエラーになり、そう教えます。
   examples:
     - code: |
         show star(radius: 30).colored(:gold)
@@ -1789,7 +1858,109 @@
     - code: |
         show star(radius: 30).colored(:gold).spin(every: 6).glowing, on: :black, controls: false
       caption: { en: "No controls, even when the mouse moves.", ja: "マウスを動かしても、操作は出ません。" }
-  see: [save, bounds, play]
+    - code: |
+        show star(radius: 30).colored(:gold).spin(every: 6).glowing, on: :black, crt: true, chromatic: 0.3
+      caption: { en: "Two screen effects: an old TV, with the colours a little apart.", ja: "画面効果を2つ。古いテレビに、少しの色ずれ。" }
+  see: [save, "crt:", bounds, play]
+
+- word: "crt:"
+  group: show
+  signature: "show(picture, crt: true)"
+  summary: { en: "Show the picture on an old TV screen.", ja: "古いテレビの画面に映す。" }
+  details:
+    en: |-
+      Curved glass with rounded corners in a black frame, with scan lines, fine red, green and blue stripes, a soft glow and darker corners. A light band runs down the screen every seven seconds.
+
+      `crt: true` is a strength of 0.5. A number from 0 to 1 sets your own (`crt: 1` is the strongest), and a value moves it as the picture plays. It goes on last, after the other screen effects, like the monitor they are shown on. With the computer's reduce-motion setting, the band does not run.
+    ja: |-
+      黒い枠の中の、角の丸い、ふくらんだガラスの画面です。走査線、細かい赤・緑・青の縦じま、にじむ光、暗い四隅。7秒に1回、明るい帯が上から下へ流れます。
+
+      `crt: true` の強さは 0.5 です。0 から 1 の数で自分で決められ(`crt: 1` がいちばん強い)、値を渡すと、再生しながら強さが動きます。ほかの画面効果より後に、最後にかかります。効果を映すモニターだからです。パソコンの「動きを減らす」設定では、帯は流れません。
+  examples:
+    - code: |
+        show text("READY.", size: 28, font: "monospace").colored(:lime).glowing, on: :black, crt: true
+      caption: { en: "Green letters on an old monitor.", ja: "古いモニターに、緑の文字。" }
+  see: [show, "chromatic:", "glitch:", "pixelated:", "feedback:"]
+
+- word: "chromatic:"
+  group: show
+  signature: "show(picture, chromatic: true)"
+  summary: { en: "Pull red, green and blue apart.", ja: "赤・緑・青をずらす。" }
+  details:
+    en: |-
+      Like a cheap lens: red moves out from the middle and blue moves in, a little near the middle and more towards the edges. The colours split cleanly, with no blur.
+
+      `chromatic: true` is a strength of 0.5. A number from 0 to 1 sets your own, and at `1` the colours split about three times as far. A value moves it as the picture plays, like `chromatic: by(:music, :low)` for the bass.
+    ja: |-
+      安いレンズのように、赤は真ん中から外へ、青は内へずれます。真ん中の近くでは少し、ふちに近いほど大きくずれます。色はぼやけずに、くっきり分かれます。
+
+      `chromatic: true` の強さは 0.5 です。0 から 1 の数で自分で決められ、`1` では3倍ほど大きくずれます。値を渡すと、再生しながら強さが動きます。低い音に合わせるなら `chromatic: by(:music, :low)`。
+  examples:
+    - code: |
+        rings = ring(radius: 16, thickness: 1.5).repeat(6).change_each { |r, t| r.scale(1 + t * 3) }
+        show rings.colored(:white), on: :black, chromatic: 1
+      caption: { en: "chromatic: 1, the strongest: the farther from the middle, the wider the colours split.", ja: "いちばん強い chromatic: 1。真ん中から遠いほど、色が大きく分かれます。" }
+  see: [show, "crt:", "glitch:"]
+
+- word: "glitch:"
+  group: show
+  signature: "show(picture, glitch: true)"
+  summary: { en: "Break the screen up, like a damaged video.", ja: "壊れた映像のように、画面を乱す。" }
+  details:
+    en: |-
+      Strips of the screen slide sideways, the colours tear apart, and blocks jump out of place. The way it breaks changes 12 times a second, or on every beat when its strength is `on_beat`. It breaks the same way in a recording and in the Stage window.
+
+      `glitch: true` is a strength of 0.5. A number from 0 to 1 sets your own: the stronger, the more often and the harder it breaks. A key press or a switch takes it to full strength: `glitch: when_pressed("g")` for a short burst, `glitch: when_pressed("g", toggle: true)` to switch it on and off. With the computer's reduce-motion setting, it is much gentler and changes at most twice a second.
+    ja: |-
+      画面の横の帯がずれ、色が裂け、四角いかたまりが飛び出します。乱れ方は1秒に12回、強さが `on_beat` のときは拍ごとに変わります。録画でも別ウィンドウでも、同じように乱れます。
+
+      `glitch: true` の強さは 0.5 です。0 から 1 の数で自分で決められ、強いほど、よく、大きく乱れます。キーやスイッチで入れると、いちばん強く入ります。短く乱すなら `glitch: when_pressed("g")`、入れたり切ったりするなら `glitch: when_pressed("g", toggle: true)`。パソコンの「動きを減らす」設定では、ずっと弱くなり、変わるのも1秒に2回までです。
+  examples:
+    - code: |
+        play "beat.wav"
+        show text("asobi", size: 40).colored(:white).glowing, on: :black, glitch: on_beat(:music)
+      caption: { en: "The screen breaks on every beat of the song. Click once to start the song.", ja: "曲の拍ごとに画面が乱れます。1回クリックすると曲が始まります。" }
+  see: [show, on_beat, when_pressed, "chromatic:"]
+
+- word: "pixelated:"
+  group: show
+  signature: "show(picture, pixelated: true)"
+  summary: { en: "Draw the screen with big square pixels.", ja: "画面を大きな四角い画素で描く。" }
+  details:
+    en: |-
+      Like an old video game. Each square takes the average colour of what lies under it, and the squares line up on the middle of the screen.
+
+      `pixelated: true` is a strength of 0.4. A number from 0 to 1 sets your own: on a full HD screen, the squares are 1 pixel at 0 (no effect) and 48 pixels at 1, and smaller on a smaller screen. A value moves it as the picture plays.
+    ja: |-
+      昔のテレビゲームのような画面です。四角は、その下にあるものの平均の色になり、画面の真ん中を通る目にそろいます。
+
+      `pixelated: true` の強さは 0.4 です。0 から 1 の数で自分で決められます。フル HD の画面なら、0 で四角は1画素(効果なし)、1 で48画素です。画面が小さければ、四角も小さくなります。値を渡すと、再生しながら強さが動きます。
+  examples:
+    - code: |
+        knob = by(:slider, :pixels)
+        show star(radius: 40).colored(:gold).spin(every: 6), on: :navy, pixelated: knob
+      caption: { en: "Drag the knob at the bottom right of the picture: fine at 0, big squares at 1.", ja: "絵の右下のつまみを動かしてみてください。0 で細かく、1 で大きな四角になります。" }
+  see: [show, by, "crt:"]
+
+- word: "feedback:"
+  group: show
+  signature: "show(picture, feedback: true)"
+  summary: { en: "Lay each frame over a bigger, turned copy of the one before.", ja: "前の画面を少し大きく回して、新しい絵の下に重ねる。" }
+  details:
+    en: |-
+      Like a video camera filming its own screen: the screen before is made a little bigger, turned a little and faded, and laid under the new picture, again and again. So what moves leaves trails that grow outwards. It is at its best with a moving picture.
+
+      `feedback: true` is a strength of 0.5. The stronger it is, the faster the copies grow and turn, and the slower they fade; a very fast picture can fill the screen with lines. When you pause the picture with `P`, the trails stop too.
+    ja: |-
+      ビデオカメラで自分の画面を撮ったときのように、前の画面をほんの少し大きくして回し、薄くしてから、新しい絵の下に重ねます。これをくり返すので、動くものが、外へ広がる残像を引きます。動く絵で映えます。
+
+      `feedback: true` の強さは 0.5 です。強いほど、写しは速く大きくなって回り、ゆっくり消えます。とても速く動く絵では、画面が線で埋まることがあります。`P` で一時停止すると、残像も止まります。
+  examples:
+    - code: |
+        dots = circle(4).repeat(3).in_ring(30).colored(:hotpink, :cyan, :gold)
+        show dots.spin(every: 3), on: :black, feedback: true
+      caption: { en: "Three dots go round, and their trails spread out and fade.", ja: "3つの点が回り、残像が外へ広がって消えていきます。" }
+  see: [show, trail, "crt:"]
 
 - word: save
   group: show
@@ -1802,12 +1973,16 @@
       To get one moment of a motion as SVG, ask for it with `at`: `flower.spin.at(1).save("still.svg")`.
 
       A picture that reacts keeps reacting in a saved `.html` page: `dot.pulse.when_clicked.save("dot.html")`. If the sketch has a `play` line above, the song goes inside the page, so the page plays it anywhere (a song of up to 20 MB). A `.svg` has no sound and does not react.
+
+      A `.html` page also takes the screen effects of `show`, and keeps its knobs: `flower.spin.save("flower.html", crt: true)`. A `.svg` file cannot have effects.
     ja: |-
       止まった絵は SVG ファイルになります。`flower.save("flower.svg")`。動きは、どのブラウザでもひとりでに動く HTML ページになります。`flower.spin.save("flower.html")`。どちらも `show` と同じ `on:`、`paper:`、`grain:` を受け付けます。`flower.save("flower.svg", grain: true)`。
 
       動きのある瞬間だけを SVG にしたいときは、`at` で取り出します。`flower.spin.at(1).save("still.svg")`。
 
       反応する絵は、保存した `.html` のページでも反応します。`dot.pulse.when_clicked.save("dot.html")`。上の行に `play` があれば、曲もページの中に入るので、どこで開いても流れます(20 MB までの曲)。`.svg` には音がなく、反応もしません。
+
+      `.html` のページは `show` の画面効果も受け付け、つまみもそのまま使えます。`flower.spin.save("flower.html", crt: true)`。`.svg` には効果を入れられません。
   examples:
     - code: |
         flower = petal(40, 16).repeat(8).in_fan.colored(:crimson, :navy)
