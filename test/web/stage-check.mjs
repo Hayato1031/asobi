@@ -1057,6 +1057,14 @@ async function stageCanvas(site, dir) {
   const shown = (code) => `${S}.__updates.some((u) => u.who === "art" && JSON.parse(u.json).code === ${JSON.stringify(code)})`;
   const diff = (a, b) => (a && b && a.length === b.length ? a.reduce((s, x, i) => s + Math.abs(x - b[i]), 0) / a.length : null);
   const alpha = (px) => px && { clear: px.filter((x, i) => i % 4 === 3 && x < 8).length, solid: px.filter((x, i) => i % 4 === 3 && x > 247).length };
+  // The stage's own clock (an iframe's performance.now() starts later than the page's).
+  const now = () => ev(`${S}.performance.now()`);
+  // The art's frames noted since t, once there are n of them: a machine with no GPU (Linux CI)
+  // draws the 3D views only a frame or two a second, so a short window can hold none.
+  const framesSince = async (t, n = 5) => {
+    await until(`${S}.asobiStage.artTimes(${t}).length >= ${n}`, 20000);
+    return ev(`${S}.asobiStage.artTimes(${t}).length`);
+  };
   const out = {};
   try {
     await chrome.goto(`${base}/__lead/both.html`);
@@ -1065,44 +1073,50 @@ async function stageCanvas(site, dir) {
     const still = reel("still");
     await ev(`${L}.__show("still", "seq-still")`);
     out.flat = { shown: await until(`${S}.asobiStage.stats().reel.seq === "seq-still" && ${S}.__draws.some((d) => d.live && !d.art)`) };
+    const flatFrom = await now();
     await sleep(600);
     const flatPx = await ev(`${S}.__paper("#flat canvas.asobi-canvas", ${JSON.stringify(still.view)}, ${JSON.stringify(still.view)}, 16)`);
     const flatDots = await ev(`${S}.__paper("#flat canvas.asobi-canvas", ${JSON.stringify(still.view)}, ${JSON.stringify(still.view)}, 16, true)`);
     out.flat.mode = await ev(`${S}.asobiStage.mode`);
-    out.flat.artTimes = await ev(`${S}.asobiStage.artTimes(performance.now() - 500).length`);
+    out.flat.artTimes = await framesSince(flatFrom);
     // Uyuni (1): the hidden player's canvas is the paper's texture, uploaded in every frame.
     await key("1");
-    out.uyuni = { shown: await until(`${S}.asobiStage.mode === "uyuni" && (${S}.asobiStage.stats().frames3d || {}).source === "canvas" && ${S}.asobiStage.stats().frames3d.canvas.uploads > 20`, 30000) };
+    out.uyuni = { shown: await until(`${S}.asobiStage.mode === "uyuni" && (${S}.asobiStage.stats().frames3d || {}).source === "canvas" && ${S}.asobiStage.stats().frames3d.canvas.uploads > 20`, 60000) };
+    const uyuniFrom = await now();
     await sleep(300);
     const onArt = await lastArt(still.code);
     const artPx = onArt && await ev(`${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(onArt.view)}, ${JSON.stringify(still.view)}, 16)`);
     const artDots = onArt && await ev(`${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(onArt.view)}, ${JSON.stringify(still.view)}, 16, true)`);
     const s1 = await stats();
     out.uyuni = { ...out.uyuni, diff: diff(flatPx, artPx), flatAlpha: alpha(flatDots), artAlpha: alpha(artDots), canvas: s1.frames3d.canvas,
-      artTimes: await ev(`${S}.asobiStage.artTimes(performance.now() - 500).length`), mounts: await ev(`${S}.__updates.filter((u) => u.who === "art").length`) };
-    // B: the background goes (only that number in the copy), and comes back.
+      artTimes: await framesSince(uyuniFrom), mounts: await ev(`${S}.__updates.filter((u) => u.who === "art").length`) };
+    // B: the background goes (only that number in the copy), and comes back. The hidden player
+    // draws the new copy in a later frame, so wait for the paper to show through (or not).
+    const artDotsOf = (view) => `${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(view)}, ${JSON.stringify(still.view)}, 16, true)`;
+    const clearOf = (view) => `((px) => (px ? px.filter((x, i) => i % 4 === 3 && x < 8).length : -1))(${artDotsOf(view)})`;
     const n0 = (await artUpdates()).length;
     await key("b");
     await until(`${S}.__updates.filter((u) => u.who === "art").length > ${n0}`);
-    await sleep(400);
     const bare = await lastArt(still.code);
-    const barePx = await ev(`${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(bare.view)}, ${JSON.stringify(still.view)}, 16)`);
+    await until(`${clearOf(bare.view)} > 0`, 20000);
+    const barePx = await ev(artDotsOf(bare.view));
     await key("b");
     await until(`${S}.__updates.filter((u) => u.who === "art").length > ${n0 + 1}`);
-    await sleep(400);
     const back = await lastArt(still.code);
-    const backPx = await ev(`${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(back.view)}, ${JSON.stringify(still.view)}, 16)`);
+    await until(`${clearOf(back.view)} === 0`, 20000);
+    const backPx = await ev(artDotsOf(back.view));
     const keys = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
     out.background = { off: bare.background, on: back.background, changed: keys(onArt, bare), backChanged: keys(onArt, back), offAlpha: alpha(barePx), onAlpha: alpha(backPx) };
     // A new reel: shown, then one hello; the playground's slider reaches the art.
     const said0 = await ev(`${S}.__said.length`);
     const slider = reel("slider");
     await ev(`${L}.__show("slider", "seq-slider")`);
-    out.slider = { shown: await until(shown(slider.code)) };
-    await sleep(1500);
+    out.slider = { shown: await until(shown(slider.code), 60000) };
+    await until(`${S}.__said.slice(${said0}).some((m) => m.type === "hello")`, 20000);
+    await sleep(1500); // and no second one
     out.slider.hellos = await ev(`${S}.__said.slice(${said0}).filter((m) => m.type === "hello").map((m) => m.seq)`);
     await ev(`${L}.__knob(0.7)`);
-    out.slider.followed = await until(`${S}.__draws.some((d) => d.art && d.drive.some((x) => Math.abs(x - 0.7) < 1e-9))`);
+    out.slider.followed = await until(`${S}.__draws.some((d) => d.art && d.drive.some((x) => Math.abs(x - 0.7) < 1e-9))`, 30000);
     // What the stage takes from the channel: the five types, checked by follow.
     const id = await ev(`${S}.__said.filter((m) => m.type === "clock").pop().id`);
     const here0 = await ev(`${S}.__said.filter((m) => m.type === "here").length`);
@@ -1112,7 +1126,7 @@ async function stageCanvas(site, dir) {
     await ev(`${L}.__say({ type: "evil", id: ${JSON.stringify(id)}, sliders: { size: 0.1 } })`);
     await ev(`${L}.__say({ type: "values", id: ${JSON.stringify("x".repeat(33))}, sliders: { size: 0.9 }, mouse: null })`);
     await ev(`${L}.__say({ type: "values", id: ${JSON.stringify(id)}, sliders: { size: 0.25, evil: 1 }, mouse: null })`);
-    const quarter = await until(`${S}.__draws.slice(${d0}).some((d) => d.art && d.drive.some((x) => Math.abs(x - 0.25) < 1e-9))`, 3000);
+    const quarter = await until(`${S}.__draws.slice(${d0}).some((d) => d.art && d.drive.some((x) => Math.abs(x - 0.25) < 1e-9))`, 20000);
     const follows = await ev(`${S}.__follows.slice(${f0})`);
     out.follow = {
       id: id.length, quarter, types: [...new Set(await ev(`${S}.__follows.map((f) => f.type)`))].sort(),
@@ -1121,32 +1135,33 @@ async function stageCanvas(site, dir) {
     };
     // Back to flat (0): the flat player starts in step (what the lead said last).
     await ev(`${L}.__knob(0.6)`);
-    await until(`${S}.__draws.some((d) => d.art && d.drive.some((x) => Math.abs(x - 0.6) < 1e-9))`, 5000);
+    await until(`${S}.__draws.some((d) => d.art && d.drive.some((x) => Math.abs(x - 0.6) < 1e-9))`, 20000);
     const d1 = await ev(`${S}.__draws.length`);
     await key("0");
     await until(`${S}.__draws.slice(${d1}).filter((d) => d.live && !d.art).length > 3`);
     out.flatAgain = { mode: await ev(`${S}.asobiStage.mode`), first: (await ev(`${S}.__draws.slice(${d1}).filter((d) => d.live && !d.art)`))[0].drive, art: (await stats()).frames3d.canvas.player };
     // Fog (2) with screen effects: the reel reaches the hidden player with its screen.
     await key("2");
-    await until(`${S}.asobiStage.mode === "fog" && (${S}.asobiStage.stats().frames3d.canvas.player)`, 20000);
+    await until(`${S}.asobiStage.mode === "fog" && (${S}.asobiStage.stats().frames3d.canvas.player)`, 60000);
     const screen = reel("screen");
     await ev(`${L}.__show("screen", "seq-screen")`);
-    out.screen = { shown: await until(shown(screen.code)) };
+    out.screen = { shown: await until(shown(screen.code), 60000) };
     const onScreen = await lastArt(screen.code);
-    out.screen = { ...out.screen, sent: screen.screen, got: onScreen && onScreen.screen, loaded: await until(`!!${S}.AsobiScreen`, 5000) };
+    out.screen = { ...out.screen, sent: screen.screen, got: onScreen && onScreen.screen, loaded: await until(`!!${S}.AsobiScreen`, 20000) };
     // A picture drawn past its paper: the art's view is its extent.
     const spill = reel("spill");
     await ev(`${L}.__show("spill", "seq-spill")`);
-    out.spill = { shown: await until(shown(spill.code), 30000) };
+    out.spill = { shown: await until(shown(spill.code), 60000) };
     const onSpill = await lastArt(spill.code);
+    await until(`(${S}.asobiStage.stats().frames3d.extent || {}).spills`, 20000);
     out.spill = { ...out.spill, paper: spill.view, view: onSpill && onSpill.view, extent: (await stats()).frames3d.extent };
     // bye { id }: the playground's player leaving (to follow); bye: the playground closed (not to follow).
     const f1 = await ev(`${S}.__follows.length`), closed = (await stats()).reel.closed;
     await ev(`${L}.__say({ type: "bye", id: ${JSON.stringify(id)} })`);
-    await until(`${S}.__follows.slice(${f1}).some((f) => f.type === "bye")`, 3000);
+    await until(`${S}.__follows.slice(${f1}).some((f) => f.type === "bye")`, 20000);
     const playerBye = { follows: await ev(`${S}.__follows.slice(${f1}).filter((f) => f.type === "bye").map((f) => f.ok)`), closed: (await stats()).reel.closed - closed };
     await ev(`${L}.__say({ type: "bye" })`);
-    await until(`${S}.asobiStage.stats().reel.closed > ${closed}`, 3000);
+    await until(`${S}.asobiStage.stats().reel.closed > ${closed}`, 20000);
     await sleep(200);
     out.bye = { player: playerBye, page: { closed: (await stats()).reel.closed - closed, follows: await ev(`${S}.__follows.slice(${f1}).filter((f) => f.type === "bye" && typeof f.id !== "string").length`) } };
     out.stats = await stats();
