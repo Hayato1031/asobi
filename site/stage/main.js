@@ -28,8 +28,9 @@
 // (every 2 s), bye (pagehide). The playground's player leads after each hello
 // and here (its clock, values and reacts, then for 5 s what changed).
 // Playground -> stage: setup { hidden }, code, error, picture (SVG Reels with
-// parts only), visibility { hidden }, bye; its player's clock, values, sound,
-// react and bye { id }; and reel { seq, json, frames, fps, parts } on a
+// parts only), visibility { hidden }, bye (no id: the playground closed); its
+// player's clock, values, sound, react and bye { id } (that player leaving);
+// and reel { seq, json, frames, fps, parts, canvas } on a
 // channel of its own ("asobi-stage-reel"), which only this window's worker
 // hears (reel-worker.js): a big Reel's text (tens of MB) never comes to this
 // thread, where its copies and their garbage collection stopped the picture
@@ -115,7 +116,7 @@ let playgroundHidden = false;
 let lastPicture = 0;          // when the playground's last picture came
 let reelAt = 0;               // when its last Reel came
 let driving = false;          // playing the Reel here (else: mirroring the playground's pictures)
-const stats = { reelBytes: 0, reelTransferMs: null, reelParseMs: null, reels: 0, driveStarts: 0, mirrored: 0, followed: 0, canvasHellos: 0 };
+const stats = { reelBytes: 0, reelTransferMs: null, reelParseMs: null, reels: 0, driveStarts: 0, mirrored: 0, followed: 0, canvasHellos: 0, closed: 0 };
 
 const el = {
   world: document.getElementById("world"),
@@ -173,8 +174,8 @@ function heartbeat() {
 function hear(m) {
   if (!m || typeof m !== "object" || typeof m.type !== "string") return;
   if (m.type === "hello" || m.type === "here") return; // another stage window
-  if (FOLLOWED.has(m.type)) follow(m); // the playground's player (a bye too: both)
-  if (m.type === "bye") { setConnected(false); return; }
+  if (m.type === "bye" && typeof m.id !== "string") { stats.closed++; setConnected(false); return; } // the playground closed
+  if (FOLLOWED.has(m.type)) follow(m); // its player: clock, values, sound, react, bye { id } (a player leaving)
   lastHeard = performance.now();
   probed = false;
   if (!connected) setConnected(true);
@@ -431,7 +432,7 @@ function reelText(m) {
   if (checker) { checker.postMessage({ ...m, type: "json" }); return; }
   const seq = typeof m.seq === "string" ? m.seq.slice(0, 80) : null;
   if (seq !== null && seq === reel.seq) return;
-  const canvas = CANVAS_JSON.test(m.json);
+  const canvas = m.canvas === true || CANVAS_JSON.test(m.json); // which check (as the worker picks); the check decides
   onReel({ ...m, seq, bytes: m.json.length, canvas });
   const t0 = performance.now();
   let x = null;

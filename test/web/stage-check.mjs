@@ -851,15 +851,18 @@ async function canvasWorker(site, dir) {
   await import(pathToFileURL(path.join(stage, "reel-worker.js")).href);
   const read = (name) => fs.readFileSync(path.join(dir, `${name}.json`), "utf8");
   const channel = channels.find((c) => c.name === "asobi-stage-reel");
-  const take = (seq, json) => {
+  const take = (seq, json, more = {}) => {
     const n = out.length;
-    channel.onmessage({ data: { type: "reel", seq, json, frames: 1, fps: 60, parts: false, at: Date.now() } });
+    channel.onmessage({ data: { type: "reel", seq, json, frames: 1, fps: 60, parts: false, at: Date.now(), ...more } });
     return out.slice(n);
   };
   const ask = (q) => { const n = out.length; self.onmessage({ data: q }); return out.slice(n).map((a) => ({ ...a, blob: a.blob ? a.blob.type : a.blob })); };
   const ready = out.slice();
   const canvas = take("c1", read("canvas")), broken = take("c2", read("broken")), svg = take("s1", read("svg")), again = take("c1", read("canvas"));
   const { song, ...sent } = JSON.parse(read("canvas"));
+  // The same reel with its fields in another order: canvas: true says which check, as the playground sends it.
+  const { asobi, ...others } = sent, reordered = JSON.stringify({ ...others, asobi });
+  const told = take("c3", reordered, { canvas: true }), untold = take("c4", reordered);
   const copy = canvas[1] && canvas[1].canvas;
   const sorted = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
   const changed = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => sorted(a[k]) !== sorted(b[k])).sort();
@@ -873,6 +876,8 @@ async function canvasWorker(site, dir) {
     },
     broken: broken.map((m) => ({ type: m.type, canvas: m.canvas === undefined ? undefined : m.canvas, about: m.about })),
     svg: svg.map((m) => ({ type: m.type, canvas: m.canvas, about: m.about })),
+    told: told.map((m) => ({ type: m.type, canvas: m.type === "reel" ? m.canvas : !!m.canvas, about: m.about })),
+    untold: untold.map((m) => ({ type: m.type, canvas: m.type === "reel" ? m.canvas : !!m.canvas, about: m.about })),
     again: again.length,
     asks: {
       frame: ask({ id: 1, type: "frame", seq: "c1", i: 0, box: [0, 0, 1, 1], withBackground: true, w: 8, h: 8 }),
@@ -1130,6 +1135,15 @@ async function stageCanvas(site, dir) {
     out.spill = { shown: await until(shown(spill.code), 30000) };
     const onSpill = await lastArt(spill.code);
     out.spill = { ...out.spill, paper: spill.view, view: onSpill && onSpill.view, extent: (await stats()).frames3d.extent };
+    // bye { id }: the playground's player leaving (to follow); bye: the playground closed (not to follow).
+    const f1 = await ev(`${S}.__follows.length`), closed = (await stats()).reel.closed;
+    await ev(`${L}.__say({ type: "bye", id: ${JSON.stringify(id)} })`);
+    await until(`${S}.__follows.slice(${f1}).some((f) => f.type === "bye")`, 3000);
+    const playerBye = { follows: await ev(`${S}.__follows.slice(${f1}).filter((f) => f.type === "bye").map((f) => f.ok)`), closed: (await stats()).reel.closed - closed };
+    await ev(`${L}.__say({ type: "bye" })`);
+    await until(`${S}.asobiStage.stats().reel.closed > ${closed}`, 3000);
+    await sleep(200);
+    out.bye = { player: playerBye, page: { closed: (await stats()).reel.closed - closed, follows: await ev(`${S}.__follows.slice(${f1}).filter((f) => f.type === "bye" && typeof f.id !== "string").length`) } };
     out.stats = await stats();
   } catch (e) {
     out.failed = String((e && e.stack) || e);

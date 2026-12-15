@@ -73,6 +73,9 @@ class StageCanvasTest < Minitest::Test
     assert_equal({ "type" => "reel", "canvas" => false }, told.slice("type", "canvas"))
     svg = JSON.parse(File.read(File.join(@dir, "reels", "svg.json")))
     assert_equal [svg["view"], svg["frames"].size], checked["about"].values_at("view", "n"), "AsobiSafeReel, as before"
+    assert_equal [{ "type" => "reel", "canvas" => true }, { "type" => "checked", "canvas" => true }], r["told"],
+                 "canvas: true picks check.js, whatever the order of the fields"
+    assert_equal [{ "type" => "reel", "canvas" => false }, { "type" => "checked", "canvas" => false, "about" => nil }], r["untold"]
     assert_equal 0, r["again"], "the same Reel twice is taken once"
     %w[frame probe player full].each_with_index do |ask, i|
       assert_equal [{ "id" => i + 1, "blob" => nil, "reel" => nil }], r["asks"][ask], "a Canvas reel has no frames: #{ask}"
@@ -150,6 +153,10 @@ class StageCanvasTest < Minitest::Test
     assert(view[0] < paper[0] && view[1] < paper[1] && view[0] + view[2] > paper[0] + paper[2] && view[1] + view[3] > paper[1] + paper[3],
            "drawn over its extent: #{view} around #{paper}")
     assert spill["extent"]["spills"]
+
+    bye = r["bye"]
+    assert_equal [[true], 0], bye["player"].values_at("follows", "closed"), "bye { id }: the playground's player leaving"
+    assert_equal [1, 0], bye["page"].values_at("closed", "follows"), "bye: the playground closed"
   end
 
   private
