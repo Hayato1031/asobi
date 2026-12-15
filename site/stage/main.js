@@ -14,32 +14,49 @@
 // here. While the playground is hidden (its animation frames stop), or gone,
 // such a Reel plays here too, its parts at rest.
 //
-// Stage -> playground: hello { seq } (at start, and whenever the playground
-// has gone quiet; seq names the Reel this window has, so a big Reel is sent
-// once, not on every hello), here (every 2 s), bye (pagehide).
-// Playground -> stage: setup { hidden }, code, error, picture (Reels with
-// parts only), visibility { hidden }, bye; and reel { seq, json, frames, fps,
-// parts } on a channel of its own ("asobi-stage-reel"), which only this
-// window's worker hears (reel-worker.js): a big Reel's text (tens of MB) never
-// comes to this thread, where its copies and their garbage collection stopped
-// the picture for a moment. The worker checks the Reel and keeps it; here
-// there is its description, frames as svg Blobs on request (the 3D views),
-// or the whole checked Reel when the flat and side views' player needs it.
+// A Canvas reel (DESIGN.md section 16, the default since 0.4) is drawn here
+// by a player in every view: the flat player (flat, side), or a hidden one
+// whose canvas is the 3D art's texture (canvas-art.js). That player follows
+// the playground's (DESIGN.md section 16, 窓どうしのメッセージ): it takes the
+// playground's clock, values, sound and reacts, so the picture here is the
+// one there, a click or a slider included. It has no parts and no frames, and
+// is never mirrored.
 //
-// Trust: the code comes from a URL anyone can write. A Reel goes through
-// AsobiSafeReel (the playground's own check: only the SVG asobi writes) before
-// anything of it is drawn. The flat player then puts its frames on this page,
-// exactly as the playground does, under the same CSP; in 3D a frame is only
-// ever loaded as an image (blob: URL, image/svg+xml), as is a mirrored
-// picture. Code and error text are drawn with canvas fillText or set with
-// textContent. The side view's colours are read from the background with a
-// canvas (fillStyle takes only a colour), never put into a style as written.
+// Stage -> playground: hello { seq } (at start, whenever the playground has
+// gone quiet, and once a new Canvas reel is on show here; seq names the Reel
+// this window has, so a big Reel is sent once, not on every hello), here
+// (every 2 s), bye (pagehide). The playground's player leads after each hello
+// and here (its clock, values and reacts, then for 5 s what changed).
+// Playground -> stage: setup { hidden }, code, error, picture (SVG Reels with
+// parts only), visibility { hidden }, bye; its player's clock, values, sound,
+// react and bye { id }; and reel { seq, json, frames, fps, parts } on a
+// channel of its own ("asobi-stage-reel"), which only this window's worker
+// hears (reel-worker.js): a big Reel's text (tens of MB) never comes to this
+// thread, where its copies and their garbage collection stopped the picture
+// for a moment. The worker checks the Reel and keeps it; here there is a
+// Canvas reel's checked copy, or an SVG Reel's description, frames as svg
+// Blobs on request (the 3D views), or the whole checked Reel when the flat
+// and side views' player needs it.
+//
+// Trust: the code comes from a URL anyone can write. A Canvas reel goes
+// through AsobiCheck (check.js, the player's own check) in the worker, and
+// again in every player that draws it (and before its extent is measured);
+// an SVG Reel through AsobiSafeReel (the playground's own check: only the SVG
+// asobi writes) before anything of it is drawn. The flat player then puts an
+// SVG Reel's frames on this page, exactly as the playground does, under the
+// same CSP; in 3D a frame is only ever loaded as an image (blob: URL,
+// image/svg+xml), as is a mirrored picture. The lead's messages go only to a
+// player's follow, which checks each whole (numbers only, only the names and
+// keys the picture declares); nothing else here reads them. Code and error
+// text are drawn with canvas fillText or set with textContent. The side
+// view's colours are read from the background with a canvas (fillStyle takes
+// only a colour), never put into a style as written.
 import { Raster } from "./raster.js";
 import { MirrorFlat } from "./mirror.js";
 import { Subtitles } from "./subtitles.js";
 import { SideCode } from "./side.js";
 import { stripGrain, withoutBackground, withViewBox, withBackgroundBox } from "./svgframe.js";
-import { ReelSource, localSource, unpack } from "./reel-tools.js";
+import { ReelSource, localSource, unpack, CANVAS_JSON } from "./reel-tools.js";
 import { plainExtent } from "./extent.js";
 
 const MODES = ["flat", "uyuni", "fog", "side"];
@@ -92,13 +109,13 @@ let loading3d = null;
 let switchToken = 0;
 // The Reel the playground shows: what came with it, and once checked its
 // source (reel-tools.js; null when it did not pass) and, if the player asked,
-// the whole checked Reel.
-let reel = { have: false, seq: null, frames: 1, fps: 1, parts: false, source: undefined, full: null, fullPending: null, waiting: [] };
+// the whole checked Reel. A Canvas reel's checked copy is all three (canvas).
+let reel = { have: false, seq: null, frames: 1, fps: 1, parts: false, source: undefined, full: null, fullPending: null, waiting: [], canvas: null };
 let playgroundHidden = false;
 let lastPicture = 0;          // when the playground's last picture came
 let reelAt = 0;               // when its last Reel came
 let driving = false;          // playing the Reel here (else: mirroring the playground's pictures)
-const stats = { reelBytes: 0, reelTransferMs: null, reelParseMs: null, reels: 0, driveStarts: 0, mirrored: 0 };
+const stats = { reelBytes: 0, reelTransferMs: null, reelParseMs: null, reels: 0, driveStarts: 0, mirrored: 0, followed: 0, canvasHellos: 0 };
 
 const el = {
   world: document.getElementById("world"),
@@ -156,6 +173,7 @@ function heartbeat() {
 function hear(m) {
   if (!m || typeof m !== "object" || typeof m.type !== "string") return;
   if (m.type === "hello" || m.type === "here") return; // another stage window
+  if (FOLLOWED.has(m.type)) follow(m); // the playground's player (a bye too: both)
   if (m.type === "bye") { setConnected(false); return; }
   lastHeard = performance.now();
   probed = false;
@@ -191,7 +209,7 @@ function onSetup(m) {
     }
   }
   let changed = false;
-  if (!urlLang && (m.lang === "ja" || m.lang === "en") && m.lang !== lang) { lang = m.lang; changed = true; }
+  if (!urlLang && (m.lang === "ja" || m.lang === "en") && m.lang !== lang) { lang = m.lang; changed = true; if (stage3d) stage3d.setLanguage(lang); }
   // Only a page of this site may be linked (never javascript: or elsewhere).
   if (typeof m.playground === "string") {
     try {
@@ -288,6 +306,65 @@ function paintSide() {
   flat.side(mode === "side", beside);
 }
 
+// ---- following the playground's player (Canvas reels) -------------------------
+// Only these five types go on, and only to the player drawing a Canvas reel
+// here; its follow checks each message whole (false: dropped). The newest of
+// each (the sound aside: it comes in every frame) is kept for a player that
+// starts drawing later (another view, a new reel), so it starts in step.
+const FOLLOWED = new Set(["clock", "values", "sound", "react", "bye"]);
+const led = { clock: null, values: null, react: null, bye: null, n: 0 };
+
+function follow(m) {
+  stats.followed++;
+  if (m.type !== "sound") led[m.type] = { m, n: ++led.n };
+  for (const p of canvasPlayers()) p.follow(m);
+}
+
+// The players drawing the Canvas reel here (none while an SVG Reel is shown).
+function canvasPlayers() {
+  const out = [];
+  if (flat.player && flat.reel && flat.reel.asobi === "canvas") out.push(flat.player);
+  if (stage3d && stage3d.art.player && stage3d.art.reel) out.push(stage3d.art.player);
+  return out;
+}
+
+// A player that just started drawing a Canvas reel: what the lead said last,
+// the clock first (it makes the lead its lead), a bye only if it came after.
+function catchUp(player) {
+  const c = led.clock;
+  if (!c) return;
+  player.follow(c.m);
+  if (led.values) player.follow(led.values.m);
+  if (led.react) player.follow(led.react.m);
+  if (led.bye && led.bye.n > c.n) player.follow(led.bye.m);
+}
+
+// A Canvas reel is on show here (in any view): once per Reel, hello, so the
+// playground leads again at once (its reacts are dropped while their number
+// differs from the picture's here).
+let helloFor = null;
+function shownCanvas(player, r) {
+  if (player) catchUp(player);
+  if (r !== reel.canvas || helloFor === r) return;
+  helloFor = r;
+  stats.canvasHellos++;
+  hello();
+}
+
+// The screen effects (screen.js) come once a Canvas reel has them; a still
+// picture drawn before they came is drawn again with them.
+let screenJs = null;
+function wantScreen(r) {
+  if (!r.screen || screenJs || window.AsobiScreen) return;
+  screenJs = import("../screen.js").then(() => {
+    if (flat.player && flat.reel && flat.reel.asobi === "canvas") flat.player.update(flat.reel);
+    if (stage3d) stage3d.art.refresh();
+  }, () => { screenJs = null; });
+}
+
+// A Canvas reel's background as a colour (its numbers, checked: 0..255 and 0..1).
+const colourOf = (r) => `rgba(${r.background.map(Number)})`;
+
 // ---- playing the Reel here ----------------------------------------------------
 // A new Reel (told by the worker, which has its text).
 function onReel(m) {
@@ -296,11 +373,12 @@ function onReel(m) {
     seq: typeof m.seq === "string" ? m.seq.slice(0, 80) : null,
     frames: Number.isFinite(m.frames) ? m.frames : 1,
     fps: Number(m.fps) > 0 ? Number(m.fps) : 1,
-    parts: m.parts === true,
+    parts: m.parts === true && m.canvas !== true, // a Canvas reel has none: it always plays here
     source: undefined,    // once checked: its source, or null when it did not pass
     full: null,           // the whole checked Reel, once the player asked for it
     fullPending: null,
     waiting: [],          // what waits for the check
+    canvas: null,         // a Canvas reel's checked copy
   };
   stats.reels++;
   stats.reelBytes = Number(m.bytes) || 0;
@@ -317,7 +395,8 @@ function onChecked(m, here) {
   if (m.seq !== reel.seq) return;
   const r = reel;
   stats.reelParseMs = Number(m.ms) || 0;
-  if (here) { r.source = here ? localSource(r.seq, here) : null; r.full = here; }
+  if (m.canvas && typeof m.canvas === "object") { r.canvas = r.full = r.source = m.canvas; wantScreen(m.canvas); }
+  else if (here) { r.source = here ? localSource(r.seq, here) : null; r.full = here; }
   else r.source = m.about ? new ReelSource(r.seq, m.about, (q) => ask(q).then((a) => (a && a.blob) || null)) : null;
   const fns = r.waiting;
   r.waiting = [];
@@ -352,12 +431,18 @@ function reelText(m) {
   if (checker) { checker.postMessage({ ...m, type: "json" }); return; }
   const seq = typeof m.seq === "string" ? m.seq.slice(0, 80) : null;
   if (seq !== null && seq === reel.seq) return;
-  onReel({ ...m, seq, bytes: m.json.length });
+  const canvas = CANVAS_JSON.test(m.json);
+  onReel({ ...m, seq, bytes: m.json.length, canvas });
   const t0 = performance.now();
   let x = null;
-  try { x = window.AsobiSafeReel ? AsobiSafeReel.parse(m.json) : null; } catch { x = null; }
-  if (x && !x.error && x.frames) delete x.song; else x = null; // sound stays with the playground
-  onChecked({ seq, ms: performance.now() - t0 }, x);
+  try {
+    if (canvas) x = window.AsobiCheck ? AsobiCheck.reel(JSON.parse(m.json)) : null; // a fresh copy, or it throws
+    else if ((x = window.AsobiSafeReel ? AsobiSafeReel.parse(m.json) : null) && (x.error || !x.frames)) x = null;
+  } catch { x = null; }
+  if (x) delete x.song; // sound stays with the playground
+  const ms = performance.now() - t0;
+  if (canvas) onChecked(x ? { seq, ms, canvas: x } : { seq, ms });
+  else onChecked({ seq, ms }, x);
   if (!x) reel.source = null;
 }
 
@@ -420,11 +505,16 @@ function startDriving() {
 // the frames of the 3D art (its source). Until then what is on show stays.
 function playHere() {
   if (flatLike(mode)) {
-    withFull((r) => { if (driving && flatLike(mode)) flat.play(r, lang); });
+    withFull((r) => { if (driving && flatLike(mode) && flat.play(r, lang) && r.asobi === "canvas") shownCanvas(flat.player, r); });
     return;
   }
   withChecked((src) => {
     if (!driving || flatLike(mode) || !stage3d || !mode) return;
+    if (src.asobi === "canvas") {
+      stage3d.setDark(isDark(colourOf(src)));
+      stage3d.playCanvas(src); // its player says when it shows it (onCanvas)
+      return;
+    }
     stage3d.setDark(isDark(src.background));
     stage3d.playReel(src);
   });
@@ -458,6 +548,8 @@ async function get3d() {
       s.showCode(codeOn);
       s.setBackgroundOn(withBackground);
       s.onExtent = () => showMirrored(); // the mirrored Reel's extent arrived: draw the picture over it
+      s.setLanguage(lang);
+      s.onCanvas = (player) => shownCanvas(player, s.art.reel); // the 3D art's player shows a Canvas reel
       stage3d = s;
       return s;
     });
