@@ -93,7 +93,7 @@ module AsobiSite
     "@type" => "Person", "name" => AUTHOR_NAME, "url" => AUTHOR_URL,
     "alternateName" => AUTHOR_ALTERNATE_NAMES, "sameAs" => AUTHOR_SAME_AS
   }.freeze
-  SOFTWARE_KEYWORDS = "creative coding, generative art, live coding, SVG, animation, Ruby, ruby.wasm, VJ, zero dependencies"
+  SOFTWARE_KEYWORDS = "creative coding, generative art, live coding, SVG, Canvas, animation, Ruby, ruby.wasm, VJ, zero dependencies"
   # Must match required_ruby_version in asobi.gemspec (a test checks it).
   SOFTWARE_REQUIREMENTS = "Ruby >= 3.2"
   OG_IMAGE_URL = "#{SITE_URL}/assets/og-image.png"
@@ -130,6 +130,16 @@ module AsobiSite
   NAV = %w[guide reference examples playground].freeze
   RUN_TIMEOUT = 60 # seconds for one example at build time
   REEL_BUDGET = 1_500_000 # bytes of one example's reel (before gzip)
+  # A motion's readout says its loop ("every 4s") up to this many seconds;
+  # past it, only the time.
+  LOOP_SHOWN = 60
+  # The sliders (by(:slider, ...)) on the documentation pages. Their players
+  # are mounted with controls: false (no buttons); with this flag the pages
+  # get data-knobs and site.js mounts them with knobs: true as well, so a
+  # picture that follows a slider shows that slider alone (stage 6, Q3 = A).
+  # Off: no sliders there, and such a picture rests at 0 (the playground
+  # still shows them).
+  PAGE_KNOBS = true
 
   # Every word of the page chrome, in both languages.
   UI = {
@@ -180,7 +190,7 @@ module AsobiSite
         "combine" => "Layer, repeat, pick from, and line up pictures side by side or stacked (by their middles or their edges)—everything returns a single immutable picture.",
         "change" => "Translate, rotate, scale, and mirror pictures around the origin or a point you name (`around:`, `from:`), without mutating the original value.",
         "color" => "Apply solid fills, rotating multi-colour palettes, linear or radial gradients mixed in Oklab so their middles stay vivid, strokes, and opacity.",
-        "effect" => "Add SVG glow, Gaussian blur, blend modes, drop shadows, shape clipping masks, and mirrored kaleidoscopes.",
+        "effect" => "Add glow, Gaussian blur, blend modes, drop shadows, shape clipping masks, and mirrored kaleidoscopes.",
         "arrange" => "Distribute groups of pictures in rows and columns (lined up by an edge if you like), grids, rings, fans, spirals, or stable random scatter.",
         "to_art" => "Object to Art: convert numbers, strings, arrays, ranges, hashes, and your own Ruby classes into composable pictures; nested arrays and hashes become aligned tables.",
         "motion" => "Pure-function animations (`seconds -> art`) that loop seamlessly, count in seconds or in beats of a tempo (`bpm`), stagger `one_by_one`, and leave fading trails.",
@@ -193,7 +203,7 @@ module AsobiSite
       examples_lead: "Finished pieces. Open any of them in the playground and change it.",
       playground_title: "Playground",
       get_started: "Get started", play: "Play", copy: "Copy", copied_short: "Copied",
-      show_code: "Code", now_playing: "Now playing", live: "live", still: "still", reacts: "reacts", effects: "effects", time: "%s s", saving_svg: "Drawing the SVG...", frame: "frame",
+      show_code: "Code", now_playing: "Now playing", live: "live", still: "still", reacts: "reacts", effects: "effects", time: "time", saving_svg: "Drawing the SVG...",
       every: "every %ss", frames: "%d frames", stage_label: "A piece playing, with its code",
       philosophy: "What asobi believes",
       articles_label: "Written by the author", written_in_en: "in English", written_in_ja: "in Japanese",
@@ -226,11 +236,11 @@ module AsobiSite
         "playground" => "Playground (ruby.wasm) — Live Ruby Art Editor | asobi"
       },
       seo_descriptions: {
-        "index" => "A zero-dependency Ruby creative coding gem. Turn numbers, arrays and your own classes into SVG art and loops with to_art, and compose them as immutable objects.",
+        "index" => "A zero-dependency Ruby creative coding gem. Turn numbers, arrays and your own classes into art and loops with to_art, drawn live on Canvas, and compose them as immutable objects.",
         "guide" => "Learn Ruby creative coding with asobi in %d chapters: live reload, shapes, colour, to_art, motion in beats, sound, glow, kaleidoscopes and custom classes.",
-        "reference" => "The full asobi API: %d words in %d groups with live SVG examples — shapes, combine, change, colour, effects, arrange, to_art, motion, react and sound, show.",
+        "reference" => "The full asobi API: %d words in %d groups with live Canvas examples — shapes, combine, change, colour, effects, arrange, to_art, motion, react and sound, show.",
         "examples" => "%d interactive Ruby creative coding examples built with asobi: custom classes with to_art, solar orbits, Fibonacci stars, aurora and paper cut-outs.",
-        "playground" => "Write and run asobi Ruby sketches directly in your browser using ruby.wasm. Convert objects with to_art, animate SVG loops, and share creations via URL."
+        "playground" => "Write and run asobi Ruby sketches directly in your browser using ruby.wasm. Convert objects with to_art, animate loops on Canvas, and share creations via URL."
       }
     },
     ja: {
@@ -280,7 +290,7 @@ module AsobiSite
         "combine" => "絵を重ねる・横に並べる・縦に積む・増やす・一部を選ぶ（真ん中でも辺でもそろえられます）。組み合わせた結果も1枚の不変の絵です。",
         "change" => "元の絵を変えずに、移動・回転・拡大縮小・左右や上下の反転をした新しい絵を返します。基準は原点か、名前で選んだ点（`around:`・`from:`）です。",
         "color" => "単色塗り・交互配色・線形や放射グラデーション（Oklab で混ぜるので途中も鮮やか）・輪郭線・透明度を指定します。",
-        "effect" => "SVG による発光（glow）、ぼかし、ブレンドモード、影、形の窓での切り抜き、鏡で映し合う万華鏡を足します。",
+        "effect" => "発光（glow）、ぼかし、ブレンドモード、影、形の窓での切り抜き、鏡で映し合う万華鏡を足します。",
         "arrange" => "増やした絵を一列・縦（辺でそろえることもできます）・格子・輪・扇・らせん・安定したランダム配置に並べます。",
         "to_art" => "Object to Art：数値・文字列・配列・範囲・ハッシュや自作クラスを絵に変換します。配列の配列とハッシュは、列のそろった表になります。",
         "motion" => "時刻（秒）から絵を返す純粋関数としてループアニメーションを作り、秒でもテンポの拍（`bpm`）でも長さを書け、時間差や残像を加えます。",
@@ -293,7 +303,7 @@ module AsobiSite
       examples_lead: "完成した作品。どれも遊び場で開いて書き換えられます。",
       playground_title: "遊び場",
       get_started: "はじめる", play: "遊ぶ", copy: "コピー", copied_short: "コピーしました",
-      show_code: "コード", now_playing: "再生中", live: "再生中", still: "静止画", reacts: "反応する", effects: "効果", time: "%s秒", saving_svg: "SVG を描いています…", frame: "コマ",
+      show_code: "コード", now_playing: "再生中", live: "再生中", still: "静止画", reacts: "反応する", effects: "効果", time: "時刻", saving_svg: "SVG を描いています…",
       every: "%s秒で1周", frames: "%dコマ", stage_label: "作品とそのコード",
       philosophy: "asobi の考え",
       articles_label: "作者が書いた記事", written_in_en: "英語", written_in_ja: "日本語",
@@ -326,9 +336,9 @@ module AsobiSite
         "playground" => "ブラウザ遊び場 (ruby.wasm) — インストール不要エディタ | asobi"
       },
       seo_descriptions: {
-        "index" => "asobi（遊び）は Ruby 3.2 以上だけで動くクリエイティブコーディング用 gem。数値・配列・自作クラスを to_art で SVG の静止画やループアニメーションに変換し、不変のオブジェクトとして自在に合成できます。",
+        "index" => "asobi（遊び）は Ruby 3.2 以上だけで動くクリエイティブコーディング用 gem。数値・配列・自作クラスを to_art で静止画やループアニメーションに変換して Canvas にその場で描き、不変のオブジェクトとして自在に合成できます。",
         "guide" => "Ruby クリエイティブコーディング gem「asobi」の入門ガイド（全%d章）。インストールとライブ表示から、図形、to_art による変換、秒や拍で書くループアニメーション、クリックや音への反応、発光や万華鏡のエフェクト、自作クラスの描画まで学べます。",
-        "reference" => "asobi の全%d語（%dグループ）を実働する SVG 作例付きで網羅した API リファレンス。形・合わせる・変える・色・効果・並べる・to_art・動き・反応と音・画面に出すを収録。",
+        "reference" => "asobi の全%d語（%dグループ）を Canvas で動く作例付きで網羅した API リファレンス。形・合わせる・変える・色・効果・並べる・to_art・動き・反応と音・画面に出すを収録。",
         "examples" => "asobi で作成した全%d作品のクリエイティブコーディング作例集。自作クラス Planet の to_art やフィボナッチの星、オーロラ、切り絵のコードをブラウザの遊び場で試せます。",
         "playground" => "インストール不要で ruby.wasm 上で動く asobi のブラウザ遊び場。Ruby のオブジェクトを to_art で絵やアニメーションに変え、URL で作品をそのまま共有できます。"
       }
@@ -392,11 +402,14 @@ module AsobiSite
     format("r%08x", hash)
   end
 
-  # A stable anchor for a word: the word itself when it is a plain name,
-  # otherwise a spelled-out version ("+" -> "op-plus").
+  # A stable anchor for a word: the word itself when it is a plain name, the
+  # name alone for a keyword of show ("crt:" -> "crt"), otherwise a
+  # spelled-out version ("+" -> "op-plus"). Two words never share one
+  # (Content#check_words).
   def anchor(word)
     w = word.to_s
     return w if w.match?(/\A[a-z_][a-z0-9_]*\z/)
+    return w.chomp(":") if w.match?(/\A[a-z_][a-z0-9_]*:\z/)
 
     names = { "+" => "plus", "*" => "times", "?" => "-q", "!" => "-bang", "=" => "-eq", "-" => "minus",
               "/" => "slash", "|" => "bar", "<" => "lt", ">" => "gt", "[" => "at", "]" => "" }
@@ -461,19 +474,52 @@ module AsobiSite
   # ---- data ---------------------------------------------------------------
 
   Snippet = Struct.new(:code, :file, :entry, :label, :result, keyword_init: true)
-  Result = Struct.new(:key, :reel, keyword_init: true) do
-    # (A Canvas reel has no frames: the scene itself moves when a word has an
-    # every above 0. Until T1 of stage 6 the pages count from the scene.)
-    def moving? = reel["frames"] ? reel["frames"].size > 1 : Result.scene_has?(reel["scene"]) { |h| h["every"].is_a?(Numeric) && h["every"].positive? }
-    # Does it react (a click, the pointer, a key, sound) or play a song?
-    def reacts? = reel.key?("parts") || reel.key?("song") || reel["scene"].to_s.include?(%("react"))
+  # One example's run: its reel, and what the pages say about it, worked
+  # out in Ruby while building (never read back from the reel's printed
+  # form):
+  #   moving   it changes by itself: a motion whose loop is longer than 0 s
+  #   every    that loop in seconds (nil when it does not move)
+  #   reacts   it waits for a click, the pointer, a key, a slider or a sound,
+  #            or it plays a song
+  #   effects  it has screen effects (crt, glitch ...), which only the player draws
+  #   first    its picture at 0 seconds as SVG, for inside the page's <svg>
+  #            (reacting parts at rest, the grain on top; no background)
+  Result = Struct.new(:key, :reel, :moving, :every, :reacts, :effects, :first, keyword_init: true) do
+    def moving? = moving
+    def reacts? = reacts
+    def effects? = effects
+    # Does the picture get a player on the pages (anything but a still)?
+    def live? = moving || reacts || effects
 
-    # Whether a Hash anywhere in a reel's parsed JSON passes the block. It walks
-    # the data, so it does not depend on how a Ruby version prints a Hash.
-    def self.scene_has?(node, &test)
+    # The result of a run that answered +reel+, while Asobi::Sketch.shown
+    # (+shown+) still holds what the sketch showed.
+    def self.of(key, reel, shown)
+      return svg(key, reel) unless reel["asobi"] == "canvas"
+
+      thing = shown.thing
+      motion = Asobi::Reel.motion?(thing)
+      every = motion ? thing.every.to_f : 0.0
+      first = Asobi::Memo.during { Asobi.art(motion ? thing.at(0) : thing).svg }
+      first += Asobi::SVG.grain(reel["view"], reel["grain"]) if reel["grain"]
+      new(key:, reel:, moving: every.positive?, every: (every if every.positive?),
+          reacts: reel.key?("values") || reel.key?("song") || %w[scene shared frames].any? { reacting?(reel[_1]) },
+          effects: reel.key?("screen"), first:)
+    end
+
+    # A SVG reel (renderer: :svg): its frames, each at the reel's fps.
+    def self.svg(key, reel)
+      frames = reel["frames"]
+      moving = frames.size > 1
+      new(key:, reel:, moving:, every: (frames.size / reel["fps"].to_f if moving),
+          reacts: reel.key?("parts") || reel.key?("song"), effects: false, first: frames.first)
+    end
+
+    # Is there a react node (["react", {...}, node]) anywhere in this part
+    # of a Canvas reel? It walks the data.
+    def self.reacting?(node)
       case node
-      when Hash then test.call(node) || node.each_value.any? { |v| scene_has?(v, &test) }
-      when Array then node.any? { |v| scene_has?(v, &test) }
+      when Array then (node[0] == "react" && node[1].is_a?(Hash)) || node.any? { reacting?(_1) }
+      when Hash then node.each_value.any? { reacting?(_1) }
       else false
       end
     end
@@ -599,6 +645,10 @@ module AsobiSite
           "examples" => examples, "see" => see, "index" => i }
       end
       unique(words, "word", "words")
+      words.group_by { AsobiSite.anchor(_1["word"]) }.each do |anchor, same|
+        names = same.map { _1["word"] }.uniq
+        @errors << "#{rel("words")}: #{names.map(&:inspect).join(" and ")} share the anchor ##{anchor}; rename one" if names.size > 1
+      end
       words
     end
 
@@ -917,7 +967,9 @@ module AsobiSite
       write_reels
       LANGUAGES.each_key { |lang| PAGES.each_key { |page| write_page(page, lang) } }
       write_search_files
-      say "built #{@out} (#{@results.size} pictures, #{@results.values.count(&:moving?)} moving)"
+      all = @results.values
+      say "built #{@out} (#{all.size} pictures, #{all.count(&:moving?)} moving, #{all.count(&:reacts?)} reacting, " \
+          "#{all.count(&:effects?)} with screen effects; reels #{all.sum { Asobi::Reel.json(_1.reel).bytesize } / 1000} kB)"
       @out
     end
 
@@ -980,7 +1032,7 @@ module AsobiSite
         if (other = @results.values.find { _1.key == key })
           raise BuildError, "two different examples have the same picture key #{key}; change one of them slightly (#{other.reel["code"].lines.first})"
         end
-        @results[code] = Result.new(key:, reel:)
+        @results[code] = Result.of(key, reel, Asobi::Sketch.shown) # before the next run forgets what this one showed
         same.each { _1.result = @results[code] }
       end
       Asobi::Sketch.forget
@@ -1011,14 +1063,20 @@ module AsobiSite
       reel.merge("song" => song.merge("src" => SONG_SRC))
     end
 
-    # Pages must stay light. A motion whose reel is heavier than REEL_BUDGET
-    # is drawn again at a lower fps (the picture is the same, the movement
-    # less smooth), and the build says so.
+    # Pages must stay light. A Canvas reel heavier than REEL_BUDGET stops the
+    # build: it has no frame rate to lower. A motion's SVG reel (renderer:
+    # :svg) heavier than that is drawn again at a lower fps (the picture is
+    # the same, the movement less smooth), and the build says so.
     def lighter(reel, code, snippet)
       size = Asobi::Reel.json(reel).bytesize
-      return reel unless reel["frames"] # a Canvas reel is small; nothing to thin
+      return reel if size <= REEL_BUDGET
+      if reel["asobi"] == "canvas"
+        raise BuildError, "#{snippet.file}, #{snippet.entry}: its reel is #{size / 1000} kB, more than the " \
+                          "#{REEL_BUDGET / 1000} kB one picture may add to a page. Fewer or simpler shapes, " \
+                          "or a shorter animate, make it lighter."
+      end
       frames = reel["frames"].size
-      return reel if size <= REEL_BUDGET || frames < 2
+      return reel if frames < 2
 
       shown = Asobi::Sketch.shown
       every = shown.thing.every.to_f
@@ -1212,7 +1270,7 @@ module AsobiSite
           {
             "name" => "asobi",
             "type" => "skill-md",
-            "description" => "Create generative SVG art, looping animations, and pictures that react to clicks and sound in Ruby using the asobi gem (Object to Art. Art to Object.).",
+            "description" => "Create generative art, looping animations, and pictures that react to clicks and sound in Ruby using the asobi gem (Object to Art. Art to Object.).",
             "url" => skill_url,
             "digest" => skill_digest
           }
@@ -1280,10 +1338,10 @@ module AsobiSite
             "displayName" => "asobi Browser Playground (ruby.wasm & WebMCP)",
             "type" => "text/html",
             "url" => "#{SITE_URL}/playground",
-            "description" => "Zero-install browser editor powered by ruby.wasm with WebMCP tools for running and previewing Ruby SVG art.",
+            "description" => "Zero-install browser editor powered by ruby.wasm with WebMCP tools for running Ruby sketches and previewing their art live on Canvas.",
             "representativeQueries" => [
               "try asobi Ruby code in browser",
-              "run asobi SVG sketch online without install"
+              "run an asobi sketch online without install"
             ]
           }
         ]
@@ -1389,7 +1447,7 @@ module AsobiSite
       <<~MD
         ---
         name: asobi
-        description: Write creative coding sketches, generative SVG art, and pure-function looping animations in Ruby using the asobi gem (Object to Art. Art to Object.). Use when converting Ruby numbers, strings, arrays, hashes, or custom classes into SVG or standalone looping HTML, or when making pictures react to clicks, keys, a microphone or music and play sound.
+        description: Write creative coding sketches, generative art, and pure-function looping animations in Ruby using the asobi gem (Object to Art. Art to Object.). Use when converting Ruby numbers, strings, arrays, hashes, or custom classes into SVG or standalone looping HTML, or when making pictures react to clicks, keys, a microphone or music and play sound.
         ---
 
         # asobi (Ruby Creative Coding — Object to Art. Art to Object.)
@@ -1461,7 +1519,7 @@ module AsobiSite
       articles = (home ? home["articles"] : []).map do |a|
         "\n- Article (#{a["lang"] == :ja ? "Japanese" : "English"}, #{a["site"]}): #{a["name"]} — #{a["url"]}"
       end.join
-      lead = home && home["lead"] ? home["lead"][:en].delete("`") : "Turn Ruby numbers, arrays, and your own classes into SVG pictures and looping animations with to_art."
+      lead = home && home["lead"] ? home["lead"][:en].delete("`") : "Turn Ruby numbers, arrays, and your own classes into pictures and looping animations with to_art."
       <<~MD
         # asobi
 
@@ -1510,7 +1568,7 @@ module AsobiSite
 
         - [Home (English)](#{SITE_URL}/) · [Markdown](#{SITE_URL}/index.md): Overview, Object ⇄ Art loop, live stage, FAQ
         - [Getting Started (#{@content.guide.size} chapters)](#{SITE_URL}/guide) · [Markdown](#{SITE_URL}/guide.md): Step-by-step tutorial
-        - [Reference (#{@content.words.size} words)](#{SITE_URL}/reference) · [Markdown](#{SITE_URL}/reference.md): Complete API vocabulary with live SVG examples
+        - [Reference (#{@content.words.size} words)](#{SITE_URL}/reference) · [Markdown](#{SITE_URL}/reference.md): Complete API vocabulary with live Canvas examples
         - [Examples (#{@content.examples.size} pieces)](#{SITE_URL}/examples) · [Markdown](#{SITE_URL}/examples.md): Finished sketches
         - [Browser Playground (ruby.wasm)](#{SITE_URL}/playground) · [Markdown](#{SITE_URL}/playground.md): Zero-install live Ruby editor
         - 日本語: [トップ](#{SITE_URL}/ja/) · [はじめかた](#{SITE_URL}/ja/guide.md) · [リファレンス](#{SITE_URL}/ja/reference.md) · [見本集](#{SITE_URL}/ja/examples.md) · [遊び場](#{SITE_URL}/ja/playground.md)
@@ -2020,10 +2078,13 @@ module AsobiSite
 
     def result_for(code) = @builder.result_for(code)
 
-    # The picture for a piece of code, with a small readout under it. A still
-    # picture is plain inline SVG; a motion also shows its first frame as SVG,
-    # and the page script loads its reel and plays it while it is on screen
-    # (the stage on the home page plays its own: live: false).
+    # The picture for a piece of code, with a small readout under it. Its
+    # picture at 0 seconds is inline SVG, written by Ruby, so it shows at
+    # once (also without JavaScript, and with reduced motion). A picture
+    # that moves, reacts or has screen effects also gets data-reel: site.js
+    # mounts the player on it while it is in view, which draws the reel on
+    # a canvas over the SVG (the stage on the home page plays its own:
+    # live: false). A page with screen effects loads screen.js (layout).
     #
     # A light background reads as a sheet of paper pinned on the dark stage
     # ("paper"); a dark one as a screen ("screen").
@@ -2035,35 +2096,55 @@ module AsobiSite
       bg = css_color(reel["background"])
       svg = %(<svg class="pic-still" viewBox="#{[x, y, w, hgt].join(" ")}" preserveAspectRatio="xMidYMid meet" ) +
             %(stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" focusable="false">) +
-            %(<rect x="#{x}" y="#{y}" width="#{w}" height="#{hgt}" fill="#{h(bg)}"/>#{Array(reel["frames"]).first}</svg>)
-      moving = (r.moving? || r.reacts?) && live ? %( data-reel="#{r.key}" data-fps="#{reel["fps"]}" data-count="#{Array(reel["frames"]).size}") : ""
+            %(<rect x="#{x}" y="#{y}" width="#{w}" height="#{hgt}" fill="#{h(bg)}"/>#{r.first}</svg>)
+      player = ""
+      if live && r.live?
+        player = %( data-reel="#{r.key}")
+        player += %( data-every="#{exact(r.every)}") if r.moving?
+        @screen ||= r.effects?
+      end
       kind = AsobiSite.light?(bg) ? "paper" : "screen"
-      pic = %(<div class="pic" role="img" aria-label="#{h(ui(:picture_of, label))}" style="background:#{h(bg)};--r:#{ratio}"#{moving}>#{svg}</div>)
+      pic = %(<div class="pic" role="img" aria-label="#{h(ui(:picture_of, label))}" style="background:#{h(bg)};--r:#{ratio}"#{player}>#{svg}</div>)
       %(<div class="shot #{kind} #{css}" style="--r:#{ratio}">#{pic}#{readout ? readout_for(r) : ""}</div>)
     end
 
-    # A Canvas reel's background is [r, g, b, a]; a SVG reel's is a CSS colour.
+    # Does this page show a picture with screen effects (so it loads screen.js)?
+    def screen? = @screen || false
+
+    # A Canvas reel's background is [r, g, b, a] (numbers only); a SVG
+    # reel's is a CSS colour.
     def css_color(value)
       value.is_a?(Array) ? "rgba(#{value[0..2].join(",")},#{value[3]})" : value.to_s
     end
 
-    # "▶ 012/120 · every 4s" for a motion, "still" for a picture: the truth
-    # about what is playing, in the margin, like a sketch's own HUD.
+    # The truth about what is playing, in the margin, like a sketch's own
+    # HUD: "▶ 2.4s · every 4s" for a motion (its time in the loop, which
+    # site.js counts on the page's clock; a loop over LOOP_SHOWN seconds
+    # shows only the time), "effects" for a still picture with screen
+    # effects, "reacts" or "still" for the others, with the size.
     def readout_for(result)
       reel = result.reel
-      n = Array(reel["frames"]).size
-      if n < 2
+      size = "#{reel["view"][2].round}×#{reel["view"][3].round}"
+      unless result.moving?
+        return %(<p class="readout" aria-hidden="true"><span class="ro-dot"></span>#{ui(:effects)} · #{size}</p>) if result.effects? && !result.reacts?
+
         word = result.reacts? ? ui(:reacts) : ui(:still)
-        return %(<p class="readout" aria-hidden="true"><span class="ro-dot still"></span>#{word} · #{reel["view"][2].round}×#{reel["view"][3].round}</p>)
+        return %(<p class="readout" aria-hidden="true"><span class="ro-dot still"></span>#{word} · #{size}</p>)
       end
 
-      digits = n.to_s.size
-      %(<p class="readout" aria-hidden="true"><span class="ro-dot"></span><span data-fc>#{"0" * digits}</span>/#{n} · ) +
-        %(#{ui(:every, seconds(n / reel["fps"].to_f))}</p>)
+      time = %(▶ <span data-t>0.0</span>s)
+      loop = result.every <= LOOP_SHOWN ? " · #{ui(:every, seconds(result.every))}" : ""
+      %(<p class="readout" aria-hidden="true"><span class="ro-dot"></span>#{time}#{loop}</p>)
     end
 
     def seconds(value)
       value = value.round(1)
+      value == value.round ? value.round.to_s : value.to_s
+    end
+
+    # A number of seconds for site.js to count with (more exact than seconds).
+    def exact(value)
+      value = value.to_f.round(6)
       value == value.round ? value.round.to_s : value.to_s
     end
 
@@ -2090,14 +2171,21 @@ module AsobiSite
       [hero] + content.home["stage"].map { |id| ex = example_by_id(id); ex.merge("code" => AsobiSite.display_code(ex["code"])) }
     end
 
+    # What home.js needs for each piece of the stage (its reel comes from
+    # reels/<key>.js). Its readout counts the time in seconds: every is its
+    # loop (nil: it does not move by itself).
     def stage_data
       stage_pieces.map do |piece|
         r = result_for(piece["code"])
         reel = r.reel
-        count = Array(reel["frames"]).size
-        timing = r.moving? && count > 1 ? ui(:every, seconds(count / reel["fps"].to_f)) : ui(:still)
+        @screen ||= r.effects? # the stage's player draws them (screen.js)
+        timing = if r.moving? then r.every <= LOOP_SHOWN ? ui(:every, seconds(r.every)) : ""
+                 elsif r.reacts? then ui(:reacts)
+                 elsif r.effects? then ui(:effects)
+                 else ui(:still)
+                 end
         { "id" => piece["id"], "key" => r.key, "file" => "#{piece["id"]}.rb", "background" => css_color(reel["background"]), "timing" => timing,
-          "frames" => count, "fps" => reel["fps"], "title" => t(piece["title"]),
+          "every" => r.moving? ? r.every.to_f.round(6) : nil, "title" => t(piece["title"]),
           "play" => play_href(piece["code"]), "code" => piece["code"] }
       end
     end

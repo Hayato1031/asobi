@@ -212,26 +212,42 @@ class SiteTest < Minitest::Test
 
   # ---- pictures --------------------------------------------------------------
 
+  # Ruby writes every picture at 0 seconds as inline SVG (on the reel's
+  # background), so it shows at once, without JavaScript too.
   def test_a_still_example_is_inline_svg
     ref = read("reference.html")
     pic = ref[/<div class="pic"[^>]*aria-label="Picture: A still picture\."[^>]*>.*?<\/svg><\/div>/m]
     assert pic, "the circle example's picture"
     refute_includes pic, "data-reel"
-    # (The picture inside is the Canvas reel's first picture: stage 6, T1.)
     assert_includes pic, 'role="img"'
+    assert_match(%r{<svg class="pic-still" viewBox="[^"]+"[^>]*><rect [^>]*fill="rgba\(255,255,255,1\)"/><circle r="12"/></svg>}, pic)
+    { "reference.html" => ["Picture: A still picture.", "still"], "ja/reference.html" => ["絵：止まった絵。", "静止画"] }.each do |page, (label, word)|
+      shot = read(page)[/aria-label="#{Regexp.escape(label)}".*?<p class="readout"[^>]*>.*?<\/p>/m]
+      assert_includes shot, %(<span class="ro-dot still"></span>#{word} · 28×28</p>), page
+    end
   end
 
-  def test_a_moving_example_ships_a_reel_with_many_frames
+  # A motion is a Canvas reel the player draws over its picture at 0 s, on
+  # the page's clock; its readout counts the seconds in its loop.
+  def test_a_moving_example_ships_a_canvas_reel_and_counts_its_seconds
     ref = read("reference.html")
-    key = ref[/aria-label="Picture: It moves\."[^>]*data-reel="(r\h{8})"/, 1]
-    assert key, "the spin example is marked as moving"
+    key = ref[/aria-label="Picture: It moves\."[^>]*data-reel="(r\h{8})" data-every="2">/, 1]
+    assert key, "the spin example is marked as moving, with its loop"
     js = File.read(File.join(@out, "reels", "#{key}.js"))
     assert js.start_with?("asobiReel(\"#{key}\", ")
     reel = JSON.parse(js[/\A[^,]+, (.*)\);\n\z/m, 1])
     assert_equal "canvas", reel["asobi"]
+    refute reel.key?("frames"), "words only: no frames"
     assert_includes JSON.generate(reel["scene"]), %("every":2)
     assert_nil reel["error"]
     assert_equal AsobiSite.code_key(%(show star.colored(:crimson).spin(every: 2)\n)), key
+    # its picture at 0 s: the star as Ruby draws it, not turned yet
+    assert_match(%r{data-reel="#{key}"[^>]*><svg class="pic-still"[^>]*><rect [^>]*/><g fill="crimson"><path d="M 0 -10 L }, ref)
+    { "reference.html" => "every 2s", "ja/reference.html" => "2秒で1周" }.each do |page, loop|
+      shot = read(page)[/data-reel="#{key}".*?<p class="readout"[^>]*>.*?<\/p>/m]
+      assert_includes shot, %(<span class="ro-dot"></span>▶ <span data-t>0.0</span>s · #{loop}</p>), page
+      refute_match(/data-(?:count|fps|fc)/, read(page), page)
+    end
   end
 
   def test_home_hero_plays_and_has_the_install_line
@@ -244,10 +260,142 @@ class SiteTest < Minitest::Test
       assert File.exist?(File.join(@out, "reels", "#{piece["key"]}.js")), "reel for #{piece["id"]} is shipped"
     end
     assert_match(/<section class="stage"[^>]*>.*?<svg class="pic-still"/m, home, "the first frame is there before any script runs")
+    # The stage counts the time in seconds ("time 2.4s"), on its loop.
+    assert_equal 4.0, stage.first["every"]
+    assert_equal "every 4s", stage.first["timing"]
+    refute stage.first.key?("frames")
+    assert_includes home, %(<span>time <span class="sm-t">0.0</span>s</span>)
+    assert_includes read("ja/index.html"), %(<span>時刻 <span class="sm-t">0.0</span>s</span>)
     assert_includes home, "gem install asobi"
     assert_includes home, 'href="playground"'
     refute_includes home, 'class="press"' # no press list unless home.yml has one
     refute_includes home, 'id="film"' # no films unless home.yml has some
+  end
+
+  # An example that asks for SVG (renderer: :svg) keeps its SVG reel: its
+  # loop is its frames at its fps, its picture at 0 s is its first frame,
+  # and the player counts it from its own start.
+  def test_an_svg_example_keeps_its_frames
+    ref = read("reference.html")
+    key = ref[/aria-label="Picture: The same, as SVG frames\."[^>]*data-reel="(r\h{8})" data-every="2">/, 1]
+    assert key, "the SVG example is marked as moving, with its loop"
+    reel = JSON.parse(read("reels/#{key}.js")[/\A[^,]+, (.*)\);\n\z/m, 1])
+    refute reel.key?("asobi")
+    assert_equal 60, reel["frames"].size
+    assert_equal 30, reel["fps"]
+    assert_includes ref, %(data-every="2"><svg class="pic-still" viewBox="#{reel["view"].join(" ")}")
+    assert_includes ref, %(fill="white"/>#{reel["frames"][0]}</svg></div>)
+    assert_includes read("ja/reference.html"), %(▶ <span data-t>0.0</span>s · 2秒で1周</p>)
+  end
+
+  # A picture that reacts (a slider; a click, with the song) or has screen
+  # effects gets a player too, with no loop to count; its readout says what
+  # it is. "effects", not "still": the effects move.
+  def test_reacting_and_effect_pictures_get_a_player_and_say_what_they_are
+    cases = { "A screen effect." => ["画面効果。", "effects", "効果", ""],
+              "A slider turns it." => ["つまみで動きます。", "reacts", "反応する", " still"],
+              "Click it while the song plays." => ["曲を聴きながらクリック。", "reacts", "反応する", " still"] }
+    cases.each do |en, (ja, en_word, ja_word, dot)|
+      { "reference.html" => ["Picture: #{en}", en_word], "ja/reference.html" => ["絵：#{ja}", ja_word] }.each do |page, (label, word)|
+        shot = read(page)[/aria-label="#{Regexp.escape(label)}"[^>]*>.*?<p class="readout"[^>]*>.*?<\/p>/m]
+        assert shot, "#{page}: #{label}"
+        assert_match(/\A[^>]*data-reel="r\h{8}">/, shot, "#{page}: #{label} gets a player, with no loop to count")
+        assert_match(%r{<span class="ro-dot#{dot}"></span>#{word} · \d+×\d+</p>\z}, shot, "#{page}: #{label}")
+      end
+    end
+    reel = JSON.parse(read("reels/#{AsobiSite.code_key(%(show circle(12).colored(:cyan), on: :black, crt: true\n))}.js")[/\A[^,]+, (.*)\);\n\z/m, 1])
+    assert_equal({ "crt" => 0.5 }, reel["screen"])
+  end
+
+  # Every page loads check.js and paint.js before player.js, which checks
+  # and paints Canvas reels with them; screen.js (the screen effects) only
+  # a page with such a picture, after player.js. The players show sliders
+  # (no buttons) when PAGE_KNOBS says so.
+  def test_pages_load_the_canvas_scripts_in_order_and_screen_js_only_where_needed
+    PAGES.flat_map { ["#{_1}.html", "ja/#{_1}.html"] }.each do |rel|
+      html = read(rel)
+      at = ->(name) { html.index(%r{<script src="(?:\.\./)?assets/#{Regexp.escape(name)}" defer></script>}) }
+      assert at.("check.js") && at.("paint.js") && at.("player.js") && at.("site.js"), rel
+      assert at.("check.js") < at.("paint.js") && at.("paint.js") < at.("player.js") && at.("player.js") < at.("site.js"), rel
+      if rel.end_with?("reference.html")
+        assert at.("screen.js"), "#{rel}: the crt example needs screen.js"
+        assert at.("player.js") < at.("screen.js") && at.("screen.js") < at.("site.js"), rel
+      else
+        refute_includes html, "screen.js", rel
+      end
+      assert_equal AsobiSite::PAGE_KNOBS, html[/<html\b[^>]*>/].include?(" data-knobs"), rel
+    end
+    assert File.exist?(File.join(@out, "assets", "screen.js"))
+  end
+
+  # site.js with a pretend page and player: how the pages mount a player.
+  SITE_JS_MOUNT = <<~'JS'
+    const fs = require("fs");
+    const [file, lang, knobs] = process.argv.slice(1);
+    const attrs = { "data-root": lang === "ja" ? "../" : "" };
+    if (knobs === "1") attrs["data-knobs"] = "";
+    const mounted = [];
+    globalThis.window = globalThis;
+    globalThis.document = {
+      documentElement: { lang, getAttribute: (n) => (n in attrs ? attrs[n] : null), hasAttribute: (n) => n in attrs },
+      readyState: "complete", querySelector: () => null, querySelectorAll: () => [],
+      addEventListener() {}, createElement: () => ({}), head: { appendChild() {} }
+    };
+    globalThis.location = { protocol: "https:", hash: "", href: "https://asobi.myura.me/" };
+    if (typeof navigator === "undefined") globalThis.navigator = {};
+    globalThis.addEventListener = () => {};
+    globalThis.matchMedia = () => ({ matches: false });
+    globalThis.AsobiPlayer = { mount: (host, options) => { mounted.push(options); return { update() {}, destroy() {} }; } };
+    (0, eval)(fs.readFileSync(file, "utf8"));
+    const S = window.AsobiSite;
+    const reel = { asobi: "canvas", song: { id: "3ff79180f05b", src: "assets/beat.wav", volume: 0.5 } };
+    window.asobiReel("r00000000", reel);
+    let got = null;
+    S.loadReel("r00000000", (r) => { got = r; });
+    S.mount({}); S.mount({});
+    const o = mounted[0];
+    const forms = ["assets/beat.wav", "/song/3ff79180f05b", "user/0123456789ab", "data:audio/wav;base64,AAAA",
+                   "assets/../beat.wav", "assets/sub/beat.wav", "https://example.com/beat.wav", "../assets/beat.wav", "assets/", null];
+    console.log(JSON.stringify({
+      names: Object.keys(o).sort(), controls: o.controls, keys: o.keys, language: o.language, knobs: o.knobs,
+      sameSong: mounted.length === 2 && mounted[1].song === o.song, urls: forms.map((s) => o.song(s)),
+      untouched: got === reel && got.song.src === "assets/beat.wav",
+      clock: S.clock() >= 0, loops: [S.inLoop(2.45, 4), S.inLoop(6.4, 4), S.inLoop(75.25, 0), S.inLoop(0, 2), S.inLoop(-0.004, 4)]
+    }));
+  JS
+
+  # The pages never rewrite a reel's song (check.js refuses other forms): the
+  # player gets a song function that turns only "assets/<name>" into a URL
+  # from the page's root, so the site's song plays from / and /ja/ alike.
+  # No buttons, no keys; the sliders with data-knobs.
+  def test_pages_mount_players_with_the_song_through_the_page
+    site_js = File.join(@out, "assets", "site.js")
+    { %w[ja 1] => "../assets/beat.wav", %w[en 0] => "assets/beat.wav" }.each do |(lang, knobs), url|
+      out, err, status = capture3_utf8(node, "-e", SITE_JS_MOUNT, site_js, lang, knobs)
+      assert status.success?, err
+      got = JSON.parse(out)
+      assert_equal (knobs == "1" ? %w[controls keys knobs language song] : %w[controls keys language song]), got["names"], lang
+      assert_equal [false, false, lang], got.values_at("controls", "keys", "language")
+      knobs == "1" ? assert_equal(true, got["knobs"]) : assert_nil(got["knobs"])
+      assert got["sameSong"], "one function for every player"
+      assert_equal [url] + [nil] * 9, got["urls"], lang
+      assert got["untouched"], "the reel keeps its src"
+      assert got["clock"]
+      assert_equal %w[2.4 2.4 75.2 0.0 0.0], got["loops"]
+    end
+    home_js = read("assets/home.js")
+    assert_includes home_js, "S.mount(host)", "the stage mounts its player the same way, on the page's clock"
+    [site_js, File.join(@out, "assets", "home.js")].each do |file|
+      js = File.read(file, encoding: "UTF-8")
+      refute_match(/AsobiPlayer\.mount\(host, \{/, js, file)
+      refute_match(/\breel\.frames\b|data-count|\.fps\b/, js, file)
+    end
+  end
+
+  # The site's build makes Canvas reels with the library's own default and
+  # leaves it as it found it.
+  def test_the_build_leaves_the_default_renderer_alone
+    assert_equal :canvas, Asobi::Reel.default_renderer
   end
 
   # ---- links between the parts --------------------------------------------------
@@ -260,6 +408,23 @@ class SiteTest < Minitest::Test
     assert_includes guide, "<code>nothing_linked</code>"
     refute_includes guide, "reference#nothing_linked"
     assert_includes read("reference.html"), 'id="op-plus"'
+  end
+
+  # A keyword of show (crt:, glitch: ...) is a word of its own in the
+  # reference, at a readable anchor: its name without the colon. Two words
+  # never share an anchor.
+  def test_a_keyword_word_has_a_readable_anchor_of_its_own
+    assert_equal "crt", AsobiSite.anchor("crt:")
+    assert_equal "pixelated", AsobiSite.anchor("pixelated:")
+    assert_equal "spin", AsobiSite.anchor("spin")
+    assert_equal "op-plus", AsobiSite.anchor("+")
+    assert_equal "op-crt-q", AsobiSite.anchor("crt?")
+    message = build_error do |data|
+      edit(File.join(data, "words.yml")) do
+        _1 + %(\n- word: "spin:"\n  group: show\n  signature: "show(picture, spin: true)"\n  summary: { en: "Not a word.", ja: "ない語。" }\n)
+      end
+    end
+    assert_includes message, %(words.yml: "spin" and "spin:" share the anchor #spin; rename one)
   end
 
   def test_playground_word_list_opens_reference_entries
@@ -1216,8 +1381,8 @@ class SiteTest < Minitest::Test
       # the playground offers the same file, with the same id
       bundle = File.read(File.join(out, "assets", "asobi.rb"), encoding: "UTF-8")
       assert_includes bundle, %("beat.wav" => Song.new(path: "beat.wav", id: "#{Digest::SHA256.file(song).hexdigest[0, 12]}", src: "assets/beat.wav"))
-      # and the pages put their own root in front of it (/ and /ja/)
-      assert_match(%r{/\^assets\\//.*root \+ s\.src}m, File.read(File.join(out, "assets", "site.js"), encoding: "UTF-8"))
+      # and the reel keeps that src: the pages hand the player a function that
+      # puts their own root in front of it (test_pages_mount_players_with_the_song_through_the_page)
       assert_match(/cfg\.assets \+ s\.src\.slice\(7\)/, File.read(File.join(out, "assets", "playground.js"), encoding: "UTF-8"))
     end
   end
@@ -1255,6 +1420,24 @@ class SiteTest < Minitest::Test
     assert light["song"], "the song stays"
     assert_includes light["frames"].first, "feTurbulence", "the grain stays"
     assert_equal "assets/beat.wav", builder.send(:site_song, light, snippet)["song"]["src"]
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # A Canvas reel has no frame rate to lower: one heavier than REEL_BUDGET
+  # stops the build with a sentence that names it; a lighter one is kept as
+  # it is.
+  def test_a_canvas_reel_over_the_budget_stops_the_build
+    code = "show star.spin(every: 1)\n"
+    reel = Asobi::Sketch.run(code, name: "heavy.rb")
+    assert_equal "canvas", reel["asobi"]
+    builder = AsobiSite::Builder.new(data: FIXTURES, out: File.join(Dir.tmpdir, "asobi-unused"), log: nil)
+    snippet = AsobiSite::Snippet.new(code:, file: "words.yml", entry: "heavy, example 1", label: "heavy")
+    assert_same reel, builder.send(:lighter, reel, code, snippet)
+    heavy = reel.merge("code" => "x" * AsobiSite::REEL_BUDGET)
+    error = assert_raises(AsobiSite::BuildError) { builder.send(:lighter, heavy, code, snippet) }
+    assert_includes error.message, "words.yml, heavy, example 1: its reel is 1500 kB, more than the 1500 kB one picture may add to a page."
+    assert_empty builder.warnings.to_a, "nothing thinned"
   ensure
     Asobi::Sketch.forget
   end

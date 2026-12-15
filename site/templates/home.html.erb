@@ -23,7 +23,7 @@
     <p class="stage-meta" aria-hidden="true">
       <span class="live"><span class="ro-dot"></span><%= ui(:live) %></span>
       <span class="sm-file-wrap"><span class="sm-index">1/<%= pieces.size %></span> · <span class="sm-file"><%= h(first["file"]) %></span></span>
-      <span><%= ui(:frame) %> <span class="sm-fc"><%= "0" * first["frames"].to_s.size %></span>/<span class="sm-n"><%= first["frames"] %></span></span>
+      <span><%= ui(:time) %> <span class="sm-t">0.0</span>s</span>
       <span class="sm-every"><%= h(first["timing"]) %></span>
     </p>
     <div class="stage-subs">

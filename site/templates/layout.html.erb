@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="<%= lang %>" data-root="<%= root %>" data-page="<%= page %>">
+<html lang="<%= lang %>" data-root="<%= root %>" data-page="<%= page %>"<%= " data-knobs" if PAGE_KNOBS %>>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -40,6 +40,9 @@
 <script src="<%= root %>assets/check.js" defer></script>
 <script src="<%= root %>assets/paint.js" defer></script>
 <script src="<%= root %>assets/player.js" defer></script>
+<%- if screen? -%>
+<script src="<%= root %>assets/screen.js" defer></script>
+<%- end -%>
 <script src="<%= root %>assets/site.js" defer></script>
 </head>
 <body class="page-<%= page %><%= " sheet" unless page == "index" %>">

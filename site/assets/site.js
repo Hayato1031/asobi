@@ -1,9 +1,11 @@
-/* asobi site: plays the moving examples while they are on screen, and the
- * small things around them (frame counters, where-you-are, copy, code).
+/* asobi site: plays the live examples while they are on screen, and the
+ * small things around them (time readouts, where-you-are, copy, code).
  *
- * Each moving picture is already on the page as its first frame (plain
- * SVG). Its reel lives in reels/<key>.js, a script that registers itself,
- * so this also works when the page is opened straight from file://.
+ * Each picture is already on the page as its picture at 0 seconds (plain
+ * SVG, written by Ruby). One that moves, reacts or has screen effects has
+ * data-reel: its reel lives in reels/<key>.js, a script that registers
+ * itself (so this also works when the page is opened straight from
+ * file://), and the player draws it over the SVG while it is in view.
  */
 (function () {
   "use strict";
@@ -15,17 +17,37 @@
   var reels = {}, waiting = {}, requested = {};
   var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // The song the site ships has a src from the site's root ("assets/beat.wav"):
-  // put this page's root in front, so it plays from /ja/ too.
-  function siteSong(reel) {
-    var s = reel && reel.song;
-    if (s && typeof s.src === "string" && /^assets\//.test(s.src)) s.src = root + s.src;
-    return reel;
+  // Where a reel's song plays from (the player's song option, asked for every
+  // reel with a song, SVG ones too). The reel keeps its src as Ruby wrote it,
+  // "assets/beat.wav" for the song the site ships: only assets/<name> becomes
+  // a URL from this page's root, so it plays from /ja/ too. Anything else: no song.
+  var SONG = /^assets\/[\w-][\w.-]{0,254}$/;
+  function songUrl(src) { return typeof src === "string" && SONG.test(src) ? root + src : null; }
+
+  // The page's clock starts when it mounts its first player: player.js draws
+  // every Canvas reel on that clock (from its T0, the same moment), and the
+  // readouts count on it too. Sliders only with data-knobs (PAGE_KNOBS in
+  // build.rb); never the buttons.
+  var t0 = null;
+  var knobs = html.hasAttribute("data-knobs");
+  function mount(host) {
+    if (t0 === null) t0 = performance.now();
+    var options = { controls: false, keys: false, language: lang, song: songUrl };
+    if (knobs) options.knobs = true;
+    return AsobiPlayer.mount(host, options);
+  }
+  // Seconds on the page's clock (0 before the first player).
+  function clock(now) { return t0 === null ? 0 : ((now === undefined ? performance.now() : now) - t0) / 1000; }
+  // "2.4": seconds in a loop of +every+, in tenths, as the readouts show them.
+  // Never below 0.0: a frame's time can be a moment before its clock started.
+  function inLoop(seconds, every) {
+    seconds = seconds > 0 ? seconds : 0;
+    return (Math.floor((every > 0 ? seconds % every : seconds) * 10) / 10).toFixed(1);
   }
 
   // reels/<key>.js calls this.
   window.asobiReel = function (key, reel) {
-    reels[key] = siteSong(reel);
+    reels[key] = reel;
     (waiting[key] || []).forEach(function (fn) { fn(reel); });
     delete waiting[key];
   };
@@ -42,8 +64,8 @@
     document.head.appendChild(s);
   }
 
-  // The frame a player shows: the same rule as player.js (seconds since it
-  // was mounted, times fps, wrapped round the frame count).
+  // The frame a player shows a SVG reel at: the same rule as player.js
+  // (seconds since it was mounted, times fps, wrapped round the frame count).
   function frameAt(t0, fps, count, now) {
     return Math.floor(((now - t0) / 1000) * (fps > 0 ? fps : 1)) % count;
   }
@@ -53,12 +75,13 @@
     return s;
   }
 
-  // Counters ("012/120") next to playing pictures: one shared loop.
+  // Readouts ("2.4") next to playing pictures: one shared loop. A counter
+  // { el, from, every } shows the seconds since from (ms) in its loop.
   var counters = [];
   var counting = 0;
   function countLoop(now) {
     counters.forEach(function (c) {
-      var f = pad(frameAt(c.t0, c.fps, c.count, now), c.count);
+      var f = inLoop((now - c.from) / 1000, c.every);
       if (c.el.textContent !== f) c.el.textContent = f;
     });
     counting = counters.length ? requestAnimationFrame(countLoop) : 0;
@@ -76,6 +99,7 @@
 
   window.AsobiSite = {
     loadReel: loadReel, language: lang, root: root, still: still,
+    mount: mount, clock: clock, inLoop: inLoop, songUrl: songUrl,
     frameAt: frameAt, pad: pad, addCounter: addCounter, removeCounter: removeCounter,
     setLanguageHash: setLanguageHash
   };
@@ -94,12 +118,12 @@
         host.className = "pic-live";
         host.setAttribute("aria-hidden", "true");
         pic.appendChild(host);
-        var t0 = performance.now();
-        pic._player = AsobiPlayer.mount(host, { controls: false, keys: false, language: lang });
+        pic._player = mount(host);
         pic._player.update(reel);
         pic.classList.add("is-live");
-        var fc = pic.parentNode.querySelector("[data-fc]");
-        if (fc) { pic._fc = fc; addCounter({ el: fc, t0: t0, fps: Number(reel.fps), count: reel.frames.length }); }
+        // A Canvas reel is on the page's clock; a SVG reel counts from its mount.
+        var el = pic.parentNode.querySelector("[data-t]"), every = Number(pic.getAttribute("data-every"));
+        if (el && every > 0) { pic._t = el; addCounter({ el: el, from: reel.asobi === "canvas" ? t0 : performance.now(), every: every }); }
       });
     }
     function stop(pic) {
@@ -108,7 +132,7 @@
       pic._player.destroy();
       pic._player = null;
       pic.classList.remove("is-live");
-      if (pic._fc) { removeCounter(pic._fc); pic._fc.textContent = pad(0, Number(pic.getAttribute("data-count"))); }
+      if (pic._t) { removeCounter(pic._t); pic._t.textContent = "0.0"; pic._t = null; } // the SVG under it is at 0 s
       var host = pic.querySelector(".pic-live");
       if (host) host.remove();
     }
