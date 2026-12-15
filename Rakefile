@@ -51,3 +51,13 @@ task :pixels_moving do
   Rake::Task[:canvas_fixtures].invoke unless File.exist?(File.join(__dir__, "tmp", "canvas", "moving.json"))
   sh "node", "test/web/pixels-corpus.mjs", "--moving"
 end
+
+namespace :site do
+  desc "The site's first pictures against their Canvas reels: builds the site into tmp/site-pixels and compares each picture's inline SVG with paint.js at 0 s, to tmp/pixels/site/report.html (needs node and Chrome)"
+  task :pixels do
+    out = File.join(__dir__, "tmp", "site-pixels")
+    rm_rf out
+    sh({ "LANG" => "en_US.UTF-8" }, "ruby", "-Ilib", "site/build.rb", "--out", out)
+    sh "node", "test/web/pixels-corpus.mjs", "--site", out
+  end
+end
