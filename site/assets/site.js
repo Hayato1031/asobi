@@ -39,7 +39,9 @@
   // Seconds on the page's clock (0 before the first player).
   function clock(now) { return t0 === null ? 0 : ((now === undefined ? performance.now() : now) - t0) / 1000; }
   // "2.4": seconds in a loop of +every+, in tenths, as the readouts show them.
+  // Never below 0.0: a frame's time can be a moment before its clock started.
   function inLoop(seconds, every) {
+    seconds = seconds > 0 ? seconds : 0;
     return (Math.floor((every > 0 ? seconds % every : seconds) * 10) / 10).toFixed(1);
   }
 

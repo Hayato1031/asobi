@@ -360,7 +360,7 @@ class SiteTest < Minitest::Test
       names: Object.keys(o).sort(), controls: o.controls, keys: o.keys, language: o.language, knobs: o.knobs,
       sameSong: mounted.length === 2 && mounted[1].song === o.song, urls: forms.map((s) => o.song(s)),
       untouched: got === reel && got.song.src === "assets/beat.wav",
-      clock: S.clock() >= 0, loops: [S.inLoop(2.45, 4), S.inLoop(6.4, 4), S.inLoop(75.25, 0), S.inLoop(0, 2)]
+      clock: S.clock() >= 0, loops: [S.inLoop(2.45, 4), S.inLoop(6.4, 4), S.inLoop(75.25, 0), S.inLoop(0, 2), S.inLoop(-0.004, 4)]
     }));
   JS
 
@@ -381,7 +381,7 @@ class SiteTest < Minitest::Test
       assert_equal [url] + [nil] * 9, got["urls"], lang
       assert got["untouched"], "the reel keeps its src"
       assert got["clock"]
-      assert_equal %w[2.4 2.4 75.2 0.0], got["loops"]
+      assert_equal %w[2.4 2.4 75.2 0.0 0.0], got["loops"]
     end
     home_js = read("assets/home.js")
     assert_includes home_js, "S.mount(host)", "the stage mounts its player the same way, on the page's clock"
