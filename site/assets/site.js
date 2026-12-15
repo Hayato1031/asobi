@@ -17,10 +17,10 @@
   var reels = {}, waiting = {}, requested = {};
   var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // Where a reel's song plays from (the player's song option). The reel
-  // keeps its src as Ruby wrote it, "assets/beat.wav" for the song the site
-  // ships (check.js lets only fixed forms through): that form becomes a URL
-  // from this page's root, so it plays from /ja/ too. Anything else: no song.
+  // Where a reel's song plays from (the player's song option, asked for every
+  // reel with a song, SVG ones too). The reel keeps its src as Ruby wrote it,
+  // "assets/beat.wav" for the song the site ships: only assets/<name> becomes
+  // a URL from this page's root, so it plays from /ja/ too. Anything else: no song.
   var SONG = /^assets\/[\w-][\w.-]{0,254}$/;
   function songUrl(src) { return typeof src === "string" && SONG.test(src) ? root + src : null; }
 
