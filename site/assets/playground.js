@@ -4,7 +4,9 @@
  * Ruby can reach the whole page, so a site on http/https never does that.
  * The code lives in the address (#code=<base64url>), so a link shares it.
  * Anyone can write that code, so whatever an engine answers is untrusted:
- * it goes through AsobiSafeReel (safe-reel.js) before the player sees it.
+ * a Canvas reel goes through AsobiCheck (check.js), an SVG reel
+ * (renderer: :svg) through AsobiSafeReel (safe-reel.js), before the player
+ * sees it or a file is saved from it (see fromEngine).
  * A song file the person chooses ("Choose song", or dropped on the page)
  * stays in this tab: see "songs chosen on this page" below.
  */
@@ -18,7 +20,10 @@
   var statusEl = document.getElementById("status");
   var selftest = /[?&]selftest=1\b/.test(location.search);
 
-  var player = AsobiPlayer.mount(stage, { controls: true, keys: true, language: cfg.lang });
+  // The player asks songSource where a Reel's song plays from (see "songs
+  // chosen on this page"): the Reel itself keeps the src it was checked with.
+  var player = AsobiPlayer.mount(stage, { controls: true, keys: true, language: cfg.lang,
+                                         song: function (src) { return songSource({ src: src }); } });
   var playerT0 = performance.now(); // the player's own clock starts at mount and never resets
 
   // ---- the stage window: a second window that shows code and picture big ----
@@ -27,9 +32,14 @@
   // nothing. A stage counts as alive while its hello / here was heard within
   // the last 6 s (they come as messages, which a hidden page still gets).
   // The stage gets the code as typed, the error, and the Reel on show
-  // (without the song, which plays here). It checks the Reel with
-  // AsobiSafeReel as this page does and plays it by its own clock, so this
-  // page does no work per frame for it. Only a Reel with reacting parts is
+  // (without the song, which plays here). It checks the Reel as this page
+  // does (check.js or AsobiSafeReel) and plays it by its own clock, so this
+  // page does no work per frame for it. A Canvas reel's moments come from
+  // the player here: on every hello and here, player.lead(post) sends the
+  // clock, the values and the reacts (then, for 5 s, what changes and the
+  // sound heard), which the stage's player follows (DESIGN.md section 16,
+  // 窓どうしのメッセージ; those types sit beside the site's own on this channel).
+  // Only an SVG Reel with reacting parts is
   // mirrored: then this page also sends a snapshot of its player's <svg>
   // whenever it changes (at most once per frame), so a click here shows
   // there; while this page is hidden (no animation frames), the stage plays
@@ -75,8 +85,9 @@
     };
   }
 
-  // The song as asobi writes it in a Reel's JSON (after "error", before
-  // "parts"), to take out of the text the stage gets.
+  // The song as asobi writes it in a Reel's JSON (an SVG reel's after
+  // "error", before "parts"; a Canvas reel's after "error" or "controls",
+  // before "pending"), to take out of the text the stage gets.
   var SONG_JSON = /,"song":\{"id":"[A-Za-z0-9._-]{1,64}","src":"(?:assets\/[A-Za-z0-9._-]+|user\/[0-9a-f]{12})"(?:,"volume":-?[0-9][0-9.eE+-]*)?\}/;
 
   // The Reel on show, for the stage to play. A Reel from the engine goes as
@@ -96,7 +107,9 @@
       for (var k in r) if (k !== "song") copy[k] = r[k];
       json = JSON.stringify(copy);
     }
-    var m = { type: "reel", seq: reelSeq, json: json, frames: r.frames.length, fps: Number(r.fps) || 1, parts: !!r.parts, at: Date.now() };
+    // (A Canvas reel has no frames to count: its "frames", if any, is its table of frames parts.)
+    var m = { type: "reel", seq: reelSeq, json: json, frames: r.frames ? r.frames.length : 1, fps: Number(r.fps) || 1,
+              parts: !!r.parts, canvas: r.asobi === "canvas", at: Date.now() };
     try { (reelChannel || channel).postMessage(m); } catch (e) { /* a closed channel: nothing to tell */ }
   }
 
@@ -112,7 +125,8 @@
     });
   }
 
-  // Pictures go to the stage only for a Reel with reacting parts (it plays the rest itself).
+  // Pictures go to the stage only for an SVG Reel with reacting parts (it
+  // plays the rest itself; a Canvas reel has no parts, see lead above).
   function mirrored() { return !!(reelOnShow && reelOnShow.parts); }
 
   function attach() {
@@ -147,8 +161,9 @@
     channel.onmessage = function (e) {
       var m = e.data;
       if (!m || typeof m !== "object") return;
-      if (m.type === "here") { hearStage(); return; }
-      if (m.type === "bye") { aliveUntil = 0; detach(); return; }
+      if (m.type === "here") { hearStage(); player.lead(post); return; }
+      // A stage's bye has no id; one with an id is another playground's player leaving.
+      if (m.type === "bye") { if (m.id === undefined) { aliveUntil = 0; detach(); } return; }
       if (m.type !== "hello") return;
       hearStage();
       post({ type: "setup", lang: cfg.lang, words: cfg.words, playground: location.href.split("#")[0], hidden: !!document.hidden });
@@ -157,6 +172,9 @@
       if (m.seq !== reelSeq) postReel();
       var picture = mirrored() ? serialisePicture() : null;
       if (picture) post(picture);
+      // The clock, values and reacts now: a stage that has just put up a new
+      // Reel says hello (with the seq it has) and gets them again at once.
+      player.lead(post);
     };
     window.addEventListener("pagehide", function () { post({ type: "bye" }); });
     if (document.addEventListener) {
@@ -184,21 +202,36 @@
     }
   }
 
-  // A small truthful readout in the bar: which frame is on screen, how long a loop is.
+  // A small truthful readout in the bar: which moment is on screen (an SVG
+  // Reel: which frame of how many, and how long a loop is).
   var fcEl = document.getElementById("play-fc");
   var downloadBtn = document.getElementById("download");
-  var onScreen = null;
+  var onScreen = null;     // the checked Reel on screen (never an error Reel)
+  var onScreenCode = null; // the code that made it
+  var onScreenLook = null; // what it is (see look), worked out once
   // A motion's whole Reel is on its way while something else stays on
   // screen (its quick preview was not shown: see show).
   var pendingBuild = false;
-  function isDynamic(reel) {
-    return !!(reel && (reel.frames.length > 1 || reel.parts || reel.song));
+  // What a checked Reel is: moving (it plays by the clock) and dynamic (more
+  // than one still picture: saving makes asobi.html). A Canvas reel: what
+  // AsobiPaint makes of it moves or reacts, or it has a song, screen effects
+  // or values. An SVG Reel: more than one frame, reacting parts or a song.
+  function look(reel) {
+    if (reel.asobi !== "canvas") {
+      var many = reel.frames.length > 1;
+      return { moving: many, dynamic: !!(many || reel.parts || reel.song) };
+    }
+    var pic = null;
+    try { pic = window.AsobiPaint ? AsobiPaint.prepare(reel) : null; } catch (e) { pic = null; }
+    var moving = !pic || pic.moving; // (the page cannot draw it without the painter: count it as moving)
+    return { moving: moving, dynamic: !!(moving || pic.reacts.length || reel.song || reel.screen || reel.values) };
   }
+  function isDynamic() { return !!(onScreenLook && onScreenLook.dynamic); }
   function updateDownloadButton() {
     if (!downloadBtn) return;
     if (!onScreen) { downloadBtn.disabled = true; return; }
     downloadBtn.disabled = false;
-    downloadBtn.textContent = (pendingBuild || onScreen.pending || isDynamic(onScreen)) ? U.save_html : U.save_svg;
+    downloadBtn.textContent = (pendingBuild || onScreen.pending || isDynamic()) ? U.save_html : U.save_svg;
   }
 
   // ---- songs chosen on this page (play "my-song.mp3") --------------------
@@ -206,33 +239,52 @@
   // leaves this tab: nothing is uploaded or stored. Ruby is told only its
   // name and an id made from the file (Asobi::Web.offer_song), and a Reel
   // names it "user/<id>". Only this page turns that into the file (a blob:
-  // URL made from the File itself), and only for a file it was given: a
-  // link's code can write "user/<any id>", but then nothing plays. The
-  // blob: URL never goes to Ruby, into the address, or to the stage.
-  var userSongs = Object.create(null); // id -> { blobUrl, file, mime, userSrc, name }, for this tab
+  // URL made from the File itself, see songSource), and only for a file it
+  // was given: a link's code can write "user/<any id>", but then nothing
+  // plays. The blob: URL never goes to Ruby, into the address, into a Reel
+  // or to the stage.
+  var userSongs = Object.create(null); // id -> { blobUrl, file, mime, name }, for this tab
   var offered = [];                    // [{ name, id }], oldest first: told to every new engine
 
-  // A song in a Reel, made playable here. The site's own ("assets/...") has
-  // a src from the site's root: put this page's assets folder in front, so
-  // it plays from /ja/ too. One chosen on this page ("user/<id>") plays from
-  // its file; for an id this page was not given, the song is left out.
-  function playable(reel) {
-    var s = reel && reel.song;
-    if (!s || typeof s.src !== "string") return;
-    if (/^assets\//.test(s.src)) { s.src = cfg.assets + s.src.slice(7); return; }
-    var user = /^user\/([0-9a-f]{12})$/.exec(s.src);
-    if (!user) return; // a src this page made already
-    var mine = s.id === user[1] ? userSongs[user[1]] : null;
-    if (mine) s.src = mine.blobUrl;
-    else delete reel.song;
+  // Where a song of a checked Reel plays from on this page, or null (then it
+  // does not play). A Reel keeps the src it was checked with (check.js and
+  // AsobiSafeReel let the playground's through only as "assets/<file>" and
+  // "user/<id>"): the player asks here for each song it is about to play
+  // (mount's song option), and saving asks too.
+  //   "assets/<file>": the site's own song, from this page's assets folder
+  //                    (so it plays from /ja/ too)
+  //   "user/<id>":     a song chosen on this page, from its file
+  var SITE_SONG = /^assets\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,254}$/;
+  var USER_SONG = /^user\/([0-9a-f]{12})$/;
+  function songSource(s) {
+    var src = s && typeof s.src === "string" ? s.src : "", user = USER_SONG.exec(src);
+    if (SITE_SONG.test(src)) return cfg.assets + s.src.slice(7);
+    return user && userSongs[user[1]] ? userSongs[user[1]].blobUrl : null;
   }
 
-  function show(reel) {
+  // Screen effects (crt, glitch, ...) are drawn by screen.js, which only a
+  // Reel with "screen" needs: the first one brings it in (once, as live.html
+  // does). Until it is here the picture is drawn without its effects; then
+  // the player gets the same Reel again (a still one is not drawn again by
+  // itself). The address is whole: import() goes from this script's own.
+  var screenJs = null;
+  function withScreen(reel) {
+    if (window.AsobiScreen) return;
+    if (!screenJs) {
+      screenJs = import(new URL(cfg.assets + "screen.js", location.href).href).catch(function (e) {
+        screenJs = null; // the next Reel with effects tries again
+        if (window.console) console.error("asobi playground: screen.js", e);
+      });
+    }
+    screenJs.then(function () { if (window.AsobiScreen && onScreen === reel) player.update(reel); });
+  }
+
+  function show(reel, code) {
     // While something is on screen, a motion's quick preview (one still
     // frame, "pending") is not shown: the picture here and on the stage
     // goes on moving until the whole Reel comes, so an edit never freezes
     // it. (Before anything is on screen, the preview shows at once.)
-    if (reel && !reel.error && reel.frames && reel.pending === true && onScreen !== null) {
+    if (reel && !reel.error && reel.pending === true && onScreen !== null) {
       pendingBuild = true;
       updateDownloadButton();
       if (stageError !== null) {
@@ -245,28 +297,38 @@
       return;
     }
     pendingBuild = false;
-    playable(reel);
     player.update(reel);
     stageError = reel && reel.error ? String(reel.error) : null;
     postError();
     if (stageAlive()) attach();
-    if (reel && !reel.error && reel.frames) {
+    if (reel && !reel.error) {
       onScreen = reel;
+      onScreenCode = typeof code === "string" ? code : null;
+      onScreenLook = look(reel);
       updateDownloadButton();
       reelOnShow = reel;
       reelSeq = reelPrefix + "-" + (++reelCount);
       postReel();
       if (stageAlive()) attach(); // watch the picture only when it is mirrored
+      if (reel.screen) withScreen(reel);
     }
   }
   (function readout() {
     if (onScreen && fcEl) {
-      var n = onScreen.frames.length, text;
+      var text;
       if (pendingBuild || onScreen.pending) text = "…"; // a motion's frames are on their way
-      else if (n < 2) text = onScreen.parts || onScreen.song ? U.reacts : U.still;
-      else {
-        var f = window.AsobiSite ? AsobiSite.pad(AsobiSite.frameAt(playerT0, Number(onScreen.fps), n, performance.now()), n) : "";
-        text = f + "/" + n + " · " + U.every.replace("%s", String(Math.round(n / Number(onScreen.fps) * 10) / 10));
+      else if (onScreen.asobi === "canvas") {
+        // No frames: the moment on the player's clock (0.1 s steps) while it
+        // moves or has effects (they go by the clock too).
+        if (onScreenLook.moving || onScreen.screen) text = (Math.floor((performance.now() - playerT0) / 100) / 10).toFixed(1) + "s";
+        else text = onScreenLook.dynamic ? U.reacts : U.still;
+      } else {
+        var n = onScreen.frames.length;
+        if (n < 2) text = onScreen.parts || onScreen.song ? U.reacts : U.still;
+        else {
+          var f = window.AsobiSite ? AsobiSite.pad(AsobiSite.frameAt(playerT0, Number(onScreen.fps), n, performance.now()), n) : "";
+          text = f + "/" + n + " · " + U.every.replace("%s", String(Math.round(n / Number(onScreen.fps) * 10) / 10));
+        }
       }
       if (fcEl.textContent !== text) fcEl.textContent = text;
     }
@@ -292,12 +354,15 @@
   if (fromAddress !== null) editor.value = fromAddress;
   var shownFor = null; // the code whose picture is on screen
   // The default sketch, and every example on the site, was drawn when the
-  // site was built: show that picture at once, while Ruby downloads.
+  // site was built: show that picture at once, while Ruby downloads. It is
+  // checked like the engine's (the page saves files from what it shows);
+  // one that does not pass waits for Ruby.
   function showPrebuilt(code) {
     if (!window.AsobiSite) return;
     var key = code === cfg.defaultCode ? cfg.defaultKey : CodeURL.key(code);
-    AsobiSite.loadReel(key, function (reel) {
-      if (shownFor === null && editor.value === code) { show(reel); shownFor = code; }
+    AsobiSite.loadReel(key, function (value) {
+      var reel = checked(value);
+      if (reel && !reel.error && shownFor === null && editor.value === code) { show(reel, code); shownFor = code; }
     });
   }
   showPrebuilt(editor.value);
@@ -308,17 +373,32 @@
   //   made this one out of date before its whole Reel was made.
   //   With onFirst, a motion comes in two steps: onFirst(json) gets a quick
   //   preview ("pending": true, one frame) as soon as the sketch has run.
+  // and  svg(code, lang)  for "Save SVG": a promise of the same code drawn
+  //   again as an SVG Reel (a JSON string). Not an edit: it waits for a
+  //   whole Reel being made and never makes one out of date.
   // When Ruby itself breaks (a crash inside ruby.wasm), the engine cannot be
   // trusted again: the run it was working on fails with { crashed: true },
   // the other waiting runs with { restart: true }, and lost() is called once
   // so that a fresh engine can be started.
-  // A Reel from an engine (a JSON string) as the page may show it: checked
-  // by AsobiSafeReel, or an error Reel saying it was not shown. Without the
-  // checker nothing from the engine is shown.
+  // A Reel from an engine (a JSON string) as the page may show it: parsed
+  // once and checked (see checked), or an error Reel saying it was not shown.
   function fromEngine(json, code) {
-    var reel = window.AsobiSafeReel ? AsobiSafeReel.parse(json) : null;
-    if (reel && rawJson) rawJson.set(reel, json); // the stage gets this text as it came (no second JSON.stringify)
+    var value = null;
+    try { value = typeof json === "string" ? JSON.parse(json) : null; } catch (e) { value = null; }
+    var reel = checked(value);
+    if (reel && !reel.error && rawJson) rawJson.set(reel, json); // the stage gets this text as it came (no second JSON.stringify)
     return reel || { error: U.blocked, code: code };
+  }
+
+  // A Reel as the page may use it, or null. A Canvas reel goes through
+  // AsobiCheck (check.js): a fresh copy with only the fields it knows, or it
+  // throws. Any other through AsobiSafeReel: only the SVG asobi writes, and
+  // an error Reel only as its text. Without the checker nothing gets through.
+  function checked(value) {
+    if (value && value.asobi === "canvas") {
+      try { return window.AsobiCheck ? AsobiCheck.reel(value) : null; } catch (e) { return null; }
+    }
+    return window.AsobiSafeReel ? AsobiSafeReel.reel(value) : null;
   }
 
   function b64(text) { return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
@@ -376,6 +456,15 @@
         // takes messages in order, so every run sent after this can play it.
         offer: function (name, id) {
           if (!dead) worker.postMessage({ type: "song", name: name, id: id });
+        },
+        svg: function (code, lang) {
+          return new Promise(function (res, rej) {
+            if (dead) { rej({ restart: true }); return; }
+            var id = nextId++;
+            runs[id] = { res: res, rej: rej, onFirst: null, previewed: false };
+            worker.postMessage({ type: "svg", id: id, code: code, lang: lang });
+            watch();
+          });
         }
       };
       try {
@@ -486,12 +575,22 @@
           offer: function (name, id) {
             if (dead) return;
             try { R.offerSong(name, id); } catch (e) { /* not a run: if Ruby itself broke, the next run says so */ }
+          },
+          // (It would forget the motion whose whole Reel is being made: after that.)
+          svg: function (code, lang) {
+            return new Promise(function (res, rej) {
+              setTimeout(function idle() {
+                if (dead) { rej({ restart: true }); return; }
+                if (building) { setTimeout(idle, 50); return; }
+                try { res(R.svg(code, lang)); } catch (e) { crash(rej, e); }
+              }, 0);
+            });
           }
         };
       });
   }
 
-  var engine = null, onPage = false;
+  var engine = null, onPage = false, rubyFailed = false;
   // afterCrash: Ruby worked before and broke. Start a fresh engine of the same
   // kind; if that fails too, stop there (no restart loop, no switching).
   function boot(afterCrash) {
@@ -505,12 +604,14 @@
         });
     start.then(function (e) {
       engine = e;
+      rubyFailed = false;
       // A new engine (the first, or one after a crash or a stop) knows no
       // song chosen on this page yet: tell it every one, before any run.
       offered.forEach(function (s) { e.offer(s.name, s.id); });
       status(U.ruby_ready, 2500);
       if (selftest || editor.value !== shownFor) request();
     }, function (err) {
+      rubyFailed = true;
       status(U.ruby_failed);
       if (window.console) console.error("asobi playground:", err);
     });
@@ -540,11 +641,11 @@
     runAndShow(editor.value);
   }
 
-  // Show an answer of run number +run+, unless a newer run is already on screen.
-  function showAnswer(run, reel) {
+  // Show an answer of run number +run+ (of +code+), unless a newer run is already on screen.
+  function showAnswer(run, reel, code) {
     if (run < onScreenRun) return false;
     onScreenRun = run;
-    show(reel);
+    show(reel, code);
     return true;
   }
 
@@ -560,12 +661,12 @@
     }
     function onFirst(json) {
       quiet();
-      showAnswer(run, fromEngine(json, code));
+      showAnswer(run, fromEngine(json, code), code);
     }
     return engine.run(code, cfg.lang, onFirst).then(function (json) {
       if (json === null) return null;
       var reel = fromEngine(json, code);
-      if (showAnswer(run, reel) && !reel.error) shownFor = code;
+      if (showAnswer(run, reel, code) && !reel.error) shownFor = code;
       mark(reel);
       return reel;
     }, function (err) {
@@ -583,7 +684,7 @@
       } else {
         message = String((err && err.message) || err);
       }
-      showAnswer(run, { error: message, code: code });
+      showAnswer(run, { error: message, code: code }, code);
       mark({ error: "engine: " + String((err && err.message) || (err && err.crashed ? "crashed" : "timeout")) });
       return { error: message };
     }).then(function (reel) {
@@ -603,10 +704,12 @@
     var out = document.getElementById("selftest") || document.body.appendChild(document.createElement("output"));
     out.id = "selftest";
     out.hidden = true;
+    var svg = !reel.error && reel.asobi !== "canvas" && reel.frames; // a Canvas reel has no frames of SVG
     out.textContent = JSON.stringify({
       error: reel.error || null,
-      frames: reel.frames ? reel.frames.length : 0,
-      first: reel.frames ? String(reel.frames[0]).slice(0, 300) : null
+      canvas: reel.asobi === "canvas",
+      frames: svg ? reel.frames.length : 0,
+      first: svg ? String(reel.frames[0]).slice(0, 300) : null
     });
   }
 
@@ -843,7 +946,7 @@
       if (!userSongs[id]) {
         // A blob: URL of the File itself: the bytes stay in the file, not
         // in memory, so it lasts the tab and the code can switch back.
-        userSongs[id] = { blobUrl: URL.createObjectURL(file), file: file, mime: cfg.songKinds[kind], userSrc: "user/" + id, name: name };
+        userSongs[id] = { blobUrl: URL.createObjectURL(file), file: file, mime: cfg.songKinds[kind], name: name };
       }
       offerSong(name, id);
       return { name: name, id: id };
@@ -918,9 +1021,17 @@
     });
   }
 
-  // ---- saving: build SVG or standalone HTML strictly from the checked Reel ----
-  // Never ask Ruby for the file: onScreen has already passed AsobiSafeReel, so
-  // only asobi's own SVG and verified fields can ever end up in a download.
+  // ---- saving: files made only from what passed a check -------------------
+  // A still picture saves as asobi.svg: asobi's own SVG, as AsobiSafeReel let
+  // it through. For a Canvas reel the engine draws the same code again with
+  // the SVG drawer (Asobi::Web.svg) when the button is pressed, and that SVG
+  // Reel goes through AsobiSafeReel too. (Ruby's own rand can come out
+  // differently in the second run; asobi's scattered and noise do not.)
+  // Anything that moves, reacts, plays or has effects saves as asobi.html:
+  // the Reel on screen as its check let it through (check.js's copy, or
+  // AsobiSafeReel's), its song inside, and the site's own player.js, with
+  // check.js, paint.js (and screen.js for effects) for a Canvas reel, in
+  // Reel.page's order. The saved page checks the Reel again as it opens.
   function fmtNumber(n) {
     var r = Math.round(Number(n) * 1000) / 1000;
     if (r === 0) r = 0;
@@ -944,46 +1055,55 @@
   function scriptJson(data) {
     return JSON.stringify(data).replace(/</g, "\\u003c");
   }
-  function buildHtml(reel, playerJs, songDataUri) {
-    var copy = {
-      frames: reel.frames,
-      fps: reel.fps,
-      view: reel.view,
-      background: reel.background,
-      code: reel.code,
-      error: null
-    };
-    if (reel.controls === false) copy.controls = false;
-    if (reel.parts) copy.parts = reel.parts;
+  // scripts: the texts of player.js and what goes after it (see saveHtml).
+  function buildHtml(reel, scripts, songDataUri) {
+    var copy, k;
+    if (reel.asobi === "canvas") { // check.js's copy has only its own fields, in their order
+      copy = {};
+      for (k in reel) if (k !== "song" && k !== "pending") copy[k] = reel[k];
+    } else {
+      copy = {
+        frames: reel.frames,
+        fps: reel.fps,
+        view: reel.view,
+        background: reel.background,
+        code: reel.code,
+        error: null
+      };
+      if (reel.controls === false) copy.controls = false;
+      if (reel.parts) copy.parts = reel.parts;
+    }
     if (reel.song && songDataUri) {
       copy.song = { id: reel.song.id, src: songDataUri };
       if (typeof reel.song.volume === "number") copy.song.volume = reel.song.volume;
     }
-    var safePlayer = String(playerJs).replace(/<\/script/gi, "<\\/script");
+    var tags = scripts.map(function (js) { return "<script>" + String(js).replace(/<\/script/gi, "<\\/script") + "</script>\n"; });
     return "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n" +
       "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
       "<title>asobi</title>\n<style>\n" +
       "  html, body { margin: 0; height: 100%; overflow: hidden; }\n" +
       "  #stage { position: fixed; inset: 0; }\n" +
       "</style>\n</head>\n<body>\n<div id=\"stage\"></div>\n" +
-      "<script>" + safePlayer + "</script>\n<script>\n" +
+      tags.join("") + "<script>\n" +
       "  AsobiPlayer.mount(document.getElementById(\"stage\")).update(" + scriptJson(copy) + ");\n" +
       "</script>\n</body>\n</html>\n";
   }
-  var cachedPlayerJs = null;
-  function fetchPlayerJs() {
-    if (cachedPlayerJs) return cachedPlayerJs;
-    return cachedPlayerJs = fetch(cfg.assets + "player.js").then(function (r) {
-      if (!r.ok) throw new Error("player.js: " + r.status);
+  var assetTexts = {}; // name -> a promise of the site's own file, as this page has it
+  function fetchAsset(name) {
+    if (assetTexts[name]) return assetTexts[name];
+    return assetTexts[name] = fetch(cfg.assets + name).then(function (r) {
+      if (!r.ok) throw new Error(name + ": " + r.status);
       return r.text();
-    }).catch(function (e) { cachedPlayerJs = null; throw e; });
+    }).catch(function (e) { delete assetTexts[name]; throw e; });
   }
   var songDataCache = {};
+  // A song's type by its file's kind, as play gives it (Song::KINDS: the
+  // types check.js lets through in a data URI), else as the server says.
   function songMime(src, response) {
+    var kind = /\.[A-Za-z0-9]+$/.exec(src), k = kind ? kind[0].toLowerCase() : "";
+    if (Object.prototype.hasOwnProperty.call(cfg.songKinds, k)) return cfg.songKinds[k];
     var ct = response && response.headers && response.headers.get && response.headers.get("content-type");
     if (ct && /^audio\//i.test(ct)) return ct.split(";")[0].trim();
-    if (/\.mp3$/i.test(src)) return "audio/mpeg";
-    if (/\.ogg$/i.test(src)) return "audio/ogg";
     return "audio/wav";
   }
   function fetchSongDataUri(src) {
@@ -1016,10 +1136,10 @@
       reader.readAsDataURL(file);
     });
   }
-  // The song chosen on this page that a Reel on screen plays, or null.
+  // The song chosen on this page that a Reel plays, or null.
   function userSongOf(reel) {
-    var s = reel && reel.song, mine = s ? userSongs[s.id] : null;
-    return mine && mine.blobUrl === s.src ? mine : null;
+    var user = USER_SONG.exec(reel && reel.song && typeof reel.song.src === "string" ? reel.song.src : "");
+    return user ? userSongs[user[1]] || null : null;
   }
   function triggerDownload(content, mime, filename) {
     var blob = new Blob([content], { type: mime });
@@ -1032,31 +1152,57 @@
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
   }
+
+  var savingSvg = false; // the engine is drawing a still as SVG for asobi.svg
+  function saveSvg(reel, code) {
+    if (reel.asobi !== "canvas") { // an SVG Reel: asobi.svg from its own checked frame
+      triggerDownload(buildSvg(reel), "image/svg+xml;charset=utf-8", "asobi.svg");
+      status(U.saved_svg, 3000);
+      return;
+    }
+    if (savingSvg) return;
+    if (!engine || code === null) { status(rubyFailed ? U.ruby_failed : U.loading_ruby, 4000); return; }
+    var asked = engine;
+    savingSvg = true;
+    status(U.saving_svg);
+    asked.svg(code, cfg.lang).then(function (json) {
+      var svgReel = window.AsobiSafeReel ? AsobiSafeReel.parse(json) : null;
+      if (!svgReel || svgReel.error) throw new Error("no SVG");
+      triggerDownload(buildSvg(svgReel), "image/svg+xml;charset=utf-8", "asobi.svg");
+      status(U.saved_svg, 3000);
+    }).catch(function (err) {
+      // Stuck: the worker was stopped (the runs waiting behind it are told to
+      // restart, and only this answer knows), so a fresh one is started.
+      if (err && err.timeout && engine === asked) { engine = null; boot(); }
+      status(U.save_failed, 4000);
+    }).then(function () { savingSvg = false; });
+  }
+
+  function saveHtml(reel) {
+    var mine = userSongOf(reel), where = reel.song ? songSource(reel.song) : null, songPromise;
+    if (mine && mine.file.size > cfg.songEmbedLimit) {
+      // Like Asobi::Song#data_uri: a saved page takes a song up to the limit inside it.
+      status(fill(U.song_too_big, mine.name, (mine.file.size / MIB).toFixed(1)), 8000);
+      return;
+    }
+    if (mine) songPromise = fileDataUri(mine.file, mine.mime);
+    else songPromise = where ? fetchSongDataUri(where) : Promise.resolve(null); // a song that plays nowhere here stays out
+    var names = reel.asobi === "canvas" ? ["player.js", "check.js", "paint.js"].concat(reel.screen ? ["screen.js"] : []) : ["player.js"];
+    Promise.all([Promise.all(names.map(fetchAsset)), songPromise]).then(function (both) {
+      triggerDownload(buildHtml(reel, both[0], both[1]), "text/html;charset=utf-8", "asobi.html");
+      status(U.saved_html, 3000);
+    }, function () {
+      status(U.save_failed, 4000);
+    });
+  }
+
   if (downloadBtn) {
     downloadBtn.addEventListener("click", function () {
       var reel = onScreen;
       if (!reel) return;
       // A motion's whole Reel is still coming: saving now would save the picture before it.
       if (pendingBuild || reel.pending) { status(U.wait_to_save, 3000); return; }
-      if (!isDynamic(reel)) {
-        triggerDownload(buildSvg(reel), "image/svg+xml;charset=utf-8", "asobi.svg");
-        status(U.saved_svg, 3000);
-        return;
-      }
-      var mine = userSongOf(reel), songPromise;
-      if (mine && mine.file.size > cfg.songEmbedLimit) {
-        // Like Asobi::Song#data_uri: a saved page takes a song up to the limit inside it.
-        status(fill(U.song_too_big, mine.name, (mine.file.size / MIB).toFixed(1)), 8000);
-        return;
-      }
-      if (mine) songPromise = fileDataUri(mine.file, mine.mime);
-      else songPromise = reel.song && reel.song.src ? fetchSongDataUri(reel.song.src) : Promise.resolve(null);
-      Promise.all([fetchPlayerJs(), songPromise]).then(function (both) {
-        triggerDownload(buildHtml(reel, both[0], both[1]), "text/html;charset=utf-8", "asobi.html");
-        status(U.saved_html, 3000);
-      }, function () {
-        status(U.save_failed, 4000);
-      });
+      if (isDynamic()) saveHtml(reel); else saveSvg(reel, onScreenCode);
     });
   }
 
@@ -1078,6 +1224,8 @@
       if (isError) res.isError = true;
       return res;
     }
+    // A checked Reel's SVG frames (a Canvas reel draws its scene: none).
+    function svgFrames(reel) { return reel && !reel.error && reel.asobi !== "canvas" && reel.frames ? reel.frames : null; }
 
     window.AsobiWebMCP.register([
       {
@@ -1090,13 +1238,14 @@
             rubyReady: !!engine,
             code: editor.value,
             shareUrl: location.href,
-            frames: onScreen && onScreen.frames ? onScreen.frames.length : 0
+            renderer: onScreen ? (onScreen.asobi === "canvas" ? "canvas" : "svg") : null,
+            frames: svgFrames(onScreen) ? onScreen.frames.length : 0
           });
         }
       },
       {
         name: "asobi_run_code",
-        description: "Set Ruby code in the asobi playground editor, run it using ruby.wasm, update the canvas, and return SVG frame metadata.",
+        description: "Set Ruby code in the asobi playground editor, run it using ruby.wasm, update the picture, and return what it is (Canvas, or SVG frames with renderer: :svg).",
         inputSchema: {
           type: "object",
           properties: { code: { type: "string", description: "Ruby sketch using asobi (typically ending with show)." } },
@@ -1113,13 +1262,16 @@
             return runAndShow(code); // shows a motion's preview first; answers with the whole Reel
           }).then(function (reel) {
             if (!reel) return textResult({ error: "A newer run replaced this one before it finished." }, true);
+            var frames = svgFrames(reel);
             return textResult({
               error: reel.error || null,
-              frames: reel.frames ? reel.frames.length : 0,
+              renderer: reel.error ? null : reel.asobi === "canvas" ? "canvas" : "svg",
+              moving: reel.error ? null : reel === onScreen && onScreenLook ? onScreenLook.moving : null,
+              frames: frames ? frames.length : 0,
               fps: reel.fps || null,
               view: reel.view || null,
               background: reel.background || null,
-              firstFrameSvg: reel.frames && reel.frames[0] ? String(reel.frames[0]).slice(0, 4000) : null,
+              firstFrameSvg: frames && frames[0] ? String(frames[0]).slice(0, 4000) : null,
               shareUrl: location.href
             }, !!reel.error);
           }, function (err) {
