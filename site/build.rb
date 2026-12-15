@@ -93,7 +93,7 @@ module AsobiSite
     "@type" => "Person", "name" => AUTHOR_NAME, "url" => AUTHOR_URL,
     "alternateName" => AUTHOR_ALTERNATE_NAMES, "sameAs" => AUTHOR_SAME_AS
   }.freeze
-  SOFTWARE_KEYWORDS = "creative coding, generative art, live coding, SVG, animation, Ruby, ruby.wasm, VJ, zero dependencies"
+  SOFTWARE_KEYWORDS = "creative coding, generative art, live coding, SVG, Canvas, animation, Ruby, ruby.wasm, VJ, zero dependencies"
   # Must match required_ruby_version in asobi.gemspec (a test checks it).
   SOFTWARE_REQUIREMENTS = "Ruby >= 3.2"
   OG_IMAGE_URL = "#{SITE_URL}/assets/og-image.png"
@@ -180,7 +180,7 @@ module AsobiSite
         "combine" => "Layer, repeat, pick from, and line up pictures side by side or stacked (by their middles or their edges)—everything returns a single immutable picture.",
         "change" => "Translate, rotate, scale, and mirror pictures around the origin or a point you name (`around:`, `from:`), without mutating the original value.",
         "color" => "Apply solid fills, rotating multi-colour palettes, linear or radial gradients mixed in Oklab so their middles stay vivid, strokes, and opacity.",
-        "effect" => "Add SVG glow, Gaussian blur, blend modes, drop shadows, shape clipping masks, and mirrored kaleidoscopes.",
+        "effect" => "Add glow, Gaussian blur, blend modes, drop shadows, shape clipping masks, and mirrored kaleidoscopes.",
         "arrange" => "Distribute groups of pictures in rows and columns (lined up by an edge if you like), grids, rings, fans, spirals, or stable random scatter.",
         "to_art" => "Object to Art: convert numbers, strings, arrays, ranges, hashes, and your own Ruby classes into composable pictures; nested arrays and hashes become aligned tables.",
         "motion" => "Pure-function animations (`seconds -> art`) that loop seamlessly, count in seconds or in beats of a tempo (`bpm`), stagger `one_by_one`, and leave fading trails.",
@@ -226,11 +226,11 @@ module AsobiSite
         "playground" => "Playground (ruby.wasm) — Live Ruby Art Editor | asobi"
       },
       seo_descriptions: {
-        "index" => "A zero-dependency Ruby creative coding gem. Turn numbers, arrays and your own classes into SVG art and loops with to_art, and compose them as immutable objects.",
+        "index" => "A zero-dependency Ruby creative coding gem. Turn numbers, arrays and your own classes into art and loops with to_art, drawn live on Canvas, and compose them as immutable objects.",
         "guide" => "Learn Ruby creative coding with asobi in %d chapters: live reload, shapes, colour, to_art, motion in beats, sound, glow, kaleidoscopes and custom classes.",
-        "reference" => "The full asobi API: %d words in %d groups with live SVG examples — shapes, combine, change, colour, effects, arrange, to_art, motion, react and sound, show.",
+        "reference" => "The full asobi API: %d words in %d groups with live Canvas examples — shapes, combine, change, colour, effects, arrange, to_art, motion, react and sound, show.",
         "examples" => "%d interactive Ruby creative coding examples built with asobi: custom classes with to_art, solar orbits, Fibonacci stars, aurora and paper cut-outs.",
-        "playground" => "Write and run asobi Ruby sketches directly in your browser using ruby.wasm. Convert objects with to_art, animate SVG loops, and share creations via URL."
+        "playground" => "Write and run asobi Ruby sketches directly in your browser using ruby.wasm. Convert objects with to_art, animate loops on Canvas, and share creations via URL."
       }
     },
     ja: {
@@ -280,7 +280,7 @@ module AsobiSite
         "combine" => "絵を重ねる・横に並べる・縦に積む・増やす・一部を選ぶ（真ん中でも辺でもそろえられます）。組み合わせた結果も1枚の不変の絵です。",
         "change" => "元の絵を変えずに、移動・回転・拡大縮小・左右や上下の反転をした新しい絵を返します。基準は原点か、名前で選んだ点（`around:`・`from:`）です。",
         "color" => "単色塗り・交互配色・線形や放射グラデーション（Oklab で混ぜるので途中も鮮やか）・輪郭線・透明度を指定します。",
-        "effect" => "SVG による発光（glow）、ぼかし、ブレンドモード、影、形の窓での切り抜き、鏡で映し合う万華鏡を足します。",
+        "effect" => "発光（glow）、ぼかし、ブレンドモード、影、形の窓での切り抜き、鏡で映し合う万華鏡を足します。",
         "arrange" => "増やした絵を一列・縦（辺でそろえることもできます）・格子・輪・扇・らせん・安定したランダム配置に並べます。",
         "to_art" => "Object to Art：数値・文字列・配列・範囲・ハッシュや自作クラスを絵に変換します。配列の配列とハッシュは、列のそろった表になります。",
         "motion" => "時刻（秒）から絵を返す純粋関数としてループアニメーションを作り、秒でもテンポの拍（`bpm`）でも長さを書け、時間差や残像を加えます。",
@@ -326,9 +326,9 @@ module AsobiSite
         "playground" => "ブラウザ遊び場 (ruby.wasm) — インストール不要エディタ | asobi"
       },
       seo_descriptions: {
-        "index" => "asobi（遊び）は Ruby 3.2 以上だけで動くクリエイティブコーディング用 gem。数値・配列・自作クラスを to_art で SVG の静止画やループアニメーションに変換し、不変のオブジェクトとして自在に合成できます。",
+        "index" => "asobi（遊び）は Ruby 3.2 以上だけで動くクリエイティブコーディング用 gem。数値・配列・自作クラスを to_art で静止画やループアニメーションに変換して Canvas にその場で描き、不変のオブジェクトとして自在に合成できます。",
         "guide" => "Ruby クリエイティブコーディング gem「asobi」の入門ガイド（全%d章）。インストールとライブ表示から、図形、to_art による変換、秒や拍で書くループアニメーション、クリックや音への反応、発光や万華鏡のエフェクト、自作クラスの描画まで学べます。",
-        "reference" => "asobi の全%d語（%dグループ）を実働する SVG 作例付きで網羅した API リファレンス。形・合わせる・変える・色・効果・並べる・to_art・動き・反応と音・画面に出すを収録。",
+        "reference" => "asobi の全%d語（%dグループ）を Canvas で動く作例付きで網羅した API リファレンス。形・合わせる・変える・色・効果・並べる・to_art・動き・反応と音・画面に出すを収録。",
         "examples" => "asobi で作成した全%d作品のクリエイティブコーディング作例集。自作クラス Planet の to_art やフィボナッチの星、オーロラ、切り絵のコードをブラウザの遊び場で試せます。",
         "playground" => "インストール不要で ruby.wasm 上で動く asobi のブラウザ遊び場。Ruby のオブジェクトを to_art で絵やアニメーションに変え、URL で作品をそのまま共有できます。"
       }
@@ -1212,7 +1212,7 @@ module AsobiSite
           {
             "name" => "asobi",
             "type" => "skill-md",
-            "description" => "Create generative SVG art, looping animations, and pictures that react to clicks and sound in Ruby using the asobi gem (Object to Art. Art to Object.).",
+            "description" => "Create generative art, looping animations, and pictures that react to clicks and sound in Ruby using the asobi gem (Object to Art. Art to Object.).",
             "url" => skill_url,
             "digest" => skill_digest
           }
@@ -1280,10 +1280,10 @@ module AsobiSite
             "displayName" => "asobi Browser Playground (ruby.wasm & WebMCP)",
             "type" => "text/html",
             "url" => "#{SITE_URL}/playground",
-            "description" => "Zero-install browser editor powered by ruby.wasm with WebMCP tools for running and previewing Ruby SVG art.",
+            "description" => "Zero-install browser editor powered by ruby.wasm with WebMCP tools for running Ruby sketches and previewing their art live on Canvas.",
             "representativeQueries" => [
               "try asobi Ruby code in browser",
-              "run asobi SVG sketch online without install"
+              "run an asobi sketch online without install"
             ]
           }
         ]
@@ -1389,7 +1389,7 @@ module AsobiSite
       <<~MD
         ---
         name: asobi
-        description: Write creative coding sketches, generative SVG art, and pure-function looping animations in Ruby using the asobi gem (Object to Art. Art to Object.). Use when converting Ruby numbers, strings, arrays, hashes, or custom classes into SVG or standalone looping HTML, or when making pictures react to clicks, keys, a microphone or music and play sound.
+        description: Write creative coding sketches, generative art, and pure-function looping animations in Ruby using the asobi gem (Object to Art. Art to Object.). Use when converting Ruby numbers, strings, arrays, hashes, or custom classes into SVG or standalone looping HTML, or when making pictures react to clicks, keys, a microphone or music and play sound.
         ---
 
         # asobi (Ruby Creative Coding — Object to Art. Art to Object.)
@@ -1461,7 +1461,7 @@ module AsobiSite
       articles = (home ? home["articles"] : []).map do |a|
         "\n- Article (#{a["lang"] == :ja ? "Japanese" : "English"}, #{a["site"]}): #{a["name"]} — #{a["url"]}"
       end.join
-      lead = home && home["lead"] ? home["lead"][:en].delete("`") : "Turn Ruby numbers, arrays, and your own classes into SVG pictures and looping animations with to_art."
+      lead = home && home["lead"] ? home["lead"][:en].delete("`") : "Turn Ruby numbers, arrays, and your own classes into pictures and looping animations with to_art."
       <<~MD
         # asobi
 
@@ -1510,7 +1510,7 @@ module AsobiSite
 
         - [Home (English)](#{SITE_URL}/) · [Markdown](#{SITE_URL}/index.md): Overview, Object ⇄ Art loop, live stage, FAQ
         - [Getting Started (#{@content.guide.size} chapters)](#{SITE_URL}/guide) · [Markdown](#{SITE_URL}/guide.md): Step-by-step tutorial
-        - [Reference (#{@content.words.size} words)](#{SITE_URL}/reference) · [Markdown](#{SITE_URL}/reference.md): Complete API vocabulary with live SVG examples
+        - [Reference (#{@content.words.size} words)](#{SITE_URL}/reference) · [Markdown](#{SITE_URL}/reference.md): Complete API vocabulary with live Canvas examples
         - [Examples (#{@content.examples.size} pieces)](#{SITE_URL}/examples) · [Markdown](#{SITE_URL}/examples.md): Finished sketches
         - [Browser Playground (ruby.wasm)](#{SITE_URL}/playground) · [Markdown](#{SITE_URL}/playground.md): Zero-install live Ruby editor
         - 日本語: [トップ](#{SITE_URL}/ja/) · [はじめかた](#{SITE_URL}/ja/guide.md) · [リファレンス](#{SITE_URL}/ja/reference.md) · [見本集](#{SITE_URL}/ja/examples.md) · [遊び場](#{SITE_URL}/ja/playground.md)
