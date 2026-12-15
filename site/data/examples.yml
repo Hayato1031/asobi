@@ -199,24 +199,26 @@
 
 - id: crown
   title: { en: "A crown of light", ja: "光の冠" }
-  text: { en: "The song split into 36 bands, a ring for each, with the low notes in the middle. Silent, the rings lie flat as a disc; the kick lifts the middle into a dome, and the hi-hat lifts the rim. `reduce(:+)` stacks all the rings, as `+` stacks two. Click the picture for sound.", ja: "曲を36の帯に分けて、帯ごとに輪を1つ置きます。低い音が真ん中です。音がないと輪は平らな円盤ですが、キックで真ん中がドームのように、ハイハットでふちが浮き上がります。`reduce(:+)` は、`+` で2つの絵を重ねるように、輪を全部重ねます。絵をクリックすると音が出ます。" }
+  text: { en: "The song split into 36 bands, a ring for each, with the low notes in the middle. Silent, the rings lie flat as a disc; the kick lifts the middle into a dome, and the hi-hat lifts the rim. `reduce(:+)` stacks the rings, as `+` stacks two. All 36 in one go nest too deep for the playground, so it stacks six at a time, then the stacks. Click the picture for sound.", ja: "曲を36の帯に分けて、帯ごとに輪を1つ置きます。低い音が真ん中です。音がないと輪は平らな円盤ですが、キックで真ん中がドームのように、ハイハットでふちが浮き上がります。`reduce(:+)` は、`+` で2つの絵を重ねるように、輪を重ねます。36個を一度に重ねると遊び場には深すぎるので、6つずつ重ねてから、その束を重ねます。絵をクリックすると音が出ます。" }
   code: |
     play "beat.wav"
     rings = by(:music, bands: 36).each_with_index.map do |band, i|
       oval = ellipse(36 + i * 12, 11 + i * 3.6).outlined(:white, width: 0.5)
       oval.drift(up: 80).by(band)
     end
-    crown = rings.reduce(:+).colored(from: :hotpink, to: :cyan, all: true)
+    stacks = rings.each_slice(6).map { |six| six.reduce(:+) }
+    crown = stacks.reduce(:+).colored(from: :hotpink, to: :cyan, all: true)
     show crown.move(down: 40).glowing(2), on: "#05060c", paper: [480, 270]
 
 - id: twist
   title: { en: "Twist", ja: "ねじれ" }
-  text: { en: "Thirty-six squares, each turned a little more than the last. On every kick of the song they spin once round, the small ones finishing first, and the screen glitches. The colours go round cyan, magenta and gold. `reduce(:+)` stacks all the squares, as `+` stacks two. Click the picture for sound.", ja: "36個の正方形を、1つごとに少しずつ回して重ねます。曲のキックのたびに1回転し、小さい正方形ほど早く回り終わります。画面も乱れます。色はシアン、マゼンタ、金と移ります。`reduce(:+)` は、`+` で2つの絵を重ねるように、正方形を全部重ねます。絵をクリックすると音が出ます。" }
+  text: { en: "Thirty-six squares, each turned a little more than the last. On every kick of the song they spin once round, the small ones finishing first, and the screen glitches. The colours go round cyan, magenta and gold. `reduce(:+)` stacks the squares, as `+` stacks two. All 36 in one go nest too deep for the playground, so it stacks six at a time, then the stacks. Click the picture for sound.", ja: "36個の正方形を、1つごとに少しずつ回して重ねます。曲のキックのたびに1回転し、小さい正方形ほど早く回り終わります。画面も乱れます。色はシアン、マゼンタ、金と移ります。`reduce(:+)` は、`+` で2つの絵を重ねるように、正方形を重ねます。36個を一度に重ねると遊び場には深すぎるので、6つずつ重ねてから、その束を重ねます。絵をクリックすると音が出ます。" }
   code: |
     play "beat.wav"
     squares = (1..36).map do |i|
       box = square(i * 14).rotate(i * 4).outlined(:white, width: 0.6)
       box.spin(every: 0.4 + i * 0.02, ease: :snap).on_beat(:music)
     end
-    spiral = squares.reduce(:+).shift_color(:cyan, :magenta, :gold, beats: 8, all: true)
+    stacks = squares.each_slice(6).map { |six| six.reduce(:+) }
+    spiral = stacks.reduce(:+).shift_color(:cyan, :magenta, :gold, beats: 8, all: true)
     show spiral.glowing(2), on: "#05030c", paper: [480, 270], glitch: on_beat(:music)
