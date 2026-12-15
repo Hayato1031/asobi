@@ -136,13 +136,41 @@ class DocsTest < Minitest::Test
                   spin pulse sway orbit fade flash bounce drift shift_color one_by_one animate at bpm beats
                   when_clicked while_hovered when_pressed on_beat by sounding play
                   show save]
+    # The screen effects of show (section 16, D3: crt: chromatic: glitch:
+    # pixelated: feedback:), each with an entry of its own, named as written
+    # (crt: true), so that the live view's tint list stays the library's.
+    expected += Asobi::Screen::EFFECTS.map { "#{_1}:" }
     assert_empty expected - documented, "words with no entry in words.yml"
+  end
+
+  # The reference shows the words of 0.4.0 at work: a knob and the bands in
+  # by, a switch in when_pressed and when_clicked, and each screen effect in
+  # its own entry. Each example's Canvas reel carries what it shows.
+  def test_the_new_words_are_shown_at_work
+    reels = lambda do |word|
+      WORDS.find { _1["word"] == word }["examples"].map { DocsHelper.run(_1["code"]) }
+    ensure
+      Asobi::Sketch.forget
+    end
+    by = reels.("by")
+    assert(by.any? { _1.dig("values", "sliders")&.include?("size") }, "by shows a knob")
+    assert(by.any? { _1.dig("values", "bands") }, "by shows the bands")
+    %w[when_pressed when_clicked].each do |word|
+      codes = WORDS.find { _1["word"] == word }["examples"].map { _1["code"] }
+      assert(codes.any? { _1.include?("toggle: true") }, "#{word} shows a switch")
+    end
+    assert(reels.("when_pressed").any? { _1.dig("values", "toggles")&.include?("2") }, "when_pressed shows a switch as a value")
+    Asobi::Screen::EFFECTS.each do |effect|
+      reels.("#{effect}:").each do |reel|
+        assert_includes reel["screen"]&.keys.to_a, effect.to_s, "the examples of #{effect}: use #{effect}:"
+      end
+    end
   end
 
   def test_guide_schema
     assert_kind_of Array, GUIDE
     assert_operator GUIDE.size, :>=, 8
-    assert_operator GUIDE.size, :<=, 12
+    assert_operator GUIDE.size, :<=, 14
     ids = GUIDE.map { _1["id"] }
     assert_equal ids.uniq, ids, "guide ids must be unique"
     names = WORDS.map { _1["word"] }
@@ -162,10 +190,39 @@ class DocsTest < Minitest::Test
     end
   end
 
+  # The two chapters of 0.4.0 (DESIGN.md section 16, D8): the screen
+  # effects right after "Make it glow", the knobs, switches and keys right
+  # after "Show it live, and record it".
+  def test_the_new_chapters_follow_the_ones_they_build_on
+    ids = GUIDE.map { _1["id"] }
+    assert_equal ids.index("glow") + 1, ids.index("screen"), "the chapter on screen effects comes after glow"
+    assert_equal ids.index("live") + 1, ids.index("controls"), "the chapter on knobs and switches comes after live"
+    assert_equal "own_class", ids.last
+  end
+
+  # Two lines the guide and the reference both say, in both languages
+  # (section 16, "③ の細部"): a value inside a class (and with asobi/pure)
+  # is Asobi.by, and knobs show even with controls: false.
+  def test_the_guide_and_the_reference_say_the_two_lines_of_stage_3
+    chapter = ->(id) { GUIDE.find { _1["id"] == id }["steps"].map { _1["text"] } }
+    entry = ->(word) { [WORDS.find { _1["word"] == word }["details"]] }
+    knob = { "en" => "knob", "ja" => "つまみ" }
+    %w[en ja].each do |lang|
+      [chapter.("own_class"), entry.("by")].each do |texts|
+        assert(texts.any? { _1[lang].include?("Asobi.by(") }, "#{lang}: say that a value in a class is Asobi.by(...)")
+      end
+      [chapter.("controls"), entry.("show")].each do |texts|
+        paragraphs = texts.flat_map { _1[lang].split(/\n\s*\n/) }
+        assert(paragraphs.any? { _1.include?("controls: false") && _1.include?(knob[lang]) },
+               "#{lang}: say that knobs show even with controls: false")
+      end
+    end
+  end
+
   def test_examples_schema
     assert_kind_of Array, EXAMPLES
     assert_operator EXAMPLES.size, :>=, 8
-    assert_operator EXAMPLES.size, :<=, 18
+    assert_operator EXAMPLES.size, :<=, 22
     ids = EXAMPLES.map { _1["id"] }
     assert_equal ids.uniq, ids, "example ids must be unique"
 

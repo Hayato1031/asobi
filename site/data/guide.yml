@@ -79,6 +79,12 @@
         dots = circle * 5
         show dots.in_row(gap: 6)
       words: ["*"]
+    - text:
+        en: "A group is also a list, so you can pick from it: `take(4)`, `first`, `select { }`. You can pick from a group that is moving, too, and what you pick keeps moving. Here every other star of a turning ring turns gold. (`spin`, which turns a picture, comes in “Make it move”.)"
+        ja: "絵の集まりはリストでもあるので、一部を選べます。`take(4)`、`first`、`select { }` など。動いている集まりからも選べて、選んだ絵は動いたままです。ここでは、回る輪の星を1つおきに金色にします(絵を回す `spin` は「動かす」の章で出てきます)。"
+      code: |
+        ring = star(radius: 8).repeat(12).in_ring.colored(:navy).spin(every: 8)
+        show ring + ring.select.with_index { |_, i| i.even? }.colored(:gold)
 
 - id: arrange
   title: { en: "Arrange it", ja: "並べる" }
@@ -154,6 +160,13 @@
         ja: "紙はふつう白です。`show` に `on:` を付けると、背景の色が変えられます。"
       code: |
         show star(radius: 30).colored(:gold), on: :midnightblue
+    - text:
+        en: "Colours can move, too. `shift_color` changes a picture from one colour to the next. Give it three colours or more, and it goes round them in the order you list them, then back to the first. Here one round takes 3 seconds, one second for each colour."
+        ja: "色も動かせます。`shift_color` は、絵の色を次の色へ移していきます。3色以上渡すと、並べた順に色を巡って、最初の色へ戻ります。ここでは1周が3秒で、1色に1秒ずつです。"
+      code: |
+        flower = petal(40, 16).repeat(8).in_fan
+        show flower.shift_color(:magenta, :cyan, :gold, every: 3), on: :black
+      words: [shift_color]
 
 - id: combine
   title: { en: "Put pictures together", ja: "合わせる" }
@@ -278,6 +291,13 @@
         swell = dots.animate(4) { |row, t| row.change_each { |dot, u, i| dot.move(up: 40 * noise(i * 0.2, loop: t)) } }
         show swell.colored(:deeppink), on: :black
       words: [noise]
+    - text:
+        en: "`ease:` sets how a motion speeds up and slows down. `:snap` moves fast, then stops and waits: here the flower turns once in the first beat of every four, and rests for the other three. There are four in all: `:smooth`, `:linear`, `:snap`, and `:bounce`, which lands and bounces like a ball."
+        ja: "`ease:` は、動きの速さの付け方を決めます。`:snap` はすばやく動いて、止まって待ちます。ここでは、花が4拍のうち最初の1拍でくるっと1回転し、残りの3拍は休みます。全部で4つあります。`:smooth`、`:linear`、`:snap`、そしてボールのように着いて弾む `:bounce` です。"
+      code: |
+        bpm 120
+        flower = petal.repeat(8).in_fan.colored(:crimson, :navy)
+        show flower.spin(beats: 4, ease: :snap)
 
 - id: react
   title: { en: "Make it react", ja: "反応させる" }
@@ -332,6 +352,15 @@
         kick = ring(radius: 50, thickness: 3).colored(:cyan).pulse(every: 0.4, to: 1.3).on_beat(:music)
         show bass.on(kick).glowing, on: :black
       words: [play]
+    - text:
+        en: "Written on its own, not after a motion, `by` gives a value: a number from 0 to 1 that follows the sound as the picture plays. With `bands:`, it splits the song into bands, from the lowest notes to the highest, and gives one value for each. `map` hands each bar its band, and `pulse(height: 3, from: :bottom)` grows the bar up from its foot."
+        ja: "動きの後ろではなく、単独で書いた `by` は「値」になります。値は 0 から 1 の数で、再生しながら音に合わせて変わります。`bands:` を付けると、曲を低い音から高い音までの帯に分けて、帯ごとに1つずつ値をくれます。`map` で棒ごとに帯を渡し、`pulse(height: 3, from: :bottom)` で棒を足もとから上へ伸ばします。"
+      code: |
+        play "beat.wav"
+        bar = rect(8, 40).colored(:cyan).pulse(height: 3, from: :bottom)
+        bars = by(:music, bands: 16).map { |band| bar.by(band) }
+        show bars.to_art(align: :bottom, gap: 3), on: :black
+      words: [pulse, to_art]
 
 - id: glow
   title: { en: "Make it glow", ja: "光らせる" }
@@ -400,6 +429,53 @@
         show thread.kaleidoscope.glowing, on: :black
       words: [kaleidoscope]
 
+- id: screen
+  title: { en: "Put an effect on the screen", ja: "画面に効果をかける" }
+  steps:
+    - text:
+        en: "`show` can lay an effect over the whole screen, background and all, and one word is enough. With `crt: true`, the screen becomes an old TV: curved glass in a black frame, with scan lines, and a light band that runs down it every seven seconds. Like `on:` and `grain:`, an effect is a way of showing, so the picture itself does not change."
+        ja: "`show` は、背景も含めた画面全体に効果をかけられます。言葉は1つで足ります。`crt: true` で、画面が古いテレビになります。黒い枠の中の丸いガラスに走査線が入り、7秒に1回、明るい帯が上から下へ流れます。効果は `on:` や `grain:` と同じく出し方の指定なので、絵そのものは変わりません。"
+      code: |
+        flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold)
+        show flower.spin(every: 8), on: :black, crt: true
+      words: ["crt:"]
+    - text:
+        en: "`chromatic:` pulls red, green and blue apart, like a cheap lens. Red moves out and blue moves in, more and more towards the edges."
+        ja: "`chromatic:` は、安いレンズのように、赤・緑・青をずらします。赤は外へ、青は内へ。ふちに近いほど大きくずれます。"
+      code: |
+        rings = ring(radius: 12, thickness: 2).repeat(4).change_each { |r, t| r.scale(1 + t * 4) }
+        show rings.colored(:white), on: :black, chromatic: true
+      words: ["chromatic:"]
+    - text:
+        en: "`glitch:` breaks the screen up. Strips slide sideways and the colours tear, in a new way many times a second."
+        ja: "`glitch:` は画面を乱します。横の帯がずれて、色が裂けます。乱れ方は1秒に何回も変わります。"
+      code: |
+        show text("asobi", size: 40).colored(:cyan), on: :black, glitch: true
+      words: ["glitch:"]
+    - text:
+        en: "`pixelated:` draws with big square pixels, like an old video game."
+        ja: "`pixelated:` は、昔のテレビゲームのような、大きな四角い画素で描きます。"
+      code: |
+        show heart(40).colored(:crimson).pulse(every: 2), on: :pink, pixelated: true
+      words: ["pixelated:"]
+    - text:
+        en: "`feedback:` lays each new picture over the screen before it, made a little bigger, turned and faded, like a camera filming its own screen. It is at its best with a moving picture."
+        ja: "`feedback:` は、少し前の画面を、ほんの少し大きくして回し、薄くしてから、新しい絵の下に重ねます。カメラで自分の画面を映したときのような残像です。動く絵で映えます。"
+      code: |
+        comet = star(radius: 8).colored(:cyan).orbit(radius: 40, every: 4)
+        show comet.glowing, on: :black, feedback: true
+      words: ["feedback:"]
+    - text:
+        en: "Each effect has a strength. `true` is the strength that suits it, and a number from 0 to 1 is your own. A value (see “Make it react”) moves the strength as the picture plays: here the bass of the song breaks the screen up. You can write several effects. They always go on in the same order, with `crt:` last, like the monitor itself."
+        ja: "効果には、どれも強さがあります。`true` はその効果にちょうどよい強さ、0 から 1 の数は自分で決めた強さです。値(「反応させる」の章)を渡すと、再生しながら強さが動きます。ここでは、曲の低い音で画面が乱れます。効果はいくつでも書けます。かかる順はいつも同じで、`crt:` はモニターそのものなので最後です。"
+      code: |
+        play "beat.wav"
+        flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold)
+        show flower.spin(every: 8), on: :black, crt: 0.3, glitch: by(:music, :low)
+    - text:
+        en: "An effect covers only the picture: knobs and meters stay sharp on top of it. A recording keeps the effect, and so does a page saved with `save(\"flower.html\", crt: true)`. A still `.svg` file has none, and `renderer: :svg` cannot draw one. Effects need WebGL; a browser without it shows the picture with no effect, and says so in a small note."
+        ja: "効果がかかるのは絵だけで、つまみやメーターはその上にくっきり残ります。録画にも、`save(\"flower.html\", crt: true)` で保存したページにも、効果が入ります。止まった絵の `.svg` には入らず、`renderer: :svg` でも描けません。効果は WebGL で描きます。WebGL のないブラウザでは、効果なしで絵を出し、小さく知らせます。"
+
 - id: live
   title: { en: "Show it live, and record it", ja: "ライブで見る、録画する" }
   steps:
@@ -433,6 +509,47 @@
 
         show flower.spin(every: 8)
       words: [save]
+
+- id: controls
+  title: { en: "Play it by hand", ja: "手元で操る" }
+  steps:
+    - text:
+        en: "A value can come from your hand, too. `by(:slider, :size)` makes a knob named size, at the bottom right of the picture. It goes from 0 to 1, and starts at 0. Give it to a motion with `by`, and the knob chooses the moment of the motion. Drag the knob at the bottom right of the picture: the flower swells."
+        ja: "値は、手からも作れます。`by(:slider, :size)` と書くと、絵の右下に size という名前のつまみが出ます。つまみは 0 から 1 で、最初は 0 です。動きの後ろの `by` に渡すと、つまみが動きのどの瞬間を見せるかを決めます。絵の右下のつまみを動かしてみましょう。花がふくらみます。"
+      code: |
+        knob = by(:slider, :size)
+        flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold)
+        show flower.pulse(to: 3).by(knob), on: :black
+      words: [by]
+    - text:
+        en: "One value can move several things. Here one knob turns the ring and pulls its colours apart. A name has up to 32 letters and starts with a letter, so `:大きさ` works too, and one picture can have up to 16 knobs. In the live view, a knob keeps its place when you save, as long as its name stays the same."
+        ja: "1つの値で、いくつものものを動かせます。ここでは、1つのつまみで輪を回し、色もずらします。名前は文字で始まる32字までなので、`:大きさ` のような日本語も使えます。つまみは1つの絵に16個まで置けます。ライブ表示では、保存し直しても、名前が同じつまみは位置を覚えています。"
+      code: |
+        turn = by(:slider, :turn)
+        dots = circle(6).repeat(24).in_ring.colored(:cyan, :magenta)
+        show dots.spin.by(turn), on: :black, chromatic: turn
+    - text:
+        en: "A key can switch a motion on and off. With `when_pressed(\"1\", toggle: true)`, press 1 and the flower starts to turn. Press 1 again, and it finishes the turn it is in, then rests. Only the motion right before the word waits for the key, so the pulse keeps beating. `when_clicked(toggle: true)` does the same with a click."
+        ja: "キーで、動きを入れたり切ったりできます。`when_pressed(\"1\", toggle: true)` と書くと、1 のキーで花が回り始めます。もう一度 1 を押すと、いまの1回転を終えてから休みます。キーを待つのは、この言葉のすぐ前の動きだけなので、脈打つ動きは続きます。`when_clicked(toggle: true)` なら、クリックで同じことができます。"
+      code: |
+        flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold).pulse(every: 0.5, to: 1.1)
+        show flower.spin(every: 2).when_pressed("1", toggle: true), on: :black
+      words: [when_pressed, when_clicked]
+    - text:
+        en: "To bring a picture in and out, like a scene in a VJ set, use the switch as a value. Each time you press, the value glides between 0 and 1 in half a second, and `fade(from: 0, to: 1)` follows it: press 2, and the ring fades in; press 2 again, and it fades out. A value can switch an effect, too: press g for the glitch."
+        ja: "VJ のシーンのように絵を出したり消したりするときは、スイッチを値として使います。押すたびに、値が半秒で 0 と 1 の間をなめらかに動き、`fade(from: 0, to: 1)` がそれについていきます。2 のキーで輪が現れ、もう一度押すと消えます。値で効果も入れたり切ったりできます。g のキーで画面が乱れます。"
+      code: |
+        scene = when_pressed("2", toggle: true)
+        flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold).spin(every: 8)
+        halo = ring(radius: 70, thickness: 2).colored(:cyan).pulse(every: 0.5, to: 1.1)
+        show flower + halo.fade(from: 0, to: 1).by(scene), on: :black,
+             glitch: when_pressed("g", toggle: true)
+    - text:
+        en: "Two more keys help while you play, in the live view, the playground and a saved `.html` page. `P` pauses the whole picture, its song and its sound values too, and `P` again goes on from there; the knobs still work while it waits. `L` shows a small meter of the sound the picture hears: low, mid and high, and a lamp that lights on the beat. Look at it before a show, to see that the microphone hears you."
+        ja: "演奏中に便利なキーが、あと2つあります(ライブ表示・遊び場・保存した `.html` のページで)。`P` は、曲や音の値も含めて絵ごと一時停止し、もう一度 `P` で、止めたところから続きます。止めている間も、つまみは効きます。`L` は、絵が聞いている音の小さなメーターを出します。低い音・中くらいの音・高い音の棒と、拍で灯るランプです。本番の前に、マイクが音を拾っているか確かめるのに使います。"
+    - text:
+        en: "Knobs show even with `controls: false`, which hides the record and code buttons: a knob is part of your sketch, like a key it reacts to. The Stage window shows no knobs. It follows the values of your own window, so the picture on the projector moves as you turn a knob."
+        ja: "`controls: false` で録画やコードのボタンを隠しても、つまみは出ます。つまみは、反応するキーと同じく、スケッチが自分で書いたものだからです。別ウィンドウには、つまみは出ません。自分のウィンドウの値が届くので、つまみを動かすと、プロジェクターに映した絵もそのまま動きます。"
 
 - id: own_class
   title: { en: "Make your own class a picture", ja: "自分のクラスを絵にする" }
@@ -488,6 +605,9 @@
         end
 
         show Flower.new(8, :navy).spin(every: 6)
+    - text:
+        en: "One thing to watch: inside a class with `include Asobi::Art`, a bare `by` is the picture's own word, like `spin`. To make a value there, write `Asobi.by(...)`, as in `pulse(to: 2).by(Asobi.by(:slider, :size))`. The same goes for `Asobi.on_beat` and `Asobi.when_pressed(...)`, and for sketches that use `require \"asobi/pure\"`."
+        ja: "1つだけ気をつけることがあります。`include Asobi::Art` したクラスの中では、受け手なしの `by` は、`spin` と同じく、その絵自身の言葉です。そこで値を作るときは `Asobi.by(...)` と書きます。たとえば `pulse(to: 2).by(Asobi.by(:slider, :size))`。`Asobi.on_beat` と `Asobi.when_pressed(...)` も同じで、`require \"asobi/pure\"` を使うスケッチでも同じ書き方です。"
     - text:
         en: "Anything can be a picture. A class can hold numbers, names, dates, anything, and decide for itself how to look. Next, look at the gallery, or open the reference to see every word."
         ja: "どんなものでも絵になれます。数字でも名前でも日付でも、クラスが持っているものを、自分でどう見せるか決められます。次は見本集を眺めたり、リファレンスで言葉を調べたりしてみてください。"
