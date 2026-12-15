@@ -19,6 +19,8 @@
 // spends long pauses on: so several sample frames are drawn into one probe
 // (overlaid: the union is what is measured), and a heavy Reel samples fewer
 // frames (about MAX_MARKUP of markup in all, never fewer than MIN_SAMPLES).
+// A Canvas reel (no frames, no svg) is drawn into the probe by AsobiPaint at
+// set times instead (measureCanvasExtent); the rest is the same.
 // The pure part (extentOf) has no DOM and is checked in Node
 // (test/web/stage-check.mjs).
 
@@ -114,6 +116,12 @@ export function samples(n, count = SAMPLES) {
   return [...new Set(out)];
 }
 
+// A Canvas reel has no loop of its own to spread samples over (each part
+// keeps its own time): it is looked at at SAMPLES set times, 0 s and 11 more
+// over 8 s (8k/11 s): a part that turns every 0.5, 1, 2, 4 or 8 s is seen at
+// 11 different moments of its turn, evenly spread.
+export const TIMES = Array.from({ length: SAMPLES }, (_, k) => (8 * k) / (SAMPLES - 1));
+
 // ---- in the browser ---------------------------------------------------------
 import { far, drawHere } from "./far-raster.js";
 
@@ -167,6 +175,46 @@ export async function measureExtent(reel, stillWanted, stats = {}) {
       } finally {
         bitmap.close();
       }
+    }
+    const ext = extentOf(box, probe, view);
+    stats.across = probe.across;
+    if (!ext.touches || pass === PROBE.length - 1) {
+      stats.ms = performance.now() - t0;
+      return ext;
+    }
+  }
+  return null;
+}
+
+// The same for a checked Canvas reel, drawn here by AsobiPaint (paint.js on
+// the page) instead of from svg: a copy without its background (only that
+// number changes; checked again, AsobiCheck), over the probe, at TIMES, its
+// reacts at rest, without grain; each time drawn in idle time and its box of
+// drawn pixels joined to the others'. Answers the extent, or null.
+export async function measureCanvasExtent(reel, stillWanted, stats = {}) {
+  const t0 = performance.now();
+  stats.busyMs = 0; stats.probes = 0; stats.samples = TIMES.length;
+  await idle();
+  if (!stillWanted()) return null;
+  const p0 = performance.now();
+  let pic;
+  try { pic = globalThis.AsobiPaint.prepare(globalThis.AsobiCheck.reel({ ...reel, background: [0, 0, 0, 0] })); } catch { return null; }
+  stats.busyMs = performance.now() - p0;
+  const view = reel.view;
+  for (let pass = 0; pass < PROBE.length; pass++) {
+    const probe = probeOf(view, PROBE[pass], PROBE_PX[pass]);
+    let box = null;
+    for (const t of TIMES) {
+      await idle();
+      if (!stillWanted()) return null;
+      const b0 = performance.now();
+      if (!canvas) canvas = document.createElement("canvas");
+      if (canvas.width !== probe.pw || canvas.height !== probe.ph) { canvas.width = probe.pw; canvas.height = probe.ph; }
+      const g = canvas.getContext("2d", { willReadFrequently: true });
+      pic.draw(g, probe.pw, probe.ph, { view: probe.view, t }); // draw clears first; no drive: every react at rest
+      box = union(box, alphaBox(g.getImageData(0, 0, probe.pw, probe.ph).data, probe.pw, probe.ph));
+      stats.busyMs += performance.now() - b0;
+      stats.probes++;
     }
     const ext = extentOf(box, probe, view);
     stats.across = probe.across;
