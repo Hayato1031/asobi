@@ -6,9 +6,8 @@
 // Here the JSON is checked: a Canvas reel (DESIGN.md section 16: canvas is
 // true, or its JSON starts as asobi writes one) with AsobiCheck (check.js, the
 // player's own check), an SVG Reel with AsobiSafeReel (the playground's own
-// check, site/assets/safe-reel.js). The
-// checked Reel is kept (this one and the one before, which may still be
-// playing while the new one is measured). A Canvas reel has no frames: the
+// check, site/assets/safe-reel.js). The checked Reel is kept (this one and the
+// one before, which may still be playing while the new one is measured). A Canvas reel has no frames: the
 // main thread gets the checked copy itself (without its song) and a player
 // there draws it, in every view. For an SVG Reel the main thread gets a
 // description and, on request, frames as svg Blobs (reel-tools.js); the flat
