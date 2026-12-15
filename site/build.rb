@@ -133,6 +133,13 @@ module AsobiSite
   # A motion's readout says its loop ("every 4s") up to this many seconds;
   # past it, only the time.
   LOOP_SHOWN = 60
+  # The sliders (by(:slider, ...)) on the documentation pages. Their players
+  # are mounted with controls: false (no buttons); with this flag the pages
+  # get data-knobs and site.js mounts them with knobs: true as well, so a
+  # picture that follows a slider shows that slider alone (stage 6, Q3 = A).
+  # Off: no sliders there, and such a picture rests at 0 (the playground
+  # still shows them).
+  PAGE_KNOBS = true
 
   # Every word of the page chrome, in both languages.
   UI = {

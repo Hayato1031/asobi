@@ -309,7 +309,8 @@ class SiteTest < Minitest::Test
 
   # Every page loads check.js and paint.js before player.js, which checks
   # and paints Canvas reels with them; screen.js (the screen effects) only
-  # a page with such a picture, after player.js.
+  # a page with such a picture, after player.js. The players show sliders
+  # (no buttons) when PAGE_KNOBS says so.
   def test_pages_load_the_canvas_scripts_in_order_and_screen_js_only_where_needed
     PAGES.flat_map { ["#{_1}.html", "ja/#{_1}.html"] }.each do |rel|
       html = read(rel)
@@ -322,18 +323,71 @@ class SiteTest < Minitest::Test
       else
         refute_includes html, "screen.js", rel
       end
+      assert_equal AsobiSite::PAGE_KNOBS, html[/<html\b[^>]*>/].include?(" data-knobs"), rel
     end
     assert File.exist?(File.join(@out, "assets", "screen.js"))
   end
 
-  # The stage on the home page mounts its player the same way as the pictures
-  # (AsobiSite.mount), on the page's clock; neither counts frames.
-  def test_pages_mount_players_on_the_pages_clock
+  # site.js with a pretend page and player: how the pages mount a player.
+  SITE_JS_MOUNT = <<~'JS'
+    const fs = require("fs");
+    const [file, lang, knobs] = process.argv.slice(1);
+    const attrs = { "data-root": lang === "ja" ? "../" : "" };
+    if (knobs === "1") attrs["data-knobs"] = "";
+    const mounted = [];
+    globalThis.window = globalThis;
+    globalThis.document = {
+      documentElement: { lang, getAttribute: (n) => (n in attrs ? attrs[n] : null), hasAttribute: (n) => n in attrs },
+      readyState: "complete", querySelector: () => null, querySelectorAll: () => [],
+      addEventListener() {}, createElement: () => ({}), head: { appendChild() {} }
+    };
+    globalThis.location = { protocol: "https:", hash: "", href: "https://asobi.myura.me/" };
+    if (typeof navigator === "undefined") globalThis.navigator = {};
+    globalThis.addEventListener = () => {};
+    globalThis.matchMedia = () => ({ matches: false });
+    globalThis.AsobiPlayer = { mount: (host, options) => { mounted.push(options); return { update() {}, destroy() {} }; } };
+    (0, eval)(fs.readFileSync(file, "utf8"));
+    const S = window.AsobiSite;
+    const reel = { asobi: "canvas", song: { id: "3ff79180f05b", src: "assets/beat.wav", volume: 0.5 } };
+    window.asobiReel("r00000000", reel);
+    let got = null;
+    S.loadReel("r00000000", (r) => { got = r; });
+    S.mount({}); S.mount({});
+    const o = mounted[0];
+    const forms = ["assets/beat.wav", "/song/3ff79180f05b", "user/0123456789ab", "data:audio/wav;base64,AAAA",
+                   "assets/../beat.wav", "assets/sub/beat.wav", "https://example.com/beat.wav", "../assets/beat.wav", "assets/", null];
+    console.log(JSON.stringify({
+      names: Object.keys(o).sort(), controls: o.controls, keys: o.keys, language: o.language, knobs: o.knobs,
+      sameSong: mounted.length === 2 && mounted[1].song === o.song, urls: forms.map((s) => o.song(s)),
+      untouched: got === reel && got.song.src === "assets/beat.wav",
+      clock: S.clock() >= 0, loops: [S.inLoop(2.45, 4), S.inLoop(6.4, 4), S.inLoop(75.25, 0), S.inLoop(0, 2)]
+    }));
+  JS
+
+  # The pages never rewrite a reel's song (check.js refuses other forms): the
+  # player gets a song function that turns only "assets/<name>" into a URL
+  # from the page's root, so the site's song plays from / and /ja/ alike.
+  # No buttons, no keys; the sliders with data-knobs.
+  def test_pages_mount_players_with_the_song_through_the_page
+    site_js = File.join(@out, "assets", "site.js")
+    { %w[ja 1] => "../assets/beat.wav", %w[en 0] => "assets/beat.wav" }.each do |(lang, knobs), url|
+      out, err, status = capture3_utf8(node, "-e", SITE_JS_MOUNT, site_js, lang, knobs)
+      assert status.success?, err
+      got = JSON.parse(out)
+      assert_equal (knobs == "1" ? %w[controls keys knobs language song] : %w[controls keys language song]), got["names"], lang
+      assert_equal [false, false, lang], got.values_at("controls", "keys", "language")
+      knobs == "1" ? assert_equal(true, got["knobs"]) : assert_nil(got["knobs"])
+      assert got["sameSong"], "one function for every player"
+      assert_equal [url] + [nil] * 9, got["urls"], lang
+      assert got["untouched"], "the reel keeps its src"
+      assert got["clock"]
+      assert_equal %w[2.4 2.4 75.2 0.0], got["loops"]
+    end
     home_js = read("assets/home.js")
-    assert_includes home_js, "S.mount(host)"
-    [File.join(@out, "assets", "site.js"), File.join(@out, "assets", "home.js")].each do |file|
+    assert_includes home_js, "S.mount(host)", "the stage mounts its player the same way, on the page's clock"
+    [site_js, File.join(@out, "assets", "home.js")].each do |file|
       js = File.read(file, encoding: "UTF-8")
-      refute_match(/AsobiPlayer\.mount\(host, \{ controls: false, keys: false, language: S/, js, file)
+      refute_match(/AsobiPlayer\.mount\(host, \{/, js, file)
       refute_match(/\breel\.frames\b|data-count|\.fps\b/, js, file)
     end
   end
@@ -1310,8 +1364,8 @@ class SiteTest < Minitest::Test
       # the playground offers the same file, with the same id
       bundle = File.read(File.join(out, "assets", "asobi.rb"), encoding: "UTF-8")
       assert_includes bundle, %("beat.wav" => Song.new(path: "beat.wav", id: "#{Digest::SHA256.file(song).hexdigest[0, 12]}", src: "assets/beat.wav"))
-      # and the pages put their own root in front of it (/ and /ja/)
-      assert_match(%r{/\^assets\\//.*root \+ s\.src}m, File.read(File.join(out, "assets", "site.js"), encoding: "UTF-8"))
+      # and the reel keeps that src: the pages hand the player a function that
+      # puts their own root in front of it (test_pages_mount_players_with_the_song_through_the_page)
       assert_match(/cfg\.assets \+ s\.src\.slice\(7\)/, File.read(File.join(out, "assets", "playground.js"), encoding: "UTF-8"))
     end
   end

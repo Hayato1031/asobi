@@ -17,21 +17,24 @@
   var reels = {}, waiting = {}, requested = {};
   var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // The song the site ships has a src from the site's root ("assets/beat.wav"):
-  // put this page's root in front, so it plays from /ja/ too.
-  function siteSong(reel) {
-    var s = reel && reel.song;
-    if (s && typeof s.src === "string" && /^assets\//.test(s.src)) s.src = root + s.src;
-    return reel;
-  }
+  // Where a reel's song plays from (the player's song option). The reel
+  // keeps its src as Ruby wrote it, "assets/beat.wav" for the song the site
+  // ships (check.js lets only fixed forms through): that form becomes a URL
+  // from this page's root, so it plays from /ja/ too. Anything else: no song.
+  var SONG = /^assets\/[\w-][\w.-]{0,254}$/;
+  function songUrl(src) { return typeof src === "string" && SONG.test(src) ? root + src : null; }
 
   // The page's clock starts when it mounts its first player: player.js draws
   // every Canvas reel on that clock (from its T0, the same moment), and the
-  // readouts count on it too.
+  // readouts count on it too. Sliders only with data-knobs (PAGE_KNOBS in
+  // build.rb); never the buttons.
   var t0 = null;
+  var knobs = html.hasAttribute("data-knobs");
   function mount(host) {
     if (t0 === null) t0 = performance.now();
-    return AsobiPlayer.mount(host, { controls: false, keys: false, language: lang });
+    var options = { controls: false, keys: false, language: lang, song: songUrl };
+    if (knobs) options.knobs = true;
+    return AsobiPlayer.mount(host, options);
   }
   // Seconds on the page's clock (0 before the first player).
   function clock(now) { return t0 === null ? 0 : ((now === undefined ? performance.now() : now) - t0) / 1000; }
@@ -42,7 +45,7 @@
 
   // reels/<key>.js calls this.
   window.asobiReel = function (key, reel) {
-    reels[key] = siteSong(reel);
+    reels[key] = reel;
     (waiting[key] || []).forEach(function (fn) { fn(reel); });
     delete waiting[key];
   };
@@ -94,7 +97,7 @@
 
   window.AsobiSite = {
     loadReel: loadReel, language: lang, root: root, still: still,
-    mount: mount, clock: clock, inLoop: inLoop,
+    mount: mount, clock: clock, inLoop: inLoop, songUrl: songUrl,
     frameAt: frameAt, pad: pad, addCounter: addCounter, removeCounter: removeCounter,
     setLanguageHash: setLanguageHash
   };
