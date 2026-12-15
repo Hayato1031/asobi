@@ -19,6 +19,11 @@
 // collection, never stop this one. A new Reel pre-rolls in a second frame
 // cache while the one on show goes on playing, and takes over once its frame
 // for the moment is ready: the art never stops at a switch.
+//
+// A Canvas reel (DESIGN.md section 16) has no frames: a hidden player draws
+// it over its extent and its canvas is the art's texture, uploaded in every
+// frame (canvas-art.js). Its extent is measured first too, the Reel before
+// playing on meanwhile.
 import * as THREE from "./vendor/three/build/three.module.js";
 import { EffectComposer } from "./vendor/three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "./vendor/three/addons/postprocessing/RenderPass.js";
@@ -27,7 +32,8 @@ import { ShaderPass } from "./vendor/three/addons/postprocessing/ShaderPass.js";
 import { Pieces } from "./pieces.js";
 import { FrameCache, BUDGET } from "./frames.js";
 import { CodeCanvas } from "./code-canvas.js";
-import { measureExtent, plainExtent } from "./extent.js";
+import { measureExtent, measureCanvasExtent, plainExtent } from "./extent.js";
+import { CanvasArt } from "./canvas-art.js";
 import { far } from "./far-raster.js";
 import { Uyuni } from "./uyuni.js";
 import { Fog } from "./fog.js";
@@ -124,13 +130,17 @@ export class Stage3D {
     this.layoutK = 1;        // 1: code and art, 0: the art alone
     this.dark = false;
     this.withBackground = true; // the `b` key turns it off
-    this.source = "none";    // "reel": played here by its own clock; "mirror": pictures from the playground
+    this.source = "none";    // "reel": played here by its own clock; "mirror": pictures from the playground; "canvas": a Canvas reel
     this.frames = new FrameCache(renderer, this.anisotropy);
     // A new Reel is drawn in a second cache while the one on show goes on
     // playing; it takes over once its frame for the moment is ready, so the
     // art never stops at a switch (startReel, swapFrames).
     this.nextFrames = new FrameCache(renderer, this.anisotropy);
     this.prerollSince = 0;
+    // A Canvas reel's art: a hidden player's canvas (canvas-art.js). onCanvas(player)
+    // is told when that player starts drawing a reel (main.js brings it up to date).
+    this.art = new CanvasArt();
+    this.onCanvas = null;
     far.start(); // the rasteriser's own process, ready before the first frame is drawn
     // The extent (extent.js) of what is on show, and the box the art stands
     // for now (user units), easing from one extent to the next.
@@ -171,7 +181,7 @@ export class Stage3D {
     this.running = false;
     this.last = 0;
     this.still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    this.stats = { frames: 0, uploads: 0, uploadMs: 0, uploadMax: 0 };
+    this.stats = { frames: 0, uploads: 0, uploadMs: 0, uploadMax: 0, canvasUploads: 0, canvasUploadMs: 0, canvasUploadMax: 0 };
     this.loop = this.loop.bind(this);
     addEventListener("resize", () => this.resize());
   }
@@ -202,12 +212,17 @@ export class Stage3D {
     this.slow = 0;
     this.canvas.classList.remove("off");
     this.last = performance.now();
+    // The Canvas reel's player first: its animation frames then come before
+    // this view's, so each frame's texture is what it drew in that frame.
+    this.art.wake();
+    if (this.source === "canvas" && this.art.reel && this.onCanvas) this.onCanvas(this.art.player);
     requestAnimationFrame(this.loop);
   }
 
   stop() {
     this.running = false;
     this.canvas.classList.add("off");
+    this.art.sleep(); // nothing is drawn for the 3D view while it is away
   }
 
   // The first frame of a world compiles its shaders; do it while the screen is black.
@@ -237,6 +252,33 @@ export class Stage3D {
 
   // ---- what to show ---------------------------------------------------------
 
+  // A checked Canvas reel (AsobiCheck), drawn here by a player of its own
+  // (canvas-art.js). Its extent is measured first; what is on show stays (and
+  // plays) until then.
+  playCanvas(reel) {
+    this.hasArt = true;
+    const known = this.extents.get(reel);
+    if (known) { this.pendingReel = null; this.startCanvas(reel, known); return; }
+    this.pendingReel = reel;
+    this.measure(reel).then((e) => {
+      if (this.pendingReel !== reel) return;
+      if (!e && !this.running) return; // the 3D view was left: measured again when it is back
+      this.pendingReel = null;
+      this.startCanvas(reel, e || plainExtent(reel.view));
+    });
+  }
+
+  startCanvas(reel, extent) {
+    // An SVG Reel's frames go (the texture on show stays until the canvas replaces it).
+    this.frames.clear();
+    this.nextFrames.clear();
+    this.source = "canvas";
+    this.useExtent(extent);
+    this.art.play(reel, extent);
+    this.pieces.setGrain(reel.grain || 0, this.artAspect); // on the GPU, as for the frames
+    if (this.art.player && this.onCanvas) this.onCanvas(this.art.player);
+  }
+
   // A Reel to play here, by this window's own clock (checked by AsobiSafeReel).
   playReel(reel) {
     this.hasArt = true;
@@ -256,6 +298,7 @@ export class Stage3D {
   // another Reel is playing, the new one pre-rolls (see nextFrames).
   startReel(reel, extent) {
     const now = this.frames;
+    this.art.play(null);
     this.useExtent(extent);
     if (this.source === "reel" && now.reel && now.reel !== reel && now.textures.size > 0) {
       const next = this.nextFrames;
@@ -291,7 +334,9 @@ export class Stage3D {
     if (run) return run;
     const stats = {};
     this.probing++;
-    run = measureExtent(reel, () => this.running && (this.pendingReel === reel || this.frames.reel === reel || this.nextFrames.reel === reel || this.mirrorReel === reel), stats)
+    const how = reel.asobi === "canvas" ? measureCanvasExtent : measureExtent;
+    run = how(reel, () => this.running && (this.pendingReel === reel || this.frames.reel === reel || this.nextFrames.reel === reel ||
+      this.mirrorReel === reel || this.art.reel === reel), stats)
       .catch(() => null)
       .then((e) => {
         this.probing--;
@@ -345,6 +390,7 @@ export class Stage3D {
     this.pendingReel = null; // a Reel still being measured does not take over now
     if (this.source === "mirror") return;
     this.source = "mirror";
+    this.art.play(null);
     this.mirrorReady = false; // what is on the art stays until the playground's next picture is drawn
     this.frames.clear();
     this.nextFrames.clear();
@@ -404,7 +450,11 @@ export class Stage3D {
     this.withBackground = on;
     this.frames.setBackground(on);
     this.nextFrames.setBackground(on);
+    this.art.setBackground(on);
   }
+
+  // The language of the Canvas reel's player (its notes are never seen here).
+  setLanguage(lang) { this.art.lang = lang; }
 
   setCode(code, fresh) {
     this.code.setCode(code, this.time, fresh);
@@ -472,6 +522,17 @@ export class Stage3D {
         if (next.prepare(this.frames.time, dt) || performance.now() - this.prerollSince > 2000) this.swapFrames();
       }
       this.showArt(this.frames.tick(dt));
+    } else if (this.source === "canvas") {
+      // The player drew this frame already (its frames come first): upload its canvas now.
+      this.art.aim(this.artPixels());
+      const t = this.art.frame();
+      if (t) {
+        const t0 = performance.now();
+        this.renderer.initTexture(t);
+        const ms = performance.now() - t0, s = this.stats;
+        s.canvasUploads++; s.canvasUploadMs += ms; s.canvasUploadMax = Math.max(s.canvasUploadMax, ms);
+        this.showArt(t, s.canvasUploads);
+      }
     } else if (this.source === "mirror" && this.mirrorReady) {
       this.showArt(this.mirrorTexture, this.mirrorTexture && this.mirrorTexture.version);
     }
@@ -583,7 +644,10 @@ export class Stage3D {
   // How the frames are kept and drawn (for the numbers in asobiStage.stats()).
   frameStats() {
     const f = this.frames, s = f.stats;
+    const a = this.stats, art = this.art;
     return { source: this.source, side: s.side, ring: s.ring, whole: s.whole, cached: f.textures.size, budgetMB: BUDGET / 1048576,
+      canvas: { size: art.reel && art.canvas ? [art.canvas.width, art.canvas.height] : null, uploads: a.canvasUploads,
+        uploadAvgMs: a.canvasUploadMs / Math.max(1, a.canvasUploads), uploadMaxMs: a.canvasUploadMax, player: !!art.player },
       drawn: s.drawn, drawAvgMs: s.drawn ? s.drawMs / s.drawn : 0, drawMaxMs: s.drawMax, held: s.held, scale: f.scale,
       extent: { ...this.extentStats, shown: this.shownBox, paper: this.extent && this.extent.paper },
       raster: { far: far.ready, drawn: far.stats.drawn, here: far.stats.fallback, avgMs: far.stats.drawn ? far.stats.ms / far.stats.drawn : 0 } };
