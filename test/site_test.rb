@@ -229,7 +229,7 @@ class SiteTest < Minitest::Test
     assert js.start_with?("asobiReel(\"#{key}\", ")
     reel = JSON.parse(js[/\A[^,]+, (.*)\);\n\z/m, 1])
     assert_equal "canvas", reel["asobi"]
-    assert_includes reel["scene"].to_s, %("every"=>2)
+    assert_includes JSON.generate(reel["scene"]), %("every":2)
     assert_nil reel["error"]
     assert_equal AsobiSite.code_key(%(show star.colored(:crimson).spin(every: 2)\n)), key
   end

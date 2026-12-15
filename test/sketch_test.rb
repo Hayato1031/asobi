@@ -449,7 +449,7 @@ class SketchTest < Minitest::Test
       bad = JSON.parse(Asobi::Web.run(%(play "song.mp3"\nshow circle\n), "en"))
       beat = JSON.parse(Asobi::Web.run(%(play "beat.wav"\nshow circle.pulse.by(:music, :low)\n), "en"))
       good = JSON.parse(Asobi::Web.run(%(show circle.pulse.when_pressed("a").sounding(:c4)\n), "en"))
-      puts JSON.generate([bad["error"], beat["error"], beat["song"], good["error"], good["scene"].to_s[/"note"=>(\d+)/, 1].to_i])
+      puts JSON.generate([bad["error"], beat["error"], beat["song"], good["error"], JSON.generate(good["scene"])[/"note":(\d+)/, 1].to_i])
     RUBY
     runner = File.expand_path("../site/playground/runner.rb", __dir__)
     out, err, status = capture3_utf8({ "ASOBI_LIVE" => "0" }, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__),

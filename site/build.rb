@@ -463,10 +463,20 @@ module AsobiSite
   Snippet = Struct.new(:code, :file, :entry, :label, :result, keyword_init: true)
   Result = Struct.new(:key, :reel, keyword_init: true) do
     # (A Canvas reel has no frames: the scene itself moves when a word has an
-    # every. A plain scan until stage 6 gives the pages their own count.)
-    def moving? = reel["frames"] ? reel["frames"].size > 1 : reel["scene"].to_s.match?(/"every"=>[1-9]/)
+    # every above 0. Until T1 of stage 6 the pages count from the scene.)
+    def moving? = reel["frames"] ? reel["frames"].size > 1 : Result.scene_has?(reel["scene"]) { |h| h["every"].is_a?(Numeric) && h["every"].positive? }
     # Does it react (a click, the pointer, a key, sound) or play a song?
     def reacts? = reel.key?("parts") || reel.key?("song") || reel["scene"].to_s.include?(%("react"))
+
+    # Whether a Hash anywhere in a reel's parsed JSON passes the block. It walks
+    # the data, so it does not depend on how a Ruby version prints a Hash.
+    def self.scene_has?(node, &test)
+      case node
+      when Hash then test.call(node) || node.each_value.any? { |v| scene_has?(v, &test) }
+      when Array then node.any? { |v| scene_has?(v, &test) }
+      else false
+      end
+    end
   end
 
   # Reads and checks site/data/*.yml (or a fixture directory).
