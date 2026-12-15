@@ -1206,8 +1206,8 @@ class LiveTest < Minitest::Test
     assert_equal 1, song["noSongCalls"], "a reel without a song never asks"
     assert_nil song["refused"], "a reel check.js refused plays nothing"
     assert_empty song["refusedCalls"], "and the function never sees it"
-    assert_equal beat, song["svg"], "an SVG reel is not asked: it is as before"
-    assert_empty song["svgCalls"]
+    assert_equal beat.merge("src" => "x.wav"), song["svg"], "an SVG reel's song goes through the function too (the playground's renderer: :svg)"
+    assert_equal ["assets/beat.wav"], song["svgCalls"]
     assert_nil song["muted"], "sound: false stays silent"
     assert_empty song["mutedCalls"]
     assert_equal ["/p/assets/beat.wav", "/p/assets/other.wav"], song["switched"].map { _1["src"] }, "another song id switches to its URL"

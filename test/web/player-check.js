@@ -1006,7 +1006,9 @@ const fx = {};
   fx.stage = { frames, differ, worst, steps: seen, levels: Object.keys(HEADS).filter((k) => sp.fx.some((d) => d.L[k] > 0)) };
 }
 
-// ==== stage 6 (T4): mount's `song` function: where a checked Reel's song plays from ==
+// ==== stage 6 (T4): mount's `song` function: where a Reel's song plays from (a Canvas ==
+// reel after check.js passed it; an SVG reel as the page checked it, e.g. the playground's
+// renderer: :svg). A refused reel never gets that far.
 // A song's place in the page's sound state (the snapshot's song: id and src), with
 // a check.js stub that refuses a reel marked `bad`.
 {

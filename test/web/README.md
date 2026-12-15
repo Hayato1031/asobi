@@ -149,6 +149,10 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   reaches the player as an error Reel with the `blocked` text, never as frames; odd worker messages
   are ignored; on http/https a worker that cannot start never leads to Ruby on the page (only on
   `file://`).
+  Its `canvas` mode (run with `node --experimental-vm-modules`, from `test/playground_canvas_test.rb`)
+  sends Canvas reels: each reaches the player only as the copy `check.js` gives back; a reel `check.js`
+  refuses shows the `blocked` text and draws nothing; "Save SVG" asks the worker for `{ type: "svg" }`
+  and "Save HTML" carries `check.js` and `paint.js` (and `screen.js` for a reel with a screen).
 - `safe-reel-check.js` checks `site/assets/safe-reel.js`, the playground's checker for what an
   engine sends (a link can carry any Ruby, and that Ruby can change how asobi writes SVG). Every
   Reel in the built site's `reels/` must pass with the same frames and parts; a list of attacks
