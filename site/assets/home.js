@@ -1,9 +1,11 @@
 /* asobi home: the stage.
- * The first piece is on the page as inline SVG before any script runs. Here
- * it starts to play; then, every so often, the next piece's code is typed
- * over the picture, and when the code is complete the picture becomes what
- * the code makes. Only while the stage is on screen and the tab is visible.
- * With prefers-reduced-motion the first frame simply stays.
+ * The first piece is on the page as inline SVG (its picture at 0 seconds)
+ * before any script runs. Here it starts to play, on the page's clock
+ * (AsobiSite.mount), and "time 2.4s" counts its seconds in the loop; then,
+ * every so often, the next piece's code is typed over the picture, and when
+ * the code is complete the picture becomes what the code makes. Only while
+ * the stage is on screen and the tab is visible. With prefers-reduced-motion
+ * the first picture simply stays.
  */
 (function () {
   "use strict";
@@ -15,8 +17,8 @@
   var pic = stage.querySelector(".stage-pic .pic");
   var subs = stage.querySelector(".stage-subs");
   var meta = {
-    file: stage.querySelector(".sm-file"), index: stage.querySelector(".sm-index"), fc: stage.querySelector(".sm-fc"),
-    n: stage.querySelector(".sm-n"), every: stage.querySelector(".sm-every"), now: document.getElementById("stage-now")
+    file: stage.querySelector(".sm-file"), index: stage.querySelector(".sm-index"), t: stage.querySelector(".sm-t"),
+    every: stage.querySelector(".sm-every"), now: document.getElementById("stage-now")
   };
   var HOLD = 13000;      // ms a piece plays before the next one is written
   var FADE = 450;        // ms, matches .stage-pic .pic transition
@@ -35,8 +37,8 @@
     host.className = "pic-live";
     host.setAttribute("aria-hidden", "true");
     pic.appendChild(host);
-    player = AsobiPlayer.mount(host, { controls: false, keys: false, language: S.language });
-    t0 = performance.now();
+    player = S.mount(host);
+    t0 = performance.now(); // a SVG reel counts from here; a Canvas reel on the page's clock
     if (reel) player.update(reel);
     tick();
   }
@@ -50,14 +52,14 @@
   function tick() {
     raf = requestAnimationFrame(tick);
     if (!reel || !player) return;
-    var f = S.pad(S.frameAt(t0, Number(reel.fps), reel.frames.length, performance.now()), reel.frames.length);
-    if (meta.fc.textContent !== f) meta.fc.textContent = f;
+    var now = performance.now();
+    var f = S.inLoop(reel.asobi === "canvas" ? S.clock(now) : (now - t0) / 1000, pieces[idx].every || 0);
+    if (meta.t.textContent !== f) meta.t.textContent = f;
   }
 
   function showMeta(piece) {
     meta.file.textContent = piece.file;
     meta.index.textContent = (pieces.indexOf(piece) + 1) + "/" + pieces.length;
-    meta.n.textContent = piece.frames;
     meta.every.textContent = piece.timing;
     meta.now.textContent = meta.now.textContent.replace(/:.*$/, ": " + piece.file);
   }
@@ -116,7 +118,7 @@
       setTimeout(function () {
         idx = i; reel = loaded;
         stage.style.setProperty("--stage-bg", piece.background);
-        if (player) player.update(reel); // the player's clock runs on: t0 stays the mount time
+        if (player) player.update(reel); // the clock runs on (the page's; a SVG reel's from the mount)
         showMeta(piece);
         pic.classList.remove("fading", "typing");
         busy = false;

@@ -40,6 +40,9 @@
 <script src="<%= root %>assets/check.js" defer></script>
 <script src="<%= root %>assets/paint.js" defer></script>
 <script src="<%= root %>assets/player.js" defer></script>
+<%- if screen? -%>
+<script src="<%= root %>assets/screen.js" defer></script>
+<%- end -%>
 <script src="<%= root %>assets/site.js" defer></script>
 </head>
 <body class="page-<%= page %><%= " sheet" unless page == "index" %>">

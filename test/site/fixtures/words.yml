@@ -43,8 +43,23 @@
     - code: |
         show star.colored(:crimson).spin(every: 2)
       caption: { en: "It moves.", ja: "動きます。" }
+    - code: |
+        show star.colored(:navy).spin(every: 2), renderer: :svg
+      caption: { en: "The same, as SVG frames.", ja: "同じ動きを SVG のコマで。" }
 
 - word: show
   group: show
   signature: "show(picture, on: :white, paper: nil)"
   summary: { en: "Put a picture on the screen.", ja: "絵を画面に出す。" }
+  examples:
+    - code: |
+        show circle(12).colored(:cyan), on: :black, crt: true
+      caption: { en: "A screen effect.", ja: "画面効果。" }
+    - code: |
+        knob = by(:slider, :size)
+        show circle(12).colored(:orange).pulse(to: 2).by(knob), on: :black
+      caption: { en: "A slider turns it.", ja: "つまみで動きます。" }
+    - code: |
+        play "beat.wav"
+        show ring(radius: 12).colored(:gold).pulse.when_clicked.sounding(:pop), on: :black
+      caption: { en: "Click it while the song plays.", ja: "曲を聴きながらクリック。" }

@@ -130,6 +130,9 @@ module AsobiSite
   NAV = %w[guide reference examples playground].freeze
   RUN_TIMEOUT = 60 # seconds for one example at build time
   REEL_BUDGET = 1_500_000 # bytes of one example's reel (before gzip)
+  # A motion's readout says its loop ("every 4s") up to this many seconds;
+  # past it, only the time.
+  LOOP_SHOWN = 60
 
   # Every word of the page chrome, in both languages.
   UI = {
@@ -193,7 +196,7 @@ module AsobiSite
       examples_lead: "Finished pieces. Open any of them in the playground and change it.",
       playground_title: "Playground",
       get_started: "Get started", play: "Play", copy: "Copy", copied_short: "Copied",
-      show_code: "Code", now_playing: "Now playing", live: "live", still: "still", reacts: "reacts", effects: "effects", time: "%s s", saving_svg: "Drawing the SVG...", frame: "frame",
+      show_code: "Code", now_playing: "Now playing", live: "live", still: "still", reacts: "reacts", effects: "effects", time: "time", saving_svg: "Drawing the SVG...",
       every: "every %ss", frames: "%d frames", stage_label: "A piece playing, with its code",
       philosophy: "What asobi believes",
       articles_label: "Written by the author", written_in_en: "in English", written_in_ja: "in Japanese",
@@ -293,7 +296,7 @@ module AsobiSite
       examples_lead: "完成した作品。どれも遊び場で開いて書き換えられます。",
       playground_title: "遊び場",
       get_started: "はじめる", play: "遊ぶ", copy: "コピー", copied_short: "コピーしました",
-      show_code: "コード", now_playing: "再生中", live: "再生中", still: "静止画", reacts: "反応する", effects: "効果", time: "%s秒", saving_svg: "SVG を描いています…", frame: "コマ",
+      show_code: "コード", now_playing: "再生中", live: "再生中", still: "静止画", reacts: "反応する", effects: "効果", time: "時刻", saving_svg: "SVG を描いています…",
       every: "%s秒で1周", frames: "%dコマ", stage_label: "作品とそのコード",
       philosophy: "asobi の考え",
       articles_label: "作者が書いた記事", written_in_en: "英語", written_in_ja: "日本語",
@@ -461,19 +464,52 @@ module AsobiSite
   # ---- data ---------------------------------------------------------------
 
   Snippet = Struct.new(:code, :file, :entry, :label, :result, keyword_init: true)
-  Result = Struct.new(:key, :reel, keyword_init: true) do
-    # (A Canvas reel has no frames: the scene itself moves when a word has an
-    # every above 0. Until T1 of stage 6 the pages count from the scene.)
-    def moving? = reel["frames"] ? reel["frames"].size > 1 : Result.scene_has?(reel["scene"]) { |h| h["every"].is_a?(Numeric) && h["every"].positive? }
-    # Does it react (a click, the pointer, a key, sound) or play a song?
-    def reacts? = reel.key?("parts") || reel.key?("song") || reel["scene"].to_s.include?(%("react"))
+  # One example's run: its reel, and what the pages say about it, worked
+  # out in Ruby while building (never read back from the reel's printed
+  # form):
+  #   moving   it changes by itself: a motion whose loop is longer than 0 s
+  #   every    that loop in seconds (nil when it does not move)
+  #   reacts   it waits for a click, the pointer, a key, a slider or a sound,
+  #            or it plays a song
+  #   effects  it has screen effects (crt, glitch ...), which only the player draws
+  #   first    its picture at 0 seconds as SVG, for inside the page's <svg>
+  #            (reacting parts at rest, the grain on top; no background)
+  Result = Struct.new(:key, :reel, :moving, :every, :reacts, :effects, :first, keyword_init: true) do
+    def moving? = moving
+    def reacts? = reacts
+    def effects? = effects
+    # Does the picture get a player on the pages (anything but a still)?
+    def live? = moving || reacts || effects
 
-    # Whether a Hash anywhere in a reel's parsed JSON passes the block. It walks
-    # the data, so it does not depend on how a Ruby version prints a Hash.
-    def self.scene_has?(node, &test)
+    # The result of a run that answered +reel+, while Asobi::Sketch.shown
+    # (+shown+) still holds what the sketch showed.
+    def self.of(key, reel, shown)
+      return svg(key, reel) unless reel["asobi"] == "canvas"
+
+      thing = shown.thing
+      motion = Asobi::Reel.motion?(thing)
+      every = motion ? thing.every.to_f : 0.0
+      first = Asobi::Memo.during { Asobi.art(motion ? thing.at(0) : thing).svg }
+      first += Asobi::SVG.grain(reel["view"], reel["grain"]) if reel["grain"]
+      new(key:, reel:, moving: every.positive?, every: (every if every.positive?),
+          reacts: reel.key?("values") || reel.key?("song") || %w[scene shared frames].any? { reacting?(reel[_1]) },
+          effects: reel.key?("screen"), first:)
+    end
+
+    # A SVG reel (renderer: :svg): its frames, each at the reel's fps.
+    def self.svg(key, reel)
+      frames = reel["frames"]
+      moving = frames.size > 1
+      new(key:, reel:, moving:, every: (frames.size / reel["fps"].to_f if moving),
+          reacts: reel.key?("parts") || reel.key?("song"), effects: false, first: frames.first)
+    end
+
+    # Is there a react node (["react", {...}, node]) anywhere in this part
+    # of a Canvas reel? It walks the data.
+    def self.reacting?(node)
       case node
-      when Hash then test.call(node) || node.each_value.any? { |v| scene_has?(v, &test) }
-      when Array then node.any? { |v| scene_has?(v, &test) }
+      when Array then (node[0] == "react" && node[1].is_a?(Hash)) || node.any? { reacting?(_1) }
+      when Hash then node.each_value.any? { reacting?(_1) }
       else false
       end
     end
@@ -917,7 +953,9 @@ module AsobiSite
       write_reels
       LANGUAGES.each_key { |lang| PAGES.each_key { |page| write_page(page, lang) } }
       write_search_files
-      say "built #{@out} (#{@results.size} pictures, #{@results.values.count(&:moving?)} moving)"
+      all = @results.values
+      say "built #{@out} (#{all.size} pictures, #{all.count(&:moving?)} moving, #{all.count(&:reacts?)} reacting, " \
+          "#{all.count(&:effects?)} with screen effects; reels #{all.sum { Asobi::Reel.json(_1.reel).bytesize } / 1000} kB)"
       @out
     end
 
@@ -980,7 +1018,7 @@ module AsobiSite
         if (other = @results.values.find { _1.key == key })
           raise BuildError, "two different examples have the same picture key #{key}; change one of them slightly (#{other.reel["code"].lines.first})"
         end
-        @results[code] = Result.new(key:, reel:)
+        @results[code] = Result.of(key, reel, Asobi::Sketch.shown) # before the next run forgets what this one showed
         same.each { _1.result = @results[code] }
       end
       Asobi::Sketch.forget
@@ -1011,14 +1049,20 @@ module AsobiSite
       reel.merge("song" => song.merge("src" => SONG_SRC))
     end
 
-    # Pages must stay light. A motion whose reel is heavier than REEL_BUDGET
-    # is drawn again at a lower fps (the picture is the same, the movement
-    # less smooth), and the build says so.
+    # Pages must stay light. A Canvas reel heavier than REEL_BUDGET stops the
+    # build: it has no frame rate to lower. A motion's SVG reel (renderer:
+    # :svg) heavier than that is drawn again at a lower fps (the picture is
+    # the same, the movement less smooth), and the build says so.
     def lighter(reel, code, snippet)
       size = Asobi::Reel.json(reel).bytesize
-      return reel unless reel["frames"] # a Canvas reel is small; nothing to thin
+      return reel if size <= REEL_BUDGET
+      if reel["asobi"] == "canvas"
+        raise BuildError, "#{snippet.file}, #{snippet.entry}: its reel is #{size / 1000} kB, more than the " \
+                          "#{REEL_BUDGET / 1000} kB one picture may add to a page. Fewer or simpler shapes, " \
+                          "or a shorter animate, make it lighter."
+      end
       frames = reel["frames"].size
-      return reel if size <= REEL_BUDGET || frames < 2
+      return reel if frames < 2
 
       shown = Asobi::Sketch.shown
       every = shown.thing.every.to_f
@@ -2020,10 +2064,13 @@ module AsobiSite
 
     def result_for(code) = @builder.result_for(code)
 
-    # The picture for a piece of code, with a small readout under it. A still
-    # picture is plain inline SVG; a motion also shows its first frame as SVG,
-    # and the page script loads its reel and plays it while it is on screen
-    # (the stage on the home page plays its own: live: false).
+    # The picture for a piece of code, with a small readout under it. Its
+    # picture at 0 seconds is inline SVG, written by Ruby, so it shows at
+    # once (also without JavaScript, and with reduced motion). A picture
+    # that moves, reacts or has screen effects also gets data-reel: site.js
+    # mounts the player on it while it is in view, which draws the reel on
+    # a canvas over the SVG (the stage on the home page plays its own:
+    # live: false). A page with screen effects loads screen.js (layout).
     #
     # A light background reads as a sheet of paper pinned on the dark stage
     # ("paper"); a dark one as a screen ("screen").
@@ -2035,35 +2082,55 @@ module AsobiSite
       bg = css_color(reel["background"])
       svg = %(<svg class="pic-still" viewBox="#{[x, y, w, hgt].join(" ")}" preserveAspectRatio="xMidYMid meet" ) +
             %(stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" focusable="false">) +
-            %(<rect x="#{x}" y="#{y}" width="#{w}" height="#{hgt}" fill="#{h(bg)}"/>#{Array(reel["frames"]).first}</svg>)
-      moving = (r.moving? || r.reacts?) && live ? %( data-reel="#{r.key}" data-fps="#{reel["fps"]}" data-count="#{Array(reel["frames"]).size}") : ""
+            %(<rect x="#{x}" y="#{y}" width="#{w}" height="#{hgt}" fill="#{h(bg)}"/>#{r.first}</svg>)
+      player = ""
+      if live && r.live?
+        player = %( data-reel="#{r.key}")
+        player += %( data-every="#{exact(r.every)}") if r.moving?
+        @screen ||= r.effects?
+      end
       kind = AsobiSite.light?(bg) ? "paper" : "screen"
-      pic = %(<div class="pic" role="img" aria-label="#{h(ui(:picture_of, label))}" style="background:#{h(bg)};--r:#{ratio}"#{moving}>#{svg}</div>)
+      pic = %(<div class="pic" role="img" aria-label="#{h(ui(:picture_of, label))}" style="background:#{h(bg)};--r:#{ratio}"#{player}>#{svg}</div>)
       %(<div class="shot #{kind} #{css}" style="--r:#{ratio}">#{pic}#{readout ? readout_for(r) : ""}</div>)
     end
 
-    # A Canvas reel's background is [r, g, b, a]; a SVG reel's is a CSS colour.
+    # Does this page show a picture with screen effects (so it loads screen.js)?
+    def screen? = @screen || false
+
+    # A Canvas reel's background is [r, g, b, a] (numbers only); a SVG
+    # reel's is a CSS colour.
     def css_color(value)
       value.is_a?(Array) ? "rgba(#{value[0..2].join(",")},#{value[3]})" : value.to_s
     end
 
-    # "▶ 012/120 · every 4s" for a motion, "still" for a picture: the truth
-    # about what is playing, in the margin, like a sketch's own HUD.
+    # The truth about what is playing, in the margin, like a sketch's own
+    # HUD: "▶ 2.4s · every 4s" for a motion (its time in the loop, which
+    # site.js counts on the page's clock; a loop over LOOP_SHOWN seconds
+    # shows only the time), "effects" for a still picture with screen
+    # effects, "reacts" or "still" for the others, with the size.
     def readout_for(result)
       reel = result.reel
-      n = Array(reel["frames"]).size
-      if n < 2
+      size = "#{reel["view"][2].round}×#{reel["view"][3].round}"
+      unless result.moving?
+        return %(<p class="readout" aria-hidden="true"><span class="ro-dot"></span>#{ui(:effects)} · #{size}</p>) if result.effects? && !result.reacts?
+
         word = result.reacts? ? ui(:reacts) : ui(:still)
-        return %(<p class="readout" aria-hidden="true"><span class="ro-dot still"></span>#{word} · #{reel["view"][2].round}×#{reel["view"][3].round}</p>)
+        return %(<p class="readout" aria-hidden="true"><span class="ro-dot still"></span>#{word} · #{size}</p>)
       end
 
-      digits = n.to_s.size
-      %(<p class="readout" aria-hidden="true"><span class="ro-dot"></span><span data-fc>#{"0" * digits}</span>/#{n} · ) +
-        %(#{ui(:every, seconds(n / reel["fps"].to_f))}</p>)
+      time = %(▶ <span data-t>0.0</span>s)
+      loop = result.every <= LOOP_SHOWN ? " · #{ui(:every, seconds(result.every))}" : ""
+      %(<p class="readout" aria-hidden="true"><span class="ro-dot"></span>#{time}#{loop}</p>)
     end
 
     def seconds(value)
       value = value.round(1)
+      value == value.round ? value.round.to_s : value.to_s
+    end
+
+    # A number of seconds for site.js to count with (more exact than seconds).
+    def exact(value)
+      value = value.to_f.round(6)
       value == value.round ? value.round.to_s : value.to_s
     end
 
@@ -2090,14 +2157,21 @@ module AsobiSite
       [hero] + content.home["stage"].map { |id| ex = example_by_id(id); ex.merge("code" => AsobiSite.display_code(ex["code"])) }
     end
 
+    # What home.js needs for each piece of the stage (its reel comes from
+    # reels/<key>.js). Its readout counts the time in seconds: every is its
+    # loop (nil: it does not move by itself).
     def stage_data
       stage_pieces.map do |piece|
         r = result_for(piece["code"])
         reel = r.reel
-        count = Array(reel["frames"]).size
-        timing = r.moving? && count > 1 ? ui(:every, seconds(count / reel["fps"].to_f)) : ui(:still)
+        @screen ||= r.effects? # the stage's player draws them (screen.js)
+        timing = if r.moving? then r.every <= LOOP_SHOWN ? ui(:every, seconds(r.every)) : ""
+                 elsif r.reacts? then ui(:reacts)
+                 elsif r.effects? then ui(:effects)
+                 else ui(:still)
+                 end
         { "id" => piece["id"], "key" => r.key, "file" => "#{piece["id"]}.rb", "background" => css_color(reel["background"]), "timing" => timing,
-          "frames" => count, "fps" => reel["fps"], "title" => t(piece["title"]),
+          "every" => r.moving? ? r.every.to_f.round(6) : nil, "title" => t(piece["title"]),
           "play" => play_href(piece["code"]), "code" => piece["code"] }
       end
     end
