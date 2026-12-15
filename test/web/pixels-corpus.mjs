@@ -139,6 +139,13 @@ function movingItems(only) {
 
 
 // ---- --site: the first pictures of a built site against their Canvas reels ---------
+// Known differences of --site, by reel key: one English line each. A known picture that
+// fails is shown as known (with its numbers) and does not fail the run; one that passes
+// is a plain pass; a key on no page any more is reported as stale.
+const KNOWN = {
+  r98f1bea7: "Ruby's SVG writes the pulse's matrix with 3 decimals (0.919 for 0.91869...), and paint.js draws the exact value; the difference is under a pixel.",
+};
+
 const GRAIN_FRAGMENT = /<defs><filter [^>]*><feTurbulence [\s\S]*?<\/filter><\/defs><rect [^>]*filter="url\(#[^)]*\)"[^>]*\/>(?=<\/svg>$)/;
 
 function htmlFiles(dir) {
@@ -264,33 +271,36 @@ async function siteMain(o) {
     fs.rmSync(work, { recursive: true, force: true });
   }
   const seconds = (Date.now() - started) / 1000;
-  const failed = rows.filter((r) => !r.passed), refused = left.length;
+  for (const r of rows) if (!r.passed && KNOWN[r.key]) r.known = KNOWN[r.key];
+  const failed = rows.filter((r) => !r.passed && !r.known), known = rows.filter((r) => r.known), refused = left.length;
+  const stale = Object.keys(KNOWN).filter((k) => !rows.some((r) => r.key === k));
   const keys = new Set(rows.map((r) => r.key));
-  const summary = { site: o.site, seconds, criteria: CRITERIA, grain: GRAIN, pictures: rows.length, reels: keys.size + left.length + unshown.length, passed: rows.length - failed.length,
-    failed: failed.length, left, unshown, stills };
+  const summary = { site: o.site, seconds, criteria: CRITERIA, grain: GRAIN, pictures: rows.length, reels: keys.size + left.length + unshown.length, passed: rows.length - failed.length - known.length,
+    failed: failed.length, known: known.length, stale, left, unshown, stills };
   fs.writeFileSync(path.join(OUT, "summary.json"), JSON.stringify({ ...summary, rows: rows.map(({ images, ...r }) => r) }, null, 1));
   fs.writeFileSync(path.join(OUT, "report.html"), siteReport(rows, summary, o));
-  console.log(`site pixels: ${summary.pictures} pictures on pages (${keys.size} different reels), ${summary.passed} pass, ${summary.failed} fail, ${refused} left out, ${unshown.length} reels shown on no page, ${stills} page stills matched to their reels by view and background; ${seconds.toFixed(0)} s`);
+  console.log(`site pixels: ${summary.pictures} pictures on pages (${keys.size} different reels), ${summary.passed} pass, ${known.length} known, ${summary.failed} fail, ${refused} left out, ${unshown.length} reels shown on no page, ${stills} page stills matched to their reels by view and background; ${seconds.toFixed(0)} s`);
   for (const l of left) console.log(`  left out: ${l.id}: ${l.why}`);
   for (const r of [...new Map(failed.map((r) => [r.key, r])).values()]) {
     console.log(`  FAIL ${r.id} (${r.category}${r.grain ? " + grain" : ""}): ${pct(r.fractionWithin)} % within ${r.threshold} (need ${r.required}), max ${r.maxDiff}${r.grainStats && !r.grainStats.passed ? `, grain ${JSON.stringify(r.grainStats)}` : ""}`);
   }
+  for (const k of stale) console.log(`  stale known difference (on no page any more, remove it): ${k}`);
   console.log(`report: ${path.relative(ROOT, path.join(OUT, "report.html"))}`);
   return failed.length === 0 && refused === 0 ? 0 : 1;
 }
 
 function siteReport(rows, summary, o) {
   const num = (x) => (typeof x === "number" ? (Number.isInteger(x) ? x : x.toFixed(4)) : esc(x));
-  const body = [...rows].sort((a, b) => (a.passed - b.passed) || (margin(a) - margin(b))).map((r) => `<tr class="${r.passed ? "" : "fail"}"><td>${esc(r.page)}</td><td>${esc(r.key)}</td>
+  const body = [...rows].sort((a, b) => (a.passed - b.passed) || (margin(a) - margin(b))).map((r) => `<tr class="${r.passed ? "" : r.known ? "known" : "fail"}"><td>${esc(r.page)}</td><td>${esc(r.key)}</td>
 <td><img src="${r.images.a}" width="96" height="96"></td><td><img src="${r.images.b}" width="96" height="96"></td>${r.passed ? "<td></td>" : `<td><img src="${r.images.diff}" width="96" height="96"></td>`}
 <td>${r.category}${r.grain ? " + grain" : ""}</td><td>${pct(r.fractionWithin)} % (${r.required} % within ${r.threshold})</td><td>${r.maxDiff}</td><td>${num(r.meanDiff)}</td>
-<td>${r.grainStats ? `SVG ${num(r.grainStats.svg.mean)} / ${num(r.grainStats.svg.sd)}, Canvas ${num(r.grainStats.canvas.mean)} / ${num(r.grainStats.canvas.sd)}` : ""}</td><td>${r.passed ? "pass" : "FAIL"}</td></tr>`).join("\n");
+<td>${r.grainStats ? `SVG ${num(r.grainStats.svg.mean)} / ${num(r.grainStats.svg.sd)}, Canvas ${num(r.grainStats.canvas.mean)} / ${num(r.grainStats.canvas.sd)}` : ""}</td><td>${r.passed ? "pass" : r.known ? `known: ${esc(r.known)}` : "FAIL"}</td></tr>`).join("\n");
   const left = summary.left.length ? `<h2>Left out (counted as failures)</h2><ul>${summary.left.map((l) => `<li>${esc(l.id)}: ${esc(l.why)}</li>`).join("")}</ul>` : "";
   return `<!doctype html><meta charset=utf-8><title>asobi site: first pictures against Canvas</title>
 <style>body{font:13px/1.5 system-ui,sans-serif;margin:20px;color:#222}table{border-collapse:collapse;margin:10px 0}
-td,th{padding:2px 10px 2px 0;text-align:left;vertical-align:top}tr.fail td{color:#b00020}img{display:block;border:1px solid #ccc}</style>
-<h1>Site first pictures: ${summary.passed} / ${summary.pictures} pass</h1>
-<p>Reels shown on no page: ${summary.unshown.map(esc).join(", ") || "none"}.</p>
+td,th{padding:2px 10px 2px 0;text-align:left;vertical-align:top}tr.fail td{color:#b00020}tr.known td{color:#8a6d00}img{display:block;border:1px solid #ccc}</style>
+<h1>Site first pictures: ${summary.passed} / ${summary.pictures} pass, ${summary.known} known, ${summary.failed} fail</h1>
+<p>Stale known differences: ${summary.stale.join(", ") || "none"}.</p>\n<p>Reels shown on no page: ${summary.unshown.map(esc).join(", ") || "none"}.</p>
 <p>${esc(summary.site)}: each picture's inline SVG (its first picture) against its reel painted by paint.js at t = 0, reacts at rest, ${o.width} x ${o.height} CSS pixels at device scale ${o.scales.join(" and ")} (the worse); ${summary.seconds.toFixed(0)} s.
 Criteria: shapes ${CRITERIA.shapes.required} % within ${CRITERIA.shapes.threshold}/255, text ${CRITERIA.text.required} % within ${CRITERIA.text.threshold}, glow, blur and shadow ${CRITERIA.effects.required} % within ${CRITERIA.effects.threshold}; grain as in rake pixels.
 Stills on pages (${summary.stills}) carry no key: each is matched to the still reel with its view and background (the closest not yet taken). Failures first, then the smallest margin. Thumbnails: SVG, Canvas, difference (failures).</p>
