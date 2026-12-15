@@ -58,6 +58,7 @@ require "asobi"
 module AsobiSite
   ROOT = File.expand_path("..", __dir__)
   SITE = __dir__
+  SESSION_SEED = 0x41534F4249 # "ASOBI"; any constant would do
   LIB = File.join(ROOT, "lib")
   TEMPLATES = File.join(SITE, "templates")
   ASSETS = File.join(SITE, "assets")
@@ -958,6 +959,18 @@ module AsobiSite
     end
 
     def build
+      # Seedless random words (scattered, noise) draw from a session seed that
+      # is new on every start. Fix it, so every build makes the same pictures
+      # and a deploy changes only what the sources changed. (The playground's
+      # runner keeps its own random seed: people expect a new arrangement.)
+      before = Asobi::Random.session_seed
+      Asobi::Random.session_seed = SESSION_SEED
+      build_site
+    ensure
+      Asobi::Random.session_seed = before if before
+    end
+
+    def build_site
       @warnings = []
       @content = Content.new(@data)
       snippets = collect
