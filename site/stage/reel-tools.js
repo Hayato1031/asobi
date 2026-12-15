@@ -99,3 +99,21 @@ export class ReelSource {
 export function localSource(seq, reel) {
   return new ReelSource(seq, describe(reel), (q) => Promise.resolve(q.type === "frame" ? frameBlob(reel, q) : probeBlob(reel, q)));
 }
+
+// ---- Canvas reels -------------------------------------------------------------
+// A Canvas reel (DESIGN.md section 16) has no frames: a player draws it, in
+// every view (checked with AsobiCheck, in the worker and again by the player).
+// The playground says canvas: true with one; its JSON as asobi writes it
+// (Reel.json, and JSON.stringify of a checked copy) starts with this too.
+// Any other is an SVG Reel (AsobiSafeReel). Only which check it goes through
+// is picked so; that check decides.
+export const CANVAS_JSON = /^\{"asobi":"canvas",/;
+
+// The copy the 3D art's player draws (canvas-art.js): the checked reel with
+// only numbers changed, its view the extent (extent.js) and, with B off, its
+// background [0, 0, 0, 0]. The player checks it again.
+export function stageCopy(reel, box, withBackground) {
+  const copy = { ...reel, view: box.slice() };
+  if (!withBackground) copy.background = [0, 0, 0, 0];
+  return copy;
+}
