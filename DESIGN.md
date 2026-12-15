@@ -2165,7 +2165,7 @@ show [
 
 ⑥(遊び場・舞台・文書)を作る前と作りながら決めたこと。Q1〜Q5(作例の残り・ブラウザの確かめ・説明書のページのつまみ・3D の紙の画面効果・0.4.0 の映像)は本人が答えた。ほかは統括の案で、一覧にして本人に見せる。上の「別ウィンドウと3D舞台」「窓どうしのメッセージ」、下の「安全の境界」「大きさ(D7)」「文書・CI・進め方」と、第11節の続き。
 
-- **⑥ で変えるもの**:site/(build.rb・templates・assets・playground・stage)、site/data(英日)、README・README.ja・CHANGELOG・examples/、テスト。lib/asobi/web は player.js の mount の口2つ(`song`・`knobs`)だけ。lib の Ruby は変えない(遊び場の「SVG を保存」の口は site/playground/runner.rb の `Asobi::Web.svg`)。
+- **⑥ で変えるもの**:site/(build.rb・templates・assets・playground・stage)、site/data(英日)、README・README.ja・CHANGELOG・examples/、テスト。lib/asobi/web は player.js の mount の口2つ(`song`・`knobs`)と、paint.js で楕円と円を閉じる直し(38896e1。下の「作りながら決めたこと」)だけ。lib の Ruby は変えない(遊び場の「SVG を保存」の口は site/playground/runner.rb の `Asobi::Web.svg`)。
 - **Canvas になるもの**:説明書のページ(ホーム・ガイド・リファレンス・作例)の絵、遊び場の絵、別ウィンドウ(平面・並べる・ウユニ・霧)、遊び場の「HTML を保存」。
 - **SVG のまま**:説明書のページの最初の絵(下)、遊び場の「SVG を保存」(止まった絵)、`save("x.svg")`・`to_svg`(lib の SVG の書き手は1行も変えない)、favicon と og 画像、`renderer: :svg` のスケッチ(遊び場でも別ウィンドウでも 0.3 の道。3D はコマを焼く)、`rake golden`。
 
@@ -2239,12 +2239,12 @@ show [
   `show` の群れに画面効果の5つ:`crt:` `chromatic:` `glitch:` `pixelated:` `feedback:`(コロンつき。live_test が words.yml の識別子を `Asobi::Live.words` に求めるため)。シグネチャは「art」でなく「picture」(`show(picture, crt: true)`)。`renderer:` は show の本文で説明する(docs_test は Canvas を求める)。
 - **ホーム**(home.yml)は to_art の文とコメント1つだけ。
 - **README・README.ja**:「Key features」に3つと、Canvas と `renderer: :svg` の FAQ。README の GIF はいまのまま(0.4.0 で作り直すかは、まだ決めていない)。
-- **CHANGELOG**:英語だけ(いままでと同じ)で、0.4.0 の節。作例の数は、まだ書いていない(Q1 が決まってから書くことにしていた)。
+- **CHANGELOG**:英語だけ(いままでと同じ)で、0.4.0 の節。作例は 22 個と書いた(330479a)。
 - **大きさ**:guide.yml は +14 KB、words.yml は +19 KB(下書きの見込みは 8〜10 KB・10〜14 KB。日本語のぶん)。
 
 作例(18 → 22。D8):
 
-- **足す4つ**:つまみの花(`knobs`)、ブラウン管のレーダー(`crt_radar`)、光の冠(`crown`。スペクトラム)、ねじれ(`twist`。VJ の1枚)。T6 が整えて入れている(行数・リールの大きさは、まだ分からない。入れたときに書く)。
+- **足す4つ**:つまみの花(`knob_flower`)、ブラウン管のレーダー(`crt_radar`)、光の冠(`crown`。スペクトラム)、ねじれ(`twist`。VJ の1枚)。330479a で入れた(作例のページのコードの行数とリール:つまみの花 10 行・25,177 B、レーダー 13 行・11,664 B、光の冠 7 行・7,710 B、ねじれ 7 行・8,515 B)。
   決まり:どれも 14 行まで、リール 1.5 MB まで、曲は beat.wav だけ、いまの 18 個と同じ絵にしない。絵は大きく描いて整え、絵で見せてから入れる。
 - **書く順でコマに焼かれる**(作例の候補を作った係が見つけた):グラデーション(`colored(from:, to:, around: true)`)の外に `spin` を書くとリールが 14.7 MB、動く絵から選んだ星に `one_by_one` を付けると 3.8 MB。書く順を変えて避けた(spin を colored の前に、one_by_one を select の前に)。上の「部品に届いた言葉」と ⑤ の「残したこと」どおりの振る舞い。
 - **beat.wav**:22.05 kHz なので約 11 kHz より上が鳴らず、帯(40 Hz〜16 kHz)の上の数本は動かない。500 Hz〜2.5 kHz も弱く、スペクトラムの中ほど(冠の中ほどの輪)はあまり動かない。キックの 0.27 秒後に、ベースとハイハットが同時に鳴る(作り直しの係が測った)。
@@ -2252,8 +2252,8 @@ show [
 大きさ(D7):
 
 - lib/asobi/web に足したのは player.js の口2つだけで、+174 B(`song` と `knobs` と、テストが読む `sound()` の src 11 B。558efd2)。ふだんの部品は 82,677 になり、d5eb12a で `checked && `(11 B)を消して 82,666(2887a23 で数えた。85,000 まで 2,334)。
-- screen.js(別枠 20,000 B 未満)は 19,898 のまま。check.js・paint.js・flat.js・live.html も変えない。
-- ページが読む JS は check.js(19.8 KB)と paint.js(37.9 KB)のぶん増える(1回読めばキャッシュ)。説明書のリールは 275 個・合計 1,553,861 B(T1 が d5eb12a に合わせて数えた。0.3 の SVG のリールは `_site/reels` で 17 MB)。
+- screen.js(別枠 20,000 B 未満)は 19,898 のまま。check.js・flat.js・live.html も変えない。paint.js は楕円と円を閉じて +105 B(38896e1。37,850 → 37,955)で、ふだんの部品は 82,771(85,000 まで 2,229)。
+- ページが読む JS は check.js(19.8 KB)と paint.js(38.0 KB)のぶん増える(1回読めばキャッシュ)。説明書のリールは 279 個・合計 1,599 kB(330479a。動く 84・反応 37・効果 16。T1 が d5eb12a に合わせて数えたときは 275 個・1,553,861 B。0.3 の SVG のリールは `_site/reels` で 17 MB)。
 
 テスト:
 
@@ -2262,13 +2262,14 @@ show [
 - `test/stage_canvas_test.rb`(stage-check.mjs):worker の確かめ、3D に渡すコピーは数だけ変わって check.js を通る、どの表示も Canvas のリールを描いて遊び場に追う。
 - `test/web/player-check.js`(live_test から):`knobs: true` はつまみだけ、`controls: false` だけなら何も出ない、`controls: true` は knobs を見ない。`song` の関数(null と "" は鳴らさない。曲のないリール・断られたリール・`sound: false` では呼ばない。SVG のリールでも呼ぶ)。
 - `test/docs_test.rb`:説明書の例を全部 Canvas で走らせる(SVG の固定を外した)。新しい言葉が例で動く、新しい章の順、③ の2行が英日にある。golden の allowlist に「⑥」の節(0.3.0 が作れない新しい 25 項目)。
-- 統括が回した(run.sh。LANG=en_US.UTF-8 と LC_CTYPE=C、minitest 6.1):7bff3bc は 1,295 runs・0 failures、golden 915 同じ・81 違う(想定外 0)。558efd2 は 1,295 runs・0 failures。d5eb12a(T2・T5 のあと)は 1,332 runs・135,635 assertions・0 failures、golden 915 同じ・121 違う(想定外 0)。2887a23(T1・T3 のあと)は 1,342 runs・135,910 assertions・0 failures(両方)、golden 915 同じ・121 違う(想定外 0)。
-- `rake site:pixels`(T7。ee45622、合流中):組み立てたサイトの絵 578 枚のうち 576 枚で、最初の絵(inline SVG)と paint.js の 0 秒の絵が ① の物差し(`test/web/pixels-corpus.mjs`)で合う。
+- 統括が回した(run.sh。LANG=en_US.UTF-8 と LC_CTYPE=C、minitest 6.1):7bff3bc は 1,295 runs・0 failures、golden 915 同じ・81 違う(想定外 0)。558efd2 は 1,295 runs・0 failures。d5eb12a(T2・T5 のあと)は 1,332 runs・135,635 assertions・0 failures、golden 915 同じ・121 違う(想定外 0)。2887a23(T1・T3 のあと)は 1,342 runs・135,910 assertions・0 failures(両方)、golden 915 同じ・121 違う(想定外 0)。330479a(T6 のあと)は 1,351 runs・136,083 assertions・0 failures・0 skips(両方)、golden 915 同じ・129 違う(想定外 0)、ビルドした `_headers` は 7bff3bc と同じ。380803d(paint の直し)も 1,351 runs・0 failures(係が回した)。
+- `rake site:pixels`(T7。ee45622・7c4ce92、ae1bded で合流):組み立てたサイトの絵 578 枚のうち 576 枚で、最初の絵(inline SVG)と paint.js の 0 秒の絵が ① の物差し(`test/web/pixels-corpus.mjs`)で合う。
   外れた2枚は、作例のページ(英日)の同じ例 `ring(80, 4).repeat(10)…pulse(every: 2, to: 1.1).one_by_one`。Ruby の SVG は pulse の行列を小数3桁で書き(0.91869… を 0.919)、paint.js はそのままの値で描く。差は1画素より小さい。
   統括が決めた:この理由を書いた名前つきの例外にし、リールで引く(例が変われば例外も外れる)。SVG の書き手は3桁のまま(golden と `save("x.svg")` は変わらない)。
   動く・反応する・効果の絵は key でリールと組にする。止まった絵は `data-reel` を持たないので、view・背景・いちばん近い絵で近似して組にする。
+  T6 のあと(330479a)は 586 枚のうち光の冠(英日)の 2 枚も外れた。paint.js の直し(38896e1)のあと、380803d で 584 合う・2 既知・0 外れ。
 
-リハーサル(⑥。チェック表。まだ回していない:T8 が Chrome・Safari・Firefox で回す。Safari は本人の「リモートオートメーションを許可」を待つ。3 は T1 が先に見た。下)。scratch に組み立てたサイトを 4880〜4889 の口で出して見る:
+リハーサル(⑥。チェック表。T8 が 330479a(paint の直しの前)で Chrome・Firefox から回している。Safari は本人の「リモートオートメーションを許可」を待つ。3 は T1 が先に見た。下)。scratch に組み立てたサイトを 4880〜4889 の口で出して見る:
 
 | # | すること | 見ること |
 |---|---|---|
@@ -2299,13 +2300,17 @@ show [
 - **T4**:`knobs: true` の板には `by(:slider)` のつまみだけ(トグルやメーターの行はない。メーターは別の要素)。`controls: true` は knobs を見ない。
 - **T3**:「同じフレーム」は、実際には最大1フレーム遅れ(BroadcastChannel は遊び場のフレームのあとに届く)。つまみ・クリックは 16〜19 ms 遅れ。上のリハーサルの 10・12 も「遅れても1フレーム」で見る。
   「描いた」の知らせを player.js に足す必要はなかった:テクスチャのアップロード(CPU 側、平均)は wormhole 0.04 ms・LED の壁 0.06 ms・galaxy 0.10 ms で、60 fps。
-- **統括の直し**:d5eb12a(`song` を SVG のリールにも。T2 が見つけた)、b85bb62(説明書のページの曲の関数を SVG のリールの門にも)、b0c0375(錨)、6cf160f(別ウィンドウは `canvas: true` を先に見る。遊び場の bye と再生画面の bye を分ける)、9ee7eb0(読み出しは 0.0s より下を出さない)。
+- **合流の前の直し**:d5eb12a(統括。`song` を SVG のリールにも。T2 が見つけた)、b85bb62・b0c0375・9ee7eb0(T1。説明書のページの曲の関数を SVG のリールの門にも、錨、読み出しは 0.0s より下を出さない)、6cf160f(T3。別ウィンドウは `canvas: true` を先に見る。遊び場の bye と再生画面の bye を分ける)。
+- **ビルドの種**(59f748f):種のない `scattered`・`noise` は、プログラムを始めるたびに違うセッションの種を使う(asobi の決まり。lib/asobi/random.rb)。サイトのビルドは `AsobiSite::SESSION_SEED` を決めてから走らせ、毎回同じ絵を作る(作例 3 つと、それを見せる 6 ページが、ビルドのたびに変わっていた)。遊び場は変えない(走らせるたびに違う並び)。test/site_repeat_test.rb。
+- **楕円と円を閉じる**(38896e1):paint.js は楕円と円を閉じない道(丸い端)で描いていたので、1 画素より細い線(光の冠の 0.5 の輪)を Chrome(Skia)が SVG の閉じた楕円と違う細線で描き、受け渡しで右半分が少し明るくなった(効果の物差しで 98.86 %、差は最大 55)。`closePath()` を足して +105 B。① の `rake pixels`(410)は外れ 0 のままで 8 件が良くなり、`rake pixels_moving` の外れは 62 から 54 に減った。
+- **T6**:作例のコードは 1 行に名前のある 1 手(レーダーの輪は `[25, 50, 75, 100, 125]` の並び、目標の大きさは `sizes` の並び)。光の冠とねじれは「`reduce(:+)` で輪を全部重ねる」とコメントと文で言う。音の出る 2 つの文は「絵をクリックすると音が出ます」(ページに再生のボタンはない)。examples/beat.wav は reactions/beat.wav と同じ blob(gem には入らない)。つまみを回している間は作例のコードを重ねない(site.css、626ef17)。reel_test のプレビューの view のテストは、全体が教える文になるリール(`:svg_values`・`:svg_screen`)を飛ばす。
 
 残したこと:
 
 - **別ウィンドウの大きいリールへの切り替え**:遊び場に貼った galaxy(リール 18.4 MB)は、送ってから 1.5 秒で出て、いちばん長いコマが 424 ms(本体での写し・再生画面のチェック・はみ出しのチェックと準備で、約 150 ms のかたまり)。LED の壁は 626 ms・225 ms。はみ出しのチェックを省けば縮む。
 - **ページの bye のあとの「つながった」**(0.3 から):ページの bye のあとも visibilitychange が `visibility{hidden}` を送り、player.js の `tell()` が `clock{hidden}` を送る(`sendUntil` が残る)ので、別ウィンドウが 6〜8 秒「つながった」に戻る。遊び場が bye のあとは送らない、player.js の `bye()` で `sendUntil` を 0 に、で直る。
-- **ビルドのたびに変わるリール**(前から):`scattered`・`noise` を使う作例 3 つは、ビルドのたびに数バイト変わる。
+- **`renderer: :svg` のつまみのスケッチ**:先に見せる絵が 1 枚出てから、教える文(`:svg_values`)になる(帯と画面効果はすぐ文)。lib の Ruby は ⑥ で変えないので残した(T6 が見つけた)。
+- **`rake pixels_moving` の外れ**:380803d で 54(lace・tunnel・galaxy など。330479a は 62)。⑥ より前からあるかは、まだ確かめていない。
 - **書く順でコマに焼かれる**:上の「作例」の 14.7 MB と 3.8 MB。言葉の振る舞いは ⑤ の「残したこと」のままで、作例は書く順で避けた。
 - **beat.wav**:約 11 kHz より上がなく、500 Hz〜2.5 kHz も弱いので、帯の上の数本は動かず、スペクトラムの中ほど(冠の中ほどの輪)もあまり動かない(上の「作例」)。
 
