@@ -39,6 +39,24 @@
 // [...], errors }); exits 2 without Chrome.
 //
 //   node test/web/stage-check.mjs --looks W H SCALE R,G,B [--no-webgl] FILE.html...
+//
+// With --canvas-worker, the site's stage window and Canvas reels (DESIGN.md
+// section 16, 別ウィンドウと3D舞台), in plain Node: its worker as a built site
+// has it (a Canvas reel through check.js, an SVG Reel through AsobiSafeReel),
+// the copy the 3D art's player draws, the times an extent is measured at.
+// REELS: a folder of canvas.json, broken.json and svg.json. Prints a JSON
+// object; test/stage_canvas_test.rb checks it.
+//
+//   node test/web/stage-check.mjs --canvas-worker SITE REELS
+//
+// With --stage-canvas, the same site's stage window in headless Chrome with
+// WebGL, under the site's CSP, beside a stand-in for the playground that
+// leads it as the playground does (its player's lead on every hello and here;
+// the Reel on its own channel): the views drawing still.json, slider.json,
+// screen.json and spill.json from REELS. Prints a JSON object; exits 2
+// without Chrome.
+//
+//   node test/web/stage-check.mjs --stage-canvas SITE REELS
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -46,6 +64,8 @@ import { pathToFileURL } from "node:url";
 if (process.argv[2] === "--live") process.exit(await live(process.argv[3] || "lib/asobi/web"));
 if (process.argv[2] === "--saved") process.exit(await saved(process.argv[3], process.argv[4]));
 if (process.argv[2] === "--looks") process.exit(await looks(process.argv.slice(3)));
+if (process.argv[2] === "--canvas-worker") process.exit(await canvasWorker(process.argv[3], process.argv[4]));
+if (process.argv[2] === "--stage-canvas") process.exit(await stageCanvas(process.argv[3], process.argv[4]));
 const [lib, data] = process.argv.slice(2);
 const { stripGrain, restFrame, frameSvg, withoutBackground, withoutGrainAtEnd, reelWithoutGrain, withViewBox, withBackgroundBox } = await import(pathToFileURL(lib).href);
 const { grainAtEnd } = await import(new URL("./grain.js", pathToFileURL(lib)).href);
@@ -808,5 +828,315 @@ async function saved(file, colour) {
   out.errors = errors;
   console.log(JSON.stringify(out, null, 1));
   chrome.close();
+  return 0;
+}
+
+// ---- --canvas-worker ---------------------------------------------------------
+// The stage window's worker (site/stage/reel-worker.js) as a built site has it,
+// in plain Node with a pretend channel: a Canvas reel goes through AsobiCheck
+// and its checked copy (without its song) goes to the main thread; a broken
+// one is answered null; an SVG Reel goes through AsobiSafeReel as before; the
+// same Reel twice is taken once; a Canvas reel has no frames to ask for.
+// Beside it, the copy the 3D art's player is given (reel-tools.js stageCopy:
+// only numbers change, and check.js passes it) and the times an extent is
+// measured at (extent.js TIMES).
+async function canvasWorker(site, dir) {
+  const out = [], channels = [];
+  globalThis.self = globalThis;
+  globalThis.postMessage = (m) => out.push(m);
+  globalThis.BroadcastChannel = class { constructor(name) { this.name = name; channels.push(this); } postMessage() {} close() {} };
+  const stage = path.join(site, "assets", "stage");
+  const T = await import(pathToFileURL(path.join(stage, "reel-tools.js")).href);
+  const X = await import(pathToFileURL(path.join(stage, "extent.js")).href);
+  await import(pathToFileURL(path.join(stage, "reel-worker.js")).href);
+  const read = (name) => fs.readFileSync(path.join(dir, `${name}.json`), "utf8");
+  const channel = channels.find((c) => c.name === "asobi-stage-reel");
+  const take = (seq, json) => {
+    const n = out.length;
+    channel.onmessage({ data: { type: "reel", seq, json, frames: 1, fps: 60, parts: false, at: Date.now() } });
+    return out.slice(n);
+  };
+  const ask = (q) => { const n = out.length; self.onmessage({ data: q }); return out.slice(n).map((a) => ({ ...a, blob: a.blob ? a.blob.type : a.blob })); };
+  const ready = out.slice();
+  const canvas = take("c1", read("canvas")), broken = take("c2", read("broken")), svg = take("s1", read("svg")), again = take("c1", read("canvas"));
+  const { song, ...sent } = JSON.parse(read("canvas"));
+  const copy = canvas[1] && canvas[1].canvas;
+  const sorted = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
+  const changed = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => sorted(a[k]) !== sorted(b[k])).sort();
+  const box = [-500, -400, 1000, 800], bare = copy && T.stageCopy(copy, box, false), full = copy && T.stageCopy(copy, box, true);
+  const passes = (r) => { try { return !!self.AsobiCheck.reel(JSON.parse(JSON.stringify(r))); } catch { return false; } };
+  console.log(JSON.stringify({
+    ready,
+    canvas: {
+      told: canvas[0], type: canvas[1] && canvas[1].type, seq: canvas[1] && canvas[1].seq, about: canvas[1] && canvas[1].about,
+      hadSong: !!song, songLeft: copy ? "song" in copy : null, same: copy ? sorted(copy) === sorted(sent) : false,
+    },
+    broken: broken.map((m) => ({ type: m.type, canvas: m.canvas === undefined ? undefined : m.canvas, about: m.about })),
+    svg: svg.map((m) => ({ type: m.type, canvas: m.canvas, about: m.about })),
+    again: again.length,
+    asks: {
+      frame: ask({ id: 1, type: "frame", seq: "c1", i: 0, box: [0, 0, 1, 1], withBackground: true, w: 8, h: 8 }),
+      probe: ask({ id: 2, type: "probe", seq: "c1", indices: [0], view: [0, 0, 1, 1], pw: 8, ph: 8 }),
+      player: ask({ id: 3, type: "player", seq: "c1" }),
+      full: ask({ id: 4, type: "full", seq: "c1" }),
+      svgFrame: ask({ id: 5, type: "frame", seq: "s1", i: 0, box: [0, 0, 1, 1], withBackground: true, w: 8, h: 8 }),
+    },
+    copy: copy && { passes: passes(bare), changed: changed(copy, bare), view: bare.view, background: bare.background, kept: changed(copy, full), original: sorted(copy) === sorted(sent) },
+    times: X.TIMES,
+    prefix: { canvas: T.CANVAS_JSON.test(read("canvas")), stringified: T.CANVAS_JSON.test(JSON.stringify(copy)), svg: T.CANVAS_JSON.test(read("svg")) },
+  }));
+  return 0;
+}
+
+// ---- --stage-canvas ----------------------------------------------------------
+// A built site, served as Cloudflare Pages serves it (an address without .html
+// is the page; every answer with the site's CSP, from _headers), and under
+// /__lead/ a stand-in for the playground beside the stage window, both in
+// frames of one page (one origin: the channels reach).
+function siteServer(site, dir) {
+  const csp = fs.readFileSync(path.join(site, "_headers"), "utf8").match(/^\s+Content-Security-Policy: (.*)$/m)[1];
+  const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
+    ".svg": "image/svg+xml", ".png": "image/png", ".wav": "audio/wav", ".mp4": "video/mp4", ".wasm": "application/wasm", ".txt": "text/plain" };
+  const answer = (res, type, body) => {
+    res.writeHead(200, { "content-type": type + (/^text|json|javascript/.test(type) ? "; charset=utf-8" : ""), "content-security-policy": csp, "cache-control": "no-store" });
+    res.end(body);
+  };
+  const lead = {
+    "both.html": ["text/html", `<!doctype html><meta charset="utf-8"><title>stage check</title><link rel="icon" href="data:,">
+<style>body{margin:0;background:#222}iframe{border:0;display:block;float:left}</style>
+<iframe id="lead" src="/__lead/lead.html" width="360" height="300"></iframe>
+<iframe id="stage" src="/stage?lang=en#flat" width="960" height="540"></iframe>`],
+    "lead.html": ["text/html", `<!doctype html><meta charset="utf-8"><title>lead</title><link rel="icon" href="data:,">
+<div id="art" style="width:340px;height:280px"></div>
+<script src="/assets/check.js"></script><script src="/assets/paint.js"></script><script src="/assets/screen.js"></script>
+<script src="/assets/player.js"></script><script src="/__lead/lead.js"></script>`],
+    "lead.js": ["text/javascript", `// The playground's side of the stage window, as DESIGN.md section 16 has it
+// (and site/assets/playground.js does): its player leads the stage on every
+// hello and here; setup and code on hello; the Reel on its own channel, sent
+// again when the stage's hello names another.
+(() => {
+  const player = AsobiPlayer.mount(document.getElementById("art"), { controls: true, keys: false, language: "en" });
+  const channel = new BroadcastChannel("asobi-stage"), reels = new BroadcastChannel("asobi-stage-reel");
+  const post = (m) => channel.postMessage(m);
+  let now = null;
+  const postReel = () => now && reels.postMessage({ type: "reel", seq: now.seq, json: now.json, frames: 1, fps: 60, parts: false, at: Date.now(), canvas: true });
+  window.__heard = [];
+  channel.onmessage = ({ data: m }) => {
+    if (!m || (m.type !== "hello" && m.type !== "here")) return;
+    __heard.push({ type: m.type, seq: m.seq, at: performance.now() });
+    if (m.type === "hello") {
+      post({ type: "setup", lang: "en", hidden: false, words: ["circle"] });
+      if (now) post({ type: "code", code: now.code });
+      if (now && m.seq !== now.seq) postReel();
+    }
+    player.lead(post);
+  };
+  window.__show = async (name, seq) => {
+    const json = await (await fetch("/__lead/reels/" + name + ".json")).text();
+    const reel = JSON.parse(json);
+    player.update(reel);
+    now = { seq, json, code: reel.code };
+    post({ type: "code", code: reel.code });
+    postReel();
+    return true;
+  };
+  window.__say = (m) => { post(m); return true; };
+  window.__knob = (value) => {
+    const r = document.querySelector("#art input[type=range]");
+    if (!r) return false;
+    r.value = String(value);
+    r.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  };
+})();
+`],
+  };
+  return http.createServer((req, res) => {
+    const u = decodeURIComponent(req.url.split("?")[0]);
+    if (u.startsWith("/__lead/reels/")) {
+      const name = u.slice(14);
+      if (/^[a-z]+\.json$/.test(name) && fs.existsSync(path.join(dir, name))) return answer(res, "application/json", fs.readFileSync(path.join(dir, name)));
+    } else if (u.startsWith("/__lead/") && lead[u.slice(8)]) {
+      return answer(res, ...lead[u.slice(8)]);
+    } else {
+      let file = path.join(site, u.endsWith("/") ? u + "index.html" : u);
+      if (!path.extname(file) && fs.existsSync(file + ".html")) file += ".html";
+      if (file.startsWith(path.resolve(site) + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+        return answer(res, TYPES[path.extname(file)] || "application/octet-stream", fs.readFileSync(file));
+      }
+    }
+    process.stderr.write(`404 ${u}\n`);
+    res.writeHead(404, { "content-security-policy": csp });
+    res.end();
+  });
+}
+
+// Before the page's scripts, in every frame: each player mounted, whether it
+// is the 3D art's hidden one (.stage-art) or the flat one, and what it is
+// given (update: the reel as JSON; follow: the type and its answer); each
+// draw of a Canvas reel (on whose canvas, with what drive); what is said on
+// the stage channel (a listener of its own: the stage's own hellos reach it
+// too); and the pixels of a canvas over a paper (n x n, scaled down).
+function stageHook() {
+  return `(() => {
+  let realPaint, realPlayer;
+  const art = (el) => !!(el && el.closest && el.closest(".stage-art"));
+  window.__updates = []; window.__follows = []; window.__draws = []; window.__said = [];
+  const keep = (list, item, n) => { if (list.length > n) list.splice(0, n / 2); list.push(item); };
+  try {
+    const bc = new BroadcastChannel("asobi-stage");
+    bc.onmessage = ({ data: m }) => keep(__said, { at: performance.now(), type: m && m.type, seq: m && m.seq, id: m && m.id }, 4000);
+  } catch {}
+  Object.defineProperty(window, "AsobiPaint", { configurable: true, get: () => realPaint, set(v) {
+    realPaint = { ...v, prepare(reel) {
+      const pic = v.prepare(reel), draw = pic.draw;
+      pic.draw = function (ctx, w, h, o) {
+        const c = ctx.canvas;
+        keep(__draws, { at: performance.now(), art: art(c), live: !!(c && c.isConnected), drive: Array.from((o && o.drive) || []), t: o && o.t }, 4000);
+        return draw.call(this, ctx, w, h, o);
+      };
+      return pic;
+    } };
+  } });
+  Object.defineProperty(window, "AsobiPlayer", { configurable: true, get: () => realPlayer, set(v) {
+    realPlayer = { ...v, mount(el, opts) {
+      const p = v.mount(el, opts), who = art(el) ? "art" : "flat", update = p.update, follow = p.follow;
+      p.update = (r) => { keep(__updates, { who, at: performance.now(), json: r ? JSON.stringify(r) : null }, 400); return update.call(p, r); };
+      p.follow = (m) => { const ok = follow.call(p, m); keep(__follows, { who, type: m && m.type, id: m && m.id, ok, at: performance.now() }, 4000); return ok; };
+      return p;
+    } };
+  } });
+  window.__paper = (sel, box, paper, n) => {
+    const c = document.querySelector(sel);
+    if (!c || !c.width || !c.height) return null;
+    const W = c.width, H = c.height, s = Math.min(W / box[2], H / box[3]), ox = (W - box[2] * s) / 2, oy = (H - box[3] * s) / 2;
+    const g = document.createElement("canvas");
+    g.width = g.height = n;
+    const x = g.getContext("2d", { willReadFrequently: true });
+    x.imageSmoothingQuality = "high";
+    x.drawImage(c, ox + (paper[0] - box[0]) * s, oy + (paper[1] - box[1]) * s, paper[2] * s, paper[3] * s, 0, 0, n, n);
+    return Array.from(x.getImageData(0, 0, n, n).data);
+  };
+})();`;
+}
+
+async function stageCanvas(site, dir) {
+  const { launch, findChrome } = await import("./chrome-lib.mjs");
+  if (!findChrome()) { console.error("Chrome not found (set CHROME=/path/to/chrome)"); return 2; }
+  if (typeof WebSocket === "undefined") { console.error("this node has no WebSocket (Node 22 or later)"); return 2; }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const reel = (name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.json`), "utf8"));
+  const server = siteServer(path.resolve(site), path.resolve(dir));
+  await new Promise((r) => server.listen(+process.env.ASOBI_CHECK_PORT || 0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  // WebGL where there is no GPU: SwiftShader, as for --live
+  const chrome = await launch({ width: 1340, height: 860, extraArgs: ["--enable-unsafe-swiftshader"] });
+  const errors = [];
+  chrome.on((m) => {
+    if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+    if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push(JSON.stringify(m.params.args.map((a) => a.value ?? a.description)));
+    if (m.method === "Log.entryAdded" && m.params.entry.level === "error") errors.push("log: " + m.params.entry.text);
+  });
+  await chrome.send("Log.enable");
+  await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: stageHook() });
+  const ev = chrome.evaluate;
+  const L = "document.getElementById('lead').contentWindow", S = "document.getElementById('stage').contentWindow";
+  const until = async (expr, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await ev(expr)) return true; await sleep(50); } return false; };
+  const key = (k) => ev(`${S}.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)} }))`);
+  const stats = () => ev(`${S}.asobiStage.stats()`);
+  const artUpdates = () => ev(`${S}.__updates.filter((u) => u.who === "art").map((u) => JSON.parse(u.json))`);
+  const lastArt = async (code) => (await artUpdates()).filter((r) => r.code === code).pop() || null;
+  const shown = (code) => `${S}.__updates.some((u) => u.who === "art" && JSON.parse(u.json).code === ${JSON.stringify(code)})`;
+  const diff = (a, b) => (a && b && a.length === b.length ? a.reduce((s, x, i) => s + Math.abs(x - b[i]), 0) / a.length : null);
+  const alpha = (px) => px && { clear: px.filter((x, i) => i % 4 === 3 && x < 8).length, solid: px.filter((x, i) => i % 4 === 3 && x > 247).length };
+  const out = {};
+  try {
+    await chrome.goto(`${base}/__lead/both.html`);
+    await until(`${S}.asobiStage && ${L}.__show`);
+    // Flat (0): the still picture, by the flat player.
+    const still = reel("still");
+    await ev(`${L}.__show("still", "seq-still")`);
+    out.flat = { shown: await until(`${S}.asobiStage.stats().reel.seq === "seq-still" && ${S}.__draws.some((d) => d.live && !d.art)`) };
+    await sleep(600);
+    const flatPx = await ev(`${S}.__paper("#flat canvas.asobi-canvas", ${JSON.stringify(still.view)}, ${JSON.stringify(still.view)}, 16)`);
+    out.flat.mode = await ev(`${S}.asobiStage.mode`);
+    out.flat.artTimes = await ev(`${S}.asobiStage.artTimes(performance.now() - 500).length`);
+    // Uyuni (1): the hidden player's canvas is the paper's texture, uploaded in every frame.
+    await key("1");
+    out.uyuni = { shown: await until(`${S}.asobiStage.mode === "uyuni" && (${S}.asobiStage.stats().frames3d || {}).source === "canvas" && ${S}.asobiStage.stats().frames3d.canvas.uploads > 20`, 30000) };
+    await sleep(300);
+    const onArt = await lastArt(still.code);
+    const artPx = onArt && await ev(`${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(onArt.view)}, ${JSON.stringify(still.view)}, 16)`);
+    const s1 = await stats();
+    out.uyuni = { ...out.uyuni, diff: diff(flatPx, artPx), flatAlpha: alpha(flatPx), artAlpha: alpha(artPx), canvas: s1.frames3d.canvas,
+      artTimes: await ev(`${S}.asobiStage.artTimes(performance.now() - 500).length`), mounts: await ev(`${S}.__updates.filter((u) => u.who === "art").length`) };
+    // B: the background goes (only that number in the copy), and comes back.
+    const n0 = (await artUpdates()).length;
+    await key("b");
+    await until(`${S}.__updates.filter((u) => u.who === "art").length > ${n0}`);
+    await sleep(400);
+    const bare = await lastArt(still.code);
+    const barePx = await ev(`${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(bare.view)}, ${JSON.stringify(still.view)}, 16)`);
+    await key("b");
+    await until(`${S}.__updates.filter((u) => u.who === "art").length > ${n0 + 1}`);
+    await sleep(400);
+    const back = await lastArt(still.code);
+    const backPx = await ev(`${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(back.view)}, ${JSON.stringify(still.view)}, 16)`);
+    const keys = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
+    out.background = { off: bare.background, on: back.background, changed: keys(onArt, bare), backChanged: keys(onArt, back), offAlpha: alpha(barePx), onAlpha: alpha(backPx) };
+    // A new reel: shown, then one hello; the playground's slider reaches the art.
+    const said0 = await ev(`${S}.__said.length`);
+    const slider = reel("slider");
+    await ev(`${L}.__show("slider", "seq-slider")`);
+    out.slider = { shown: await until(shown(slider.code)) };
+    await sleep(1500);
+    out.slider.hellos = await ev(`${S}.__said.slice(${said0}).filter((m) => m.type === "hello").map((m) => m.seq)`);
+    await ev(`${L}.__knob(0.7)`);
+    out.slider.followed = await until(`${S}.__draws.some((d) => d.art && d.drive.some((x) => Math.abs(x - 0.7) < 1e-9))`);
+    // What the stage takes from the channel: the five types, checked by follow.
+    const id = await ev(`${S}.__said.filter((m) => m.type === "clock").pop().id`);
+    const here0 = await ev(`${S}.__said.filter((m) => m.type === "here").length`);
+    await until(`${S}.__said.filter((m) => m.type === "here").length > ${here0}`, 5000); // just after the lead's resend
+    await sleep(150);
+    const f0 = await ev(`${S}.__follows.length`), d0 = await ev(`${S}.__draws.length`);
+    await ev(`${L}.__say({ type: "evil", id: ${JSON.stringify(id)}, sliders: { size: 0.1 } })`);
+    await ev(`${L}.__say({ type: "values", id: ${JSON.stringify("x".repeat(33))}, sliders: { size: 0.9 }, mouse: null })`);
+    await ev(`${L}.__say({ type: "values", id: ${JSON.stringify(id)}, sliders: { size: 0.25, evil: 1 }, mouse: null })`);
+    const quarter = await until(`${S}.__draws.slice(${d0}).some((d) => d.art && d.drive.some((x) => Math.abs(x - 0.25) < 1e-9))`, 3000);
+    const follows = await ev(`${S}.__follows.slice(${f0})`);
+    out.follow = {
+      id: id.length, quarter, types: [...new Set(await ev(`${S}.__follows.map((f) => f.type)`))].sort(),
+      evil: follows.some((f) => f.type === "evil"), long: follows.filter((f) => f.id && f.id.length > 32).map((f) => f.ok),
+      ninety: await ev(`${S}.__draws.slice(${d0}).some((d) => d.drive.some((x) => Math.abs(x - 0.9) < 1e-9))`),
+    };
+    // Back to flat (0): the flat player starts in step (what the lead said last).
+    await ev(`${L}.__knob(0.6)`);
+    await until(`${S}.__draws.some((d) => d.art && d.drive.some((x) => Math.abs(x - 0.6) < 1e-9))`, 5000);
+    const d1 = await ev(`${S}.__draws.length`);
+    await key("0");
+    await until(`${S}.__draws.slice(${d1}).filter((d) => d.live && !d.art).length > 3`);
+    out.flatAgain = { mode: await ev(`${S}.asobiStage.mode`), first: (await ev(`${S}.__draws.slice(${d1}).filter((d) => d.live && !d.art)`))[0].drive, art: (await stats()).frames3d.canvas.player };
+    // Fog (2) with screen effects: the reel reaches the hidden player with its screen.
+    await key("2");
+    await until(`${S}.asobiStage.mode === "fog" && (${S}.asobiStage.stats().frames3d.canvas.player)`, 20000);
+    const screen = reel("screen");
+    await ev(`${L}.__show("screen", "seq-screen")`);
+    out.screen = { shown: await until(shown(screen.code)) };
+    const onScreen = await lastArt(screen.code);
+    out.screen = { ...out.screen, sent: screen.screen, got: onScreen && onScreen.screen, loaded: await until(`!!${S}.AsobiScreen`, 5000) };
+    // A picture drawn past its paper: the art's view is its extent.
+    const spill = reel("spill");
+    await ev(`${L}.__show("spill", "seq-spill")`);
+    out.spill = { shown: await until(shown(spill.code), 30000) };
+    const onSpill = await lastArt(spill.code);
+    out.spill = { ...out.spill, paper: spill.view, view: onSpill && onSpill.view, extent: (await stats()).frames3d.extent };
+    out.stats = await stats();
+  } catch (e) {
+    out.failed = String((e && e.stack) || e);
+  }
+  out.errors = errors;
+  console.log(JSON.stringify(out));
+  chrome.close();
+  server.close();
   return 0;
 }
