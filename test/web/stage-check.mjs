@@ -1011,14 +1011,17 @@ function stageHook() {
       return p;
     } };
   } });
-  window.__paper = (sel, box, paper, n) => {
+  window.__paper = (sel, box, paper, n, nearest) => {
     const c = document.querySelector(sel);
     if (!c || !c.width || !c.height) return null;
     const W = c.width, H = c.height, s = Math.min(W / box[2], H / box[3]), ox = (W - box[2] * s) / 2, oy = (H - box[3] * s) / 2;
     const g = document.createElement("canvas");
     g.width = g.height = n;
     const x = g.getContext("2d", { willReadFrequently: true });
-    x.imageSmoothingQuality = "high";
+    // nearest: the one pixel in the middle of each cell. A smoothed edge cell also takes in pixels
+    // just outside the paper, which a software canvas (Linux CI) blends in more than a GPU one.
+    if (nearest) x.imageSmoothingEnabled = false;
+    else x.imageSmoothingQuality = "high";
     x.drawImage(c, ox + (paper[0] - box[0]) * s, oy + (paper[1] - box[1]) * s, paper[2] * s, paper[3] * s, 0, 0, n, n);
     return Array.from(x.getImageData(0, 0, n, n).data);
   };
@@ -1064,6 +1067,7 @@ async function stageCanvas(site, dir) {
     out.flat = { shown: await until(`${S}.asobiStage.stats().reel.seq === "seq-still" && ${S}.__draws.some((d) => d.live && !d.art)`) };
     await sleep(600);
     const flatPx = await ev(`${S}.__paper("#flat canvas.asobi-canvas", ${JSON.stringify(still.view)}, ${JSON.stringify(still.view)}, 16)`);
+    const flatDots = await ev(`${S}.__paper("#flat canvas.asobi-canvas", ${JSON.stringify(still.view)}, ${JSON.stringify(still.view)}, 16, true)`);
     out.flat.mode = await ev(`${S}.asobiStage.mode`);
     out.flat.artTimes = await ev(`${S}.asobiStage.artTimes(performance.now() - 500).length`);
     // Uyuni (1): the hidden player's canvas is the paper's texture, uploaded in every frame.
@@ -1072,8 +1076,9 @@ async function stageCanvas(site, dir) {
     await sleep(300);
     const onArt = await lastArt(still.code);
     const artPx = onArt && await ev(`${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(onArt.view)}, ${JSON.stringify(still.view)}, 16)`);
+    const artDots = onArt && await ev(`${S}.__paper(".stage-art canvas.asobi-canvas", ${JSON.stringify(onArt.view)}, ${JSON.stringify(still.view)}, 16, true)`);
     const s1 = await stats();
-    out.uyuni = { ...out.uyuni, diff: diff(flatPx, artPx), flatAlpha: alpha(flatPx), artAlpha: alpha(artPx), canvas: s1.frames3d.canvas,
+    out.uyuni = { ...out.uyuni, diff: diff(flatPx, artPx), flatAlpha: alpha(flatDots), artAlpha: alpha(artDots), canvas: s1.frames3d.canvas,
       artTimes: await ev(`${S}.asobiStage.artTimes(performance.now() - 500).length`), mounts: await ev(`${S}.__updates.filter((u) => u.who === "art").length`) };
     // B: the background goes (only that number in the copy), and comes back.
     const n0 = (await artUpdates()).length;
