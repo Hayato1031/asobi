@@ -9,6 +9,12 @@
  *                                                  play "name" (no answer). Taken in the
  *                                                  order it came, so a run sent after it
  *                                                  can play it; it does not stop a build.
+ *               { type: "svg", id, code, lang }    "Save SVG": the same code drawn again
+ *                                                  as an SVG Reel, answered { id, json }.
+ *                                                  Not a newer edit: it never stops a
+ *                                                  build, and waits for one to end (it runs
+ *                                                  the sketch afresh, which would forget the
+ *                                                  motion being built).
  * Messages out: { type: "ready" } | { type: "failed", message }
  *               { id, json }                 the whole Reel (the last answer for this id)
  *               { id, json, pending: true }  a motion's quick preview; { id, json } follows
@@ -17,7 +23,8 @@
  *               { id, skipped: true }        a newer request came first, so this one's
  *                                            (rest of the) work was not done
  *               { id, fatal }                the engine itself failed: do not trust it again
- * ids must grow: the newest request is the one with the largest id.
+ * ids must grow: the newest request is the one with the largest id (an svg
+ * request takes its id from the same count, but is never the newest edit).
  */
 "use strict";
 var config = JSON.parse(atob(self.location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/")));
@@ -70,7 +77,22 @@ function stopBuilding() {
   try {
     self.AsobiRubyEngine.drop();
     self.postMessage({ id: id, skipped: true });
-  } catch (e) { fatal(id, e); }
+  } catch (e) { fatal(id, e); return; }
+  svgsAfterBuild();
+}
+
+// "Save SVG" requests that came while a whole Reel was being made: they waited
+// for it (answered or stopped), and are answered now, in the order they came.
+var svgs = [];
+
+function svg(msg) {
+  try {
+    self.postMessage({ id: msg.id, json: self.AsobiRubyEngine.svg(msg.code, msg.lang) });
+  } catch (e) { fatal(msg.id, e); }
+}
+
+function svgsAfterBuild() {
+  while (!building && svgs.length) svg(svgs.shift());
 }
 
 function twoSteps(msg) {
@@ -93,6 +115,7 @@ function twoSteps(msg) {
     }
     building = 0;
     self.postMessage(done.json === null ? { id: msg.id, skipped: true } : { id: msg.id, json: done.json });
+    svgsAfterBuild();
   });
 }
 
@@ -105,6 +128,7 @@ function offerSong(msg) {
 self.onmessage = function (event) {
   var msg = event.data;
   if (msg && msg.type === "song") { ready.then(function () { offerSong(msg); }, function () {}); return; }
+  if (msg && msg.type === "svg") { ready.then(function () { building ? svgs.push(msg) : svg(msg); }, function () {}); return; }
   if (msg.id > newest) newest = msg.id;
   ready.then(function () {
     stopBuilding(); // anything newer ends the build of an older whole Reel
