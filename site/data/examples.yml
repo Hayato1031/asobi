@@ -163,3 +163,60 @@
     bell = star(points: 8, radius: 22, inner: 9).colored(:gold).spin(every: 1).when_clicked.sounding(:bell)
     music_box = chimes.to_art.in_ring(58) + bell
     show music_box.glowing, on: :midnightblue
+
+- id: knob_flower
+  title: { en: "Knob flower", ja: "つまみの花" }
+  text: { en: "Thirty-six thin petals, with a smaller mirror image inside. Drag the two knobs at the bottom right: twist turns each petal on its own middle, and open pushes the petals out.", ja: "細い花びら36枚と、内側に小さな鏡写し。右下の2つのつまみを動かしてみましょう。twist で花びらが1枚ずつその場で回り、open で外へ開きます。" }
+  code: |
+    twist = by(:slider, :twist)
+    open = by(:slider, :open)
+    oval = ellipse(18, 110).outlined(:white, width: 0.4)
+    twisted = oval.sway(by: 90).by(twist)
+    opened = twisted.move(up: 66).drift(up: 14).by(open)
+    flower = opened.repeat(36).in_fan.spin(every: 60)
+    outer = flower.colored(from: :orangered, to: :gold, around: true, all: true)
+    inner = flower.mirror.scale(0.5)
+    lace = outer + inner
+    show lace.glowing(2), on: "#05060c", paper: [480, 270]
+
+- id: crt_radar
+  title: { en: "CRT radar", ja: "ブラウン管のレーダー" }
+  text: { en: "A radar on an old CRT screen. The beam goes round every 4 seconds and lights each target as it passes. Press g and the screen breaks up; press g again and it clears.", ja: "古いブラウン管に映るレーダー。光の線が4秒で1周し、通りかかった点を光らせます。g を押すと画面が乱れ、もう一度 g を押すと元に戻ります。" }
+  code: |
+    rings = [25, 50, 75, 100, 125].map { |radius| ring(radius, 0.35) }.reduce(:+)
+    spoke = line(125).rotate(90).move(up: 62.5)
+    tick = line(4).rotate(90).move(up: 127)
+    grid = rings + spoke.repeat(12).in_fan + tick.repeat(72).in_fan
+    scope = grid.colored(:seagreen, all: true).opacity(0.55)
+    beam = spoke.outlined(:springgreen, width: 0.9).spin(every: 4)
+    blip = circle(1.8) + ring(5, 0.35)
+    sizes = [1, 0.7, 0.4, 0.8, 0.5, 0.9, 0.6, 1, 0.7]
+    blips = blip.repeat(9).in_ring(110).change_each { |b, _, i| b.scale(sizes[i]) }
+    targets = blips.colored(:orange).flash(every: 4).one_by_one
+    radar = scope + beam.trail(count: 24, gap: 0.02) + targets
+    show radar.glowing(2), on: "#020604", paper: [480, 270], crt: true,
+         glitch: when_pressed("g", toggle: true)
+
+- id: crown
+  title: { en: "A crown of light", ja: "光の冠" }
+  text: { en: "The song split into 36 bands, a ring for each, with the low notes in the middle. Silent, the rings lie flat as a disc; the kick lifts the middle into a dome, and the hi-hat lifts the rim. `reduce(:+)` stacks all the rings, as `+` stacks two. Click the picture for sound.", ja: "曲を36の帯に分けて、帯ごとに輪を1つ置きます。低い音が真ん中です。音がないと輪は平らな円盤ですが、キックで真ん中がドームのように、ハイハットでふちが浮き上がります。`reduce(:+)` は、`+` で2つの絵を重ねるように、輪を全部重ねます。絵をクリックすると音が出ます。" }
+  code: |
+    play "beat.wav"
+    rings = by(:music, bands: 36).each_with_index.map do |band, i|
+      oval = ellipse(36 + i * 12, 11 + i * 3.6).outlined(:white, width: 0.5)
+      oval.drift(up: 80).by(band)
+    end
+    crown = rings.reduce(:+).colored(from: :hotpink, to: :cyan, all: true)
+    show crown.move(down: 40).glowing(2), on: "#05060c", paper: [480, 270]
+
+- id: twist
+  title: { en: "Twist", ja: "ねじれ" }
+  text: { en: "Thirty-six squares, each turned a little more than the last. On every kick of the song they spin once round, the small ones finishing first, and the screen glitches. The colours go round cyan, magenta and gold. `reduce(:+)` stacks all the squares, as `+` stacks two. Click the picture for sound.", ja: "36個の正方形を、1つごとに少しずつ回して重ねます。曲のキックのたびに1回転し、小さい正方形ほど早く回り終わります。画面も乱れます。色はシアン、マゼンタ、金と移ります。`reduce(:+)` は、`+` で2つの絵を重ねるように、正方形を全部重ねます。絵をクリックすると音が出ます。" }
+  code: |
+    play "beat.wav"
+    squares = (1..36).map do |i|
+      box = square(i * 14).rotate(i * 4).outlined(:white, width: 0.6)
+      box.spin(every: 0.4 + i * 0.02, ease: :snap).on_beat(:music)
+    end
+    spiral = squares.reduce(:+).shift_color(:cyan, :magenta, :gold, beats: 8, all: true)
+    show spiral.glowing(2), on: "#05030c", paper: [480, 270], glitch: on_beat(:music)
