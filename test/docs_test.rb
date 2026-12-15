@@ -26,15 +26,22 @@ module DocsHelper
   # Runs a sketch the way the live view does and answers its Reel (a Hash).
   # The sketch runs in a scratch folder, so a save inside it leaves no mess.
   # beat.wav lies next to it, so play "beat.wav" works as on the site.
-  # An SVG reel: the site shows these as SVG reels (and slims the big ones)
-  # until stage 6 of 0.4.0 (DESIGN.md section 16).
+  # With the default renderer, as the site, the live view and the
+  # playground run it: a Canvas reel (DESIGN.md section 16).
   def run(code)
     Dir.mktmpdir("asobi-docs") do |dir|
       FileUtils.cp(SONG, dir)
       path = File.join(dir, "sketch.rb")
       File.write(path, %(require "asobi"\n#{code}), encoding: "UTF-8")
-      AsobiTestHelper.with_renderer(:svg) { Dir.chdir(dir) { Asobi::Sketch.evaluate(path) } }
+      Dir.chdir(dir) { Asobi::Sketch.evaluate(path) }
     end
+  end
+
+  # Does the sketch that just ran show a motion (something that moves on
+  # the clock, as the site's pages count it)?
+  def moving?
+    thing = Asobi::Sketch.shown&.thing
+    Asobi::Reel.motion?(thing) && thing.every.positive?
   end
 
   def ruby_blocks(markdown) = markdown.scan(/^```ruby\n(.*?)^```/m).flatten
@@ -57,17 +64,20 @@ module DocsAssertions
     assert_match(/\bshow\b/, code.lines.reject { _1.strip.start_with?("#") }.join, "#{where} must call show")
   end
 
-  # The site slims any reel bigger than this (and says so while building), so
-  # a documented example must fit without that.
+  # The site stops its build at a Canvas reel bigger than this, so a
+  # documented example must fit.
   MAX_REEL_BYTES = 1_500_000
 
+  # Runs +code+ as the site does and answers its Canvas reel.
   def assert_runs(code, where)
     reel = DocsHelper.run(code)
     assert_nil reel["error"], "#{where} failed:\n#{reel["error"]}\n--- code ---\n#{code}"
-    assert_operator reel["frames"].size, :>=, 1, "#{where} made no frames"
-    bytes = JSON.generate(reel).bytesize
+    assert_equal "canvas", reel["asobi"], "#{where} must make a Canvas reel"
+    # A Canvas scene can be nested deeper than JSON.generate's default 100.
+    bytes = Asobi::Reel.json(reel).bytesize
     assert_operator bytes, :<=, MAX_REEL_BYTES,
-                    "#{where} makes a #{bytes} byte reel (#{reel["frames"].size} frames); shorten `every` or use fewer shapes\n#{code}"
+                    "#{where} makes a #{bytes} byte reel; shorten `every` or use fewer shapes\n#{code}"
+    reel
   end
 end
 
@@ -351,7 +361,8 @@ class DocsTest < Minitest::Test
       assert_match(/^#/, source, "showcase/#{id}.rb needs a comment line")
       reel = DocsHelper.run(source.sub(/^require "asobi"\n/, ""))
       assert_nil reel["error"], "showcase/#{id}.rb failed:\n#{reel["error"]}"
-      assert_operator reel["frames"].size, :>, 1, "showcase/#{id}.rb must move"
+      assert_equal "canvas", reel["asobi"]
+      assert DocsHelper.moving?, "showcase/#{id}.rb must move"
     end
   end
 
