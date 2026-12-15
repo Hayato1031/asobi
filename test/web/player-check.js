@@ -510,6 +510,22 @@ const hand = {};
                     pageOff: { knobs: hidden.knobs.children.length, on: hidden.knobs.classList.contains("asobi-on") } };
 }
 
+// ---- knobs: true: the sliders alone when the page hides the controls (stage 6, T4)
+{
+  const pg = page(1e12);
+  const reel = canvasReel([{ turn: "value", slider: "s" }], { sliders: ["s"] }, { moving: true });
+  const shape = (h) => { h.root.fire("mousemove", {}); return { knobs: h.knobs.children.length, on: h.knobs.classList.contains("asobi-on"), buttons: h.controls.classList.contains("asobi-on"), hidden: h.controls.style.display === "none" }; };
+  const pq = page(1e12), alone = pq.mount({ controls: false, knobs: true });
+  alone.player.update(reel);
+  const only = pg.mount({ controls: false, knobs: true }), off = pg.mount({ controls: false }), on = pg.mount({ controls: true, knobs: true }), plain = pg.mount();
+  [only, off, on, plain].forEach((h) => h.player.update(reel));
+  const seen = { only: shape(only), off: shape(off), on: shape(on), plain: shape(plain) };
+  pq.frame(0); alone.knob(0, 0.4); pq.frame(6000);
+  const moved = pq.last().drive[0];
+  alone.knob(0, 0.9); pq.frame(12000);
+  hand.knobsOnly = Object.assign(seen, { moved, again: pq.last().drive[0] });
+}
+
 // ---- the meter's rows (L) -----------------------------------------------------
 {
   const rows = (reacts, options) => {
@@ -988,6 +1004,44 @@ const fx = {};
   step(60);
   const seen = new Set(sp.fx.map((d) => d.step)).size;
   fx.stage = { frames, differ, worst, steps: seen, levels: Object.keys(HEADS).filter((k) => sp.fx.some((d) => d.L[k] > 0)) };
+}
+
+// ==== stage 6 (T4): mount's `song` function: where a checked Reel's song plays from ==
+// A song's place in the page's sound state (the snapshot's song: id and src), with
+// a check.js stub that refuses a reel marked `bad`.
+{
+  const song = { id: "s1", src: "assets/beat.wav", volume: 0.5 };
+  const mountWith = (options) => {
+    const pg = page(1e12), calls = [];
+    pg.sb.AsobiCheck = { reel: (r) => { if (r.bad) throw new Error("refused"); return Object.assign({}, r); } };
+    const opts = Object.assign({}, options);
+    if (options && options.song) opts.song = (src) => { calls.push(src); return options.song(src); };
+    const h = pg.mount(opts);
+    return { pg, h, calls, heard: () => { const s = pg.sb.AsobiPlayer._internals.sound().song; return s && { id: s.id, src: s.src, volume: s.volume }; } };
+  };
+  const play = (m, reel) => (m.h.player.update(reel), m.pg.frame(0), m.heard());
+  const none = mountWith(), url = mountWith({ song: (src) => "https://page.test/" + src });
+  const nul = mountWith({ song: () => null }), empty = mountWith({ song: () => "" });
+  const bad = mountWith({ song: () => "x.wav" }), svg = mountWith({ song: () => "x.wav" });
+  const mute = mountWith({ sound: false, song: () => "x.wav" }), swap = mountWith({ song: (src) => "/p/" + src });
+  const first = play(swap, canvasReel([], {}, { song }));
+  const second = play(swap, canvasReel([], {}, { song: { id: "s2", src: "assets/other.wav" } }));
+  out.song = {
+    today: play(none, canvasReel([], {}, { song })),
+    url: play(url, canvasReel([], {}, { song })),
+    urlCalls: url.calls,
+    null: play(nul, canvasReel([], {}, { song })),
+    empty: play(empty, canvasReel([], {}, { song })),
+    noSong: play(url, canvasReel([], {}, {})),
+    noSongCalls: url.calls.length,
+    refused: play(bad, canvasReel([], {}, { bad: true, song })),
+    refusedCalls: bad.calls,
+    svg: play(svg, { frames: ["<g/>"], fps: 1, view: [0, 0, 10, 10], background: "#000", song }),
+    svgCalls: svg.calls,
+    muted: play(mute, canvasReel([], {}, { song })),
+    mutedCalls: mute.calls,
+    switched: [first, second]
+  };
 }
 
 out.screen = fx;
