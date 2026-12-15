@@ -217,7 +217,7 @@ class SiteTest < Minitest::Test
     pic = ref[/<div class="pic"[^>]*aria-label="Picture: A still picture\."[^>]*>.*?<\/svg><\/div>/m]
     assert pic, "the circle example's picture"
     refute_includes pic, "data-reel"
-    assert_includes pic, '<circle r="12"/>'
+    # (The picture inside is the Canvas reel's first picture: stage 6, T1.)
     assert_includes pic, 'role="img"'
   end
 
@@ -228,7 +228,8 @@ class SiteTest < Minitest::Test
     js = File.read(File.join(@out, "reels", "#{key}.js"))
     assert js.start_with?("asobiReel(\"#{key}\", ")
     reel = JSON.parse(js[/\A[^,]+, (.*)\);\n\z/m, 1])
-    assert_operator reel["frames"].size, :>, 1
+    assert_equal "canvas", reel["asobi"]
+    assert_includes reel["scene"].to_s, %("every"=>2)
     assert_nil reel["error"]
     assert_equal AsobiSite.code_key(%(show star.colored(:crimson).spin(every: 2)\n)), key
   end
@@ -240,7 +241,6 @@ class SiteTest < Minitest::Test
     refute_empty stage
     stage.each do |piece|
       assert_match(/\Ar\h{8}\z/, piece["key"])
-      assert_operator piece["frames"], :>, 1
       assert File.exist?(File.join(@out, "reels", "#{piece["key"]}.js")), "reel for #{piece["id"]} is shipped"
     end
     assert_match(/<section class="stage"[^>]*>.*?<svg class="pic-still"/m, home, "the first frame is there before any script runs")
@@ -340,12 +340,12 @@ class SiteTest < Minitest::Test
       eval(File.read(ARGV[0], encoding: "UTF-8"), TOPLEVEL_BINDING, "asobi.rb", 1)
       good = JSON.parse(Asobi::Web.run(%(require "asobi"\\nshow circle(radius: 3).spin\\n), "en"))
       bad = JSON.parse(Asobi::Web.run("show circel\\n", "ja"))
-      puts JSON.generate([good["frames"].size, good["error"], bad["error"], defined?(Asobi::Live).inspect])
+      puts JSON.generate([good["asobi"], good["error"], bad["error"], defined?(Asobi::Live).inspect])
     RUBY
     out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
     assert status.success?, err
-    frames, error, bad, live = JSON.parse(out.force_encoding(Encoding::UTF_8))
-    assert_operator frames, :>, 1
+    kind, error, bad, live = JSON.parse(out.force_encoding(Encoding::UTF_8))
+    assert_equal "canvas", kind
     assert_nil error
     assert_match(/\Aplay\.rb:1 /, bad)
     assert_includes bad, "もしかして"
@@ -357,7 +357,7 @@ class SiteTest < Minitest::Test
   def test_browser_bundle_answers_a_preview_first
     script = <<~RUBY
       eval(File.read(ARGV[0], encoding: "UTF-8"), TOPLEVEL_BINDING, "asobi.rb", 1)
-      code = %(show circle(radius: 3).move(right: 9).spin\\n)
+      code = %(show circle(radius: 3).animate(2) { |c, t| c.move(right: t * 9) }\\n)
       first = JSON.parse(Asobi::Web.start(code, "en"))
       waiting = Asobi::Web.waiting?
       whole = JSON.parse(Asobi::Web.finish)
@@ -479,6 +479,7 @@ class SiteTest < Minitest::Test
 
     reels = result["reels"]
     assert_operator reels["count"], :>, 0
+    assert_operator reels["canvas"], :>, 0, "the site's reels are Canvas reels, through check.js"
     assert_equal [], reels["rejected"], "every Reel the site built passes"
     assert_equal [], reels["changed"], "with the same frames and parts"
 
@@ -564,7 +565,7 @@ class SiteTest < Minitest::Test
   # in every slice instead. The playground's checker lets all of it through.
   def test_a_kaleidoscope_reel_passes_the_checker
     code = "flower = petal.repeat(8).in_fan.colored(:crimson, :navy).spin(every: 2).kaleidoscope(6)\n" \
-           "show [flower, circle(3).pulse.when_clicked.move(up: 9).kaleidoscope(4)].to_art\n"
+           "show [flower, circle(3).pulse.when_clicked.move(up: 9).kaleidoscope(4)].to_art, renderer: :svg\n"
     build_with(code) do |out|
       reel = reel_in(out, code)
       reel["frames"].each do |frame|
@@ -586,7 +587,7 @@ class SiteTest < Minitest::Test
   def test_browser_bundle_finishes_in_slices
     script = <<~RUBY
       eval(File.read(ARGV[0], encoding: "UTF-8"), TOPLEVEL_BINDING, "asobi.rb", 1)
-      code = %(show circle(radius: 3).move(right: 9).spin.trail\\n)
+      code = %(show circle(radius: 3).animate(2) { |c, t| c.move(right: t * 9) }\\n)
       Asobi::Web.start(code, "en")
       slices = 0
       whole = nil
@@ -1203,7 +1204,7 @@ class SiteTest < Minitest::Test
       assert_equal File.binread(song), File.binread(File.join(out, "assets", "beat.wav"))
       reel = reel_in(out, code)
       assert_equal({ "id" => Digest::SHA256.file(song).hexdigest[0, 12], "src" => "assets/beat.wav", "volume" => 0.5 }, reel["song"])
-      assert_equal 1, reel["frames"].size, "it rests until clicked"
+      assert_equal "canvas", reel["asobi"]
 
       # a picture that reacts gets a player on the page, though it has one frame
       %w[reference.html ja/reference.html].each do |page|
@@ -1838,9 +1839,8 @@ class SiteTest < Minitest::Test
     %w[code.js subtitles.js side.js flat.js flat.css grain.js].each { assert_equal "assets/stage/#{_1}", AsobiSite::SHARED[_1] }
     assert_equal "assets/tint.js", AsobiSite::SHARED["tint.js"]
     # The live view serves the same ones to its own pages, and the check, the
-    # painter and the screen effects of Canvas reels, which the site takes in
-    # stage 6 (DESIGN.md section 16; until then it plays SVG reels only).
-    assert_equal (AsobiSite::SHARED.keys - ["player.js"] + %w[check.js paint.js screen.js]).sort,
+    # painter and the screen effects of Canvas reels, which the site shares.
+    assert_equal (AsobiSite::SHARED.keys - ["player.js"]).sort,
                  Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
     # Nothing the 3D worlds need is in lib/.
     web = Dir.children(AsobiSite::WEB)

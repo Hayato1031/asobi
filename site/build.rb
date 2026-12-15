@@ -70,6 +70,9 @@ module AsobiSite
   WEB = File.join(LIB, "asobi", "web")
   SHARED = {
     "player.js" => "assets/player.js",
+    "check.js" => "assets/check.js",
+    "paint.js" => "assets/paint.js",
+    "screen.js" => "assets/screen.js",
     "tint.js" => "assets/tint.js",
     "code.js" => "assets/stage/code.js",
     "subtitles.js" => "assets/stage/subtitles.js",
@@ -190,7 +193,7 @@ module AsobiSite
       examples_lead: "Finished pieces. Open any of them in the playground and change it.",
       playground_title: "Playground",
       get_started: "Get started", play: "Play", copy: "Copy", copied_short: "Copied",
-      show_code: "Code", now_playing: "Now playing", live: "live", still: "still", reacts: "reacts", frame: "frame",
+      show_code: "Code", now_playing: "Now playing", live: "live", still: "still", reacts: "reacts", effects: "effects", time: "%s s", saving_svg: "Drawing the SVG...", frame: "frame",
       every: "every %ss", frames: "%d frames", stage_label: "A piece playing, with its code",
       philosophy: "What asobi believes",
       articles_label: "Written by the author", written_in_en: "in English", written_in_ja: "in Japanese",
@@ -290,7 +293,7 @@ module AsobiSite
       examples_lead: "完成した作品。どれも遊び場で開いて書き換えられます。",
       playground_title: "遊び場",
       get_started: "はじめる", play: "遊ぶ", copy: "コピー", copied_short: "コピーしました",
-      show_code: "コード", now_playing: "再生中", live: "再生中", still: "静止画", reacts: "反応する", frame: "コマ",
+      show_code: "コード", now_playing: "再生中", live: "再生中", still: "静止画", reacts: "反応する", effects: "効果", time: "%s秒", saving_svg: "SVG を描いています…", frame: "コマ",
       every: "%s秒で1周", frames: "%dコマ", stage_label: "作品とそのコード",
       philosophy: "asobi の考え",
       articles_label: "作者が書いた記事", written_in_en: "英語", written_in_ja: "日本語",
@@ -459,9 +462,11 @@ module AsobiSite
 
   Snippet = Struct.new(:code, :file, :entry, :label, :result, keyword_init: true)
   Result = Struct.new(:key, :reel, keyword_init: true) do
-    def moving? = reel["frames"].size > 1
+    # (A Canvas reel has no frames: the scene itself moves when a word has an
+    # every. A plain scan until stage 6 gives the pages their own count.)
+    def moving? = reel["frames"] ? reel["frames"].size > 1 : reel["scene"].to_s.match?(/"every"=>[1-9]/)
     # Does it react (a click, the pointer, a key, sound) or play a song?
-    def reacts? = reel.key?("parts") || reel.key?("song")
+    def reacts? = reel.key?("parts") || reel.key?("song") || reel["scene"].to_s.include?(%("react"))
   end
 
   # Reads and checks site/data/*.yml (or a fixture directory).
@@ -893,11 +898,6 @@ module AsobiSite
     end
 
     def build
-      # The site's pages and playground play SVG reels until stage 6 of
-      # 0.4.0 (DESIGN.md section 16), whatever asobi's default renderer is.
-      # Stage 6 removes this pin (and the one in site/playground/runner.rb).
-      renderer = Asobi::Reel.default_renderer
-      Asobi::Reel.default_renderer = :svg
       @warnings = []
       @content = Content.new(@data)
       snippets = collect
@@ -909,8 +909,6 @@ module AsobiSite
       write_search_files
       say "built #{@out} (#{@results.size} pictures, #{@results.values.count(&:moving?)} moving)"
       @out
-    ensure
-      Asobi::Reel.default_renderer = renderer if renderer
     end
 
     # Every piece of code on the site, with where it comes from.
@@ -1007,7 +1005,8 @@ module AsobiSite
     # is drawn again at a lower fps (the picture is the same, the movement
     # less smooth), and the build says so.
     def lighter(reel, code, snippet)
-      size = JSON.generate(reel).bytesize
+      size = Asobi::Reel.json(reel).bytesize
+      return reel unless reel["frames"] # a Canvas reel is small; nothing to thin
       frames = reel["frames"].size
       return reel if size <= REEL_BUDGET || frames < 2
 
@@ -1017,7 +1016,7 @@ module AsobiSite
       fps = [(fit / every).floor, 1].max
       light = Asobi::Reel.of(shown.thing, **shown.options, fps:, code:, song: Asobi::Sketch.song) # everything show and play asked for
       (@warnings ||= []) << "#{snippet.file}, #{snippet.entry}: its reel was #{size / 1000} kB (#{frames} frames); " \
-                            "drawn at #{light["frames"].size} frames (#{JSON.generate(light).bytesize / 1000} kB) instead. " \
+                            "drawn at #{light["frames"].size} frames (#{Asobi::Reel.json(light).bytesize / 1000} kB) instead. " \
                             "Fewer or simpler shapes, or a shorter every:, keep it smooth."
       say "warning: #{@warnings.last}"
       light
@@ -2023,21 +2022,26 @@ module AsobiSite
       reel = r.reel
       x, y, w, hgt = reel["view"]
       ratio = (w.to_f / [hgt.to_f, 1e-9].max).clamp(0.6, 2.4).round(3)
-      bg = reel["background"].to_s
+      bg = css_color(reel["background"])
       svg = %(<svg class="pic-still" viewBox="#{[x, y, w, hgt].join(" ")}" preserveAspectRatio="xMidYMid meet" ) +
             %(stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" focusable="false">) +
-            %(<rect x="#{x}" y="#{y}" width="#{w}" height="#{hgt}" fill="#{h(bg)}"/>#{reel["frames"].first}</svg>)
-      moving = (r.moving? || r.reacts?) && live ? %( data-reel="#{r.key}" data-fps="#{reel["fps"]}" data-count="#{reel["frames"].size}") : ""
+            %(<rect x="#{x}" y="#{y}" width="#{w}" height="#{hgt}" fill="#{h(bg)}"/>#{Array(reel["frames"]).first}</svg>)
+      moving = (r.moving? || r.reacts?) && live ? %( data-reel="#{r.key}" data-fps="#{reel["fps"]}" data-count="#{Array(reel["frames"]).size}") : ""
       kind = AsobiSite.light?(bg) ? "paper" : "screen"
       pic = %(<div class="pic" role="img" aria-label="#{h(ui(:picture_of, label))}" style="background:#{h(bg)};--r:#{ratio}"#{moving}>#{svg}</div>)
       %(<div class="shot #{kind} #{css}" style="--r:#{ratio}">#{pic}#{readout ? readout_for(r) : ""}</div>)
+    end
+
+    # A Canvas reel's background is [r, g, b, a]; a SVG reel's is a CSS colour.
+    def css_color(value)
+      value.is_a?(Array) ? "rgba(#{value[0..2].join(",")},#{value[3]})" : value.to_s
     end
 
     # "▶ 012/120 · every 4s" for a motion, "still" for a picture: the truth
     # about what is playing, in the margin, like a sketch's own HUD.
     def readout_for(result)
       reel = result.reel
-      n = reel["frames"].size
+      n = Array(reel["frames"]).size
       if n < 2
         word = result.reacts? ? ui(:reacts) : ui(:still)
         return %(<p class="readout" aria-hidden="true"><span class="ro-dot still"></span>#{word} · #{reel["view"][2].round}×#{reel["view"][3].round}</p>)
@@ -2080,9 +2084,10 @@ module AsobiSite
       stage_pieces.map do |piece|
         r = result_for(piece["code"])
         reel = r.reel
-        timing = r.moving? ? ui(:every, seconds(reel["frames"].size / reel["fps"].to_f)) : ui(:still)
-        { "id" => piece["id"], "key" => r.key, "file" => "#{piece["id"]}.rb", "background" => reel["background"], "timing" => timing,
-          "frames" => reel["frames"].size, "fps" => reel["fps"], "title" => t(piece["title"]),
+        count = Array(reel["frames"]).size
+        timing = r.moving? && count > 1 ? ui(:every, seconds(count / reel["fps"].to_f)) : ui(:still)
+        { "id" => piece["id"], "key" => r.key, "file" => "#{piece["id"]}.rb", "background" => css_color(reel["background"]), "timing" => timing,
+          "frames" => count, "fps" => reel["fps"], "title" => t(piece["title"]),
           "play" => play_href(piece["code"]), "code" => piece["code"] }
       end
     end
@@ -2109,7 +2114,7 @@ module AsobiSite
 
     def play_config
       ui_keys = %i[loading_ruby ruby_ready running ruby_failed crashed blocked copied copy_failed
-                   save_svg save_html saved_svg saved_html wait_to_save save_failed every still reacts
+                   save_svg save_html saved_svg saved_html wait_to_save save_failed every still reacts saving_svg
                    song_ready song_kind song_unread song_too_big]
       {
         "lang" => @lang.to_s,

@@ -24,15 +24,26 @@ const sameReel = (value, safe) => {
     partsIn.every((id) => safe.parts[id] && safe.parts[id].frames.length === value.parts[id].frames.length);
 };
 
-// (a) the site's own Reels
-result.reels = { count: 0, rejected: [], changed: [] };
+// (a) the site's own Reels: a Canvas reel goes through check.js (beside the
+// checker in the built site), an SVG reel through the checker.
+const checkJs = path.join(path.dirname(path.resolve(safeJs)), "check.js");
+const Check = fs.existsSync(checkJs) ? require(checkJs) : null;
+result.reels = { count: 0, canvas: 0, rejected: [], changed: [] };
 for (const file of fs.readdirSync(reelsDir).filter((f) => f.endsWith(".js")).sort()) {
   const text = fs.readFileSync(path.join(reelsDir, file), "utf8");
   const m = /^asobiReel\("([^"]+)",\s*([\s\S]*)\);\s*$/.exec(text);
   if (!m) { console.error("not a reel file: " + file); process.exit(1); }
   const value = JSON.parse(m[2]);
-  const safe = Safe.reel(value);
   result.reels.count++;
+  if (value.asobi === "canvas") {
+    result.reels.canvas++;
+    try {
+      const copy = Check.reel(value);
+      if (JSON.stringify(copy) !== JSON.stringify(value)) result.reels.changed.push(file);
+    } catch (e) { result.reels.rejected.push({ file, frame: String(e && e.message).slice(0, 300) }); }
+    continue;
+  }
+  const safe = Safe.reel(value);
   if (!safe) {
     const bad = (value.frames || []).find((f) => !Safe.markup(f));
     result.reels.rejected.push({ file, frame: bad === undefined ? null : String(bad).slice(0, 300) });
