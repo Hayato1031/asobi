@@ -1,0 +1,54 @@
+name: Submit your art / 作品を送る
+description: Send a piece made with asobi for "Made with asobi" on the website / asobi で作った作品を、サイトの「みんなの作品」に送る
+title: "[Art] "
+labels: ["community-art"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for making something with asobi! We read every piece and pick some for **Made with asobi** at the bottom of the [examples page](https://asobi.myura.me/examples#community), with your name. English and Japanese are both welcome.
+
+        asobi で作ってくれてありがとうございます！届いた作品はすべて読み、いくつかを[見本集](https://asobi.myura.me/ja/examples#community)のいちばん下「みんなの作品」に、お名前つきで載せます。英語でも日本語でも大丈夫です。
+
+        Used to GitHub? A pull request that adds your piece to `site/data/community.yml` is welcome too.
+        GitHub に慣れている方は、`site/data/community.yml` に作品を足す Pull Request でも歓迎です。
+  - type: input
+    id: piece-title
+    attributes:
+      label: Title / 作品の題
+      placeholder: Jellyfish drift
+    validations:
+      required: true
+  - type: input
+    id: author
+    attributes:
+      label: Your name / お名前
+      description: Shown on the website as the author. / 作者名としてサイトに表示します。
+    validations:
+      required: true
+  - type: input
+    id: author-url
+    attributes:
+      label: Link to you (optional) / あなたへのリンク（任意）
+      description: Your X, GitHub, Bluesky or website. Your name on the site links here. / X・GitHub・Bluesky・ご自身のサイトなど。サイトのお名前からここへリンクします。
+      placeholder: https://github.com/your-name
+  - type: textarea
+    id: code
+    attributes:
+      label: Code / コード
+      description: The sketch, or a playground link (Share → Copy link). Pieces from the playground arrive with their code already here. / スケッチのコード、または遊び場のリンク（共有 → リンクをコピー）。遊び場から送ると、コードは最初から入っています。
+      render: ruby
+    validations:
+      required: true
+  - type: textarea
+    id: comment
+    attributes:
+      label: A few words (optional) / ひとこと（任意）
+      description: What it is, or how you made it. We may use it as the caption. / どんな作品か、どう作ったか。説明文に使うことがあります。
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Agreement / 同意
+      options:
+        - label: I made this piece, and it may be shown with my name on the asobi website and in its repository under the MIT License. / 自分で作った作品です。お名前つきで、asobi のサイトとリポジトリに MIT ライセンスで載ることに同意します。
+          required: true

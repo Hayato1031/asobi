@@ -85,6 +85,14 @@ module AsobiSite
   SITE_URL = "https://asobi.myura.me"
   RUBYGEMS_URL = "https://rubygems.org/gems/asobi"
   GITHUB_URL = "https://github.com/Hayato1031/asobi"
+  # Where people send a piece for "Made with asobi" (site/data/community.yml):
+  # the issue form .github/ISSUE_TEMPLATE/submit_art.yml, the same for both
+  # languages. Its fields can be filled from the address by their ids
+  # (piece-title, author, author-url, code, comment): the playground adds
+  # "&code=" and the sketch.
+  SUBMIT_ART_URL = "#{GITHUB_URL}/issues/new?template=submit_art.yml"
+  # The tags a post to X starts with (the person posting can change them).
+  SHARE_HASHTAGS = %w[asobi_gem ruby].freeze
   AUTHOR_NAME = "Hayato1031"
   AUTHOR_URL = "https://github.com/Hayato1031"
   # The same person under other names, for the structured data (no real name).
