@@ -36,6 +36,12 @@
 #       description: {en:, ja:}    two files in site/assets and add an entry
 #                                  at the top.
 #
+# site/data/community.yml (optional) holds "Made with asobi": pieces people
+# sent, shown with their author's name under the official examples. Its
+# schema and the steps to add a piece are at the top of that file. Its code
+# runs here like every other example, but only after Tripwire (below) has
+# read it.
+#
 # Decoration made by asobi itself (Decor below, drawn with the library at
 # build time): the favicon, the registration mark on paper cards, the
 # sketchbook grid behind the pages and the wave rule between sections.
@@ -50,6 +56,7 @@ require "timeout"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+require "ripper"
 
 ENV["ASOBI_LIVE"] = "0"
 $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
@@ -210,6 +217,9 @@ module AsobiSite
       guide_lead: "From installing to Object to Art, immutable composition, and your own drawing classes—one small step at a time.",
       reference_lead: "Every word asobi knows. Each example runs; motions move.",
       examples_lead: "Finished pieces. Open any of them in the playground and change it.",
+      community_label: "Community", community_title: "Made with asobi",
+      community_lead: "Made something with asobi? Send it in. The pieces we pick are shown here, with your name.",
+      submit_art: "Submit your art", community_by: "by %s",
       playground_title: "Playground",
       get_started: "Get started", play: "Play", copy: "Copy", copied_short: "Copied",
       show_code: "Code", now_playing: "Now playing", live: "live", still: "still", reacts: "reacts", effects: "effects", time: "time", saving_svg: "Drawing the SVG...",
@@ -310,6 +320,9 @@ module AsobiSite
       guide_lead: "インストールから Object to Art、不変オブジェクトの合成、自作クラスの描画まで。一歩ずつ。",
       reference_lead: "asobi が知っているすべての言葉。どの例も実際に動き、動きの例は動いて見えます。",
       examples_lead: "完成した作品。どれも遊び場で開いて書き換えられます。",
+      community_label: "Community", community_title: "みんなの作品",
+      community_lead: "asobi で作った作品を送ってください。選んだ作品を、お名前つきでここに載せます。",
+      submit_art: "作品を送る", community_by: "作：%s",
       playground_title: "遊び場",
       get_started: "はじめる", play: "遊ぶ", copy: "コピー", copied_short: "コピーしました",
       show_code: "コード", now_playing: "再生中", live: "再生中", still: "静止画", reacts: "反応する", effects: "効果", time: "時刻", saving_svg: "SVG を描いています…",
@@ -534,11 +547,160 @@ module AsobiSite
     end
   end
 
+  # ---- the tripwire for community code ---------------------------------------
+
+  # A piece in community.yml was written by someone the maintainer may not
+  # know, and the build runs its code as real Ruby: on the maintainer's
+  # computer and on Cloudflare's build machine. Before any of it runs
+  # (Content checks it while reading the data), Tripwire reads its tokens
+  # with Ripper, so a word inside a string or a comment is only text, and
+  # refuses what a picture never needs: other programs and files, loading or
+  # evaluating more code, reaching methods, constants and variables by name,
+  # where the build runs, Ruby's insides, the site builder itself, and
+  # asobi's save (it writes a file). No other word of words.yml is refused
+  # (test/site_test.rb checks that).
+  #
+  # This is a tripwire, not a sandbox. Ruby has more doors than a list can
+  # close; this one catches the plain ones and a slip while reading. The real
+  # gate is a person who reads every line of a piece before merging it
+  # (DESIGN.md section 11).
+  module Tripwire
+    # Method names, by what they do. A name is refused where it is called,
+    # defined or aliased, and as a :symbol ([art, "x.svg"].inject(:save)
+    # calls save).
+    METHODS = {
+      "it runs a program or opens a file" => %w[system exec spawn fork syscall popen open],
+      "it loads more code" => %w[require require_relative load autoload],
+      "it runs code from text or as another object" =>
+        %w[eval instance_eval class_eval module_eval instance_exec class_exec module_exec binding],
+      "it reaches methods, modules, constants or variables by name" =>
+        %w[send __send__ public_send method public_method singleton_method instance_method public_instance_method
+           define_method alias_method ancestors included_modules const_get const_set remove_const
+           instance_variable_get instance_variable_set class_variable_get class_variable_set set_trace_func],
+      "it tells where the build runs" => %w[caller caller_locations backtrace backtrace_locations],
+      "it stops the build or hooks into it" => %w[exit exit! abort at_exit trap],
+      "it writes a file" => %w[save]
+    }.freeze
+    # Of those, the ones Ruby keeps private (Kernel's), public only on the
+    # constants refused below (File.open, Process.exit): a :symbol cannot
+    # call them (inject(:system) and &:exit stop at a private method), so a
+    # symbol may have their name, as a slider called :open does.
+    PRIVATE = %w[system exec spawn fork syscall popen open require require_relative load autoload
+                 caller caller_locations exit exit! abort at_exit trap].freeze
+    CONSTANTS = {
+      "it reaches files, programs, the network or the machine" =>
+        %w[File IO Dir Pathname FileUtils Kernel Process ENV ARGV ARGF STDIN STDOUT STDERR Open3
+           Socket TCPSocket TCPServer UDPSocket UNIXSocket Net URI OpenURI RbConfig Etc Gem Bundler],
+      "it reaches Ruby's insides" => %w[ObjectSpace Thread Fiber Ractor Signal GC RubyVM TracePoint Marshal TOPLEVEL_BINDING],
+      "it turns text into code or objects" => %w[ERB YAML Psych JSON],
+      "it writes a file" => %w[SAVERS],
+      "it reaches the site builder" => %w[AsobiSite]
+    }.freeze
+    WHY = [METHODS, CONSTANTS].flat_map { |table| table.flat_map { |why, names| names.map { [_1, why] } } }.to_h.freeze
+    # With a receiver (String.include(M)), these change a class that is not
+    # the sketch's own. Inside the sketch's own class (include Asobi::Art)
+    # they are fine.
+    CHANGERS = %w[include extend prepend].freeze
+    QUIET = %i[on_sp on_ignored_sp on_nl on_ignored_nl on_comment on_embdoc_beg on_embdoc on_embdoc_end on_words_sep].freeze
+    # The nodes of a parameter list that hold only names (a default value is
+    # an expression, and stops the search for names).
+    NAME_NODES = %i[mlhs mlhs_paren mlhs_add_star rest_param kwrest_param blockarg].freeze
+
+    # Reads code as Ruby into Ripper's tree, and keeps the first mistake it
+    # finds (if any).
+    class Reader < Ripper::SexpBuilderPP
+      attr_reader :mistake
+
+      def on_parse_error(message) = (@mistake ||= [lineno, message])
+      def compile_error(message) = on_parse_error(message)
+    end
+
+    module_function
+
+    # What +code+ uses that community code may not: [word, line, why] for
+    # each word, at the line where it comes first, in order. Empty when
+    # nothing trips (which is not the same as safe).
+    def check(code)
+      reader = Reader.new(code)
+      tree = reader.parse
+      if reader.mistake || reader.error?
+        line, message = reader.mistake || [1, "syntax error"]
+        return [["(the code)", line, "Ruby could not read it to check it (#{message})"]]
+      end
+
+      variables = locals(tree).to_h { [_1, true] }
+      tokens = Ripper.lex(code).reject { QUIET.include?(_2) }
+      found = {}
+      tokens.each_with_index do |(at, event, text), i|
+        next if event == :on_ident && variables[at] # a local variable named system calls nothing
+
+        word, why = trip(tokens, i, event, text)
+        found[word] ||= [word, at[0], why] if word
+      end
+      found.values
+    end
+
+    # Where Ripper's +tree+ names a local variable or a parameter: [line,
+    # column] of each such name (the planets of examples.yml are added up
+    # in a block with |system, planet|). A name read or written as a local
+    # variable is never a call: a call is a different node (fcall, vcall,
+    # command, call), even when a local variable has the same name.
+    def locals(node, found = [])
+      return found unless node.is_a?(Array)
+
+      case node[0]
+      when :var_ref, :var_field
+        found << node[1][2] if node[1].is_a?(Array) && node[1][0] == :@ident
+      when :params # required, optional (the name, not its default), rest, post, keyword rest, block
+        _, required, optional, rest, post, _keywords, keyword_rest, block = node
+        [required, rest, post, keyword_rest, block, *Array(optional).map { _1.is_a?(Array) ? _1.first : nil }].each { names(_1, found) }
+      when :block_var # |a, b; c|: c is a block-local variable
+        names(node[2], found)
+      end
+      node.each { locals(_1, found) }
+      found
+    end
+
+    # The [line, column] of every name in a part of a parameter list.
+    def names(node, found)
+      return unless node.is_a?(Array)
+      return found << node[2] if node[0] == :@ident
+      return if node[0].is_a?(Symbol) && !NAME_NODES.include?(node[0])
+
+      node.each { names(_1, found) }
+    end
+
+    # The word and why for the token at +i+, or nil when it may stay.
+    def trip(tokens, i, event, text)
+      case event
+      when :on_backtick then [text.start_with?("%x") ? "%x" : "`", "it runs a program"]
+      when :on_gvar, :on_backref then [text, "it is a global variable of the build"]
+      when :on_ident
+        previous = i.positive? ? tokens[i - 1] : nil
+        symbol = previous && previous[1] == :on_symbeg
+        return if symbol && PRIVATE.include?(text)
+        return [symbol ? ":#{text}" : text, WHY[text]] if WHY.key?(text)
+
+        receiver = previous && (previous[1] == :on_period || (previous[1] == :on_op && %w[&. ::].include?(previous[2])))
+        [".#{text}", "it changes a class or module that is not the sketch's own"] if receiver && CHANGERS.include?(text)
+      when :on_const then [text, WHY[text]] if WHY.key?(text)
+      when :on_kw
+        return [text, "it hooks into the build"] if %w[BEGIN END].include?(text)
+        return unless %w[class module].include?(text)
+
+        path = tokens[(i + 1)..].take_while { |_, ev, tx| ev == :on_const || (ev == :on_op && tx == "::") }.map { _3 }
+        ["#{text} #{path.join}", "it opens a class or module of Ruby or asobi"] if path.include?("::")
+      end
+    end
+  end
+
   # Reads and checks site/data/*.yml (or a fixture directory).
   class Content
-    attr_reader :words, :guide, :examples, :home, :errors
+    attr_reader :words, :guide, :examples, :community, :home, :errors
 
     FILES = %w[words guide examples home].freeze
+    # Ids a community piece may not take: other anchors of the examples page.
+    RESERVED_IDS = %w[community main].freeze
 
     def initialize(dir)
       @dir = dir
@@ -547,6 +709,7 @@ module AsobiSite
       @words = check_words(raw["words"])
       @guide = check_guide(raw["guide"])
       @examples = check_examples(raw["examples"])
+      @community = check_community(read("community", optional: true))
       @home = check_home(raw["home"])
       check_links
       raise BuildError, "The site data has mistakes:\n" + @errors.map { "  - #{_1}" }.join("\n") unless @errors.empty?
@@ -558,10 +721,11 @@ module AsobiSite
 
     def rel(name) = File.join(File.basename(@dir), "#{name}.yml").then { |r| @dir.start_with?(File.join(ROOT, "site")) ? "site/#{r}" : r }
 
-    def read(name)
+    # The data of +name+.yml. An optional file that is not there is nil.
+    def read(name, optional: false)
       path = File.join(@dir, "#{name}.yml")
       unless File.file?(path)
-        @errors << "#{rel(name)}: file not found (#{path})"
+        @errors << "#{rel(name)}: file not found (#{path})" unless optional
         return nil
       end
       YAML.safe_load(File.read(path, encoding: "UTF-8"), aliases: true, filename: path)
@@ -689,6 +853,47 @@ module AsobiSite
           "text" => text(e["text"], "#{here}, text", required: false), "code" => code(e["code"], here) }
       end
       unique(list, "id", "examples")
+      list
+    end
+
+    # "Made with asobi" (community.yml): pieces people sent. Each one's code
+    # goes through Tripwire here, before the build runs anything.
+    def check_community(raw)
+      list = list_of("community", raw).each_with_index.filter_map do |e, i|
+        here = where("community", i, e)
+        next unless require_keys(e, %w[id title author code], here)
+
+        id = e["id"].to_s
+        unless id.match?(/\A[a-z0-9_]+\z/)
+          @errors << "#{here}: id should be lowercase letters, digits and underscores, got #{id.inspect}"
+        end
+        @errors << "#{here}: id \"#{id}\" is taken by the examples page itself; pick another" if RESERVED_IDS.include?(id)
+        author = e["author"]
+        unless author.is_a?(String) && !author.strip.empty?
+          @errors << "#{here}, author: should be the name to show, got #{author.inspect}"
+        end
+        url = e["author_url"]
+        unless url.nil? || (url.is_a?(String) && url.match?(%r{\Ahttps://\S+\z}))
+          @errors << "#{here}, author_url: should start with https://, got #{url.inspect}"
+        end
+        issue = e["issue"]
+        unless issue.nil? || (issue.is_a?(Integer) && issue.positive?)
+          @errors << "#{here}, issue: should be the number of the issue it came from, got #{issue.inspect}"
+        end
+        code = code(e["code"], here)
+        if code
+          Tripwire.check(code).each do |word, line, why|
+            @errors << "#{here}, line #{line}: community code may not use #{word} (#{why}). " \
+                       "Read the whole piece; see the top of community.yml"
+          end
+        end
+        { "id" => id, "title" => text(e["title"], "#{here}, title", required: false), "author" => author.to_s.strip,
+          "author_url" => url, "issue" => issue, "text" => text(e["text"], "#{here}, text", required: false), "code" => code }
+      end
+      unique(list, "id", "community")
+      (list.map { _1["id"] } & @examples.map { _1["id"] }).each do |id|
+        @errors << "#{rel("community")}: id \"#{id}\" is also an id in #{rel("examples")}; both are anchors on the examples page, so pick another"
+      end
       list
     end
 
@@ -1014,6 +1219,11 @@ module AsobiSite
       end
       c.examples.each do |ex|
         list << Snippet.new(code: display_code(ex["code"]), file: "examples.yml", entry: ex["id"], label: ex["id"])
+      end
+      # Pieces people sent: run and checked like the official ones (they
+      # passed Tripwire while Content read them, before anything here ran).
+      c.community.each do |piece|
+        list << Snippet.new(code: display_code(piece["code"]), file: "community.yml", entry: piece["id"], label: piece["id"])
       end
       home&.fetch("steps")&.each_with_index do |st, i|
         list << Snippet.new(code: st["code"], file: "home.yml", entry: "steps, step #{i + 1} (#{st["word"]})", label: "step_#{i + 1}")
@@ -1609,6 +1819,7 @@ module AsobiSite
       lines << "---"
       lines << ""
       lines.concat(markdown_examples_lines(:en, heading_level: 2))
+      lines.concat(markdown_community_lines(:en, heading_level: 2))
       if @content.home && @content.home["faq"] && !@content.home["faq"].empty?
         lines << "---"
         lines << ""
@@ -1700,6 +1911,7 @@ module AsobiSite
         lines << ui_lang[:examples_lead]
         lines << ""
         lines.concat(markdown_examples_lines(lang, heading_level: 2, include_banner: false))
+        lines.concat(markdown_community_lines(lang, heading_level: 2))
       when "playground"
         lines << "# #{ui_lang[:playground]} — asobi"
         lines << ""
@@ -1779,6 +1991,28 @@ module AsobiSite
         lines << ""
         lines << "```ruby"
         lines << AsobiSite.display_code(ex["code"]).rstrip
+        lines << "```"
+        lines << ""
+      end
+      lines
+    end
+
+    # "Made with asobi", as on the examples page: where to send a piece, then
+    # the pieces people sent, each with its author. Never in the counts.
+    def markdown_community_lines(lang, heading_level:)
+      ui = UI.fetch(lang)
+      sub = "#" * (heading_level + 1)
+      escape = ->(text) { text.gsub(/[\[\]]/) { "\\#{_1}" } }
+      lines = ["#{"#" * heading_level} #{ui[:community_title]}", "", ui[:community_lead], "",
+               "#{ui[:submit_art]}: #{SUBMIT_ART_URL}", ""]
+      @content.community.each do |piece|
+        name = escape.(piece["author"])
+        lines << "#{sub} #{piece["title"][lang]}"
+        lines << format(ui[:community_by], piece["author_url"] ? "[#{name}](#{piece["author_url"]})" : name)
+        lines << "" << piece["text"][lang] if piece["text"]
+        lines << ""
+        lines << "```ruby"
+        lines << AsobiSite.display_code(piece["code"]).rstrip
         lines << "```"
         lines << ""
       end
@@ -2221,6 +2455,24 @@ module AsobiSite
     # Code + its picture + "open in playground".
     def example(code, label, caption: nil)
       partial("_example", code:, label:, caption:)
+    end
+
+    # One piece of the examples page: its picture with the code laid over it,
+    # its title (+heading+), +label+ (HTML: an official piece's number and
+    # file, or who made a piece someone sent), its text, and the Code and
+    # playground buttons.
+    def gallery_piece(piece, label, heading: "h2")
+      partial("_piece", piece:, code: AsobiSite.display_code(piece["code"]), label:, heading:)
+    end
+
+    # "by Name ↗" under a piece someone sent: the name links to their page
+    # (ugc nofollow: the site does not vouch for it), or stays plain text.
+    def community_credit(piece)
+      name = h(piece["author"])
+      if piece["author_url"]
+        name = %(<a href="#{h(piece["author_url"])}" target="_blank" rel="ugc nofollow noopener">#{name}<span aria-hidden="true"> ↗</span></a>)
+      end
+      ui(:community_by, name)
     end
 
     def default_play_code = AsobiSite.display_code(content.home["hero_code"])

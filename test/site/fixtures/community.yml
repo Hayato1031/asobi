@@ -1,0 +1,10 @@
+# Fixture for test/site_test.rb: the same schema as site/data/community.yml.
+- id: tiny_star
+  title: { en: "A small star", ja: "小さな星" }
+  author: "Test Person & <Co>"
+  author_url: https://example.com/test-person
+  issue: 7
+  text: { en: "Sent by someone else.", ja: "ほかの人が送った作品。" }
+  code: |
+    # a comment may say system, File.write, `ls` and $stdout: it is only text
+    show star(radius: 20).colored(:gold).glowing, on: :black

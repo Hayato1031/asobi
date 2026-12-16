@@ -436,12 +436,200 @@ class SiteTest < Minitest::Test
   def test_every_example_opens_in_the_playground_with_its_code
     ex = read("examples.html")
     links = ex.scan(/href="playground#code=([A-Za-z0-9_-]+)"/).flatten
-    assert_equal 2, links.size
+    assert_equal 3, links.size # the two official pieces, then the one someone sent (community.yml)
     codes = links.map { AsobiSite.decode_code(_1) }
-    assert_includes codes.last, %(show text("あそび & <b>", size: 20), on: :ivory)
+    assert_includes codes[1], %(show text("あそび & <b>", size: 20), on: :ivory)
+    assert_includes codes.last, "show star(radius: 20)"
     assert codes.all? { _1.start_with?(%(require "asobi"\n)) }
     # and the playground can find the picture made at build time
     codes.each { assert File.file?(File.join(@out, "reels", "#{AsobiSite.code_key(_1)}.js")) }
+  end
+
+  # ---- "Made with asobi": pieces people sent (community.yml) --------------------
+
+  def community_section(html) = html[%r{<section class="band community" id="community".*?</section>}m]
+
+  # A copy of the fixtures whose community.yml is +yaml+ (nil: no such
+  # file), built into a scratch folder; yields the output folder.
+  def build_community(yaml)
+    Dir.mktmpdir do |dir|
+      data = File.join(dir, "data")
+      FileUtils.cp_r(FIXTURES, data)
+      path = File.join(data, "community.yml")
+      yaml ? File.write(path, yaml) : File.delete(path)
+      out = File.join(dir, "out")
+      AsobiSite::Builder.new(data:, out:, log: nil).build
+      yield out
+    end
+  end
+
+  def test_made_with_asobi_follows_the_gallery_in_both_languages
+    { "" => ["Made with asobi", "Submit your art", "by ", "02 pieces", "(2 sketches)"],
+      "ja/" => ["みんなの作品", "作品を送る", "作：", "全2作品", "（全2作品）"] }.each do |dir, (title, submit, by, count, in_title)|
+      html = read("#{dir}examples.html")
+      section = community_section(html)
+      assert section, "#{dir}examples.html: the section"
+      assert_operator html.index(%(<div class="gallery">)), :<, html.index(section), "under the official pieces"
+      assert_includes html, %(<div class="wave-rule" aria-hidden="true"></div>\n<section class="band community")
+      assert_includes section, %(<h2 id="community-title">#{title}</h2>)
+      assert_includes section, %(<a class="btn" href="#{AsobiSite::SUBMIT_ART_URL}" target="_blank" rel="noopener">#{submit}</a>)
+      # the same card as an official piece, its title one level down
+      assert_includes section, %(<article class="piece" id="tiny_star" aria-labelledby="tiny_star-title">)
+      assert_includes section, %(<h3 id="tiny_star-title">)
+      assert_includes section, %(aria-controls="tiny_star-code" data-toggle-code)
+      assert_includes section, %(class="to-play" href="playground#code=)
+      # who made it, where an official piece has its number and file; their link is marked as theirs
+      assert_includes section, %(<span class="label">#{by}<a href="https://example.com/test-person" target="_blank" ) +
+                               %(rel="ugc nofollow noopener">Test Person &amp; &lt;Co&gt;<span aria-hidden="true"> ↗</span></a></span>)
+      refute_includes section, "tiny_star.rb"
+      # the count, the title and the description stay the official pieces'
+      assert_includes html, %(<p class="label">#{count}</p>)
+      assert_includes html[%r{<title>[^<]*</title>}], in_title
+      # and the structured data never says the site's author made it
+      ld = html[%r{<script type="application/ld\+json">(.*?)</script>}m, 1]
+      %w[Test\ Person tiny_star example.com].each { refute_includes ld, _1 }
+
+      md = read("#{dir}examples.md")
+      assert_includes md, "## #{title}\n"
+      assert_includes md, "#{submit}: #{AsobiSite::SUBMIT_ART_URL}"
+      assert_includes md, "#{by}[Test Person & <Co>](https://example.com/test-person)"
+    end
+    llms_full = read("llms-full.txt")
+    assert_includes llms_full, "## Made with asobi"
+    assert_includes llms_full, "### A small star\nby [Test Person & <Co>](https://example.com/test-person)"
+    assert_includes read("llms.txt"), "Examples (2 pieces)"
+  end
+
+  def test_a_community_piece_without_a_link_shows_the_plain_name
+    fixture = File.read(File.join(FIXTURES, "community.yml"), encoding: "UTF-8")
+    build_community(fixture.sub(/^  author_url:.*\n/, "")) do |out|
+      section = community_section(File.read(File.join(out, "examples.html"), encoding: "UTF-8"))
+      assert_includes section, %(<span class="label">by Test Person &amp; &lt;Co&gt;</span>)
+      refute_includes section, "<a href=\"https://example.com"
+      assert_includes File.read(File.join(out, "examples.md"), encoding: "UTF-8"), "\nby Test Person & <Co>\n"
+    end
+  end
+
+  def test_with_no_community_pieces_the_section_only_invites
+    [nil, "# none yet\n[]\n"].each do |yaml|
+      build_community(yaml) do |out|
+        %w[examples ja/examples].each do |page|
+          section = community_section(File.read(File.join(out, "#{page}.html"), encoding: "UTF-8"))
+          assert_includes section, %(href="#{AsobiSite::SUBMIT_ART_URL}"), "#{page}: the invitation"
+          refute_includes section, "<article", "#{page}: no pieces"
+          refute_includes section, %(class="gallery"), "#{page}: no empty frame"
+          md = File.read(File.join(out, "#{page}.md"), encoding: "UTF-8")
+          refute_includes md[/^## (?:Made with asobi|みんなの作品)\n.*/m], "###", "#{page}.md: no pieces"
+        end
+      end
+    end
+  end
+
+  def test_community_code_that_reaches_outside_stops_the_build_before_any_of_it_runs
+    Dir.mktmpdir do |scratch|
+      marker = File.join(scratch, "ran")
+      message = build_error do |data|
+        edit(File.join(data, "community.yml")) do
+          _1.sub("    show star", "    File.write(#{marker.dump}, \"x\")\n    system(\"true\")\n    show star")
+        end
+      end
+      assert_includes message, "community.yml, entry 1 (tiny_star), line 2: community code may not use File " \
+                               "(it reaches files, programs, the network or the machine)"
+      assert_includes message, "community.yml, entry 1 (tiny_star), line 3: community code may not use system " \
+                               "(it runs a program or opens a file)"
+      refute File.exist?(marker), "nothing of the piece ran"
+    end
+  end
+
+  def test_the_tripwire_reads_tokens_so_strings_and_comments_are_only_text
+    code = <<~'RUBY'
+      # system, File.write, eval, `ls` and $stdout
+      words = ["system", 'open', %w[exec File], :"send"]
+      note = <<~TEXT
+        require "socket"; Kernel.exit
+      TEXT
+      =begin
+      ENV["HOME"]
+      =end
+      show text("save the #{words.size} words: #{note.size}").colored(:gold), on: :black
+    RUBY
+    assert_empty AsobiSite::Tripwire.check(code)
+  end
+
+  def test_the_tripwire_names_each_way_out_once_at_its_first_line
+    code = <<~'RUBY'
+      x = `ls` + %x(pwd)
+      $stdout.puts ENV["HOME"], "#{exit}"
+      Object.include(Comparable)
+      class ::String; end
+      module Asobi::Art::Mine; end
+      circle.save("circle.svg")
+      send(:eval, "1")
+      system "ls"
+      system "pwd"
+      ::AsobiSite::UI
+      [circle, "x.svg"].inject(:save)
+      show circle
+    RUBY
+    found = AsobiSite::Tripwire.check(code).map { |word, line, _| [word, line] }
+    assert_equal [["`", 1], ["%x", 1], ["$stdout", 2], ["ENV", 2], ["exit", 2], [".include", 3], ["class ::String", 4],
+                  ["module Asobi::Art::Mine", 5], ["save", 6], ["send", 7], [":eval", 7], ["system", 8], ["AsobiSite", 10],
+                  [":save", 11]], found
+    # a class of the sketch's own may include, and may say "class"; a local
+    # variable may be called system; a symbol may have a name Ruby keeps
+    # private (a slider called :open)
+    assert_empty AsobiSite::Tripwire.check(<<~RUBY)
+      class Planet < Struct.new(:size)
+        include Asobi::Art
+        def to_art = circle(size).colored(self.class.name.size.even? ? :gold : :teal)
+      end
+      open = by(:slider, :open)
+      system = [Planet.new(9), Planet.new(4)].reduce { |system, planet| system + planet }
+      show system.spin(every: 4).by(open), on: "black".then { _1 }
+    RUBY
+    # code Ruby cannot read is refused too: there is nothing to check
+    unreadable = AsobiSite::Tripwire.check("show circle(\n  1 +\n")
+    assert_equal ["(the code)"], unreadable.map(&:first)
+    assert_includes unreadable.first.last, "Ruby could not read it to check it"
+  end
+
+  def test_the_tripwire_refuses_no_asobi_word_but_save
+    words = YAML.safe_load_file(File.expand_path("../site/data/words.yml", __dir__)).map { _1["word"] }
+    assert_equal ["save"], words & AsobiSite::Tripwire::WHY.keys
+    # and every official piece would pass it as it is
+    YAML.safe_load_file(File.expand_path("../site/data/examples.yml", __dir__)).each do |ex|
+      assert_empty AsobiSite::Tripwire.check(ex["code"]), "examples.yml #{ex["id"]}"
+    end
+  end
+
+  def test_a_community_piece_needs_an_author_a_https_link_and_an_id_of_its_own
+    message = build_error do |data|
+      edit(File.join(data, "community.yml")) do
+        _1.sub("https://example.com/test-person", "http://example.com/test-person") + <<~YAML
+          - id: flower
+            title: { en: "Another flower" }
+            author: "Someone"
+            code: |
+              show circle
+          - id: no_author
+            title: { ja: "名なし" }
+            code: |
+              show circle
+        YAML
+      end
+    end
+    assert_includes message, %(community.yml, entry 1 (tiny_star), author_url: should start with https://, got "http://example.com/test-person")
+    assert_includes message, %(community.yml: id "flower" is also an id in data/examples.yml; both are anchors on the examples page)
+    assert_includes message, %(community.yml, entry 3 (no_author): missing required key "author")
+  end
+
+  def test_a_community_piece_that_does_not_run_fails_the_build_and_names_it
+    message = build_error do |data|
+      edit(File.join(data, "community.yml")) { _1.sub("colored(:gold)", "colord(:gold)") }
+    end
+    assert_includes message, "1 example(s) do not run"
+    assert_includes message, "community.yml, tiny_star"
+    assert_includes message, "colord"
   end
 
   CODES = [

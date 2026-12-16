@@ -1,0 +1,48 @@
+# "Made with asobi": pieces people made and sent, shown with their author's
+# name at the bottom of the examples page (/examples#community). They come
+# in through the issue form .github/ISSUE_TEMPLATE/submit_art.yml (label
+# community-art), or as a pull request that adds an entry here.
+#
+# Each piece:
+#
+#   - id: jellyfish              Required. Lowercase letters, digits and
+#                                underscores. Unique, and not an id of
+#                                examples.yml (both are anchors on the same
+#                                page), nor "community" or "main".
+#     title: { en: "Jellyfish drift", ja: "くらげ" }
+#                                Required. At least one language; a title in
+#                                one language shows on both sites.
+#     author: "Their name"       Required. Shown as "by Their name".
+#     author_url: https://github.com/their-name
+#                                Optional. The name links here (https only).
+#     issue: 42                  Optional. The issue the piece came from.
+#     text: { en: "...", ja: "..." }
+#                                Optional, like title. Their "few words" can go here.
+#     code: |                    Required. The sketch without its require line
+#       show circle              (the site adds it), as in examples.yml.
+#
+# The pages show the pieces in the order of this list. They are never
+# counted with the official examples (the "22 pieces", the page's title).
+#
+# The build runs this code as real Ruby, on your computer and on Cloudflare's
+# build machine. Before anything runs, a tripwire in site/build.rb
+# (AsobiSite::Tripwire) refuses the plain dangers: other programs, files,
+# eval and send, ENV, global variables, asobi's save, and the like. It is a
+# tripwire, not a sandbox. You are the gate.
+#
+# To add a piece from an issue:
+#
+#   1. Read the whole code first, every line, as if you were about to run it
+#      yourself (you are). A playground link carries its code after
+#      "#code="; to read it:
+#        ruby -Ilib -r./site/build -e 'puts AsobiSite.decode_code(ARGV[0])' 'THE PART AFTER #code='
+#      Leave out its first line, require "asobi".
+#   2. Add an entry to the list below (and take out the "[]").
+#   3. Run the tests (rake test) and build the site (rake site). The build
+#      fails if the code trips the tripwire, does not run, makes a picture
+#      too heavy for a page, or plays a song other than "beat.wav".
+#   4. Open a pull request. Merging it publishes the site.
+#   5. Reply on the issue with https://asobi.myura.me/examples#<id> (and
+#      https://asobi.myura.me/ja/examples#<id>), and close it.
+
+[]

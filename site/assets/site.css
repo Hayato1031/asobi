@@ -501,7 +501,7 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 /* ---- gallery ------------------------------------------------------------------------ */
 .gallery-page { max-width: calc(var(--wide) + 2 * var(--gutter)); margin: 0 auto; padding: var(--s8) var(--gutter) 0; }
 .gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s8) var(--s7); }
-.piece { min-width: 0; }
+.piece { min-width: 0; scroll-margin-top: 70px; }
 .piece .frame { position: relative; }
 .piece .shot { --pic-h: 620px; width: 100%; }
 .piece .shot .pic { aspect-ratio: 5 / 4; }
@@ -517,12 +517,19 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 .piece.reacts:not(.show-code):has(.asobi-knobs :focus) .overlay { opacity: 0; }
 .piece.show-code .overlay { pointer-events: auto; }
 .piece-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); margin-top: var(--s4); }
-.piece-head h2 { font-size: 26px; }
+.piece-head h2, .piece-head h3 { font-size: 26px; }
 .piece-head .label { flex: none; }
 .piece > p { color: var(--ink-2); margin: var(--s2) 0 var(--s3); max-width: 44em; }
 .piece .actions { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; }
 .piece .actions .to-play { margin: 0; }
 @media (max-width: 860px) { .gallery { grid-template-columns: 1fr; gap: var(--s8); } }
+/* "Made with asobi": pieces people sent (site/data/community.yml), under the
+   official ones. The wave rule and the head of a home page section (.band,
+   .band-head) part it from them; its pieces are the same cards, with
+   "by name" where an official piece has its number and file. */
+.community { scroll-margin-top: 60px; }
+.community .band-head .submit { margin-top: var(--s5); }
+.community .band-head:last-child { margin-bottom: 0; }
 
 /* ---- playground ----------------------------------------------------------------------- */
 .page-playground .foot { margin-top: var(--s7); }

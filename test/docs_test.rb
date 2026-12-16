@@ -87,6 +87,7 @@ class DocsTest < Minitest::Test
   WORDS = DocsHelper.data("words")
   GUIDE = DocsHelper.data("guide")
   EXAMPLES = DocsHelper.data("examples")
+  COMMUNITY = DocsHelper.data("community")
   HOME = DocsHelper.data("home")
 
   # ---------------------------------------------------------------- schema
@@ -233,6 +234,37 @@ class DocsTest < Minitest::Test
       assert_texts ex["text"], "#{where} text" if ex.key?("text")
       assert_code ex["code"], where
     end
+  end
+
+  # "Made with asobi": pieces people sent. The site's build checks them in
+  # full (site/build.rb: Content and its Tripwire); this is the schema.
+  def test_community_schema
+    assert_kind_of Array, COMMUNITY
+    ids = COMMUNITY.map { _1["id"] }
+    assert_equal ids.uniq, ids, "community ids must be unique"
+    assert_empty ids & EXAMPLES.map { _1["id"] }, "a community id must not be an id of examples.yml (they share one page)"
+
+    COMMUNITY.each do |piece|
+      where = "community.yml #{piece["id"].inspect}"
+      assert_match(/\A[a-z0-9_]+\z/, piece["id"], "#{where}: id")
+      assert_kind_of Hash, piece["title"], "#{where} title"
+      assert(%w[en ja].any? { piece["title"][_1].is_a?(String) && !piece["title"][_1].strip.empty? }, "#{where} title needs en or ja")
+      assert_kind_of String, piece["author"], "#{where} author"
+      refute_empty piece["author"].strip, "#{where} author"
+      assert_match(%r{\Ahttps://\S+\z}, piece["author_url"], "#{where} author_url") if piece.key?("author_url")
+      assert_kind_of Integer, piece["issue"], "#{where} issue" if piece.key?("issue")
+      assert_code piece["code"], where
+    end
+  end
+
+  # Someone else's code runs only after the site's own checks of the data
+  # (with the tripwire) have passed, as in the site's build.
+  def test_runs_community_pieces_after_the_tripwire
+    return if COMMUNITY.empty? # nothing sent yet
+
+    require_relative "../site/build"
+    content = AsobiSite::Content.new(DocsHelper::DATA) # raises before anything runs
+    content.community.each { |piece| assert_runs piece["code"], "community.yml #{piece["id"].inspect}" }
   end
 
   def test_home_schema
