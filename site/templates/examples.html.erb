@@ -5,24 +5,27 @@
     <p class="lead"><%= ui(:examples_lead) %></p>
   </header>
   <div class="gallery">
-<%- content.examples.each_with_index do |ex, i| code = AsobiSite.display_code(ex["code"]) -%>
-    <article class="piece<%= " reacts" if result_for(code).reacts? %>" id="<%= h(ex["id"]) %>" aria-labelledby="<%= h(ex["id"]) %>-title">
-      <div class="frame">
-        <%= picture(code, t(ex["title"])) %>
-        <div class="overlay" id="<%= h(ex["id"]) %>-code"><%= subtitles(code) %></div>
-      </div>
-      <div class="piece-head">
-        <h2 id="<%= h(ex["id"]) %>-title"><%= inline(t(ex["title"])) %></h2>
-        <span class="label"><span class="n"><%= format("%02d", i + 1) %></span> · <%= h(ex["id"]) %>.rb</span>
-      </div>
-<%- if ex["text"] -%>
-      <%= rich(t(ex["text"])) %>
-<%- end -%>
-      <div class="actions">
-        <button type="button" class="small" aria-expanded="false" aria-controls="<%= h(ex["id"]) %>-code" data-toggle-code><%= ui(:show_code) %></button>
-        <a class="to-play" href="<%= h(play_href(code)) %>"><%= ui(:open_in_playground) %></a>
-      </div>
-    </article>
+<%- content.examples.each_with_index do |ex, i| -%>
+    <%= gallery_piece(ex, %(<span class="n">#{format("%02d", i + 1)}</span> · #{h(ex["id"])}.rb)) -%>
 <%- end -%>
   </div>
 </div>
+
+<div class="wave-rule" aria-hidden="true"></div>
+<section class="band community" id="community" aria-labelledby="community-title">
+  <div class="band-head">
+    <p class="label"><%= ui(:community_label) %></p>
+    <div>
+      <h2 id="community-title"><%= ui(:community_title) %></h2>
+      <p><%= ui(:community_lead) %></p>
+      <p class="submit"><a class="btn" href="<%= h(SUBMIT_ART_URL) %>" target="_blank" rel="noopener"><%= ui(:submit_art) %></a></p>
+    </div>
+  </div>
+<%- unless content.community.empty? -%>
+  <div class="gallery">
+<%- content.community.each do |piece| -%>
+    <%= gallery_piece(piece, community_credit(piece), heading: "h3") -%>
+<%- end -%>
+  </div>
+<%- end -%>
+</section>
