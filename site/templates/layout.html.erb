@@ -36,14 +36,14 @@
 <meta name="twitter:description" content="<%= h(meta_description) %>">
 <meta name="twitter:image" content="<%= h(OG_IMAGE_URL) %>">
 <script type="application/ld+json"><%= structured_data %></script>
-<link rel="stylesheet" href="<%= root %>assets/site.css">
-<script src="<%= root %>assets/check.js" defer></script>
-<script src="<%= root %>assets/paint.js" defer></script>
-<script src="<%= root %>assets/player.js" defer></script>
+<link rel="stylesheet" href="<%= asset("site.css") %>">
+<script src="<%= asset("check.js") %>" defer></script>
+<script src="<%= asset("paint.js") %>" defer></script>
+<script src="<%= asset("player.js") %>" defer></script>
 <%- if screen? -%>
-<script src="<%= root %>assets/screen.js" defer></script>
+<script src="<%= asset("screen.js") %>" defer></script>
 <%- end -%>
-<script src="<%= root %>assets/site.js" defer></script>
+<script src="<%= asset("site.js") %>" defer></script>
 </head>
 <body class="page-<%= page %><%= " sheet" unless page == "index" %>">
 <a class="skip" href="#main"><%= ui(:skip) %></a>

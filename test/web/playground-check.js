@@ -123,7 +123,9 @@ function page(options) {
   const blobs = {};
   let nextBlob = 1;
   const elements = {};
-  ["code", "stage", "status", "play-fc", "code-tint", "copy", "reset", "download", "song", "song-file"].forEach((id) => { elements[id] = element(id); });
+  ["code", "stage", "status", "play-fc", "code-tint", "copy", "reset", "download", "song", "song-file",
+   "share", "share-menu", "share-x", "share-art"].forEach((id) => { elements[id] = element(id); });
+  elements["share-menu"].hidden = true;
   elements.download.disabled = true;
   elements["play-config"] = element("play-config");
   elements["play-config"].textContent = config;

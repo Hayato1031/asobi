@@ -765,23 +765,133 @@
     if (e.key !== "Shift") escaped = false;
   });
 
+  // ---- the clipboard -------------------------------------------------------------
+  // The old way: a hidden box and execCommand("copy"). It is done before the
+  // click that asks for it is over. True when it worked.
+  function copyNow(text) {
+    var box = document.createElement("textarea");
+    box.value = text; box.setAttribute("readonly", ""); box.style.position = "fixed"; box.style.opacity = "0";
+    document.body.appendChild(box); box.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    box.remove();
+    return ok;
+  }
+  // The Clipboard API, or the old way where it is missing or refuses; then done(true or false).
+  function copyText(text, done) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(copyNow(text)); });
+    } else done(copyNow(text));
+  }
+
   // ---- buttons -----------------------------------------------------------------
+  // Copy link (the first item of the Share menu, below)
   document.getElementById("copy").addEventListener("click", function () {
     replaceHash(sketchHash());
-    var link = location.href;
-    function fallback() {
-      var box = document.createElement("textarea");
-      box.value = link; box.setAttribute("readonly", ""); box.style.position = "fixed"; box.style.opacity = "0";
-      document.body.appendChild(box); box.select();
-      var ok = false;
-      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-      box.remove();
-      status(ok ? U.copied : U.copy_failed, 3000);
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(link).then(function () { status(U.copied, 3000); }, fallback);
-    } else fallback();
+    copyText(location.href, function (ok) { status(ok ? U.copied : U.copy_failed, 3000); });
   });
+
+  // ---- the Share menu: Copy link, Post on X, Send to Made with asobi ----------
+  // One button in the bar opens a small menu under it (the menu button
+  // pattern): the first item takes the focus; Up and Down move (and wrap),
+  // Home and End jump, Enter or Space chooses; Esc closes it and goes back to
+  // Share; Tab closes it and goes on from Share; a click (or tap) outside it
+  // closes it; so does choosing an item.
+  // The two places outside are real links that open a new tab. Their
+  // addresses are set when the menu opens and again on the click itself,
+  // before the browser follows the link, so a middle click gets them too.
+  var shareBtn = document.getElementById("share");
+  var shareMenu = document.getElementById("share-menu");
+  var xLink = document.getElementById("share-x");
+  var artLink = document.getElementById("share-art");
+  var shareItems = [document.getElementById("copy"), xLink, artLink];
+  // The longest address the issue form is opened with, its code in it. GitHub
+  // refuses much longer ones; a longer sketch goes on the clipboard instead,
+  // and the form's Code field gets a note that says to paste it.
+  var ART_URL_MAX = 8000;
+
+  // The two links, for the code in the editor now. The address bar gets the
+  // code first, as Copy link does, so X gets the same link.
+  function shareLinks() {
+    replaceHash(sketchHash());
+    xLink.href = CodeURL.postOnX(cfg.postOnX, U.share_text, location.href, cfg.hashtags);
+    var art = CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX, U.art_code_note);
+    artLink.href = art.url;
+    return art;
+  }
+
+  // The menu hangs under Share with their left edges lined up. Where that
+  // would leave the window (Share near its right edge) their right edges line
+  // up instead; and where even that leaves it (a very narrow window), the
+  // menu stops 8 px inside the window's left edge.
+  function placeMenu() {
+    var s = shareMenu.style, width = document.documentElement.clientWidth, r;
+    s.left = "0"; s.right = "auto";
+    if (shareMenu.getBoundingClientRect().right <= width - 8) return;
+    s.left = "auto"; s.right = "0";
+    r = shareMenu.getBoundingClientRect();
+    if (r.left < 8) s.right = (r.left - 8) + "px";
+  }
+
+  function openMenu(first) {
+    shareLinks();
+    shareMenu.hidden = false;
+    shareBtn.setAttribute("aria-expanded", "true");
+    placeMenu();
+    // (pointerdown: a tap counts on phones too, and the click that opened the menu is past it)
+    document.addEventListener("pointerdown", pressOutside, true);
+    shareItems[first].focus();
+  }
+  function closeMenu(refocus) {
+    if (shareMenu.hidden) return;
+    shareMenu.hidden = true;
+    shareBtn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", pressOutside, true);
+    if (refocus) shareBtn.focus();
+  }
+  function pressOutside(e) {
+    if (!shareBtn.contains(e.target) && !shareMenu.contains(e.target)) closeMenu(false);
+  }
+
+  shareBtn.addEventListener("click", function () {
+    if (shareMenu.hidden) openMenu(0); else closeMenu(true);
+  });
+  shareBtn.addEventListener("keydown", function (e) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    e.stopPropagation(); // (a sketch's key reactions do not get the keys that work the menu)
+    openMenu(e.key === "ArrowDown" ? 0 : shareItems.length - 1);
+  });
+  shareMenu.addEventListener("keydown", function (e) {
+    var n = shareItems.length, at = shareItems.indexOf(document.activeElement);
+    if (e.key === "Tab") { closeMenu(true); return; } // the Tab itself then goes on from Share
+    if (e.key === "Escape") closeMenu(true);
+    else if (e.key === "ArrowDown") shareItems[(at + 1) % n].focus();
+    else if (e.key === "ArrowUp") shareItems[at <= 0 ? n - 1 : at - 1].focus();
+    else if (e.key === "Home") shareItems[0].focus();
+    else if (e.key === "End") shareItems[n - 1].focus();
+    else if (e.key === " " && at >= 0) shareItems[at].click(); // as Enter does (on a link, Space would scroll the page)
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  window.addEventListener("resize", function () { if (!shareMenu.hidden) placeMenu(); });
+
+  xLink.addEventListener("click", shareLinks);
+  // A sketch too long for the form's address: the form opens with the note
+  // (U.art_code_note) in its Code field and the code goes on the clipboard. The old way first: it is done before the new
+  // tab takes the focus, which the Clipboard API wants.
+  function sendArt(e) {
+    if (e.type === "auxclick" && e.button !== 1) return;
+    if (shareLinks().filled) return;
+    var code = editor.value;
+    if (copyNow(code)) status(U.art_code_copied);
+    else copyText(code, function (ok) { status(ok ? U.art_code_copied : U.art_code_copy_failed); });
+  }
+  artLink.addEventListener("click", sendArt);
+  artLink.addEventListener("auxclick", sendArt);
+  // Choosing an item closes the menu (after the item's own click above).
+  shareItems.forEach(function (item) { item.addEventListener("click", function () { closeMenu(true); }); });
 
   document.getElementById("reset").addEventListener("click", function () {
     editor.value = cfg.defaultCode;

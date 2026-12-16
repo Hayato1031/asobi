@@ -8,6 +8,7 @@ require "yaml"
 require "digest"
 require "open3"
 require "rbconfig"
+require "uri"
 require_relative "../site/build"
 require "asobi/live"
 
@@ -115,8 +116,8 @@ class SiteTest < Minitest::Test
 
   def test_footers_show_the_version_and_license_in_each_language
     PAGES.each do |page|
-      { "#{page}.html" => [/MIT license/i, /browser.*Copy link/i],
-        "ja/#{page}.html" => [/MIT\s*ライセンス/, /ブラウザ.*リンクをコピー/] }.each do |file, (license, sharing_note)|
+      { "#{page}.html" => [/MIT license/i, /browser.*Share.*Copy link/i],
+        "ja/#{page}.html" => [/MIT\s*ライセンス/, /ブラウザ.*共有.*リンクをコピー/] }.each do |file, (license, sharing_note)|
         footer = read(file)[%r{<footer\b[^>]*>.*?</footer>}m]
         assert footer, "#{file}: missing footer"
         assert_includes footer, Asobi::VERSION, file
@@ -140,6 +141,7 @@ class SiteTest < Minitest::Test
         next if url.match?(%r{\A(?:https?:|mailto:|data:)})
 
         path, fragment = url.split("#", 2)
+        path = path.split("?", 2).first.to_s # the site's own CSS and JS carry ?v=<version>
         target = path.empty? ? file : File.expand_path(path, File.dirname(file))
         # Clean links: "./", "ja/" and "../" are a folder's index.html, "playground" is playground.html.
         target = File.join(target, "index.html") if File.directory?(target)
@@ -185,6 +187,10 @@ class SiteTest < Minitest::Test
       assert_includes hrefs, "../playground.html"
       refute_includes hrefs, "./"
       assert_includes hrefs.grep(/\Areference\.html#/).first.to_s, "reference.html#"
+      # The CSS and JS keep their version: a file:// address loads with ?v= too.
+      css = Digest::SHA256.file(File.join(out, "assets", "site.css")).hexdigest[0, 12]
+      assert_includes hrefs, "../assets/site.css?v=#{css}"
+      assert_equal read("ja/index.html")[/assets\/site\.css\?v=\h+/], "assets/site.css?v=#{css}", "the same bytes, the same version"
     end
   end
 
@@ -200,6 +206,8 @@ class SiteTest < Minitest::Test
         source = source.gsub(/<link rel="(?:alternate|canonical)"[^>]*>/, "")
         source = source.gsub(/<meta\s+(?:property="og:|name="twitter:)[^>]*>/, "")
         source = source.gsub(%r{<script\s+type="application/ld\+json">.*?</script>}m, "")
+        # The playground's Share menu: the places its links open in a new tab.
+        source = source.gsub(/"(?:postOnX|submitArt)":"https:[^"]*"/, "")
       end
       source.scan(%r{https?://[^\s"'<>)\\]+})
     end.uniq
@@ -314,7 +322,7 @@ class SiteTest < Minitest::Test
   def test_pages_load_the_canvas_scripts_in_order_and_screen_js_only_where_needed
     PAGES.flat_map { ["#{_1}.html", "ja/#{_1}.html"] }.each do |rel|
       html = read(rel)
-      at = ->(name) { html.index(%r{<script src="(?:\.\./)?assets/#{Regexp.escape(name)}" defer></script>}) }
+      at = ->(name) { html.index(%r{<script src="(?:\.\./)?assets/#{Regexp.escape(name)}\?v=\h{12}" defer></script>}) }
       assert at.("check.js") && at.("paint.js") && at.("player.js") && at.("site.js"), rel
       assert at.("check.js") < at.("paint.js") && at.("paint.js") < at.("player.js") && at.("player.js") < at.("site.js"), rel
       if rel.end_with?("reference.html")
@@ -436,12 +444,200 @@ class SiteTest < Minitest::Test
   def test_every_example_opens_in_the_playground_with_its_code
     ex = read("examples.html")
     links = ex.scan(/href="playground#code=([A-Za-z0-9_-]+)"/).flatten
-    assert_equal 2, links.size
+    assert_equal 3, links.size # the two official pieces, then the one someone sent (community.yml)
     codes = links.map { AsobiSite.decode_code(_1) }
-    assert_includes codes.last, %(show text("あそび & <b>", size: 20), on: :ivory)
+    assert_includes codes[1], %(show text("あそび & <b>", size: 20), on: :ivory)
+    assert_includes codes.last, "show star(radius: 20)"
     assert codes.all? { _1.start_with?(%(require "asobi"\n)) }
     # and the playground can find the picture made at build time
     codes.each { assert File.file?(File.join(@out, "reels", "#{AsobiSite.code_key(_1)}.js")) }
+  end
+
+  # ---- "Made with asobi": pieces people sent (community.yml) --------------------
+
+  def community_section(html) = html[%r{<section class="band community" id="community".*?</section>}m]
+
+  # A copy of the fixtures whose community.yml is +yaml+ (nil: no such
+  # file), built into a scratch folder; yields the output folder.
+  def build_community(yaml)
+    Dir.mktmpdir do |dir|
+      data = File.join(dir, "data")
+      FileUtils.cp_r(FIXTURES, data)
+      path = File.join(data, "community.yml")
+      yaml ? File.write(path, yaml) : File.delete(path)
+      out = File.join(dir, "out")
+      AsobiSite::Builder.new(data:, out:, log: nil).build
+      yield out
+    end
+  end
+
+  def test_made_with_asobi_follows_the_gallery_in_both_languages
+    { "" => ["Made with asobi", "Submit your art", "by ", "02 pieces", "(2 sketches)"],
+      "ja/" => ["みんなの作品", "作品を送る", "作：", "全2作品", "（全2作品）"] }.each do |dir, (title, submit, by, count, in_title)|
+      html = read("#{dir}examples.html")
+      section = community_section(html)
+      assert section, "#{dir}examples.html: the section"
+      assert_operator html.index(%(<div class="gallery">)), :<, html.index(section), "under the official pieces"
+      assert_includes html, %(<div class="wave-rule" aria-hidden="true"></div>\n<section class="band community")
+      assert_includes section, %(<h2 id="community-title">#{title}</h2>)
+      assert_includes section, %(<a class="btn" href="#{AsobiSite::SUBMIT_ART_URL}" target="_blank" rel="noopener">#{submit}</a>)
+      # the same card as an official piece, its title one level down
+      assert_includes section, %(<article class="piece" id="tiny_star" aria-labelledby="tiny_star-title">)
+      assert_includes section, %(<h3 id="tiny_star-title">)
+      assert_includes section, %(aria-controls="tiny_star-code" data-toggle-code)
+      assert_includes section, %(class="to-play" href="playground#code=)
+      # who made it, where an official piece has its number and file; their link is marked as theirs
+      assert_includes section, %(<span class="label">#{by}<a href="https://example.com/test-person" target="_blank" ) +
+                               %(rel="ugc nofollow noopener">Test Person &amp; &lt;Co&gt;<span aria-hidden="true"> ↗</span></a></span>)
+      refute_includes section, "tiny_star.rb"
+      # the count, the title and the description stay the official pieces'
+      assert_includes html, %(<p class="label">#{count}</p>)
+      assert_includes html[%r{<title>[^<]*</title>}], in_title
+      # and the structured data never says the site's author made it
+      ld = html[%r{<script type="application/ld\+json">(.*?)</script>}m, 1]
+      %w[Test\ Person tiny_star example.com].each { refute_includes ld, _1 }
+
+      md = read("#{dir}examples.md")
+      assert_includes md, "## #{title}\n"
+      assert_includes md, "#{submit}: #{AsobiSite::SUBMIT_ART_URL}"
+      assert_includes md, "#{by}[Test Person & <Co>](https://example.com/test-person)"
+    end
+    llms_full = read("llms-full.txt")
+    assert_includes llms_full, "## Made with asobi"
+    assert_includes llms_full, "### A small star\nby [Test Person & <Co>](https://example.com/test-person)"
+    assert_includes read("llms.txt"), "Examples (2 pieces)"
+  end
+
+  def test_a_community_piece_without_a_link_shows_the_plain_name
+    fixture = File.read(File.join(FIXTURES, "community.yml"), encoding: "UTF-8")
+    build_community(fixture.sub(/^  author_url:.*\n/, "")) do |out|
+      section = community_section(File.read(File.join(out, "examples.html"), encoding: "UTF-8"))
+      assert_includes section, %(<span class="label">by Test Person &amp; &lt;Co&gt;</span>)
+      refute_includes section, "<a href=\"https://example.com"
+      assert_includes File.read(File.join(out, "examples.md"), encoding: "UTF-8"), "\nby Test Person & <Co>\n"
+    end
+  end
+
+  def test_with_no_community_pieces_the_section_only_invites
+    [nil, "# none yet\n[]\n"].each do |yaml|
+      build_community(yaml) do |out|
+        %w[examples ja/examples].each do |page|
+          section = community_section(File.read(File.join(out, "#{page}.html"), encoding: "UTF-8"))
+          assert_includes section, %(href="#{AsobiSite::SUBMIT_ART_URL}"), "#{page}: the invitation"
+          refute_includes section, "<article", "#{page}: no pieces"
+          refute_includes section, %(class="gallery"), "#{page}: no empty frame"
+          md = File.read(File.join(out, "#{page}.md"), encoding: "UTF-8")
+          refute_includes md[/^## (?:Made with asobi|みんなの作品)\n.*/m], "###", "#{page}.md: no pieces"
+        end
+      end
+    end
+  end
+
+  def test_community_code_that_reaches_outside_stops_the_build_before_any_of_it_runs
+    Dir.mktmpdir do |scratch|
+      marker = File.join(scratch, "ran")
+      message = build_error do |data|
+        edit(File.join(data, "community.yml")) do
+          _1.sub("    show star", "    File.write(#{marker.dump}, \"x\")\n    system(\"true\")\n    show star")
+        end
+      end
+      assert_includes message, "community.yml, entry 1 (tiny_star), line 2: community code may not use File " \
+                               "(it reaches files, programs, the network or the machine)"
+      assert_includes message, "community.yml, entry 1 (tiny_star), line 3: community code may not use system " \
+                               "(it runs a program or opens a file)"
+      refute File.exist?(marker), "nothing of the piece ran"
+    end
+  end
+
+  def test_the_tripwire_reads_tokens_so_strings_and_comments_are_only_text
+    code = <<~'RUBY'
+      # system, File.write, eval, `ls` and $stdout
+      words = ["system", 'open', %w[exec File], :"send"]
+      note = <<~TEXT
+        require "socket"; Kernel.exit
+      TEXT
+      =begin
+      ENV["HOME"]
+      =end
+      show text("save the #{words.size} words: #{note.size}").colored(:gold), on: :black
+    RUBY
+    assert_empty AsobiSite::Tripwire.check(code)
+  end
+
+  def test_the_tripwire_names_each_way_out_once_at_its_first_line
+    code = <<~'RUBY'
+      x = `ls` + %x(pwd)
+      $stdout.puts ENV["HOME"], "#{exit}"
+      Object.include(Comparable)
+      class ::String; end
+      module Asobi::Art::Mine; end
+      circle.save("circle.svg")
+      send(:eval, "1")
+      system "ls"
+      system "pwd"
+      ::AsobiSite::UI
+      [circle, "x.svg"].inject(:save)
+      show circle
+    RUBY
+    found = AsobiSite::Tripwire.check(code).map { |word, line, _| [word, line] }
+    assert_equal [["`", 1], ["%x", 1], ["$stdout", 2], ["ENV", 2], ["exit", 2], [".include", 3], ["class ::String", 4],
+                  ["module Asobi::Art::Mine", 5], ["save", 6], ["send", 7], [":eval", 7], ["system", 8], ["AsobiSite", 10],
+                  [":save", 11]], found
+    # a class of the sketch's own may include, and may say "class"; a local
+    # variable may be called system; a symbol may have a name Ruby keeps
+    # private (a slider called :open)
+    assert_empty AsobiSite::Tripwire.check(<<~RUBY)
+      class Planet < Struct.new(:size)
+        include Asobi::Art
+        def to_art = circle(size).colored(self.class.name.size.even? ? :gold : :teal)
+      end
+      open = by(:slider, :open)
+      system = [Planet.new(9), Planet.new(4)].reduce { |system, planet| system + planet }
+      show system.spin(every: 4).by(open), on: "black".then { _1 }
+    RUBY
+    # code Ruby cannot read is refused too: there is nothing to check
+    unreadable = AsobiSite::Tripwire.check("show circle(\n  1 +\n")
+    assert_equal ["(the code)"], unreadable.map(&:first)
+    assert_includes unreadable.first.last, "Ruby could not read it to check it"
+  end
+
+  def test_the_tripwire_refuses_no_asobi_word_but_save
+    words = YAML.safe_load_file(File.expand_path("../site/data/words.yml", __dir__)).map { _1["word"] }
+    assert_equal ["save"], words & AsobiSite::Tripwire::WHY.keys
+    # and every official piece would pass it as it is
+    YAML.safe_load_file(File.expand_path("../site/data/examples.yml", __dir__)).each do |ex|
+      assert_empty AsobiSite::Tripwire.check(ex["code"]), "examples.yml #{ex["id"]}"
+    end
+  end
+
+  def test_a_community_piece_needs_an_author_a_https_link_and_an_id_of_its_own
+    message = build_error do |data|
+      edit(File.join(data, "community.yml")) do
+        _1.sub("https://example.com/test-person", "http://example.com/test-person") + <<~YAML
+          - id: flower
+            title: { en: "Another flower" }
+            author: "Someone"
+            code: |
+              show circle
+          - id: no_author
+            title: { ja: "名なし" }
+            code: |
+              show circle
+        YAML
+      end
+    end
+    assert_includes message, %(community.yml, entry 1 (tiny_star), author_url: should start with https://, got "http://example.com/test-person")
+    assert_includes message, %(community.yml: id "flower" is also an id in data/examples.yml; both are anchors on the examples page)
+    assert_includes message, %(community.yml, entry 3 (no_author): missing required key "author")
+  end
+
+  def test_a_community_piece_that_does_not_run_fails_the_build_and_names_it
+    message = build_error do |data|
+      edit(File.join(data, "community.yml")) { _1.sub("colored(:gold)", "colord(:gold)") }
+    end
+    assert_includes message, "1 example(s) do not run"
+    assert_includes message, "community.yml, tiny_star"
+    assert_includes message, "colord"
   end
 
   CODES = [
@@ -587,8 +783,8 @@ class SiteTest < Minitest::Test
       html = read(file)
       config = JSON.parse(html[%r{id="play-config">(.*?)</script>}m, 1])
       assert_includes config["ui"]["blocked"], words, file
-      safe = html.index(%r{<script src="[^"]*assets/safe-reel\.js" defer></script>})
-      play = html.index(%r{<script src="[^"]*assets/playground\.js" defer></script>})
+      safe = html.index(%r{<script src="[^"]*assets/safe-reel\.js\?v=\h{12}" defer></script>})
+      play = html.index(%r{<script src="[^"]*assets/playground\.js\?v=\h{12}" defer></script>})
       assert safe && play && safe < play, "#{file}: safe-reel.js loads before playground.js"
     end
     assert File.exist?(File.join(@out, "assets", "safe-reel.js"))
@@ -635,6 +831,48 @@ class SiteTest < Minitest::Test
 
     assert_includes read("assets/playground.js"), "ruby-worker.js\" + (v ? \"?v=\" + v"
     assert_includes read("assets/ruby-worker.js"), '"asobi-ruby.js" + q'
+  end
+
+  # The real domain asks for every page again but lets a browser keep JS and
+  # CSS for 4 hours, so the pages load the site's own CSS and JS with a
+  # version of their content (?v=): after a deploy, a changed file has a new
+  # address and the new page never runs with the old script.
+  def test_pages_load_the_sites_own_css_and_js_with_the_version_of_their_bytes
+    version = ->(name) { Digest::SHA256.file(File.join(@out, "assets", name)).hexdigest[0, 12] }
+    everywhere = %w[site.css check.js paint.js player.js site.js]
+    only = { "index" => %w[home.js films.js], "reference" => %w[screen.js],
+             "playground" => %w[code-url.js tint.js safe-reel.js playground.js] }
+    PAGES.each do |page|
+      { "#{page}.html" => "", "ja/#{page}.html" => "../" }.each do |rel, root|
+        own = read(rel).scan(/\s(?:src|href)="([^"]*)"/).flatten.grep(%r{\A(?:\.\./)?assets/[^"?#]+\.(?:js|css)(?:[?#]|\z)})
+        names = own.map do |url|
+          match = %r{\A#{Regexp.escape(root)}assets/([\w-]+\.(?:js|css))\?v=(\h{12})\z}.match(url)
+          assert match, "#{rel}: #{url} has no version"
+          assert_equal version.(match[1]), match[2], "#{rel}: #{url} is not the version of the file in the site"
+          match[1]
+        end
+        assert_equal (everywhere + only.fetch(page, [])).sort, names.sort, rel
+      end
+    end
+  end
+
+  def test_an_assets_version_changes_with_its_bytes
+    Dir.mktmpdir do |out|
+      FileUtils.mkdir_p(File.join(out, "assets"))
+      file = File.join(out, "assets", "site.css")
+      versions = ["body { color: red }\n", "body { color: blue }\n"].map do |css|
+        File.write(file, css)
+        builder = AsobiSite::Builder.new(data: FIXTURES, out:, log: nil)
+        v = builder.asset_version("site.css")
+        assert_equal Digest::SHA256.hexdigest(css)[0, 12], v
+        File.write(file, "changed after the pages were written\n")
+        assert_equal v, builder.asset_version("site.css"), "taken once per build, as every page has it"
+        v
+      end
+      refute_equal versions.first, versions.last
+      error = assert_raises(AsobiSite::BuildError) { AsobiSite::Builder.new(data: FIXTURES, out:, log: nil).asset_version("nope.js") }
+      assert_includes error.message, "assets/nope.js"
+    end
   end
 
   # The checker (site/assets/safe-reel.js) with every Reel the site built,
@@ -922,6 +1160,112 @@ class SiteTest < Minitest::Test
       assert config["ui"]["song_unread"]
     end
     assert_match(/\.play\.dropping::after/, read("assets/site.css"))
+  end
+
+  # ---- Share: Copy link, Post on X, Send to Made with asobi --------------------
+
+  # One button in the bar ("Copy link" was there) and a small menu under it.
+  def test_playground_has_a_share_menu_in_both_languages
+    { "playground.html" => ["Share", "Copy link", "Post on X", "Send to Made with asobi", "Made with asobi"],
+      "ja/playground.html" => ["共有", "リンクをコピー", "X に投稿", "みんなの作品に送る", "asobi で作りました"] }.each do |file, (share, copy, x, art, text)|
+      html = read(file)
+      bar = html[%r{<div class="play-bar">.*?<section class="play-edit"}m]
+      assert_includes bar, %(<button type="button" id="share" class="small" aria-haspopup="menu" aria-expanded="false" aria-controls="share-menu">#{share}</button>), file
+      menu = bar[%r{<div id="share-menu" class="share-menu" role="menu" aria-labelledby="share" hidden>(.*?)</div>}m, 1]
+      assert menu, "#{file}: the menu, hidden until Share opens it"
+      items = menu.scan(%r{<(button|a) ([^>]*)>(.*?)</\1>}m).map { |tag, attrs, inner| [tag, attrs[/id="([^"]+)"/, 1], inner.gsub(/<[^>]+>/, "")] }
+      assert_equal [["button", "copy", copy], ["a", "share-x", x], ["a", "share-art", "#{art} GitHub"]], items, file
+      assert_equal 3, menu.scan(/role="menuitem" tabindex="-1"/).size, file
+      assert_includes menu, %(<button type="button" id="copy" role="menuitem" tabindex="-1">), file
+      assert_includes menu, %(id="share-x" role="menuitem" tabindex="-1" href="https://x.com/intent/tweet" target="_blank" rel="noopener"), file
+      assert_includes menu, %(id="share-art" role="menuitem" tabindex="-1" href="#{AsobiSite::SUBMIT_ART_URL}" target="_blank" rel="noopener"), file
+      assert_includes menu, %(<span class="note">GitHub</span>), file
+      # no more buttons than before: the words link, Start again, Choose song, Share, Stage window, Save HTML
+      assert_equal %w[words reset song share stage-window download],
+                   bar.scan(/<(?:a|button) ([^>]*class="small"[^>]*)>/).map { _1[0][/id="([^"]+)"/, 1] || "words" }, file
+
+      config = play_config(file)
+      assert_equal "https://x.com/intent/tweet", config["postOnX"]
+      assert_equal AsobiSite::SHARE_HASHTAGS, config["hashtags"]
+      assert_equal %w[asobi_gem ruby], config["hashtags"]
+      assert_equal AsobiSite::SUBMIT_ART_URL, config["submitArt"]
+      assert_equal "https://github.com/Hayato1031/asobi/issues/new?template=submit_art.yml", config["submitArt"]
+      assert_equal text, config["ui"]["share_text"]
+      %w[copied copy_failed art_code_copied art_code_copy_failed].each { assert config["ui"][_1], "#{file}: ui #{_1}" }
+    end
+    assert_includes play_config["ui"]["art_code_copied"], "Code"
+    assert_includes play_config("ja/playground.html")["ui"]["art_code_copied"], "「コード」"
+    # what the form's Code field says when the code went on the clipboard instead (a Ruby comment)
+    assert_equal "# Your code was copied to the clipboard. Replace this line with it (paste).", play_config["ui"]["art_code_note"]
+    assert_equal "# コードをクリップボードにコピーしました。この行を消して貼り付けてください。",
+                 play_config("ja/playground.html")["ui"]["art_code_note"]
+  end
+
+  # How playground.js fills the two links, and the menu's place on the page.
+  def test_playground_share_menu_is_wired_and_not_clipped
+    js = read("assets/playground.js")
+    assert_includes js, "xLink.href = CodeURL.postOnX(cfg.postOnX, U.share_text, location.href, cfg.hashtags);"
+    assert_includes js, "CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX, U.art_code_note)"
+    assert_includes js, "var ART_URL_MAX = 8000;"
+    assert_match(/function shareLinks\(\) \{\n    replaceHash\(sketchHash\(\)\);/, js, "the same link as Copy link")
+    css = read("assets/site.css")
+    assert_match(/\.share-menu \{[^}]*position: absolute;[^}]*z-index: 10;/, css)
+    assert_match(/\.share-menu\[hidden\] \{ display: none; \}/, css)
+    # nothing around the menu cuts it off
+    %w[.play .play-bar].each do |sel|
+      rule = css[/^#{Regexp.escape(sel)} \{[^}]*\}/]
+      assert rule, sel
+      refute_match(/overflow/, rule, sel)
+    end
+    # The links open a new tab, which no rule of the policy limits (it has no navigate-to).
+    refute_includes read("_headers"), "navigate-to"
+  end
+
+  # AsobiCodeURL.postOnX and submitArt (code-url.js), in plain Node.
+  def test_share_addresses_carry_the_sketch
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+
+    form = AsobiSite::SUBMIT_ART_URL
+    room = 8000 - "#{form}&code=".size # the longest code (of plain letters) whose address is 8000 characters
+    cases = {
+      "x" => { "base" => "https://x.com/intent/tweet", "text" => "asobi で作りました", "tags" => AsobiSite::SHARE_HASHTAGS,
+               "link" => "https://asobi.myura.me/ja/playground#code=#{AsobiSite.encode_code(CODES[1])}" },
+      "codes" => CODES, "form" => form, "fits" => "a" * room, "over" => "a" * (room + 1), "long" => "show circle\n" * 700,
+      "note" => "# コードをクリップボードにコピーしました。この行を消して貼り付けてください。"
+    }
+    script = <<~JS
+      const api = require(process.argv[1]);
+      const c = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      console.log(JSON.stringify({
+        x: api.postOnX(c.x.base, c.x.text, c.x.link, c.x.tags),
+        codes: c.codes.map((code) => api.submitArt(c.form, code, 8000, c.note)),
+        fits: api.submitArt(c.form, c.fits, 8000, c.note), over: api.submitArt(c.form, c.over, 8000, c.note),
+        long: api.submitArt(c.form, c.long, 8000, c.note)
+      }));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.join(@out, "assets", "code-url.js"), stdin_data: JSON.generate(cases))
+    assert status.success?, err
+    got = JSON.parse(out.force_encoding(Encoding::UTF_8))
+
+    x = cases["x"]
+    assert_equal "https://x.com/intent/tweet?text=#{ERB::Util.url_encode(x["text"])}&url=#{ERB::Util.url_encode(x["link"])}" \
+                 "&hashtags=asobi_gem,ruby", got["x"]
+    query = URI.decode_www_form(URI(got["x"]).query).to_h
+    assert_equal({ "text" => x["text"], "url" => x["link"], "hashtags" => "asobi_gem,ruby" }, query)
+
+    got["codes"].zip(CODES).each do |art, code|
+      assert art["filled"]
+      assert art["url"].start_with?("#{form}&code="), art["url"]
+      assert_equal [["template", "submit_art.yml"], ["code", code]], URI.decode_www_form(URI(art["url"]).query)
+    end
+    assert_equal({ "url" => "#{form}&code=#{cases["fits"]}", "filled" => true }, got["fits"])
+    assert_equal 8000, got["fits"]["url"].size
+    # too long: the form with the note in its Code field
+    noted = "#{form}&code=#{ERB::Util.url_encode(cases["note"])}"
+    assert_equal({ "url" => noted, "filled" => false }, got["over"])
+    assert_equal({ "url" => noted, "filled" => false }, got["long"])
+    assert_equal [["template", "submit_art.yml"], ["code", cases["note"]]], URI.decode_www_form(URI(got["long"]["url"]).query)
   end
 
   def test_playground_plays_songs_chosen_on_the_page

@@ -2,6 +2,9 @@
  * The same rules as site/build.rb (AsobiSite.encode_code / code_key):
  *   encode: base64url (no padding) of the UTF-8 bytes
  *   key:    "r" + FNV-1a 32-bit hex of the UTF-8 bytes
+ * And the addresses the playground's Share menu sends a sketch to (postOnX,
+ * submitArt): they use nothing but their arguments, so test/site_test.rb
+ * checks them in plain Node.
  */
 (function (g) {
   "use strict";
@@ -34,7 +37,25 @@
     try { return decode(m[1]); } catch (e) { return null; }
   }
 
-  var api = { encode: encode, decode: decode, key: key, fromHash: fromHash };
+  // X's page for writing a post (base: its web intent, site/build.rb's
+  // X_POST_URL) with the text, the link and the tags filled in. X's names:
+  // text, url, and hashtags as a comma-separated list without "#".
+  function postOnX(base, text, link, tags) {
+    return base + "?text=" + encodeURIComponent(text) + "&url=" + encodeURIComponent(link) +
+      "&hashtags=" + tags.map(encodeURIComponent).join(",");
+  }
+
+  // The issue form for "Made with asobi" (form: site/build.rb's
+  // SUBMIT_ART_URL, which already has a "?") with its Code field filled in.
+  // Where that address would be longer than max characters, the Code field
+  // gets the one-line note instead (filled: false): the playground then puts
+  // the code on the clipboard, and the note says to paste it there.
+  function submitArt(form, code, max, note) {
+    var url = form + "&code=" + encodeURIComponent(code);
+    return url.length <= max ? { url: url, filled: true } : { url: form + "&code=" + encodeURIComponent(note), filled: false };
+  }
+
+  var api = { encode: encode, decode: decode, key: key, fromHash: fromHash, postOnX: postOnX, submitArt: submitArt };
   g.AsobiCodeURL = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof self !== "undefined" ? self : this);
