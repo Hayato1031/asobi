@@ -628,6 +628,37 @@ asobi version
 - 重すぎる Reel を軽く作り直すときも、`show` が受け取ったもの(背景、紙、ざらつき、`controls`)と曲はそのまま渡す。
 - ソケットやファイル監視など、ブラウザで動かないものはコアに混ぜない。
 
+### みんなの作品(Made with asobi)
+
+asobi を使った人が送ってくれた作品を、見本集のいちばん下(`#community`)に作者の名前つきで載せる。
+
+- 送り方:GitHub の Issue フォーム `.github/ISSUE_TEMPLATE/submit_art.yml`(ラベル `community-art`。題・名前・リンク・コード・ひとこと・MIT で載せることへの同意)。
+  見本集の「作品を送る」ボタン(`SUBMIT_ART_URL`)がこれを開く。遊び場の「共有」メニューは、コードを入れた状態でこのフォームを開く(欄はアドレスの `&code=` などで埋まる)。`community.yml` に足す Pull Request でもよい。
+- 置き場所:`site/data/community.yml`(なくてもよい。なければ0作品)。1作品の欄:
+  `id`(必須。小文字・数字・下線。`examples.yml` の id とも重ならない。同じページのアンカーなので。`community` と `main` も使わない)、
+  `title`(必須。`{en:, ja:}`。片方だけなら両方のサイトでそれを出す)、`author`(必須。表示する名前)、
+  `author_url`(任意。`https://` だけ)、`issue`(任意。もとの Issue の番号)、`text`(任意。`title` と同じ形)、`code`(必須。require の行はサイトが足す)。
+  欄の説明と載せる手順は、ファイルの先頭にも書く。
+- 見せ方:公式の見本の下に、トップのセクションと同じ波線と見出し(`band-head`:ラベル・h2・1行の誘い)と「作品を送る」ボタン。
+  作品は公式と同じカード(同じ絵の大きさ、コードの重ね、コード・遊び場で開く)で、番号と `id.rb` のところに「by 名前 ↗」(日本語は「作：名前」)。
+  名前は `author_url` へのリンク(新しいタブ、`rel="ugc nofollow noopener"`)、なければ名前だけ。0作品のときは見出しとボタンだけ(空の枠は出さない)。
+  「全22作品」・ページの題と説明は公式の見本だけを数える。構造化データ(JSON-LD)には入れない(サイトの作者が作ったことにしない)。Markdown の写し(`examples.md`、`llms-full.txt`)には同じ見出しで作者つきで書く。
+- 公式の見本と同じく、ビルドのときに実際に実行する。動かない・重すぎる・`beat.wav` 以外の曲を流す作品はビルドを止める。
+- 他人のコードは、メンテナーの Mac と Cloudflare のビルド機で本物の Ruby として動く。だからデータを読むとき(何も実行しないうち)に、罠線(`AsobiSite::Tripwire`)を通す。
+  Ripper でトークンに分けて見るので、文字列とコメントの中の言葉はただの文字で、引っかからない。ローカル変数の名前(`|system, planet|`)も呼び出しではないので通す。
+  止めるのは、絵に要らないもの:別のプログラムとファイル(`` ` `` と `%x`、`system` `open` など、`File` `IO` `Dir` `ENV` `Process` など)、
+  コードを読み込む・文字から実行する(`require` `load` `eval` `instance_eval` `binding` など、`ERB` `YAML` `JSON`)、
+  名前でメソッドや定数に届く(`send` `public_send` `method` `define_method` `const_get` `ancestors` など)、ビルドの場所を教える(`caller` `backtrace`)、
+  ビルドを止める・割り込む(`exit` `abort` `at_exit` `trap`、`BEGIN` `END`)、Ruby の内側(`ObjectSpace` `Thread` `Marshal` など、グローバル変数 `$...`)、
+  ファイルを書く(asobi の `save` と `SAVERS`)、サイトのビルダー(`AsobiSite`)、Ruby や asobi のクラスを開く・変える(`class ::String`、`module Asobi::Art::X`、受け手のある `include` `extend` `prepend`)。
+  名前は呼び出し・定義・`:シンボル` のどこでも止める。ただし Kernel の非公開のもの(`system` `open` `exit` など)は、シンボルからは呼べないので、シンボルなら通す(スライダーの名前 `:open`)。
+  表は `site/build.rb` の Tripwire に1つだけ。words.yml の言葉で止めるのは `save` だけ(テストで確かめる)。止めるときは、ファイル・作品・行・言葉とその理由を言う。
+- **これは罠線で、砂場(sandbox)ではない。** Ruby は扉が多く、表では閉じきれない(`inject` はメソッドの名前を文字列で受け取る)。罠線が拾うのは分かりやすいものと読み落としだけ。
+  本当の門は、マージの前にコードを1行ずつ読む人。
+- 流れ:Issue が届く → メンテナーがコードを全部読む(遊び場のリンクなら `#code=` の後ろを `AsobiSite.decode_code` で戻す)→ `community.yml` に足す →
+  `rake test` と `rake site` → PR → マージ(= 公開。Cloudflare Pages が main から作る)→ Issue に `https://asobi.myura.me/examples#<id>` を返して閉じる。
+- テスト:`test/docs_test.rb` は欄を確かめ、サイトと同じ確かめ(罠線を含む)を通ってから作品を実行する。
+
 ## 12. エラーメッセージ
 
 `Asobi::Messages` に英語と日本語を並べて持つ。`LC_ALL` → `LC_MESSAGES` → `LANG` の順に見て、`ja` で始まれば日本語。
