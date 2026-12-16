@@ -1346,6 +1346,7 @@ module AsobiSite
     end
 
     def write_assets
+      @asset_versions = {} # a new build, new files: their versions are taken again
       Dir.glob(File.join(ASSETS, "*")).each { FileUtils.cp(_1, File.join(@out, "assets")) }
       write_stage
       write_shared
@@ -1438,6 +1439,23 @@ module AsobiSite
         all_pages_headers.each { digest << "#{_1}\n" }
         %w[ruby-worker.js ruby-engine.js asobi-ruby.js].each { digest << File.binread(File.join(@out, "assets", _1)) }
         digest.hexdigest[0, 12]
+      end
+    end
+
+    # The version of one of the site's own files in assets/ (site.css,
+    # playground.js, ...): the first 12 hex digits of the SHA-256 of the file
+    # as the build wrote it, once per build. Pages load it as
+    # assets/NAME?v=VERSION (PageView#asset). The real domain lets a browser
+    # keep JS and CSS for 4 hours while it asks for every page again, so
+    # without it a new page could run with the old scripts after a deploy; a
+    # new version is a new address, fetched at once (call it after
+    # write_assets).
+    def asset_version(name)
+      (@asset_versions ||= {}).fetch(name) do
+        file = File.join(@out, "assets", name)
+        raise BuildError, "a page loads assets/#{name}, which the build did not write" unless File.file?(file)
+
+        @asset_versions[name] = Digest::SHA256.file(file).hexdigest[0, 12]
       end
     end
 
@@ -2086,6 +2104,12 @@ module AsobiSite
 
     # Relative path from this page to the site root.
     def root = @lang == :en ? "" : "../"
+
+    # The address of one of the site's own CSS or JS files, from this page,
+    # with its content version: "../assets/site.css?v=0123456789ab" (see
+    # Builder#asset_version). A file:// page loads it too (the query is not
+    # part of the file's path).
+    def asset(name) = "#{root}assets/#{name}?v=#{@builder.asset_version(name)}"
 
     # A link to a page in this language: clean ("playground", "./" for the
     # home page) unless the build is for opening the files from the disk.

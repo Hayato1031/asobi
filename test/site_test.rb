@@ -141,6 +141,7 @@ class SiteTest < Minitest::Test
         next if url.match?(%r{\A(?:https?:|mailto:|data:)})
 
         path, fragment = url.split("#", 2)
+        path = path.split("?", 2).first.to_s # the site's own CSS and JS carry ?v=<version>
         target = path.empty? ? file : File.expand_path(path, File.dirname(file))
         # Clean links: "./", "ja/" and "../" are a folder's index.html, "playground" is playground.html.
         target = File.join(target, "index.html") if File.directory?(target)
@@ -186,6 +187,10 @@ class SiteTest < Minitest::Test
       assert_includes hrefs, "../playground.html"
       refute_includes hrefs, "./"
       assert_includes hrefs.grep(/\Areference\.html#/).first.to_s, "reference.html#"
+      # The CSS and JS keep their version: a file:// address loads with ?v= too.
+      css = Digest::SHA256.file(File.join(out, "assets", "site.css")).hexdigest[0, 12]
+      assert_includes hrefs, "../assets/site.css?v=#{css}"
+      assert_equal read("ja/index.html")[/assets\/site\.css\?v=\h+/], "assets/site.css?v=#{css}", "the same bytes, the same version"
     end
   end
 
@@ -317,7 +322,7 @@ class SiteTest < Minitest::Test
   def test_pages_load_the_canvas_scripts_in_order_and_screen_js_only_where_needed
     PAGES.flat_map { ["#{_1}.html", "ja/#{_1}.html"] }.each do |rel|
       html = read(rel)
-      at = ->(name) { html.index(%r{<script src="(?:\.\./)?assets/#{Regexp.escape(name)}" defer></script>}) }
+      at = ->(name) { html.index(%r{<script src="(?:\.\./)?assets/#{Regexp.escape(name)}\?v=\h{12}" defer></script>}) }
       assert at.("check.js") && at.("paint.js") && at.("player.js") && at.("site.js"), rel
       assert at.("check.js") < at.("paint.js") && at.("paint.js") < at.("player.js") && at.("player.js") < at.("site.js"), rel
       if rel.end_with?("reference.html")
@@ -778,8 +783,8 @@ class SiteTest < Minitest::Test
       html = read(file)
       config = JSON.parse(html[%r{id="play-config">(.*?)</script>}m, 1])
       assert_includes config["ui"]["blocked"], words, file
-      safe = html.index(%r{<script src="[^"]*assets/safe-reel\.js" defer></script>})
-      play = html.index(%r{<script src="[^"]*assets/playground\.js" defer></script>})
+      safe = html.index(%r{<script src="[^"]*assets/safe-reel\.js\?v=\h{12}" defer></script>})
+      play = html.index(%r{<script src="[^"]*assets/playground\.js\?v=\h{12}" defer></script>})
       assert safe && play && safe < play, "#{file}: safe-reel.js loads before playground.js"
     end
     assert File.exist?(File.join(@out, "assets", "safe-reel.js"))
@@ -826,6 +831,48 @@ class SiteTest < Minitest::Test
 
     assert_includes read("assets/playground.js"), "ruby-worker.js\" + (v ? \"?v=\" + v"
     assert_includes read("assets/ruby-worker.js"), '"asobi-ruby.js" + q'
+  end
+
+  # The real domain asks for every page again but lets a browser keep JS and
+  # CSS for 4 hours, so the pages load the site's own CSS and JS with a
+  # version of their content (?v=): after a deploy, a changed file has a new
+  # address and the new page never runs with the old script.
+  def test_pages_load_the_sites_own_css_and_js_with_the_version_of_their_bytes
+    version = ->(name) { Digest::SHA256.file(File.join(@out, "assets", name)).hexdigest[0, 12] }
+    everywhere = %w[site.css check.js paint.js player.js site.js]
+    only = { "index" => %w[home.js films.js], "reference" => %w[screen.js],
+             "playground" => %w[code-url.js tint.js safe-reel.js playground.js] }
+    PAGES.each do |page|
+      { "#{page}.html" => "", "ja/#{page}.html" => "../" }.each do |rel, root|
+        own = read(rel).scan(/\s(?:src|href)="([^"]*)"/).flatten.grep(%r{\A(?:\.\./)?assets/[^"?#]+\.(?:js|css)(?:[?#]|\z)})
+        names = own.map do |url|
+          match = %r{\A#{Regexp.escape(root)}assets/([\w-]+\.(?:js|css))\?v=(\h{12})\z}.match(url)
+          assert match, "#{rel}: #{url} has no version"
+          assert_equal version.(match[1]), match[2], "#{rel}: #{url} is not the version of the file in the site"
+          match[1]
+        end
+        assert_equal (everywhere + only.fetch(page, [])).sort, names.sort, rel
+      end
+    end
+  end
+
+  def test_an_assets_version_changes_with_its_bytes
+    Dir.mktmpdir do |out|
+      FileUtils.mkdir_p(File.join(out, "assets"))
+      file = File.join(out, "assets", "site.css")
+      versions = ["body { color: red }\n", "body { color: blue }\n"].map do |css|
+        File.write(file, css)
+        builder = AsobiSite::Builder.new(data: FIXTURES, out:, log: nil)
+        v = builder.asset_version("site.css")
+        assert_equal Digest::SHA256.hexdigest(css)[0, 12], v
+        File.write(file, "changed after the pages were written\n")
+        assert_equal v, builder.asset_version("site.css"), "taken once per build, as every page has it"
+        v
+      end
+      refute_equal versions.first, versions.last
+      error = assert_raises(AsobiSite::BuildError) { AsobiSite::Builder.new(data: FIXTURES, out:, log: nil).asset_version("nope.js") }
+      assert_includes error.message, "assets/nope.js"
+    end
   end
 
   # The checker (site/assets/safe-reel.js) with every Reel the site built,
