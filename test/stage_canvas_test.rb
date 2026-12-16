@@ -124,6 +124,7 @@ class StageCanvasTest < Minitest::Test
     assert_operator b["offAlpha"]["clear"], :>, 0, "without the background, the paper shows through"
     assert_operator b["offAlpha"]["solid"], :>, 0, "and what the sketch drew stays"
     assert_equal 0, b["onAlpha"]["clear"]
+    assert_equal ["#uyuni&bg=off", "#uyuni"], b["hashes"], "B writes the address"
 
     assert r["slider"]["shown"]
     assert_equal %w[seq-slider], r["slider"]["hellos"], "one hello once a new reel is on show"
@@ -141,6 +142,16 @@ class StageCanvasTest < Minitest::Test
     assert_equal "flat", again["mode"]
     assert_in_delta 0.6, again["first"][0], 1e-9, "the flat player starts in step"
     assert_equal false, again["art"], "the hidden player goes with the 3D view"
+
+    address = r["address"]
+    assert_equal "#flat", address["from"]
+    assert_equal ["uyuni", "#uyuni&bg=off", false], address.values_at("mode", "hash", "withBackground"),
+                 "the address changed from #flat to #uyuni&bg=off at once: Uyuni without the background, the address as written"
+    assert address["shown"], "the 3D art draws the reel without its background"
+    assert_equal [0, 0, 0, 0], address["background"]
+    assert_operator address.dig("offAlpha", "clear").to_i, :>, 0, "the paper shows through"
+    assert_equal ["flat", "#flat", true], address["back"].values_at("mode", "hash", "withBackground"),
+                 "and #flat again: flat, with the background"
 
     screen = r["screen"]
     assert screen["shown"]
