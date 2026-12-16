@@ -960,13 +960,17 @@ class SiteTest < Minitest::Test
     end
     assert_includes play_config["ui"]["art_code_copied"], "Code"
     assert_includes play_config("ja/playground.html")["ui"]["art_code_copied"], "「コード」"
+    # what the form's Code field says when the code went on the clipboard instead (a Ruby comment)
+    assert_equal "# Your code was copied to the clipboard. Replace this line with it (paste).", play_config["ui"]["art_code_note"]
+    assert_equal "# コードをクリップボードにコピーしました。この行を消して貼り付けてください。",
+                 play_config("ja/playground.html")["ui"]["art_code_note"]
   end
 
   # How playground.js fills the two links, and the menu's place on the page.
   def test_playground_share_menu_is_wired_and_not_clipped
     js = read("assets/playground.js")
     assert_includes js, "xLink.href = CodeURL.postOnX(cfg.postOnX, U.share_text, location.href, cfg.hashtags);"
-    assert_includes js, "CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX)"
+    assert_includes js, "CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX, U.art_code_note)"
     assert_includes js, "var ART_URL_MAX = 8000;"
     assert_match(/function shareLinks\(\) \{\n    replaceHash\(sketchHash\(\)\);/, js, "the same link as Copy link")
     css = read("assets/site.css")
@@ -992,15 +996,17 @@ class SiteTest < Minitest::Test
     cases = {
       "x" => { "base" => "https://x.com/intent/tweet", "text" => "asobi で作りました", "tags" => AsobiSite::SHARE_HASHTAGS,
                "link" => "https://asobi.myura.me/ja/playground#code=#{AsobiSite.encode_code(CODES[1])}" },
-      "codes" => CODES, "form" => form, "fits" => "a" * room, "over" => "a" * (room + 1), "long" => "show circle\n" * 700
+      "codes" => CODES, "form" => form, "fits" => "a" * room, "over" => "a" * (room + 1), "long" => "show circle\n" * 700,
+      "note" => "# コードをクリップボードにコピーしました。この行を消して貼り付けてください。"
     }
     script = <<~JS
       const api = require(process.argv[1]);
       const c = JSON.parse(require("fs").readFileSync(0, "utf8"));
       console.log(JSON.stringify({
         x: api.postOnX(c.x.base, c.x.text, c.x.link, c.x.tags),
-        codes: c.codes.map((code) => api.submitArt(c.form, code, 8000)),
-        fits: api.submitArt(c.form, c.fits, 8000), over: api.submitArt(c.form, c.over, 8000), long: api.submitArt(c.form, c.long, 8000)
+        codes: c.codes.map((code) => api.submitArt(c.form, code, 8000, c.note)),
+        fits: api.submitArt(c.form, c.fits, 8000, c.note), over: api.submitArt(c.form, c.over, 8000, c.note),
+        long: api.submitArt(c.form, c.long, 8000, c.note)
       }));
     JS
     out, err, status = capture3_utf8(node, "-e", script, File.join(@out, "assets", "code-url.js"), stdin_data: JSON.generate(cases))
@@ -1020,8 +1026,11 @@ class SiteTest < Minitest::Test
     end
     assert_equal({ "url" => "#{form}&code=#{cases["fits"]}", "filled" => true }, got["fits"])
     assert_equal 8000, got["fits"]["url"].size
-    assert_equal({ "url" => form, "filled" => false }, got["over"])
-    assert_equal({ "url" => form, "filled" => false }, got["long"])
+    # too long: the form with the note in its Code field
+    noted = "#{form}&code=#{ERB::Util.url_encode(cases["note"])}"
+    assert_equal({ "url" => noted, "filled" => false }, got["over"])
+    assert_equal({ "url" => noted, "filled" => false }, got["long"])
+    assert_equal [["template", "submit_art.yml"], ["code", cases["note"]]], URI.decode_www_form(URI(got["long"]["url"]).query)
   end
 
   def test_playground_plays_songs_chosen_on_the_page

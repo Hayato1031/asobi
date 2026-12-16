@@ -164,6 +164,7 @@ module AsobiSite
       send_art: "Send to Made with asobi", send_art_note: "GitHub",
       art_code_copied: "The code is long, so it was copied: paste it into Code on the form",
       art_code_copy_failed: "The code is too long for the form’s address: copy it from the editor and paste it into Code on the form",
+      art_code_note: "# Your code was copied to the clipboard. Replace this line with it (paste).",
       save_svg: "Save SVG", save_html: "Save HTML", saved_svg: "Saved asobi.svg", saved_html: "Saved asobi.html",
       wait_to_save: "The motion is still being worked out. Try again in a moment.",
       save_failed: "Could not prepare the file to save.",
@@ -268,6 +269,7 @@ module AsobiSite
       send_art: "みんなの作品に送る", send_art_note: "GitHub",
       art_code_copied: "コードが長いのでコピーしました。フォームの「コード」に貼ってください",
       art_code_copy_failed: "コードが長く、フォームのアドレスに入りません。エディタからコピーして、フォームの「コード」に貼ってください",
+      art_code_note: "# コードをクリップボードにコピーしました。この行を消して貼り付けてください。",
       save_svg: "SVG を保存", save_html: "HTML を保存", saved_svg: "asobi.svg を保存しました", saved_html: "asobi.html を保存しました",
       wait_to_save: "動きを用意しているところです。少し待ってからもう一度どうぞ。",
       save_failed: "保存用のファイルを用意できませんでした。",
@@ -2246,7 +2248,7 @@ module AsobiSite
 
     def play_config
       ui_keys = %i[loading_ruby ruby_ready running ruby_failed crashed blocked copied copy_failed
-                   share_text art_code_copied art_code_copy_failed
+                   share_text art_code_copied art_code_copy_failed art_code_note
                    save_svg save_html saved_svg saved_html wait_to_save save_failed every still reacts saving_svg
                    song_ready song_kind song_unread song_too_big]
       {

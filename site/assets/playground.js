@@ -806,7 +806,8 @@
   var artLink = document.getElementById("share-art");
   var shareItems = [document.getElementById("copy"), xLink, artLink];
   // The longest address the issue form is opened with, its code in it. GitHub
-  // refuses much longer ones; a longer sketch goes on the clipboard instead.
+  // refuses much longer ones; a longer sketch goes on the clipboard instead,
+  // and the form's Code field gets a note that says to paste it.
   var ART_URL_MAX = 8000;
 
   // The two links, for the code in the editor now. The address bar gets the
@@ -814,7 +815,7 @@
   function shareLinks() {
     replaceHash(sketchHash());
     xLink.href = CodeURL.postOnX(cfg.postOnX, U.share_text, location.href, cfg.hashtags);
-    var art = CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX);
+    var art = CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX, U.art_code_note);
     artLink.href = art.url;
     return art;
   }
@@ -877,8 +878,8 @@
   window.addEventListener("resize", function () { if (!shareMenu.hidden) placeMenu(); });
 
   xLink.addEventListener("click", shareLinks);
-  // A sketch too long for the form's address: the form opens empty and the
-  // code goes on the clipboard. The old way first: it is done before the new
+  // A sketch too long for the form's address: the form opens with the note
+  // (U.art_code_note) in its Code field and the code goes on the clipboard. The old way first: it is done before the new
   // tab takes the focus, which the Clipboard API wants.
   function sendArt(e) {
     if (e.type === "auxclick" && e.button !== 1) return;

@@ -47,11 +47,12 @@
 
   // The issue form for "Made with asobi" (form: site/build.rb's
   // SUBMIT_ART_URL, which already has a "?") with its Code field filled in.
-  // An address longer than max characters is the form alone (filled: false):
-  // the playground then puts the code on the clipboard instead.
-  function submitArt(form, code, max) {
+  // Where that address would be longer than max characters, the Code field
+  // gets the one-line note instead (filled: false): the playground then puts
+  // the code on the clipboard, and the note says to paste it there.
+  function submitArt(form, code, max, note) {
     var url = form + "&code=" + encodeURIComponent(code);
-    return url.length <= max ? { url: url, filled: true } : { url: form, filled: false };
+    return url.length <= max ? { url: url, filled: true } : { url: form + "&code=" + encodeURIComponent(note), filled: false };
   }
 
   var api = { encode: encode, decode: decode, key: key, fromHash: fromHash, postOnX: postOnX, submitArt: submitArt };
