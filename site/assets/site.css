@@ -545,6 +545,28 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 .play-bar .file::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); }
 .status { color: var(--ink-3); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .play-bar .fc { font-variant-numeric: tabular-nums; color: var(--ink-3); }
+/* Share: one button in the bar, and a small menu that hangs under it, over the
+   code and the picture (playground.js places it inside the window). */
+.share { position: relative; display: inline-flex; }
+.share > .small::after {
+  content: ""; display: inline-block; margin-left: 7px; vertical-align: 2px;
+  border-top: 4px solid currentColor; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent;
+}
+.share > .small[aria-expanded="true"] { color: var(--ink); border-color: var(--ink-2); }
+.share-menu {
+  position: absolute; top: calc(100% + var(--s1)); left: 0; z-index: 10;
+  display: flex; flex-direction: column; min-width: 100%; padding: var(--s1) 0;
+  background: var(--stage-2); border: 1px solid var(--rule);
+}
+.share-menu[hidden] { display: none; }
+.share-menu > * {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--s5);
+  margin: 0; padding: var(--s2) var(--s3); white-space: nowrap; text-align: left; text-decoration: none; cursor: pointer;
+  font: 12px/1.4 var(--mono); letter-spacing: .04em; color: var(--ink-2); background: none; border: 0; border-radius: 0;
+}
+.share-menu > :hover, .share-menu > :focus-visible { color: var(--ink); background: var(--stage-3); }
+.share-menu > :focus-visible { outline-offset: -2px; }
+.share-menu .note { color: var(--ink-3); }
 .play-edit { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--rule); background: var(--stage); }
 .editor { position: relative; flex: 1; min-height: 0; background: var(--stage); }
 #code, #code-tint {

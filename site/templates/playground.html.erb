@@ -8,7 +8,14 @@
     <button type="button" id="reset" class="small"><%= ui(:reset) %></button>
     <button type="button" id="song" class="small" title="<%= h(ui(:choose_song_hint)) %>"><%= ui(:choose_song) %></button>
     <input type="file" id="song-file" accept="<%= h((Asobi::Song::KINDS.keys + ["audio/*"]).join(",")) %>" hidden>
-    <button type="button" id="copy" class="small"><%= ui(:copy_link) %></button>
+    <div class="share">
+      <button type="button" id="share" class="small" aria-haspopup="menu" aria-expanded="false" aria-controls="share-menu"><%= ui(:share) %></button>
+      <div id="share-menu" class="share-menu" role="menu" aria-labelledby="share" hidden>
+        <button type="button" id="copy" role="menuitem" tabindex="-1"><%= ui(:copy_link) %></button>
+        <a id="share-x" role="menuitem" tabindex="-1" href="<%= h(X_POST_URL) %>" target="_blank" rel="noopener"><%= ui(:post_on_x) %></a>
+        <a id="share-art" role="menuitem" tabindex="-1" href="<%= h(SUBMIT_ART_URL) %>" target="_blank" rel="noopener"><%= ui(:send_art) %> <span class="note"><%= ui(:send_art_note) %></span></a>
+      </div>
+    </div>
     <button type="button" id="stage-window" class="small" title="<%= h(ui(:stage_window_hint)) %>" hidden><%= ui(:stage_window) %></button>
     <button type="button" id="download" class="small" disabled><%= ui(:save_html) %></button>
   </div>

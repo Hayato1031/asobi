@@ -8,6 +8,7 @@ require "yaml"
 require "digest"
 require "open3"
 require "rbconfig"
+require "uri"
 require_relative "../site/build"
 require "asobi/live"
 
@@ -115,8 +116,8 @@ class SiteTest < Minitest::Test
 
   def test_footers_show_the_version_and_license_in_each_language
     PAGES.each do |page|
-      { "#{page}.html" => [/MIT license/i, /browser.*Copy link/i],
-        "ja/#{page}.html" => [/MIT\s*ライセンス/, /ブラウザ.*リンクをコピー/] }.each do |file, (license, sharing_note)|
+      { "#{page}.html" => [/MIT license/i, /browser.*Share.*Copy link/i],
+        "ja/#{page}.html" => [/MIT\s*ライセンス/, /ブラウザ.*共有.*リンクをコピー/] }.each do |file, (license, sharing_note)|
         footer = read(file)[%r{<footer\b[^>]*>.*?</footer>}m]
         assert footer, "#{file}: missing footer"
         assert_includes footer, Asobi::VERSION, file
@@ -200,6 +201,8 @@ class SiteTest < Minitest::Test
         source = source.gsub(/<link rel="(?:alternate|canonical)"[^>]*>/, "")
         source = source.gsub(/<meta\s+(?:property="og:|name="twitter:)[^>]*>/, "")
         source = source.gsub(%r{<script\s+type="application/ld\+json">.*?</script>}m, "")
+        # The playground's Share menu: the places its links open in a new tab.
+        source = source.gsub(/"(?:postOnX|submitArt)":"https:[^"]*"/, "")
       end
       source.scan(%r{https?://[^\s"'<>)\\]+})
     end.uniq
@@ -922,6 +925,103 @@ class SiteTest < Minitest::Test
       assert config["ui"]["song_unread"]
     end
     assert_match(/\.play\.dropping::after/, read("assets/site.css"))
+  end
+
+  # ---- Share: Copy link, Post on X, Send to Made with asobi --------------------
+
+  # One button in the bar ("Copy link" was there) and a small menu under it.
+  def test_playground_has_a_share_menu_in_both_languages
+    { "playground.html" => ["Share", "Copy link", "Post on X", "Send to Made with asobi", "Made with asobi"],
+      "ja/playground.html" => ["共有", "リンクをコピー", "X に投稿", "みんなの作品に送る", "asobi で作りました"] }.each do |file, (share, copy, x, art, text)|
+      html = read(file)
+      bar = html[%r{<div class="play-bar">.*?<section class="play-edit"}m]
+      assert_includes bar, %(<button type="button" id="share" class="small" aria-haspopup="menu" aria-expanded="false" aria-controls="share-menu">#{share}</button>), file
+      menu = bar[%r{<div id="share-menu" class="share-menu" role="menu" aria-labelledby="share" hidden>(.*?)</div>}m, 1]
+      assert menu, "#{file}: the menu, hidden until Share opens it"
+      items = menu.scan(%r{<(button|a) ([^>]*)>(.*?)</\1>}m).map { |tag, attrs, inner| [tag, attrs[/id="([^"]+)"/, 1], inner.gsub(/<[^>]+>/, "")] }
+      assert_equal [["button", "copy", copy], ["a", "share-x", x], ["a", "share-art", "#{art} GitHub"]], items, file
+      assert_equal 3, menu.scan(/role="menuitem" tabindex="-1"/).size, file
+      assert_includes menu, %(<button type="button" id="copy" role="menuitem" tabindex="-1">), file
+      assert_includes menu, %(id="share-x" role="menuitem" tabindex="-1" href="https://x.com/intent/tweet" target="_blank" rel="noopener"), file
+      assert_includes menu, %(id="share-art" role="menuitem" tabindex="-1" href="#{AsobiSite::SUBMIT_ART_URL}" target="_blank" rel="noopener"), file
+      assert_includes menu, %(<span class="note">GitHub</span>), file
+      # no more buttons than before: the words link, Start again, Choose song, Share, Stage window, Save HTML
+      assert_equal %w[words reset song share stage-window download],
+                   bar.scan(/<(?:a|button) ([^>]*class="small"[^>]*)>/).map { _1[0][/id="([^"]+)"/, 1] || "words" }, file
+
+      config = play_config(file)
+      assert_equal "https://x.com/intent/tweet", config["postOnX"]
+      assert_equal AsobiSite::SHARE_HASHTAGS, config["hashtags"]
+      assert_equal %w[asobi_gem ruby], config["hashtags"]
+      assert_equal AsobiSite::SUBMIT_ART_URL, config["submitArt"]
+      assert_equal "https://github.com/Hayato1031/asobi/issues/new?template=submit_art.yml", config["submitArt"]
+      assert_equal text, config["ui"]["share_text"]
+      %w[copied copy_failed art_code_copied art_code_copy_failed].each { assert config["ui"][_1], "#{file}: ui #{_1}" }
+    end
+    assert_includes play_config["ui"]["art_code_copied"], "Code"
+    assert_includes play_config("ja/playground.html")["ui"]["art_code_copied"], "「コード」"
+  end
+
+  # How playground.js fills the two links, and the menu's place on the page.
+  def test_playground_share_menu_is_wired_and_not_clipped
+    js = read("assets/playground.js")
+    assert_includes js, "xLink.href = CodeURL.postOnX(cfg.postOnX, U.share_text, location.href, cfg.hashtags);"
+    assert_includes js, "CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX)"
+    assert_includes js, "var ART_URL_MAX = 8000;"
+    assert_match(/function shareLinks\(\) \{\n    replaceHash\(sketchHash\(\)\);/, js, "the same link as Copy link")
+    css = read("assets/site.css")
+    assert_match(/\.share-menu \{[^}]*position: absolute;[^}]*z-index: 10;/, css)
+    assert_match(/\.share-menu\[hidden\] \{ display: none; \}/, css)
+    # nothing around the menu cuts it off
+    %w[.play .play-bar].each do |sel|
+      rule = css[/^#{Regexp.escape(sel)} \{[^}]*\}/]
+      assert rule, sel
+      refute_match(/overflow/, rule, sel)
+    end
+    # The links open a new tab, which no rule of the policy limits (it has no navigate-to).
+    refute_includes read("_headers"), "navigate-to"
+  end
+
+  # AsobiCodeURL.postOnX and submitArt (code-url.js), in plain Node.
+  def test_share_addresses_carry_the_sketch
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+
+    form = AsobiSite::SUBMIT_ART_URL
+    room = 8000 - "#{form}&code=".size # the longest code (of plain letters) whose address is 8000 characters
+    cases = {
+      "x" => { "base" => "https://x.com/intent/tweet", "text" => "asobi で作りました", "tags" => AsobiSite::SHARE_HASHTAGS,
+               "link" => "https://asobi.myura.me/ja/playground#code=#{AsobiSite.encode_code(CODES[1])}" },
+      "codes" => CODES, "form" => form, "fits" => "a" * room, "over" => "a" * (room + 1), "long" => "show circle\n" * 700
+    }
+    script = <<~JS
+      const api = require(process.argv[1]);
+      const c = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      console.log(JSON.stringify({
+        x: api.postOnX(c.x.base, c.x.text, c.x.link, c.x.tags),
+        codes: c.codes.map((code) => api.submitArt(c.form, code, 8000)),
+        fits: api.submitArt(c.form, c.fits, 8000), over: api.submitArt(c.form, c.over, 8000), long: api.submitArt(c.form, c.long, 8000)
+      }));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.join(@out, "assets", "code-url.js"), stdin_data: JSON.generate(cases))
+    assert status.success?, err
+    got = JSON.parse(out.force_encoding(Encoding::UTF_8))
+
+    x = cases["x"]
+    assert_equal "https://x.com/intent/tweet?text=#{ERB::Util.url_encode(x["text"])}&url=#{ERB::Util.url_encode(x["link"])}" \
+                 "&hashtags=asobi_gem,ruby", got["x"]
+    query = URI.decode_www_form(URI(got["x"]).query).to_h
+    assert_equal({ "text" => x["text"], "url" => x["link"], "hashtags" => "asobi_gem,ruby" }, query)
+
+    got["codes"].zip(CODES).each do |art, code|
+      assert art["filled"]
+      assert art["url"].start_with?("#{form}&code="), art["url"]
+      assert_equal [["template", "submit_art.yml"], ["code", code]], URI.decode_www_form(URI(art["url"]).query)
+    end
+    assert_equal({ "url" => "#{form}&code=#{cases["fits"]}", "filled" => true }, got["fits"])
+    assert_equal 8000, got["fits"]["url"].size
+    assert_equal({ "url" => form, "filled" => false }, got["over"])
+    assert_equal({ "url" => form, "filled" => false }, got["long"])
   end
 
   def test_playground_plays_songs_chosen_on_the_page

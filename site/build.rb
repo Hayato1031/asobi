@@ -160,6 +160,10 @@ module AsobiSite
       see_also: "See also", in_this_step: "Words in this step", contents: "Contents", words: "Words",
       picture: "Picture", picture_of: "Picture: %s", code: "Code",
       copy_link: "Copy link", copied: "Link copied", copy_failed: "Copy the address from the address bar",
+      share: "Share", post_on_x: "Post on X", share_text: "Made with asobi",
+      send_art: "Send to Made with asobi", send_art_note: "GitHub",
+      art_code_copied: "The code is long, so it was copied: paste it into Code on the form",
+      art_code_copy_failed: "The code is too long for the form’s address: copy it from the editor and paste it into Code on the form",
       save_svg: "Save SVG", save_html: "Save HTML", saved_svg: "Saved asobi.svg", saved_html: "Saved asobi.html",
       wait_to_save: "The motion is still being worked out. Try again in a moment.",
       save_failed: "Could not prepare the file to save.",
@@ -181,7 +185,7 @@ module AsobiSite
       song_unread: "Could not read %s.",
       song_too_big: "%s is %s MB, too big to save inside the page (#{Asobi::Song::EMBED_LIMIT / 1024 / 1024} MB at most). " \
                     "Use a shorter or more compressed file.",
-      footer_playground: "Your sketch runs in your browser. Use “Copy link” to share it.",
+      footer_playground: "Your sketch runs in your browser. To share it, use “Share” → “Copy link”.",
       footer_license: "MIT License",
       view_gem: "View on RubyGems",
       watch_film: "Watch the film", film_info: "Short film · %d seconds · Music",
@@ -260,6 +264,10 @@ module AsobiSite
       see_also: "関連", in_this_step: "このステップの言葉", contents: "目次", words: "言葉",
       picture: "絵", picture_of: "絵：%s", code: "コード",
       copy_link: "リンクをコピー", copied: "リンクをコピーしました", copy_failed: "アドレスバーから URL をコピーしてください",
+      share: "共有", post_on_x: "X に投稿", share_text: "asobi で作りました",
+      send_art: "みんなの作品に送る", send_art_note: "GitHub",
+      art_code_copied: "コードが長いのでコピーしました。フォームの「コード」に貼ってください",
+      art_code_copy_failed: "コードが長く、フォームのアドレスに入りません。エディタからコピーして、フォームの「コード」に貼ってください",
       save_svg: "SVG を保存", save_html: "HTML を保存", saved_svg: "asobi.svg を保存しました", saved_html: "asobi.html を保存しました",
       wait_to_save: "動きを用意しているところです。少し待ってからもう一度どうぞ。",
       save_failed: "保存用のファイルを用意できませんでした。",
@@ -281,7 +289,7 @@ module AsobiSite
       song_unread: "%s を読み込めませんでした。",
       song_too_big: "%s は %s MB あり、ページに入れて保存するには大きすぎます（#{Asobi::Song::EMBED_LIMIT / 1024 / 1024} MB まで）。" \
                     "短いファイルか、もっと圧縮したファイルにしてください。",
-      footer_playground: "スケッチはブラウザで動きます。「リンクをコピー」で共有できます。",
+      footer_playground: "スケッチはブラウザで動きます。「共有」→「リンクをコピー」で人に渡せます。",
       footer_license: "MIT ライセンス",
       view_gem: "RubyGems で見る",
       watch_film: "紹介映像を見る", film_info: "紹介映像 · %d秒 · 音楽あり",
@@ -2231,8 +2239,14 @@ module AsobiSite
       "#{root}#{@builder.file_links? ? "stage.html" : "stage"}#{"?lang=ja" if @lang == :ja}"
     end
 
+    # X's page for writing a post (its web intent). The playground's
+    # Share → Post on X opens it with ?text=…&url=…&hashtags=… (the
+    # sketch's link and SHARE_HASHTAGS: AsobiCodeURL.postOnX in code-url.js).
+    X_POST_URL = "https://x.com/intent/tweet"
+
     def play_config
       ui_keys = %i[loading_ruby ruby_ready running ruby_failed crashed blocked copied copy_failed
+                   share_text art_code_copied art_code_copy_failed
                    save_svg save_html saved_svg saved_html wait_to_save save_failed every still reacts saving_svg
                    song_ready song_kind song_unread song_too_big]
       {
@@ -2249,8 +2263,12 @@ module AsobiSite
         "defaultCode" => default_play_code,
         "defaultKey" => result_for(default_play_code).key,
         "words" => word_list,
-        "songKinds" => Asobi::Song::KINDS,           # the files "Choose song" takes, and their MIME types
-        "songEmbedLimit" => Asobi::Song::EMBED_LIMIT # the biggest song a saved asobi.html takes inside it
+        "songKinds" => Asobi::Song::KINDS,            # the files "Choose song" takes, and their MIME types
+        "songEmbedLimit" => Asobi::Song::EMBED_LIMIT, # the biggest song a saved asobi.html takes inside it
+        # Share → Post on X and Send to Made with asobi (the issue form)
+        "postOnX" => X_POST_URL,
+        "hashtags" => SHARE_HASHTAGS,
+        "submitArt" => SUBMIT_ART_URL
       }
     end
 
