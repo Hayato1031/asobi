@@ -36,6 +36,15 @@ gallery: [planets, tiles, paper_cutouts]
 # `first: true` says what asobi is, so it also stands alone above them.
 # To add a film: put its two files in site/assets and add an entry at the top.
 films:
+  - id: live
+    title: Live
+    version: "0.4"
+    seconds: 40
+    size: [1920, 1080]
+    date: "2026-12-16T23:40:00+09:00"
+    description:
+      en: "A saddle of light in eight lines of Ruby. A hand drags a slider and twists it into a ribbon. A key strikes it, and once glitch is typed in, every press tears it apart. Then the song takes over: each kick sets off the glitch, feedback spins the light into a vortex, three hoops answer a slider, a key and the music, and at the end the light breaks apart and blows away."
+      ja: "8行のRubyで描いた光の鞍。スライダーを引くと、ねじれたリボンに変わります。Gキーで弾き、glitch を書き足すと、押すたびに絵が裂けます。曲が始まると、キックのたびにグリッチが走り、feedback が光を渦に変えます。3つの輪がスライダーとキーと音楽に応え、最後に光は砕けて吹き飛びます。"
   - id: in-time
     title: In Time
     version: "0.3"
