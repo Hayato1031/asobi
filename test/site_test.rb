@@ -116,11 +116,12 @@ class SiteTest < Minitest::Test
 
   def test_footers_show_the_version_and_license_in_each_language
     PAGES.each do |page|
-      { "#{page}.html" => [/MIT license/i, /browser.*Share.*Copy link/i],
-        "ja/#{page}.html" => [/MIT\s*ライセンス/, /ブラウザ.*共有.*リンクをコピー/] }.each do |file, (license, sharing_note)|
+      { "#{page}.html" => [/MIT license/i, /browser.*Share.*Copy link/i, %(<a href="https://myura.me/en/contact/">Contact</a>)],
+        "ja/#{page}.html" => [/MIT\s*ライセンス/, /ブラウザ.*共有.*リンクをコピー/, %(<a href="https://myura.me/contact/">お問い合わせ</a>)] }.each do |file, (license, sharing_note, contact_link)|
         footer = read(file)[%r{<footer\b[^>]*>.*?</footer>}m]
         assert footer, "#{file}: missing footer"
         assert_includes footer, Asobi::VERSION, file
+        assert_includes footer, contact_link, file
         assert_match license, footer, file
         refute_match(/ruby\.wasm|jsdelivr/i, footer, file)
         if page == "playground"
@@ -130,6 +131,10 @@ class SiteTest < Minitest::Test
         end
       end
     end
+    assert_includes read("index.html")[%r{<section\b[^>]*id="contribute"[^>]*>.*?</section>}m],
+                    %(<a href="https://myura.me/en/contact/">Contact form</a>)
+    assert_includes read("ja/index.html")[%r{<section\b[^>]*id="contribute"[^>]*>.*?</section>}m],
+                    %(<a href="https://myura.me/contact/">お問い合わせフォーム</a>)
   end
 
   def test_every_internal_link_and_anchor_resolves
