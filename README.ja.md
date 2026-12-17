@@ -590,6 +590,8 @@ bundle exec rake site:local
 
 バグの修正、ドキュメントの改善、作例の追加などのプルリクエスト（PR）も歓迎です。[asobi をフォーク](https://github.com/Hayato1031/asobi/fork)して、自分のフォークにブランチを作り、変更を `Hayato1031/asobi` の `main` 宛てに送ってください。大きな変更は、先に Issue で相談できます。
 
+公開の Issue には書きにくい登壇・取材・イベントのご依頼や個人的なご連絡は、[お問い合わせフォーム](https://myura.me/contact/)からお送りください。
+
 ## ライセンス
 
-[MIT ライセンス](LICENSE) · [RubyGems](https://rubygems.org/gems/asobi) · [公式サイト](https://asobi.myura.me/ja/) · [llms.txt](https://asobi.myura.me/llms.txt)
+[MIT ライセンス](LICENSE) · [RubyGems](https://rubygems.org/gems/asobi) · [公式サイト](https://asobi.myura.me/ja/) · [お問い合わせ](https://myura.me/contact/) · [llms.txt](https://asobi.myura.me/llms.txt)

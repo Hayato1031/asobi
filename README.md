@@ -590,6 +590,8 @@ Issues are welcome in English or Japanese. For a bug, a small sketch that shows 
 
 Want to fix a bug, improve the docs, or share a sketch? [Fork asobi](https://github.com/Hayato1031/asobi/fork), make your change on a branch in your fork, and open a pull request against `Hayato1031/asobi:main`. English and Japanese are both welcome. For a larger change, an issue is a good place to discuss the idea first.
 
+For talks, events, press, or private inquiries that don't belong in a public issue, please use the [contact form](https://myura.me/en/contact/).
+
 ## License
 
-[MIT](LICENSE) · [RubyGems](https://rubygems.org/gems/asobi) · [Official website](https://asobi.myura.me/) · [llms.txt](https://asobi.myura.me/llms.txt)
+[MIT](LICENSE) · [RubyGems](https://rubygems.org/gems/asobi) · [Official website](https://asobi.myura.me/) · [Contact](https://myura.me/en/contact/) · [llms.txt](https://asobi.myura.me/llms.txt)

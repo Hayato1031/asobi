@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Contact the author (events, talks, press, private inquiries)
+    url: https://myura.me/en/contact/
+    about: For talks, events, press, or private messages in English instead of a public GitHub issue.
+  - name: 作者へのお問い合わせ（登壇・取材・イベント・個人的な連絡）
+    url: https://myura.me/contact/
+    about: 公開の GitHub Issue に書きにくい登壇・取材・イベントのご依頼や個人的なご連絡はこちらへどうぞ。

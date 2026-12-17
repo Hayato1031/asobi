@@ -92,6 +92,7 @@ module AsobiSite
   SITE_URL = "https://asobi.myura.me"
   RUBYGEMS_URL = "https://rubygems.org/gems/asobi"
   GITHUB_URL = "https://github.com/Hayato1031/asobi"
+  CONTACT_URLS = { en: "https://myura.me/en/contact/", ja: "https://myura.me/contact/" }.freeze
   # Where people send a piece for "Made with asobi" (site/data/community.yml):
   # the issue form .github/ISSUE_TEMPLATE/submit_art.yml, the same for both
   # languages. Its fields can be filled from the address by their ids
@@ -202,6 +203,9 @@ module AsobiSite
       issue_invitation: "Found a bug? Share a sketch or the steps that reproduce it. For a feature idea, tell us what you’d like to draw or animate. English and Japanese are both welcome.",
       pr_invitation: "Fixes, examples and documentation are welcome too. Fork the repository, make your changes and open a pull request to main.",
       report_bug: "Report a bug", suggest_feature: "Suggest a feature", fork_repo: "Fork on GitHub",
+      contact: "Contact",
+      contact_invitation: "For talks, events, press or private inquiries rather than a public issue, get in touch directly.",
+      contact_form: "Contact form",
       press_label: "Featured in", press_more: "Also featured in",
       groups: { "shapes" => "Shapes", "combine" => "Combine", "change" => "Change", "color" => "Colour",
                 "effect" => "Effects", "arrange" => "Arrange", "to_art" => "Object to Art", "motion" => "Motion",
@@ -310,6 +314,9 @@ module AsobiSite
       issue_invitation: "不具合を見つけたら、再現できるスケッチや手順を教えてください。機能の提案は「こんな絵を描きたい」「こんな動きを作りたい」からどうぞ。日本語・英語どちらも歓迎です。",
       pr_invitation: "コードの修正、作例の追加、ドキュメントの改善も歓迎します。リポジトリをフォークして変更を加え、main 宛てにプルリクエストを送ってください。",
       report_bug: "不具合を報告する", suggest_feature: "機能を提案する", fork_repo: "GitHub でフォークする",
+      contact: "お問い合わせ",
+      contact_invitation: "公開の Issue には書きにくい登壇・取材・イベントのご依頼や個人的なご連絡は、フォームから直接お送りください。",
+      contact_form: "お問い合わせフォーム",
       press_label: "紹介されたところ", press_more: "ほかの紹介",
       groups: { "shapes" => "形", "combine" => "合わせる", "change" => "変える", "color" => "色",
                 "effect" => "効果", "arrange" => "並べる", "to_art" => "Object to Art（オブジェクトを絵に）", "motion" => "動き",
@@ -2127,6 +2134,7 @@ module AsobiSite
       "#{folder}#{@page}#{".html" if @builder.file_links?}"
     end
     def other_lang = @lang == :en ? :ja : :en
+    def contact_url = CONTACT_URLS.fetch(@lang)
 
     def title
       tpl = ui(:seo_titles)[@page]
