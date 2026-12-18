@@ -38,9 +38,13 @@
 #
 # site/data/community.yml (optional) holds "Made with asobi": pieces people
 # sent, shown with their author's name under the official examples. Its
-# schema and the steps to add a piece are at the top of that file. Its code
-# runs here like every other example, but only after Tripwire (below) has
-# read it.
+# schema and the steps to add a piece are at the top of that file. Their
+# code never runs here (nor in the tests): each piece's picture comes from
+# site/data/community/<id>.json, which `rake community:make` makes on a Mac
+# by running the piece inside macOS's sandbox (site/community.rb). The build
+# treats that file as data from a stranger: CommunityPictures (below) checks
+# it with the same checkers the pages use, and stops at a missing, stale or
+# wrong one.
 #
 # Decoration made by asobi itself (Decor below, drawn with the library at
 # build time): the favicon, the registration mark on paper cards, the
@@ -57,15 +61,16 @@ require "open3"
 require "rbconfig"
 require "tmpdir"
 require "ripper"
+require "uri"
 
 ENV["ASOBI_LIVE"] = "0"
 $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
 require "asobi"
+require_relative "piece" # SESSION_SEED, REEL_BUDGET and the steps of one run (Piece)
 
 module AsobiSite
   ROOT = File.expand_path("..", __dir__)
   SITE = __dir__
-  SESSION_SEED = 0x41534F4249 # "ASOBI"; any constant would do
   LIB = File.join(ROOT, "lib")
   TEMPLATES = File.join(SITE, "templates")
   ASSETS = File.join(SITE, "assets")
@@ -146,7 +151,6 @@ module AsobiSite
             "examples" => :examples, "playground" => :playground }.freeze
   NAV = %w[guide reference examples playground].freeze
   RUN_TIMEOUT = 60 # seconds for one example at build time
-  REEL_BUDGET = 1_500_000 # bytes of one example's reel (before gzip)
   # A motion's readout says its loop ("every 4s") up to this many seconds;
   # past it, only the time.
   LOOP_SHOWN = 60
@@ -397,6 +401,62 @@ module AsobiSite
 
   def h(text) = ERB::Util.html_escape(text.to_s)
 
+  # A short glimpse of a value from the data, for an error message: a
+  # string's first 60 characters (inspect shows what is invisible), a
+  # number as it is, anything bigger only by its kind (never the whole of it).
+  def glimpse(value)
+    case value
+    when String then value.length > 60 ? "#{value[0, 60].inspect}..." : value.inspect
+    when Integer, Float, true, false, nil then value.inspect[0, 60]
+    when Hash then "a map"
+    when Array then "a list"
+    else "a #{value.class}"
+    end
+  end
+
+  # Asobi::VERSION, which the site writes into its pages (escaped), its
+  # Markdown, a Ruby comment and a JavaScript comment: only a plain version
+  # (1.2.3, 1.2.3.pre1), or the build stops.
+  def version
+    v = Asobi::VERSION
+    return v if v.is_a?(String) && v.match?(/\A\d+\.\d+\.\d+(?:\.[0-9A-Za-z]+)*\z/)
+
+    raise BuildError, "Asobi::VERSION is #{glimpse(v)}, not a plain version like 1.2.3 or 1.2.3.pre1; fix lib/asobi/version.rb"
+  end
+
+  # An address someone else gave (a community piece's author_url): https,
+  # with a host, without a user part ("https://github.com:x@evil.example/"
+  # goes to evil.example), printable ASCII only (no space of any kind) and
+  # at most Content::URL_LIMIT characters.
+  def https_url?(url)
+    return false unless url.is_a?(String) && url.length <= Content::URL_LIMIT && url.match?(/\A[\x21-\x7e]+\z/)
+
+    uri = URI.parse(url)
+    uri.is_a?(URI::HTTPS) && !uri.host.to_s.empty? && uri.userinfo.nil?
+  rescue URI::Error
+    false
+  end
+
+  # ---- Markdown for text someone else wrote -----------------------------------
+
+  # The ASCII marks Markdown may read as syntax (emphasis, code, links and
+  # images, HTML and entities, headings, lists, quotes, tables, autolinks):
+  # a backslash in front of each makes it plain text (CommonMark allows one
+  # before any ASCII punctuation). Line breaks become spaces, so the text
+  # stays one paragraph and no line of it starts a block of its own.
+  MARKDOWN_MARKS = /[\\`*_{}\[\]()<>#+\-.!|~&:]/
+
+  def markdown_text(text) = text.to_s.gsub(MARKDOWN_MARKS) { "\\#{_1}" }.gsub(/[ \t]*\n\s*/, " ")
+
+  # An address for inside a Markdown link's (...): everything but the plain
+  # characters of a URL is %-encoded, so no ")", "<", ">", space or
+  # backslash can end it or start something else.
+  def markdown_url(url) = url.to_s.gsub(%r{[^A-Za-z0-9\-._~:/?#@!$&'*+,;=%]}) { format("%%%02X", _1.ord) }
+
+  # A fence for +code+ in Markdown: more backticks than the longest run of
+  # them inside it (at least three), so the code cannot close it.
+  def markdown_fence(code) = "`" * [3, code.to_s.scan(/`+/).map(&:size).max.to_i + 1].max
+
   def page_url(page, lang)
     "#{SITE_URL}#{page_path(page, lang)}"
   end
@@ -535,12 +595,15 @@ module AsobiSite
     def self.of(key, reel, shown)
       return svg(key, reel) unless reel["asobi"] == "canvas"
 
-      thing = shown.thing
-      motion = Asobi::Reel.motion?(thing)
-      every = motion ? thing.every.to_f : 0.0
-      first = Asobi::Memo.during { Asobi.art(motion ? thing.at(0) : thing).svg }
-      first += Asobi::SVG.grain(reel["view"], reel["grain"]) if reel["grain"]
-      new(key:, reel:, moving: every.positive?, every: (every if every.positive?),
+      every, first = Piece.still(reel, shown)
+      canvas(key, reel, every:, first:)
+    end
+
+    # A Canvas reel, with what only the run could tell: its loop (+every+,
+    # nil when it does not move by itself) and its picture at 0 seconds
+    # (+first+). The rest is read from the reel.
+    def self.canvas(key, reel, every:, first:)
+      new(key:, reel:, moving: !every.nil?, every:,
           reacts: reel.key?("values") || reel.key?("song") || %w[scene shared frames].any? { reacting?(reel[_1]) },
           effects: reel.key?("screen"), first:)
     end
@@ -564,23 +627,254 @@ module AsobiSite
     end
   end
 
+  # ---- the pictures of community pieces ---------------------------------------
+
+  # A piece in community.yml is code from a stranger, so nothing in the
+  # build or the tests runs it. Its picture comes from a data file,
+  # site/data/community/<id>.json, made by `rake community:make` (which runs
+  # the piece inside macOS's sandbox: site/community.rb):
+  #
+  #   { "format": 1,
+  #     "id": "<the piece's id>",
+  #     "code_sha256": "<SHA-256 of the code as the site shows it (with its require line)>",
+  #     "every": <its loop in seconds, or null>,    Canvas reels only (else null)
+  #     "first": "<its picture at 0 s, SVG>",       Canvas reels only (else null)
+  #     "reel": { ... } }                           the reel, as the builder keeps it
+  #
+  # The file is data from a stranger too (it is made from their code, and a
+  # pull request can change it). Here it is checked before anything uses it,
+  # and only the checked copies are used:
+  #
+  #   - in Ruby: its size, its JSON, its keys and their types, its id, the
+  #     SHA-256 of the piece's code (a stale file stops the build), the
+  #     reel's code, REEL_BUDGET, and the site's one song (beat.wav);
+  #   - in node, once for all pieces (site/community_check.cjs), with the
+  #     checkers the pages themselves use: AsobiCheck.reel
+  #     (lib/asobi/web/check.js) for a Canvas reel, AsobiSafeReel.reel
+  #     (site/assets/safe-reel.js) for a SVG reel, AsobiSafeReel.markup for
+  #     the first picture. The checked reel must be the whole reel (nothing
+  #     left out), and it is that copy the pages get.
+  #
+  # What the reel can tell (moving, reacting, screen effects) is read from
+  # the checked reel, never from the file.
+  module CommunityPictures
+    FORMAT = 1
+    KEYS = %w[format id code_sha256 every first reel].freeze
+    FILE_LIMIT = 4_000_000   # bytes of one data file
+    FIRST_LIMIT = 2_000_000  # characters of its first picture
+    EVERY_LIMIT = 86_400     # seconds of a loop
+    NESTING = 4_000          # levels of JSON (a Canvas reel's scene may go 1000 deep)
+    NODE_TIMEOUT = 300       # seconds for node to check all the pictures
+    CHECKER = File.join(SITE, "community_check.cjs")
+    MAKE = "make it again on a Mac with `rake community:make` (never by hand), then commit it"
+
+    class Invalid < StandardError; end
+
+    module_function
+
+    def path(data, id) = File.join(data, "community", "#{id}.json")
+
+    # The file's name as the maintainer knows it.
+    def shown_path(data, id)
+      full = path(File.expand_path(data), id)
+      full.start_with?("#{ROOT}/") ? full.delete_prefix("#{ROOT}/") : full
+    end
+
+    # The SHA-256 of a piece's code, as the site shows it (display_code).
+    def digest(code) = Digest::SHA256.hexdigest(AsobiSite.display_code(code).encode(Encoding::UTF_8))
+
+    # The pictures of +pieces+ (Content#community), from the data folder
+    # +data+: { id => Result }. Raises BuildError naming every file that is
+    # missing, stale or wrong, and what to do.
+    def read(data, pieces)
+      errors = []
+      entries = pieces.filter_map do |piece|
+        where = shown_path(data, piece["id"])
+        text = load(path(data, piece["id"]))
+        [piece, facts(parse(text), id: piece["id"], code: piece["code"])]
+      rescue Invalid => e
+        errors << "#{where}: #{e.message}"
+        nil
+      end
+      raise BuildError, problems(errors) unless errors.empty?
+
+      checked = check(entries.map(&:last))
+      pictures = {}
+      entries.zip(checked).each do |(piece, facts), answer|
+        pictures[piece["id"]] = result(facts, answer, code: AsobiSite.display_code(piece["code"]))
+      rescue Invalid => e
+        errors << "#{shown_path(data, piece["id"])}: #{e.message}"
+      end
+      raise BuildError, problems(errors) unless errors.empty?
+
+      pictures
+    end
+
+    def problems(errors)
+      "The pictures of community pieces are not right:\n" + errors.map { "  - #{_1}" }.join("\n")
+    end
+
+    # The text of a data file, at most FILE_LIMIT bytes, as UTF-8.
+    def load(file)
+      raise Invalid, "is missing; make it on a Mac with `rake community:make` (it runs the piece in a sandbox), then commit it" unless File.file?(file)
+      raise Invalid, "is #{File.size(file)} bytes, more than #{FILE_LIMIT}; #{MAKE}" if File.size(file) > FILE_LIMIT
+
+      text = File.open(file, "rb") { _1.read(FILE_LIMIT + 1) }.to_s
+      raise Invalid, "is more than #{FILE_LIMIT} bytes; #{MAKE}" if text.bytesize > FILE_LIMIT
+
+      text.force_encoding(Encoding::UTF_8)
+      raise Invalid, "is not UTF-8; #{MAKE}" unless text.valid_encoding?
+
+      text
+    end
+
+    # Plain JSON (JSON.parse makes no objects of its own classes), at most
+    # NESTING levels deep.
+    def parse(text)
+      JSON.parse(text, max_nesting: NESTING, allow_nan: false)
+    rescue JSON::ParserError, JSON::NestingError, ArgumentError, EncodingError => e
+      raise Invalid, "is not JSON (#{e.message.to_s[0, 80].inspect}); #{MAKE}"
+    end
+
+    # What Ruby checks of a data file +data+ for the piece +id+ with +code+
+    # (as written in community.yml): its facts for the node check, or Invalid.
+    def facts(data, id:, code:)
+      raise Invalid, "should be a JSON object; #{MAKE}" unless data.is_a?(Hash)
+
+      unknown = data.keys - KEYS
+      missing = KEYS - data.keys
+      raise Invalid, "has unknown key(s) #{unknown.map { AsobiSite.glimpse(_1) }.join(", ")}; #{MAKE}" unless unknown.empty?
+      raise Invalid, "has no #{missing.join(", ")}; #{MAKE}" unless missing.empty?
+      raise Invalid, "has format #{AsobiSite.glimpse(data["format"])}, this builder reads #{FORMAT}; #{MAKE}" unless data["format"] == FORMAT && data["format"].is_a?(Integer)
+      raise Invalid, "is the file of #{AsobiSite.glimpse(data["id"])}, not of #{id.inspect}; #{MAKE}" unless data["id"] == id
+
+      sha = data["code_sha256"]
+      raise Invalid, "code_sha256 should be 64 hex digits, got #{AsobiSite.glimpse(sha)}; #{MAKE}" unless sha.is_a?(String) && sha.match?(/\A[0-9a-f]{64}\z/)
+      unless sha == digest(code)
+        raise Invalid, "was made for other code (its code_sha256 is not the SHA-256 of the piece's code in community.yml): " \
+                       "the code changed since. Read the new code, then run `rake community:make` again and commit the file"
+      end
+
+      reel = data["reel"]
+      raise Invalid, "reel should be a JSON object, got #{AsobiSite.glimpse(reel)}; #{MAKE}" unless reel.is_a?(Hash)
+      raise Invalid, "reel is an error reel (the piece did not run); #{MAKE}" unless reel["error"].nil?
+      raise Invalid, "reel's code is not the piece's code; #{MAKE}" unless reel["code"] == AsobiSite.display_code(code)
+
+      canvas = reel["asobi"] == "canvas"
+      every, first = data.values_at("every", "first")
+      if canvas
+        unless every.nil? || ((every.is_a?(Integer) || every.is_a?(Float)) && every.to_f.finite? && every.positive? && every <= EVERY_LIMIT)
+          raise Invalid, "every should be null or a number of seconds above 0 and at most #{EVERY_LIMIT}, got #{AsobiSite.glimpse(every)}; #{MAKE}"
+        end
+        raise Invalid, "first should be the SVG of its picture at 0 s, got #{AsobiSite.glimpse(first)}; #{MAKE}" unless first.is_a?(String)
+        raise Invalid, "first is #{first.length} characters, more than #{FIRST_LIMIT}; #{MAKE}" if first.length > FIRST_LIMIT
+      else
+        # a SVG reel tells both itself (its frames)
+        raise Invalid, "every and first should be null for a SVG reel; #{MAKE}" unless every.nil? && first.nil?
+      end
+
+      song = reel["song"]
+      unless song.nil? || (song.is_a?(Hash) && song["id"] == AsobiSite.song_id && song["src"] == SONG_SRC)
+        raise Invalid, "its reel plays a song other than the site's own (beat.wav): the site has only one song; " \
+                       "the piece must use play \"beat.wav\""
+      end
+
+      size = Asobi::Reel.json(reel).bytesize
+      if size > REEL_BUDGET
+        raise Invalid, "its reel is #{size / 1000} kB, more than the #{REEL_BUDGET / 1000} kB one picture may add to a page"
+      end
+
+      { "kind" => canvas ? "canvas" : "svg", "reel" => reel, "every" => every&.to_f, "first" => first }
+    end
+
+    # The answers of the page-side checkers for each of +list+ (facts),
+    # from one run of node: { "reel" => checked copy } or { "error" => why }.
+    def check(list)
+      return [] if list.empty?
+
+      node = AsobiSite.node
+      unless node
+        raise BuildError, "#{list.size} community piece(s) need node to check their pictures " \
+                          "(site/data/community/*.json) with the checkers the pages use, and node is not on the PATH. " \
+                          "Install Node.js (https://nodejs.org) and build again."
+      end
+      input = JSON.generate(list.map { _1.slice("kind", "reel", "first") }, max_nesting: false)
+      out, err, status = AsobiSite.capture(NODE_TIMEOUT, node, CHECKER, File.join(WEB, "check.js"),
+                                           File.join(ASSETS, "safe-reel.js"), stdin: input)
+      raise BuildError, "node could not check the community pictures: #{status.nil? ? "it took more than #{NODE_TIMEOUT} s" : err.to_s[0, 500]}" unless status&.success?
+
+      answers = JSON.parse(out, max_nesting: NESTING + 4)
+      return answers if answers.is_a?(Array) && answers.size == list.size && answers.all?(Hash)
+
+      raise BuildError, "node did not answer one check for each of the #{list.size} community pictures"
+    end
+
+    # The Result of one piece, from its +facts+ and the checkers' +answer+.
+    def result(facts, answer, code:)
+      raise Invalid, "#{answer["error"]}; #{MAKE}" if answer["error"]
+
+      reel = answer["reel"]
+      # The checkers answer a fresh copy with only what they know: it must
+      # be the whole reel, or the file holds something they left out.
+      raise Invalid, "its reel has something the page's checker leaves out; #{MAKE}" unless reel.is_a?(Hash) && reel == facts["reel"]
+
+      key = AsobiSite.code_key(code)
+      return Result.svg(key, reel) if facts["kind"] == "svg"
+
+      Result.canvas(key, reel, every: facts["every"], first: facts["first"])
+    end
+  end
+
+  # node on the PATH, or nil.
+  def self.node
+    ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.file?(_1) && File.executable?(_1) }
+  end
+
+  # Runs +command+ (no shell) with +stdin+, and stops it after +seconds+:
+  # [stdout, stderr, status], status nil when it was stopped.
+  def self.capture(seconds, *command, stdin: "")
+    Open3.popen3(*command, pgroup: true) do |input, output, errors, wait|
+      writer = Thread.new do
+        input.write(stdin)
+      rescue IOError, Errno::EPIPE
+        nil
+      ensure
+        input.close unless input.closed?
+      end
+      out = Thread.new { output.read }
+      err = Thread.new { errors.read }
+      unless wait.join(seconds)
+        Process.kill("KILL", -wait.pid)
+        wait.join
+        [writer, out, err].each(&:join)
+        return [out.value, err.value, nil]
+      end
+      writer.join
+      [out.value.force_encoding(Encoding::UTF_8), err.value.force_encoding(Encoding::UTF_8), wait.value]
+    end
+  end
+
   # ---- the tripwire for community code ---------------------------------------
 
   # A piece in community.yml was written by someone the maintainer may not
-  # know, and the build runs its code as real Ruby: on the maintainer's
-  # computer and on Cloudflare's build machine. Before any of it runs
-  # (Content checks it while reading the data), Tripwire reads its tokens
-  # with Ripper, so a word inside a string or a comment is only text, and
-  # refuses what a picture never needs: other programs and files, loading or
-  # evaluating more code, reaching methods, constants and variables by name,
-  # where the build runs, Ruby's insides, the site builder itself, and
-  # asobi's save (it writes a file). No other word of words.yml is refused
-  # (test/site_test.rb checks that).
+  # know. Nothing here keeps a machine safe from it: the build and the tests
+  # never run its code (its picture is data, checked by CommunityPictures),
+  # and only `rake community:make` runs it, inside macOS's sandbox
+  # (site/community.rb).
   #
-  # This is a tripwire, not a sandbox. Ruby has more doors than a list can
-  # close; this one catches the plain ones and a slip while reading. The real
-  # gate is a person who reads every line of a piece before merging it
-  # (DESIGN.md section 11).
+  # Tripwire is a reading aid. Content runs it on every piece while reading
+  # the data, and `rake community:read` shows what it finds: it reads the
+  # tokens with Ripper, so a word inside a string or a comment is only text,
+  # and points at what a picture never needs: other programs and files,
+  # loading or evaluating more code, reaching methods, constants and
+  # variables by name, where the code runs, Ruby's insides, the site builder
+  # itself, and asobi's save (it writes a file). No other word of words.yml
+  # is refused (test/site_test.rb checks that).
+  #
+  # It is a list, so it is easy to get past on purpose (a method name built
+  # from numbers, inject with a name in a string ...): it catches plain
+  # mistakes, plain attacks and a slip while reading, never a careful one.
+  # It is not a sandbox and never stands in for one (DESIGN.md section 11).
   module Tripwire
     # Method names, by what they do. A name is refused where it is called,
     # defined or aliased, and as a :symbol ([art, "x.svg"].inject(:save)
@@ -718,6 +1012,23 @@ module AsobiSite
     FILES = %w[words guide examples home].freeze
     # Ids a community piece may not take: other anchors of the examples page.
     RESERVED_IDS = %w[community main].freeze
+    # The id of an example or a community piece: an anchor, a file name and
+    # part of an address on the pages.
+    ID = /\A[a-z0-9_]+\z/
+    # What a community piece may have, and how long its texts may be (in
+    # characters; a title and a text in each language).
+    COMMUNITY_KEYS = %w[id title author author_url issue text code].freeze
+    AUTHOR_LIMIT = 60
+    TITLE_LIMIT = 80
+    TEXT_LIMIT = 500
+    CODE_LIMIT = 20_000
+    URL_LIMIT = 200
+    # Characters that are not there to be seen: control characters (but the
+    # line breaks and tabs a text may allow), and format characters such as
+    # the bidi overrides and isolates (which make text read in another order
+    # than it runs) and zero-width spaces and joiners; also the line and
+    # paragraph separators.
+    INVISIBLE = /[\p{Cc}\p{Cf}\u2028\u2029]/
 
     def initialize(dir)
       @dir = dir
@@ -745,7 +1056,9 @@ module AsobiSite
         @errors << "#{rel(name)}: file not found (#{path})" unless optional
         return nil
       end
-      YAML.safe_load(File.read(path, encoding: "UTF-8"), aliases: true, filename: path)
+      # No aliases: an alias of an alias of ... is a small file that reads
+      # as a huge one, and the data has no use for them.
+      YAML.safe_load(File.read(path, encoding: "UTF-8"), aliases: false, filename: path)
     rescue Psych::Exception => e
       @errors << "#{rel(name)}: not valid YAML: #{e.message}"
       nil
@@ -753,6 +1066,7 @@ module AsobiSite
 
     def where(file, index, entry, key = nil)
       name = entry.is_a?(Hash) && (entry["word"] || entry["id"])
+      name = name.to_s.gsub(Content::INVISIBLE, "?")[0, 40] if name
       at = name ? "entry #{index + 1} (#{name})" : "entry #{index + 1}"
       key ? "#{rel(file)}, #{at}, #{key}" : "#{rel(file)}, #{at}"
     end
@@ -767,7 +1081,7 @@ module AsobiSite
 
     def require_keys(entry, keys, here)
       unless entry.is_a?(Hash)
-        @errors << "#{here}: should be a map of keys, got #{entry.inspect[0, 60]}"
+        @errors << "#{here}: should be a map of keys, got #{AsobiSite.glimpse(entry)}"
         return false
       end
       missing = keys.reject { |k| entry.key?(k) && !entry[k].nil? }
@@ -797,6 +1111,18 @@ module AsobiSite
         return nil
       end
       { en: ok.(en) ? en : ja, ja: ok.(ja) ? ja : en }
+    end
+
+    # Someone else's text +s+: no invisible characters (line breaks only
+    # with +lines+, tabs only with +tabs+) and at most +limit+ characters.
+    def plain(s, here, limit, lines: false, tabs: false)
+      allowed = [("\n" if lines), ("\t" if tabs)].compact
+      bad = s.each_char.select { _1.match?(INVISIBLE) && !allowed.include?(_1) }.uniq
+      unless bad.empty?
+        @errors << "#{here}: has characters that do not show (#{bad.map { format("U+%04X", _1.ord) }.join(", ")}); " \
+                   "take them out (rake community:read shows where they are)"
+      end
+      @errors << "#{here}: is #{s.length} characters long, more than #{limit}; make it shorter" if s.length > limit
     end
 
     def code(value, here)
@@ -866,6 +1192,10 @@ module AsobiSite
         here = where("examples", i, e)
         next unless require_keys(e, %w[id title code], here)
 
+        # an id goes into the pages as an anchor, a file name and an address
+        unless e["id"].to_s.match?(ID)
+          @errors << "#{here}: id should be lowercase letters, digits and underscores, got #{AsobiSite.glimpse(e["id"].to_s)}"
+        end
         { "id" => e["id"].to_s, "title" => text(e["title"], "#{here}, title"),
           "text" => text(e["text"], "#{here}, text", required: false), "code" => code(e["code"], here) }
       end
@@ -873,39 +1203,59 @@ module AsobiSite
       list
     end
 
-    # "Made with asobi" (community.yml): pieces people sent. Each one's code
-    # goes through Tripwire here, before the build runs anything.
+    # "Made with asobi" (community.yml): pieces people sent, written by
+    # someone the maintainer may not know. Every text of theirs is held to
+    # plain text of a sensible length, and their code is read by Tripwire
+    # (a reading aid: nothing here runs it, see CommunityPictures).
     def check_community(raw)
       list = list_of("community", raw).each_with_index.filter_map do |e, i|
         here = where("community", i, e)
         next unless require_keys(e, %w[id title author code], here)
 
+        unknown = e.keys - COMMUNITY_KEYS
+        unless unknown.empty?
+          @errors << "#{here}: unknown key(s) #{unknown.map { AsobiSite.glimpse(_1.to_s) }.join(", ")} " \
+                     "(a piece has only #{COMMUNITY_KEYS.join(", ")})"
+        end
         id = e["id"].to_s
-        unless id.match?(/\A[a-z0-9_]+\z/)
-          @errors << "#{here}: id should be lowercase letters, digits and underscores, got #{id.inspect}"
+        unless id.match?(ID)
+          @errors << "#{here}: id should be lowercase letters, digits and underscores, got #{AsobiSite.glimpse(id)}"
         end
         @errors << "#{here}: id \"#{id}\" is taken by the examples page itself; pick another" if RESERVED_IDS.include?(id)
         author = e["author"]
-        unless author.is_a?(String) && !author.strip.empty?
-          @errors << "#{here}, author: should be the name to show, got #{author.inspect}"
+        if author.is_a?(String) && !author.strip.empty?
+          plain(author, "#{here}, author", AUTHOR_LIMIT)
+        else
+          @errors << "#{here}, author: should be the name to show, got #{AsobiSite.glimpse(author)}"
         end
         url = e["author_url"]
-        unless url.nil? || (url.is_a?(String) && url.match?(%r{\Ahttps://\S+\z}))
-          @errors << "#{here}, author_url: should start with https://, got #{url.inspect}"
+        unless url.nil? || AsobiSite.https_url?(url)
+          @errors << "#{here}, author_url: should be an https:// address (with a host, without a user name or " \
+                     "password, printable ASCII only, at most #{URL_LIMIT} characters), got #{AsobiSite.glimpse(url)}"
         end
         issue = e["issue"]
         unless issue.nil? || (issue.is_a?(Integer) && issue.positive?)
-          @errors << "#{here}, issue: should be the number of the issue it came from, got #{issue.inspect}"
+          @errors << "#{here}, issue: should be the number of the issue it came from, got #{AsobiSite.glimpse(issue)}"
+        end
+        title = text(e["title"], "#{here}, title", required: false)
+        words = text(e["text"], "#{here}, text", required: false)
+        { "title" => [e["title"], TITLE_LIMIT], "text" => [e["text"], TEXT_LIMIT] }.each do |key, (value, limit)|
+          next unless value.is_a?(Hash)
+
+          extra = value.keys - %w[en ja]
+          @errors << "#{here}, #{key}: has only \"en\" and \"ja\", not #{extra.map { AsobiSite.glimpse(_1.to_s) }.join(", ")}" unless extra.empty?
+          value.slice("en", "ja").each { |lang, s| plain(s, "#{here}, #{key}, #{lang}", limit, lines: key == "text") if s.is_a?(String) }
         end
         code = code(e["code"], here)
         if code
+          plain(code, "#{here}, code", CODE_LIMIT, lines: true, tabs: true)
           Tripwire.check(code).each do |word, line, why|
             @errors << "#{here}, line #{line}: community code may not use #{word} (#{why}). " \
                        "Read the whole piece; see the top of community.yml"
           end
         end
-        { "id" => id, "title" => text(e["title"], "#{here}, title", required: false), "author" => author.to_s.strip,
-          "author_url" => url, "issue" => issue, "text" => text(e["text"], "#{here}, text", required: false), "code" => code }
+        { "id" => id, "title" => title, "author" => author.to_s.strip,
+          "author_url" => url, "issue" => issue, "text" => words, "code" => code }
       end
       unique(list, "id", "community")
       (list.map { _1["id"] } & @examples.map { _1["id"] }).each do |id|
@@ -1095,7 +1445,7 @@ module AsobiSite
       end
       prelude = <<~RUBY
         # frozen_string_literal: true
-        # asobi #{Asobi::VERSION}, bundled for the browser (ruby.wasm) by site/build.rb.
+        # asobi #{AsobiSite.version}, bundled for the browser (ruby.wasm) by site/build.rb.
         # Generated file: edit lib/ and rebuild instead.
         ENV["ASOBI_LIVE"] = "0" # show only remembers; nothing starts a server or opens a browser
       RUBY
@@ -1202,9 +1552,11 @@ module AsobiSite
 
     def build_site
       @warnings = []
+      check_version
       @content = Content.new(@data)
       snippets = collect
       run(snippets)
+      add_community
       prepare_out
       write_assets
       write_reels
@@ -1237,11 +1589,8 @@ module AsobiSite
       c.examples.each do |ex|
         list << Snippet.new(code: display_code(ex["code"]), file: "examples.yml", entry: ex["id"], label: ex["id"])
       end
-      # Pieces people sent: run and checked like the official ones (they
-      # passed Tripwire while Content read them, before anything here ran).
-      c.community.each do |piece|
-        list << Snippet.new(code: display_code(piece["code"]), file: "community.yml", entry: piece["id"], label: piece["id"])
-      end
+      # (Pieces people sent are not here: their code never runs in the
+      # build. Their pictures come from their data files: add_community.)
       home&.fetch("steps")&.each_with_index do |st, i|
         list << Snippet.new(code: st["code"], file: "home.yml", entry: "steps, step #{i + 1} (#{st["word"]})", label: "step_#{i + 1}")
       end
@@ -1315,28 +1664,49 @@ module AsobiSite
     # build: it has no frame rate to lower. A motion's SVG reel (renderer:
     # :svg) heavier than that is drawn again at a lower fps (the picture is
     # the same, the movement less smooth), and the build says so.
+    # (The steps are Piece.lighter, which the community maker runs too.)
     def lighter(reel, code, snippet)
-      size = Asobi::Reel.json(reel).bytesize
-      return reel if size <= REEL_BUDGET
-      if reel["asobi"] == "canvas"
-        raise BuildError, "#{snippet.file}, #{snippet.entry}: its reel is #{size / 1000} kB, more than the " \
-                          "#{REEL_BUDGET / 1000} kB one picture may add to a page. Fewer or simpler shapes, " \
-                          "or a shorter animate, make it lighter."
-      end
-      frames = reel["frames"].size
-      return reel if frames < 2
+      light = Piece.lighter(reel, code)
+      return light if light.equal?(reel)
 
-      shown = Asobi::Sketch.shown
-      every = shown.thing.every.to_f
-      fit = [(REEL_BUDGET * frames / size), 2].max
-      fps = [(fit / every).floor, 1].max
-      light = Asobi::Reel.of(shown.thing, **shown.options, fps:, code:, song: Asobi::Sketch.song) # everything show and play asked for
+      size = Asobi::Reel.json(reel).bytesize
+      frames = reel["frames"].size
       (@warnings ||= []) << "#{snippet.file}, #{snippet.entry}: its reel was #{size / 1000} kB (#{frames} frames); " \
                             "drawn at #{light["frames"].size} frames (#{Asobi::Reel.json(light).bytesize / 1000} kB) instead. " \
                             "Fewer or simpler shapes, or a shorter every:, keep it smooth."
       say "warning: #{@warnings.last}"
       light
+    rescue Piece::TooHeavy => e
+      raise BuildError, "#{snippet.file}, #{snippet.entry}: #{e.message}"
     end
+
+    # Pieces people sent (community.yml): their pictures come from their data
+    # files, checked as data from a stranger (CommunityPictures), never from
+    # running their code. With no pieces, nothing here runs and node is not
+    # needed.
+    def add_community
+      pieces = @content.community
+      return if pieces.empty?
+
+      pictures = CommunityPictures.read(@data, pieces)
+      pieces.each do |piece|
+        code = display_code(piece["code"])
+        if @results.key?(code)
+          raise BuildError, "community.yml, #{piece["id"]}: its code is the same as the site's own example; it adds nothing to show"
+        end
+
+        result = pictures.fetch(piece["id"])
+        if (other = @results.values.find { _1.key == result.key })
+          raise BuildError, "community.yml, #{piece["id"]}: its picture key #{result.key} is also the key of another picture " \
+                            "(#{other.reel["code"].to_s.lines.first.to_s.strip}); change its code slightly"
+        end
+        @results[code] = result
+      end
+    end
+
+    # Before anything else: the version goes into the pages, the Markdown and
+    # the bundle's comments (AsobiSite.version).
+    def check_version = AsobiSite.version
 
     def prepare_out
       if File.exist?(@out)
@@ -1363,7 +1733,7 @@ module AsobiSite
       ruby = Bundle.source
       File.write(File.join(@out, "assets", "asobi.rb"), ruby)
       File.write(File.join(@out, "assets", "asobi-ruby.js"),
-                 "/* asobi #{Asobi::VERSION} for ruby.wasm, generated by site/build.rb (source: asobi.rb next to this file) */\n" \
+                 "/* asobi #{AsobiSite.version} for ruby.wasm, generated by site/build.rb (source: asobi.rb next to this file) */\n" \
                  "self.ASOBI_RUBY = #{JSON.generate(ruby).gsub("</", "<\\/")};\n")
     end
 
@@ -1791,7 +2161,7 @@ module AsobiSite
 
         > #{tagline} #{lead}
 
-        - Gem: `asobi` (v#{Asobi::VERSION}, Ruby >= 3.2, zero runtime dependencies, MIT License)
+        - Gem: `asobi` (v#{AsobiSite.version}, Ruby >= 3.2, zero runtime dependencies, MIT License)
         - Module: `Asobi` (`require "asobi"` or `require "asobi/pure"` for no core extensions)
         - Website: #{SITE_URL}/
         - Japanese Website: #{SITE_URL}/ja/
@@ -2034,21 +2404,25 @@ module AsobiSite
 
     # "Made with asobi", as on the examples page: where to send a piece, then
     # the pieces people sent, each with its author. Never in the counts.
+    # Their title, text and name are someone else's: Markdown's marks in
+    # them are escaped, the link's address cannot end early, and the code's
+    # fence is longer than any run of backticks inside it.
     def markdown_community_lines(lang, heading_level:)
       ui = UI.fetch(lang)
       sub = "#" * (heading_level + 1)
-      escape = ->(text) { text.gsub(/[\[\]]/) { "\\#{_1}" } }
       lines = ["#{"#" * heading_level} #{ui[:community_title]}", "", ui[:community_lead], "",
                "#{ui[:submit_art]}: #{SUBMIT_ART_URL}", ""]
       @content.community.each do |piece|
-        name = escape.(piece["author"])
-        lines << "#{sub} #{piece["title"][lang]}"
-        lines << format(ui[:community_by], piece["author_url"] ? "[#{name}](#{piece["author_url"]})" : name)
-        lines << "" << piece["text"][lang] if piece["text"]
+        name = AsobiSite.markdown_text(piece["author"])
+        code = AsobiSite.display_code(piece["code"]).rstrip
+        fence = AsobiSite.markdown_fence(code)
+        lines << "#{sub} #{AsobiSite.markdown_text(piece["title"][lang])}"
+        lines << format(ui[:community_by], piece["author_url"] ? "[#{name}](#{AsobiSite.markdown_url(piece["author_url"])})" : name)
+        lines << "" << AsobiSite.markdown_text(piece["text"][lang]) if piece["text"]
         lines << ""
-        lines << "```ruby"
-        lines << AsobiSite.display_code(piece["code"]).rstrip
-        lines << "```"
+        lines << "#{fence}ruby"
+        lines << code
+        lines << fence
         lines << ""
       end
       lines

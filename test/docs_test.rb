@@ -251,20 +251,25 @@ class DocsTest < Minitest::Test
       assert(%w[en ja].any? { piece["title"][_1].is_a?(String) && !piece["title"][_1].strip.empty? }, "#{where} title needs en or ja")
       assert_kind_of String, piece["author"], "#{where} author"
       refute_empty piece["author"].strip, "#{where} author"
-      assert_match(%r{\Ahttps://\S+\z}, piece["author_url"], "#{where} author_url") if piece.key?("author_url")
+      if piece.key?("author_url")
+        require_relative "../site/build"
+        assert AsobiSite.https_url?(piece["author_url"]), "#{where} author_url"
+      end
       assert_kind_of Integer, piece["issue"], "#{where} issue" if piece.key?("issue")
       assert_code piece["code"], where
     end
   end
 
-  # Someone else's code runs only after the site's own checks of the data
-  # (with the tripwire) have passed, as in the site's build.
-  def test_runs_community_pieces_after_the_tripwire
+  # Someone else's code never runs here (nor in the site's build): each
+  # piece's picture is its data file, checked as the build checks it.
+  def test_community_pieces_have_their_checked_pictures_and_none_runs
     return if COMMUNITY.empty? # nothing sent yet
 
     require_relative "../site/build"
-    content = AsobiSite::Content.new(DocsHelper::DATA) # raises before anything runs
-    content.community.each { |piece| assert_runs piece["code"], "community.yml #{piece["id"].inspect}" }
+    skip "node is not installed (community pictures are checked with it)" unless AsobiSite.node
+    content = AsobiSite::Content.new(DocsHelper::DATA)
+    pictures = AsobiSite::CommunityPictures.read(DocsHelper::DATA, content.community)
+    assert_equal content.community.map { _1["id"] }, pictures.keys
   end
 
   def test_home_schema

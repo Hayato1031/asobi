@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "id": "tiny_star",
+  "code_sha256": "6b1bff16220cfcea662047a0c04f98e227555a56eb3e8ca60b8d5095f04bf5f2",
+  "every": null,
+  "first": "<defs><filter id=\"asobi-2wumivv085xj5\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\" x=\"-29.523\" y=\"-30.502\" width=\"59.046\" height=\"57.185\"><feGaussianBlur in=\"SourceGraphic\" stdDeviation=\"2\" result=\"b\"/><feMerge><feMergeNode in=\"b\"/><feMergeNode in=\"b\"/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter></defs><g filter=\"url(#asobi-2wumivv085xj5)\"><g fill=\"gold\"><path d=\"M 0 -20 L 5.29 -7.281 L 19.021 -6.18 L 8.56 2.781 L 11.756 16.18 L 0 9 L -11.756 16.18 L -8.56 2.781 L -19.021 -6.18 L -5.29 -7.281 Z\"/></g></g>",
+  "reel": {"asobi":"canvas","v":1,"view":[-29.025,-30.003,58.049,56.187],"background":[0,0,0,1],"fps":60,"colors":[[255,215,0,1]],"gradients":[],"looks":[{"fill":0}],"shapes":[["path",[0,0,-20,1,5.29,-7.281,1,19.021,-6.18,1,8.56,2.781,1,11.756,16.18,1,0,9,1,-11.756,16.18,1,-8.56,2.781,1,-19.021,-6.18,1,-5.29,-7.281,4],"nonzero"]],"fonts":[],"shared":[],"scene":["look",{"effects":[["glow",2]],"region":[-29.523,-30.502,59.046,57.185]},["draw",0,0]],"code":"require \"asobi\"\n\n# a comment may say system, File.write, `ls` and $stdout: it is only text\nshow star(radius: 20).colored(:gold).glowing, on: :black\n","error":null}
+}
