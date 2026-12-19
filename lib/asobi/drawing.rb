@@ -365,12 +365,14 @@ module Asobi
     # Who turns the frames of a reacting part, and what it sounds: a named
     # sound (sound:) or a MIDI note number (note:), never both, nothing
     # when it is silent (see "Reacting parts" above). A value has one source:
-    # from: (with what:), slider: (a slider's name), key: or beat: ("mic" or
-    # "music"); toggle: true is a switch (a click's, a key's, or a value of
-    # a key's). Only the fields it has, in this order (the order the
-    # browser's check copies a react in: DESIGN.md section 16, "Canvas リール
-    # v1"); none of slider:, beat: and toggle: is in a reel of SVG frames
-    # (it cannot play them: Reel.svg_values!).
+    # from: (with what:), slider: (a slider's name), key:, beat: ("mic" or
+    # "music") or osc: (an OSC address, with lo: and hi:, the ends of its
+    # in:, or with hit: true for on_osc); toggle: true is a switch (a
+    # click's, a key's, or a value of a key's). turn "osc" has its osc:.
+    # Only the fields it has, in this order (the order the browser's check
+    # copies a react in: DESIGN.md section 16, "Canvas リール v1", and
+    # section 17); none of slider:, beat:, osc: and toggle: is in a reel of
+    # SVG frames (it cannot play them: Reel.svg_values!).
     def turn(reaction)
       out = { turn: reaction.turn }
       out[:key] = reaction.key if reaction.key
@@ -380,6 +382,12 @@ module Asobi
       out[:what] = reaction.what if reaction.what
       out[:band] = reaction.band if reaction.band
       out[:bands] = reaction.bands if reaction.band && reaction.bands
+      if reaction.osc
+        out[:osc] = reaction.osc
+        out[:lo] = reaction.lo unless reaction.lo.nil?
+        out[:hi] = reaction.hi unless reaction.hi.nil?
+        out[:hit] = true if reaction.hit
+      end
       out[:toggle] = true if reaction.toggle
       case reaction.sound
       when String then out[:sound] = reaction.sound

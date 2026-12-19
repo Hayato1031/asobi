@@ -153,10 +153,10 @@ module Asobi
             "例：flower.spin.when_clicked(toggle: true)"
       },
       svg_values: {
-        en: "Sliders, switches (toggle: true), the bands of a sound (bands:) and values from when_pressed and on_beat " \
-            "play only on the Canvas renderer. Leave out renderer: :svg, like show flower",
-        ja: "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値は Canvas でだけ動きます。" \
-            "renderer: :svg を外してください。例：show flower"
+        en: "Sliders, switches (toggle: true), the bands of a sound (bands:), values from when_pressed and on_beat, " \
+            "and OSC (by(:osc, ...), on_osc) play only on the Canvas renderer. Leave out renderer: :svg, like show flower",
+        ja: "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値・OSC（by(:osc, ...)・on_osc）は " \
+            "Canvas でだけ動きます。renderer: :svg を外してください。例：show flower"
       },
       bands_on_motion: {
         en: "bands: makes a list of values, one for each band, so it can't move one motion. " \
@@ -175,6 +175,39 @@ module Asobi
             "You gave %{got}.",
         ja: "bands: は音を帯に分けるので、:mic か :music だけと一緒に書きます（いまは %{got}）。" \
             "例：by(:music, bands: 32)"
+      },
+
+      # OSC (0.4.1, DESIGN.md section 17: 書き方 and 教えるエラー). The
+      # reel raises too_many_osc.
+      osc_needs_address: {
+        en: "%{word} needs the OSC address it listens to, in quotes and starting with / (the address the sender " \
+            "sends to), like %{example}",
+        ja: "%{word} には、聞く OSC のアドレスを / で始まる文字列で書いてください（送り手が送る先のアドレスです）。" \
+            "例：%{example}"
+      },
+      bad_osc_address: {
+        en: "An OSC address is text that starts with / and has only letters, digits, _, -, . and /, " \
+            "up to 64 characters, like %{example}. You gave %{got}.",
+        ja: "OSC のアドレスは、/ で始まり、英数字と _ - . / だけの 64 字までの文字列です（いまは %{got}）。" \
+            "例：%{example}"
+      },
+      bad_osc_range: {
+        en: "in: is the range the sender's numbers move in, from one number to another (both ends written, " \
+            "neither infinite), like %{example}. You gave %{got} for in:.",
+        ja: "in: には、送り手の数が動く範囲を「数..別の数」で書いてください。両端とも有限の数です（いまは in: %{got}）。" \
+            "例：%{example}"
+      },
+      in_only_osc: {
+        en: "in: goes inside by(:osc, ...), after the address: it says the range the numbers an OSC sender sends " \
+            "move in, like by(:osc, \"/note\", in: 0..127). You gave %{got}.",
+        ja: "in: は by(:osc, ...) の中、アドレスの後ろに書きます。OSC の送り手が送る数の範囲を書くものです" \
+            "（いまは %{got}）。例：by(:osc, \"/note\", in: 0..127)"
+      },
+      too_many_osc: {
+        en: "This picture listens to %{count} OSC addresses, more than the 16 asobi can follow. Use fewer, " \
+            "or give one address to several motions, like bass = by(:osc, \"/bass\")",
+        ja: "この絵が聞く OSC のアドレスは %{count} 個で、16 個を超えています。減らすか、1つのアドレスをいくつもの動きに" \
+            "使ってください。例：bass = by(:osc, \"/bass\")"
       },
 
       # Screen effects (0.4.0, DESIGN.md section 16: 画面効果 and ④ の細部).

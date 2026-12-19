@@ -7,10 +7,11 @@ module Asobi
   #
   #   show flower, crt: true
   #   show flower, crt: 0.6, chromatic: 0.3, glitch: on_beat, pixelated: by(:slider, :pixels)
+  #   show flower, glitch: on_osc("/kick"), crt: by(:osc, "/crt")
   #
   # A strength is nil or false (no effect), true (the strength in STRENGTH),
   # a number from 0 to 1, or a value (Asobi::Value: a slider, a key, a
-  # switch, a beat, the pointer, how loud or high a sound is). The reel
+  # switch, a beat, the pointer, how loud or high a sound is, OSC). The reel
   # writes them in its "screen" field (Canvas.reel), in the order they are
   # laid on, whatever order they were written in.
   module Screen
@@ -67,11 +68,12 @@ module Asobi
       end
     end
 
-    # The "values" of a reel with the sliders and the keys of the switches
-    # the effects use added to what the picture declares (+base+, or nil):
-    # sliders in the order they were made, keys after the picture's, in the
-    # order the effects were written. Counted with the picture's against
-    # Canvas::MAX_SLIDERS and Canvas::MAX_TOGGLES.
+    # The "values" of a reel with the sliders, the keys of the switches and
+    # the OSC addresses the effects use added to what the picture declares
+    # (+base+, or nil): sliders in the order they were made, keys and
+    # addresses after the picture's, in the order the effects were written.
+    # Counted with the picture's against Canvas::MAX_SLIDERS,
+    # Canvas::MAX_TOGGLES and Canvas::MAX_OSC (DESIGN.md section 17).
     #
     # A band of a sound (glitch: by(:music, bands: 32).first) declares the
     # bands too: how many the picture's values said (+declared+, or nil)
@@ -80,12 +82,14 @@ module Asobi
     def values(read, base, declared = nil)
       sliders = []
       toggles = []
+      osc = []
       bands = declared
       read.each_value do |strength|
         next unless strength.is_a?(Value)
 
         sliders << strength.args.first if strength.source == "slider"
         toggles << strength.args.first if strength.source == "toggle"
+        osc << strength.args.first if strength.osc?
         next unless strength.banded?
 
         n = strength.args.last # args: sound, band, bands
@@ -93,19 +97,22 @@ module Asobi
 
         bands = n
       end
-      return base if sliders.empty? && toggles.empty? && bands == declared
+      return base if sliders.empty? && toggles.empty? && osc.empty? && bands == declared
 
       base ||= {}
       sliders = Values.in_order((base["sliders"] || []) | sliders)
       toggles = (base["toggles"] || []) | toggles
+      osc = (base["osc"] || []) | osc
       raise Messages.error(ArgumentError, :too_many_sliders, count: sliders.size) if sliders.size > Canvas::MAX_SLIDERS
       raise Messages.error(ArgumentError, :too_many_toggles, count: toggles.size) if toggles.size > Canvas::MAX_TOGGLES
+      raise Messages.error(ArgumentError, :too_many_osc, count: osc.size) if osc.size > Canvas::MAX_OSC
 
       out = {}
       out["sliders"] = sliders unless sliders.empty?
       out["toggles"] = toggles unless toggles.empty?
       listened = [base.fetch("bands", 0), bands || 0].max
       out["bands"] = listened if listened.positive?
+      out["osc"] = osc unless osc.empty?
       out
     end
 

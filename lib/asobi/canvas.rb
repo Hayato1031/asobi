@@ -48,6 +48,7 @@ module Asobi
     MAX_BANDS = 64 # the bands a reel may listen to (values.bands)
     MAX_SLIDERS = 16 # the sliders of one picture (values.sliders)
     MAX_TOGGLES = 16 # the keys one picture switches with, toggle: true (values.toggles)
+    MAX_OSC = 16 # the OSC addresses one picture listens to (values.osc; DESIGN.md section 17)
     # A reel too long to send is made again with its frames parts at the
     # next of these rates, a frames part at FPS first.
     RATES = [60, 30, 15, 8, 4, 2, 1].freeze
@@ -80,8 +81,9 @@ module Asobi
                     "shift_color" => %i[from to more] }.freeze
     # A react's fields, as the reel writes them, in this order (check.js
     # copies them in it): a value's one source is from (with what or band),
-    # slider, key or beat; toggle is true.
-    REACT_FIELDS = %i[turn key from slider beat what band toggle sound note].freeze
+    # slider, key, beat or osc (with lo and hi, or hit); toggle and hit are
+    # true. A react of turn "osc" has its osc (and sound or note).
+    REACT_FIELDS = %i[turn key from slider beat what band osc lo hi hit toggle sound note].freeze
 
     module_function
 
@@ -99,14 +101,16 @@ module Asobi
     # too big for a browser (MAX_NODES, MAX_DEPTH, MAX_WORK, MAX_CHARS, and
     # MAX_ALL_FRAMES frames parts): those pictures can be drawn with
     # renderer: :svg. So does a picture with more than MAX_SLIDERS sliders,
-    # or switching with more than MAX_TOGGLES keys.
+    # switching with more than MAX_TOGGLES keys, or listening to more than
+    # MAX_OSC OSC addresses.
     #
-    # The reel declares the sliders and the keys of the switches its reacts
-    # use, and only those (values.sliders in the order they were made,
-    # Values.in_order; values.toggles in the order the picture first has
-    # them), as it declares the bands. +screen+ is what Asobi::Screen.read
-    # made of the screen effects: the reel's "screen" field, and the sliders
-    # and keys they use go into values too (Screen.values).
+    # The reel declares the sliders, the keys of the switches and the OSC
+    # addresses its reacts use, and only those (values.sliders in the order
+    # they were made, Values.in_order; values.toggles and values.osc in the
+    # order the picture first has them), as it declares the bands. +screen+
+    # is what Asobi::Screen.read made of the screen effects: the reel's
+    # "screen" field, and the sliders, keys and addresses they use go into
+    # values too (Screen.values).
     def reel(art, view:, background: "white", grain: nil, code: nil, controls: true, song: nil, preview: false,
              screen: {})
       build = Build.new(art, view:, background:, grain:, code:, controls:, song:, preview:, screen:)
@@ -123,17 +127,19 @@ module Asobi
       text.length + text.b.count(FOUR_BYTES)
     end
 
-    # A react's fields (REACT_FIELDS, as Drawing.turn names them): names
-    # and keys as text, a band and a note as whole numbers, toggle as
-    # true (only true is written: it is no switch without). Also the head
-    # of a value in the reel's "screen" field (Asobi::Screen.field).
+    # A react's fields (REACT_FIELDS, as Drawing.turn names them): names,
+    # keys and addresses as text, a band and a note as whole numbers, the
+    # ends of an OSC value's in: (lo, hi) as they were written (not
+    # rounded: an Integer stays one), toggle and hit as true (only true is
+    # written). Also the head of a value in the reel's "screen" field
+    # (Asobi::Screen.field).
     def react_fields(fields)
       out = {}
       REACT_FIELDS.each do |name|
         value = fields.fetch(name) { fields[name.to_s] }
         next if value.nil? || value == false
 
-        out[name.to_s] = value.is_a?(Integer) || value == true ? value : value.to_s
+        out[name.to_s] = value.is_a?(Integer) || value.is_a?(Float) || value == true ? value : value.to_s
       end
       out
     end
@@ -474,6 +480,7 @@ module Asobi
         @declared_bands = nil # how many bands a value said it listens in (by(:music, bands: n)), once
         @sliders = {} # the sliders' names the reacts use, as keys, in the order the picture has them (see finish)
         @toggles = {} # the keys of the switches, likewise
+        @osc = {} # the OSC addresses, likewise (DESIGN.md section 17)
         @walk = [] # nodes still to look through for frames parts
         @seen = {}.compare_by_identity
         @queue = [] # frames parts to make, in the order they were met
@@ -532,13 +539,15 @@ module Asobi
 
       # What the reel declares its reacts use (once finished): the names of
       # the sliders, in the order they were made (Values.in_order), the keys
-      # of the switches, in the order the picture first has them, and the
-      # bands; each only when a react uses it. nil when none does.
+      # of the switches, in the order the picture first has them, the
+      # bands, and the OSC addresses, in the order the picture first has
+      # them; each only when a react uses it. nil when none does.
       def values
         out = {}
         out["sliders"] = Values.in_order(@sliders.keys) unless @sliders.empty?
         out["toggles"] = @toggles.keys unless @toggles.empty?
         out["bands"] = @bands if @banded
+        out["osc"] = @osc.keys unless @osc.empty?
         out.empty? ? nil : out
       end
 
@@ -760,8 +769,9 @@ module Asobi
       # them (each after what it uses), what it does not use is left out,
       # and everything is counted again exactly, against the limits: the
       # scene, each shared part and each frame (DESIGN.md section 16, "数え
-      # 方"), and the sliders and the keys of the switches its reacts use
-      # (16 each). A still picture is as it was built.
+      # 方"), and the sliders, the keys of the switches and the OSC
+      # addresses its reacts use (16 each). A still picture is as it was
+      # built.
       def finish(scene)
         return scene unless @clock
 
@@ -773,10 +783,12 @@ module Asobi
         @table_parts = []
         @sliders = {}
         @toggles = {}
+        @osc = {}
         nodes, depth, work, = visit(scene)
         within_limits(nodes, depth, work)
         raise Messages.error(ArgumentError, :too_many_sliders, count: @sliders.size) if @sliders.size > MAX_SLIDERS
         raise Messages.error(ArgumentError, :too_many_toggles, count: @toggles.size) if @toggles.size > MAX_TOGGLES
+        raise Messages.error(ArgumentError, :too_many_osc, count: @osc.size) if @osc.size > MAX_OSC
         if @tables.sum(&:size) > MAX_ALL_FRAMES
           share = Canvas.share(@table_parts.map(&:natural))
           @replan = @share ? [share, @share * 0.999].min : share
@@ -1322,14 +1334,17 @@ module Asobi
         @bands = bands
       end
 
-      # A react on a slider, or a switch of a key (a motion's, or a value's:
-      # by(when_pressed("1", toggle: true))): the reel declares its name or
-      # key, once, where the picture first has it. A click's switch has no
-      # key to declare, nor a value of a key that is no switch.
+      # A react on a slider, a switch of a key (a motion's, or a value's:
+      # by(when_pressed("1", toggle: true))), or OSC (a value, or turn
+      # "osc"): the reel declares its name, key or address, once, where the
+      # picture first has it. A click's switch has no key to declare, nor a
+      # value of a key that is no switch.
       def uses(fields)
         slider = fields["slider"]
         @sliders[slider] = true if slider
         @toggles[fields["key"]] = true if fields["toggle"] && fields.key?("key")
+        address = fields["osc"]
+        @osc[address] = true if address
       end
 
       def under(counts)
