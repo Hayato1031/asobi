@@ -2684,10 +2684,10 @@ Asobi.by(:osc, "/bass"); Asobi.on_osc("/kick")   # クラスの中・require "as
 
 check.js(安全の境界。足すのは欄だけで、ほかの決まりは変えない):
 
-- 型 `O`:アドレス(上の正規表現と同じ。64 字まで)。
-- 値の react(`turn: "value"`)に `osc:?O lo:?n hi:?n hit:?t`。出どころは from・slider・key・beat・osc のちょうど1つ。`lo` と `hi` は2つそろって、`osc` があり `hit` がないときだけ。`hit` は `osc` があるときだけ。`lo !== hi`。
-- 新しい turn `osc`:`osc:O`(と sound・note)。
-- `values.osc`:1〜16 個のアドレス。react と画面効果が使ったアドレスとちょうど同じ(つまみと同じ `used` の仕組み。キーは `"O" + アドレス`)。
+- 型 `/`:アドレス(上の正規表現と同じ。64 字まで)。`values.osc` の一覧の型は `@`。(英字 52 字はもう全部使われているので、記号にした。)
+- 値の react(`turn: "value"`)に `osc:?/ lo:?n hi:?n hit:?t`。出どころは from・slider・key・beat・osc のちょうど1つ。`lo` と `hi` は2つそろって、`osc` があり `hit` がないときだけ。`hit` は `osc` があるときだけ。`lo !== hi`。
+- 新しい turn `osc`:`osc:/`(と sound・note)。
+- `values.osc`:1〜16 個のアドレス。react と画面効果が使ったアドレスとちょうど同じ(つまみと同じ `used` の仕組み。キーは `"@" + アドレス`)。
 - 悪いもの(`__proto__` や `constructor` のアドレス、`lo` だけ、`hit` と `lo`、`/` で始まらない、宣言とずれ)は `AsobiCheckError`。壊したリール(`canvas-fuzz.rb`)にも osc の欄を混ぜる。
 
 ### 受け口(Ruby、標準ライブラリだけ)
@@ -2755,3 +2755,13 @@ data: {"a":"/bass","v":0.62,"was":1}  つないだときの送り直し(on_osc �
 - player:`player.osc` の確かめ(宣言外・文字・NaN を捨てる)、`in:` の計算、0.5 秒の減り方、1 回再生、一時停止の間、別ウィンドウが手元の react で揃う。
 - 変わっていないこと:`rake golden` の想定外 0(OSC を使わない絵は 1 バイトも変わらない)、`rake pixels`、D7 の見張り。
 - `bundle exec rake test` を LANG あり・なしの2通りで全部通す。
+
+### 作ってみて分かったこと(2026-12-19)
+
+- 大きさ:ふだんの部品は 84,656 / 85,000(player.js +1,421、check.js +333、live.html +131。合わせて +1,885)。上限は上げていない。残り 344 バイト。
+- リハーサル(本物の `asobi --osc` と Chrome の手元・別ウィンドウ、120 BPM で `/kick` を拍ごと・`/bass` と `/note` を半拍ごとに 8 秒):
+  - 120 Hz の画面で、手元も別ウィンドウも 120 fps。画面効果のない絵では長いコマ(中央の 2 倍より長いもの)は 0。
+  - 画面効果のある絵では、最初に効果が動き出すコマで 1 回だけ約 19 ms かかる(WebGL の準備)。0.4.0 の `glitch: when_pressed("g")` を初めて押したときも同じなので、OSC のせいではない。残したこと。
+  - 値(`by(:osc)`・`on_osc` の値)は、二つの窓で同じコマに同じ数を描く。`turn: "osc"` の 1 回再生だけは、別ウィンドウが手元の `react` で揃えるので、届いた瞬間に 1 コマ遅れて始まる(120 fps で約 8 ms)。click・key・beat と同じ揃え方のまま。
+- ポートが使用中のときは `on` が届かないので、L には「ライブ表示で受けます」の案内が出る(ターミナルには使用中の知らせ)。少し食い違うが、まれなのでそのまま。
+- `ruby flower.rb` と irb の `show` は既定の 4568(LAN なし)で受ける。番号を変える口はない(要るなら `asobi flower.rb --osc N`)。
