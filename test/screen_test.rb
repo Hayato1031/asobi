@@ -69,7 +69,11 @@ class ScreenTest < Minitest::Test
              [Asobi.on_beat, { "turn" => "value", "beat" => "mic" }],
              [Asobi.on_beat(:music), { "turn" => "value", "beat" => "music" }],
              [Asobi.when_pressed("c"), { "turn" => "value", "key" => "c" }],
-             [Asobi.when_pressed("c", toggle: true), { "turn" => "value", "key" => "c", "toggle" => true }]]
+             [Asobi.when_pressed("c", toggle: true), { "turn" => "value", "key" => "c", "toggle" => true }],
+             [Asobi.by(:osc, "/bass"), { "turn" => "value", "osc" => "/bass" }],
+             [Asobi.by(:osc, "/note", in: 0..127), { "turn" => "value", "osc" => "/note", "lo" => 0, "hi" => 127 }],
+             [Asobi.by(:osc, "/x", in: 1.5..-0.5), { "turn" => "value", "osc" => "/x", "lo" => 1.5, "hi" => -0.5 }],
+             [Asobi.on_osc("/kick"), { "turn" => "value", "osc" => "/kick", "hit" => true }]]
     pairs.each do |value, head|
       assert_equal({ "crt" => head }, screen_of(crt: value), value.inspect)
       # the same head as the react node of dot.pulse.by(value)
@@ -467,5 +471,48 @@ class ScreenTest < Minitest::Test
     band = Asobi.by(:music, bands: 4).first
     assert_equal svg_screen_message, assert_raises(ArgumentError) { Asobi::Reel.of(dot, renderer: :svg, crt: band) }.message
     assert_equal svg_screen_message, assert_raises(ArgumentError) { Asobi::Reel.of(dot, renderer: :svg, crt: true) }.message
+  end
+
+  # --- OSC in a screen effect (0.4.1, DESIGN.md section 17) -------------------------
+
+  # The design's own line: show circle.pulse.by(:osc, "/bass"), glitch: on_osc("/kick").
+  def test_an_osc_value_in_an_effect_declares_its_address_after_the_pictures
+    got = Asobi::Sketch.run(%(show circle.pulse.by(:osc, "/bass"), glitch: on_osc("/kick")\n), name: "osc.rb")
+    assert_nil got["error"]
+    assert_equal({ "osc" => %w[/bass /kick] }, got["values"])
+    assert_equal({ "glitch" => { "turn" => "value", "osc" => "/kick", "hit" => true } }, got["screen"])
+    assert_includes Asobi::Reel.json(got), '"values":{"osc":["/bass","/kick"]}'
+    assert_includes Asobi::Reel.json(got), '"screen":{"glitch":{"turn":"value","osc":"/kick","hit":true}}'
+
+    only = Asobi::Reel.of(dot, crt: Asobi.by(:osc, "/crt"), feedback: Asobi.on_osc("/fb"), glitch: Asobi.on_osc("/crt"))
+    assert_equal({ "osc" => %w[/crt /fb] }, only["values"], "in the order written, each address once")
+    mixed = Asobi::Reel.of(dot.spin.when_pressed("1", toggle: true), crt: Asobi.by(:slider, :wobble), glitch: Asobi.on_osc("/g"),
+                           pixelated: Asobi.by(:music, bands: 4).first)
+    assert_equal({ "sliders" => ["wobble"], "toggles" => ["1"], "bands" => 4, "osc" => ["/g"] }, mixed["values"])
+    kept = Asobi::Reel.of(dot.flash.on_osc("/a"), crt: Asobi.by(:osc, "/a", in: 0..9), glitch: 0.5)
+    assert_equal({ "osc" => ["/a"] }, kept["values"], "an address the picture has counts once")
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  def test_the_limit_of_osc_addresses_counts_the_effects_too
+    own = Array.new(Asobi::Canvas::MAX_OSC - 1) { |i| dot.pulse.by(Asobi.by(:osc, "/own#{i}")) }.to_art
+    assert_equal 15, Asobi::Reel.of(own)["values"]["osc"].size
+    assert_equal 16, Asobi::Reel.of(own, crt: Asobi.on_osc("/one"))["values"]["osc"].size
+    assert_equal 15, Asobi::Reel.of(own, crt: Asobi.by(:osc, "/own0", in: 0..1))["values"]["osc"].size
+    error = assert_raises(ArgumentError) { Asobi::Reel.of(own, crt: Asobi.on_osc("/one"), glitch: Asobi.by(:osc, "/two")) }
+    teach error, :too_many_osc, count: 17
+    effects_only = EFFECTS.to_h { [_1, Asobi.on_osc("/k")] }
+    assert_equal ["/k"], Asobi::Reel.of(dot, **effects_only)["values"]["osc"]
+    in_language(:ja) do
+      error = assert_raises(ArgumentError) { Asobi::Reel.of(own, crt: Asobi.on_osc("/one"), glitch: Asobi.by(:osc, "/two")) }
+      assert_includes error.message, "この絵が聞く OSC のアドレスは 17 個で"
+    end
+  end
+
+  def test_osc_in_an_effect_is_canvas_only_like_every_effect
+    [Asobi.by(:osc, "/a"), Asobi.on_osc("/a"), Asobi.by(:osc, "/a", in: 0..127)].each do |value|
+      assert_equal svg_screen_message, assert_raises(ArgumentError) { Asobi::Reel.of(dot, renderer: :svg, glitch: value) }.message
+    end
   end
 end

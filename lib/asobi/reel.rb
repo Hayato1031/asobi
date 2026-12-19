@@ -403,10 +403,11 @@ module Asobi
     end
 
     # Does +reaction+ (a Reaction or a Plan::React) use a slider, a switch,
-    # a band of a sound, or a value of a key or of the beat?
+    # a band of a sound, a value of a key or of the beat, or OSC (a value,
+    # or on_osc after a motion: DESIGN.md section 17)?
     def svg_values?(reaction)
       !reaction.slider.nil? || !reaction.band.nil? || reaction.toggle == true || !reaction.beat.nil? ||
-        (reaction.turn == "value" && !reaction.key.nil?)
+        !reaction.osc.nil? || (reaction.turn == "value" && !reaction.key.nil?)
     end
 
     # D13: nor a reaction (a click, a key, a beat or a value) that moves

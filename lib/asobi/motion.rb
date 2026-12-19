@@ -74,9 +74,11 @@ module Asobi
       # case: flower.spin.pulse.when_clicked). +targets+ are the motions it
       # moves (Motion.targets); the rest of +source+ keeps the page clock.
       # The other fields are those of Asobi::Reaction (slider, toggle and
-      # beat too: flower.spin.pulse.when_pressed("1", toggle: true); and
-      # band and bands: flower.spin.pulse.by(by(:music, bands: 8)[3])).
-      React = Data.define(:source, :targets, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands)
+      # beat too: flower.spin.pulse.when_pressed("1", toggle: true); band
+      # and bands: flower.spin.pulse.by(by(:music, bands: 8)[3]); and osc,
+      # lo, hi and hit: flower.spin.pulse.on_osc("/kick")).
+      React = Data.define(:source, :targets, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands,
+                          :osc, :lo, :hi, :hit)
     end
 
     # The plan of this motion (a Plan::...). Internal: for a canvas build.
@@ -975,7 +977,7 @@ module Asobi
       # A reaction word on +motion+ (when_clicked ...): a Reaction when
       # nothing is left on the page clock, else a Motion (D1).
       def react(motion, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil,
-                bands: nil)
+                bands: nil, osc: nil, lo: nil, hi: nil, hit: nil)
         moved = targets(motion)
         if moved.empty?
           raise Messages.error(ArgumentError, :reaction_needs_motion, word: Reactions::WORDS.fetch(turn),
@@ -984,11 +986,12 @@ module Asobi
 
         moving = moved.to_h { [_1, true] }.compare_by_identity
         unless page_clock?(motion, moving)
-          return Reaction.new(motion:, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:, band:, bands:)
+          return Reaction.new(motion:, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:, band:, bands:, osc:, lo:, hi:,
+                              hit:)
         end
 
         plan = Plan::React.new(source: motion, targets: moved.freeze, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:,
-                               band:, bands:)
+                               band:, bands:, osc:, lo:, hi:, hit:)
         build(lcm_period(page_loops(motion, moving)), plan:, seed: motion.seed) { |t| motion.moment(t, moving) }
       end
 

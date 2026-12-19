@@ -10,6 +10,8 @@ module Asobi
   #   flower.spin.by(:mouse_x)        the pointer, left to right, picks the frame
   #   flower.pulse.by(:mic, :low)     the strength of the low sounds picks the frame
   #   flower.pulse.by(knob)           a value picks it: knob = by(:slider, :size) (Asobi::Value)
+  #   ring.flash.on_osc("/kick")      each OSC message to /kick plays it once (0.4.1)
+  #   flower.pulse.by(:osc, "/bass")  the first number OSC sends to /bass picks the frame
   #
   # With toggle: true, each click or press switches the motion on or off
   # (D6): on, it plays round and round; off, it ends the loop it is in and
@@ -36,7 +38,7 @@ module Asobi
   # or the view never has to change while it plays.
   #
   #   motion  the motion it plays
-  #   turn    "click", "hover", "key", "beat" or "value"
+  #   turn    "click", "hover", "key", "beat", "osc" or "value"
   #   key     for "key": the key, or nil for any key; for "value": the key
   #           whose presses it follows (by(when_pressed("1"))), or nil
   #   from    for "beat": "mic" or "music"; for "value": "mouse_x",
@@ -56,26 +58,35 @@ module Asobi
   #           it follows, 0 (the lowest) up (an element of by(:music,
   #           bands: 32)), else nil
   #   bands   how many bands the sound is split into (1 to 64), with band
-  Reaction = Picture.define(:motion, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands) do
+  #   osc     for "osc" and "value": the OSC address it follows ("/bass"),
+  #           else nil (0.4.1, DESIGN.md section 17)
+  #   lo, hi  for "value" with osc: the ends of its in: (in: 0..127 is 0
+  #           and 127), or nil (0 to 1 as it comes)
+  #   hit     for "value" with osc: true when it follows OSC sending at all
+  #           (by(on_osc("/kick"))), else nil
+  Reaction = Picture.define(:motion, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands,
+                            :osc, :lo, :hi, :hit) do
     def initialize(motion:, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil,
-                   band: nil, bands: nil) = super
+                   band: nil, bands: nil, osc: nil, lo: nil, hi: nil, hit: nil) = super
 
     def inspect
       fields = [turn, key, from, what, band && "band #{band} of #{bands}", beat && "beat #{beat}",
-                slider && "slider #{slider.inspect}", toggle && "toggle", sound]
+                slider && "slider #{slider.inspect}", osc && (turn == "osc" ? osc.inspect : "osc #{osc.inspect}"),
+                lo && "in #{lo}..#{hi}",
+                hit && "hit", toggle && "toggle", sound]
       "#<Asobi::Reaction #{fields.compact.join(" ")} #{motion.inspect}>"
     end
     alias_method :to_s, :inspect
 
     # The same reaction, with a sound each time it starts to play (a click,
-    # the pointer coming over it, a key, a beat; a switch only as it goes
-    # on). A second sounding replaces the first.
+    # the pointer coming over it, a key, a beat, an OSC message; a switch
+    # only as it goes on). A second sounding replaces the first.
     #   dot.pulse.when_clicked.sounding(:pop)       :pop :kick :snare :hat :clap :bell
     #   ring.pulse.when_pressed("a").sounding(:c4)  a note: :c4 :cs4 :db4, or "C#4"
     def sounding(sound = nil)
       raise Messages.error(ArgumentError, :sounding_on_by, from: Reactions.followed(self)) if turn == "value"
 
-      Reaction.new(motion:, turn:, key:, from:, what:, sound: Sounds.of(sound), slider:, toggle:, beat:, band:, bands:)
+      Reaction.new(**to_h, sound: Sounds.of(sound))
     end
 
     # The picture it shows at rest (its first frame).
@@ -92,8 +103,8 @@ module Asobi
 
     # The seconds of each of its frames, and how fast to play them:
     #
-    #   click, hover, key, beat   one loop of the motion, at +fps+, by the
-    #                             same rule as the frames of a reel
+    #   click, hover, key, beat,  one loop of the motion, at +fps+, by the
+    #   osc                       same rule as the frames of a reel
     #                             (Reel.moments)
     #   value                     VALUES frames for the values 0.0 to 1.0, and
     #                             nil for the speed (no clock plays them).
@@ -231,7 +242,7 @@ module Asobi
 
   module Reactions
     BEAT_SOURCES = %w[mic music].freeze
-    VALUE_SOURCES = %w[mouse_x mouse_y mic music slider].freeze
+    VALUE_SOURCES = %w[mouse_x mouse_y mic music slider osc].freeze
     SOUND_PARTS = %w[volume low mid high pitch].freeze
 
     module_function
@@ -260,12 +271,15 @@ module Asobi
 
     # What a value reaction (a Reaction or a Plan::React) follows, as by
     # takes it, for a teaching error: :mic (0.3 named only the source),
-    # :slider, :size, or a value as it is written (on_beat(:music)).
+    # :slider, :size, :osc, "/bass", or a value as it is written
+    # (on_beat(:music), on_osc("/kick")).
     def followed(reaction)
       return Value.new(source: "band", args: [reaction.from, reaction.band, reaction.bands]).code if reaction.band
       return ":#{reaction.from}" if reaction.from
       return ":slider, #{reaction.slider.to_sym.inspect}" if reaction.slider
       return Value.new(source: "beat", args: [reaction.beat]).code if reaction.beat
+      return Value.new(source: "osc_hit", args: [reaction.osc]).code if reaction.osc && reaction.hit
+      return Value.new(source: "osc", args: [reaction.osc, *[reaction.lo, reaction.hi].compact]).code[3..-2] if reaction.osc
 
       Value.new(source: reaction.toggle ? "toggle" : "key", args: [reaction.key]).code
     end
@@ -362,6 +376,15 @@ module Asobi
       Motion.react(self, turn: "beat", from: Reactions.beat_source(from))
     end
 
+    # Each OSC message to +address+ (with a number or without) plays the
+    # motion once, as a beat does (0.4.1, DESIGN.md section 17). The live
+    # view takes OSC in: asobi sketch.rb.
+    #   ring.flash.on_osc("/kick"), dot.pulse.on_osc("/kick").sounding(:kick)
+    def on_osc(address = nil, toggle: nil)
+      Reactions.no_toggle(:on_osc, toggle)
+      Motion.react(self, turn: "osc", osc: Value.osc_address(address, :on_osc))
+    end
+
     # A value from 0 to 1 picks the frame:
     #   flower.spin.by(:mouse_x)          the pointer, left to right
     #   flower.spin.by(:mouse_y)          the pointer, top to bottom
@@ -370,17 +393,19 @@ module Asobi
     #   flower.spin.by(:mic, :pitch)      how high the sound is
     #   flower.pulse.by(:music)           the sound asobi itself plays
     #   flower.spin.by(:slider, :angle)   a slider named angle
+    #   flower.pulse.by(:osc, "/bass")    the first number OSC sends to /bass (0 to 1)
+    #   flower.pulse.by(:osc, "/note", in: 0..127)   ... from 0..127
     # or a value (Asobi::Value), which can move many pictures:
     #   knob = by(:slider, :size)         flower.pulse(to: 3).by(knob)
     #   dot.pulse(to: 2).by(on_beat)      dust.fade(from: 0, to: 1).by(when_pressed("1", toggle: true))
     # (bands: makes a list of values, not one: give each picture its band,
     # by(:music, bands: 32).map { |band| bar.by(band) }.)
-    def by(from, what = nil, toggle: nil, bands: nil)
+    def by(from, what = nil, toggle: nil, bands: nil, in: nil)
       Reactions.no_toggle(:by, toggle)
       Reactions.no_bands(bands, from)
       raise Messages.error(ArgumentError, :flash_on_by) if flashes
 
-      Motion.react(self, turn: "value", **Value.of(from, what).reaction)
+      Motion.react(self, turn: "value", **Value.of(from, what, binding.local_variable_get(:in)).reaction)
     end
 
     # Right after a reaction word that leaves parts on the page clock
@@ -408,7 +433,13 @@ module Asobi
     def while_hovered(toggle: nil) = Reactions.motion_of(self, :while_hovered).while_hovered(toggle:)
     def when_pressed(key = nil, toggle: false) = Reactions.motion_of(self, :when_pressed).when_pressed(key, toggle:)
     def on_beat(from = :mic, toggle: nil) = Reactions.motion_of(self, :on_beat).on_beat(from, toggle:)
-    def by(from, what = nil, toggle: nil, bands: nil) = Reactions.motion_of(self, :by).by(from, what, toggle:, bands:)
+    def on_osc(address = nil, toggle: nil) = Reactions.motion_of(self, :on_osc).on_osc(address, toggle:)
+
+    def by(from, what = nil, toggle: nil, bands: nil, in: nil)
+      range = binding.local_variable_get(:in)
+      example = Reactions::IN_CLASS.fetch([:osc, "osc"].include?(from) ? :by_osc : :by)
+      Reactions.motion_of(self, :by, example:).by(from, what, toggle:, bands:, in: range)
+    end
 
     # sounding belongs right after a reaction word (Reaction#sounding). On
     # any other picture, or on a motion, it teaches where to write it.
@@ -418,19 +449,22 @@ module Asobi
   module Reactions
     # The reaction word of each turn.
     WORDS = { "click" => :when_clicked, "hover" => :while_hovered, "key" => :when_pressed,
-              "beat" => :on_beat, "value" => :by }.freeze
+              "beat" => :on_beat, "osc" => :on_osc, "value" => :by }.freeze
 
     EXAMPLES = {
       when_clicked: "flower.pulse.when_clicked", while_hovered: "flower.spin.while_hovered",
       when_pressed: "flower.spin.when_pressed(\"a\")", on_beat: "flower.pulse.on_beat",
-      by: "flower.spin.by(:mouse_x)"
+      on_osc: "flower.pulse.on_osc(\"/kick\")", by: "flower.spin.by(:mouse_x)"
     }.freeze
 
     # How to write each word inside a class that includes Asobi::Art (D15):
     # a value with Asobi. in front, a reaction right after a motion word.
+    # by_osc is by's, when it was by(:osc, ...).
     IN_CLASS = {
       by: "circle(20).pulse(to: 2).by(Asobi.by(:slider, :size))",
+      by_osc: "circle(20).pulse(to: 2).by(Asobi.by(:osc, \"/bass\"))",
       on_beat: "circle(20).pulse(to: 2).by(Asobi.on_beat)",
+      on_osc: "circle(20).pulse(to: 2).by(Asobi.on_osc(\"/kick\"))",
       when_pressed: "circle(20).pulse(to: 2).by(Asobi.when_pressed(\"1\"))",
       when_clicked: "circle(20).pulse.when_clicked", while_hovered: "circle(20).spin.while_hovered"
     }.freeze
@@ -439,19 +473,20 @@ module Asobi
     # motion a reaction word is finding right now, by identity.
     FINDING = :asobi_finding
 
-    # The motion +thing+ is, or a teaching error naming +word+.
+    # The motion +thing+ is, or a teaching error naming +word+ (and showing
+    # +example+, how to write it inside a class).
     #
     # Inside a class that includes Asobi::Art a bare by (on_beat,
-    # when_pressed, when_clicked, while_hovered) is the picture's own
+    # when_pressed, on_osc, when_clicked, while_hovered) is the picture's own
     # reaction word. To find the picture's motion its to_art runs, meets
     # the same word on the same picture, and would wait for itself until
     # Ruby's stack ran out (SystemStackError). So each picture whose motion
     # is being found is noted here (per thread, and taken off again
     # however that ends), and one met a second time is that loop: the
     # teaching error :value_in_class, which shows Asobi.by (D15).
-    def self.motion_of(thing, word)
+    def self.motion_of(thing, word, example: IN_CLASS.fetch(word))
       finding = (Thread.current[FINDING] ||= {}.compare_by_identity)
-      raise Messages.error(ArgumentError, :value_in_class, word:, example: IN_CLASS.fetch(word)) if finding.key?(thing)
+      raise Messages.error(ArgumentError, :value_in_class, word:, example:) if finding.key?(thing)
 
       finding[thing] = true
       begin

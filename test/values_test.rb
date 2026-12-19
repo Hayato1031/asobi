@@ -383,7 +383,8 @@ class ValuesTest < Minitest::Test
       assert_kind_of Asobi::Reaction, part
       assert_same pulse, part.motion
       assert_equal "value", part.turn
-      want = { key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil, bands: nil }.merge(fields)
+      want = { key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil, bands: nil,
+               osc: nil, lo: nil, hi: nil, hit: nil }.merge(fields)
       assert_equal want, part.to_h.except(:motion, :turn), part.inspect
     end
     assert_equal pulse.by(:mic, :low), pulse.by(by(:mic, :low)), "the same part as 0.3's writing"
@@ -568,5 +569,288 @@ class ValuesTest < Minitest::Test
                     'require "asobi/pure"; v = Asobi.by(:mic, bands: 4); puts v.size, v.last.code, Object.private_method_defined?(:by)'],
                    err: [:child, :out], &:read)
     assert_equal ["4", "by(:mic, bands: 4)[3]", "false"], out.lines.map(&:chomp)
+  end
+
+  # --- OSC (0.4.1, DESIGN.md section 17: 書き方, 値と反応の形, 教えるエラー) -----
+
+  def test_osc_values_are_small_frozen_values
+    [
+      [-> { by(:osc, "/bass") }, "osc", ["/bass"], 'osc "/bass"'],
+      [-> { by(:osc, "/note", in: 0..127) }, "osc", ["/note", 0, 127], 'osc "/note" in 0..127'],
+      [-> { by(:osc, "/note", in: 0...127) }, "osc", ["/note", 0, 127], 'osc "/note" in 0..127'],
+      [-> { by(:osc, "/fader", in: 127..0) }, "osc", ["/fader", 127, 0], 'osc "/fader" in 127..0'],
+      [-> { by(:osc, "/x", in: -1.5..2.25) }, "osc", ["/x", -1.5, 2.25], 'osc "/x" in -1.5..2.25'],
+      [-> { on_osc("/kick") }, "osc_hit", ["/kick"], 'on_osc "/kick"'],
+      [-> { Asobi.on_osc("/dirt/play") }, "osc_hit", ["/dirt/play"], 'on_osc "/dirt/play"']
+    ].each do |make, source, args, shown|
+      value = make.call
+      assert_instance_of Asobi::Value, value
+      assert_equal [source, args], [value.source, value.args], shown
+      assert value.frozen?, shown
+      assert value.args.frozen?, shown
+      assert value.args.first.frozen?, shown
+      assert_equal Encoding::UTF_8, value.args.first.encoding, shown
+      assert_equal "#<asobi value: #{shown}>", value.inspect
+      assert_equal value.inspect, value.to_s
+      assert_equal make.call, value, "#{shown}: the same writing is the same value"
+      assert_equal make.call.hash, value.hash, shown
+      assert value.osc?, shown
+    end
+    assert_kind_of Integer, by(:osc, "/n", in: 0..127).args[1], "an Integer stays one"
+    assert_kind_of Float, by(:osc, "/n", in: 0.0..127).args[1], "a Float stays one"
+    refute by(:mic).osc?
+  end
+
+  def test_osc_values_are_the_same_only_for_the_same_writing
+    assert_equal by(:osc, "/note", in: 0..127), by(:osc, "/note", in: 0...127), "only the ends of in: count"
+    assert_equal by(:osc, "/bass"), by(:osc, "/bass", in: nil)
+    assert_equal by(:osc, "/bass"), Asobi.by(:osc, "/bass")
+    assert_equal by(:osc, "/bass"), by("osc", "/bass")
+    assert_equal on_osc("/kick"), Asobi.on_osc("/kick")
+    assert_equal by(:osc, "/bass"), by(:osc, "/bass".b), "the address as text, whatever its encoding"
+    refute_equal by(:osc, "/bass"), by(:osc, "/Bass"), "big and small letters differ, as the sender's"
+    refute_equal by(:osc, "/bass"), by(:osc, "/bass/")
+    refute_equal by(:osc, "/bass"), on_osc("/bass"), "a number and a message are two values"
+    refute_equal by(:osc, "/note"), by(:osc, "/note", in: 0..127)
+    refute_equal by(:osc, "/note", in: 0..127), by(:osc, "/note", in: 127..0)
+    refute_equal by(:osc, "/note", in: 0..127), by(:osc, "/note", in: 0..100)
+    assert_equal 2, [by(:osc, "/a"), Asobi.by(:osc, "/a"), on_osc("/a"), Asobi.on_osc("/a")].uniq.size
+  end
+
+  def test_an_osc_value_shows_how_it_is_written
+    {
+      by(:osc, "/bass") => 'by(:osc, "/bass")',
+      by(:osc, "/note", in: 0..127) => 'by(:osc, "/note", in: 0..127)',
+      by(:osc, "/note", in: 0...127) => 'by(:osc, "/note", in: 0..127)',
+      by(:osc, "/fader", in: 127..0) => 'by(:osc, "/fader", in: 127..0)',
+      by(:osc, "/x", in: -0.5..0.5) => 'by(:osc, "/x", in: -0.5..0.5)',
+      on_osc("/kick") => 'on_osc("/kick")'
+    }.each do |value, code|
+      assert_equal code, value.code
+      assert_equal value, TOPLEVEL_BINDING.eval(code), "#{code} makes the same value again"
+    end
+  end
+
+  def test_osc_addresses_follow_one_rule
+    good = ["/a", "/bass", "/dirt/play", "/a.b-c_d/1", "/Bass", "//", "/#{"a" * 63}"]
+    bad = ["", "/", "bass", "/a b", " /a", "/a ", "/a*", "/a?", "/[ab]", "/{a,b}", "/a#", "/a,b", "/é", "/a\n", "/#{"a" * 64}"]
+    good.each { assert_equal _1, by(:osc, _1).args.first, _1.inspect }
+    good.each { assert_equal _1, on_osc(_1).args.first, _1.inspect }
+    bad.each do |address|
+      e = assert_raises(ArgumentError, address.inspect) { by(:osc, address) }
+      assert_includes e.message, "An OSC address is text that starts with /", address.inspect
+      assert_includes e.message, "You gave #{address.inspect}.", address.inspect
+    end
+    assert_equal 64, "/#{"a" * 63}".size, "64 characters at most"
+    [:bass, :"/bass", 5, 1.5, ["/bass"], "/bass".encode("UTF-16LE"), "/\xFF".dup.force_encoding("UTF-8")].each do |address|
+      assert_raises(ArgumentError, address.inspect) { by(:osc, address) }
+      assert_raises(ArgumentError, address.inspect) { on_osc(address) }
+    end
+    assert_equal by(:osc, "/bass"), by(:osc, "/bass".encode("US-ASCII"))
+    mine = +"/kick"
+    part = dot.flash.on_osc(mine)
+    value = on_osc(mine)
+    mine << "x"
+    assert_equal ["/kick", "/kick"], [part.osc, value.args.first], "a copy: the sketch may change its own text"
+    assert part.osc.frozen?
+  end
+
+  def test_in_takes_a_range_of_two_different_finite_numbers
+    [0..1, 0...1, 1..0, -1..1, 0.0..1, 0..0.5, 20..20_000, -1e300..1e300].each do |range|
+      value = by(:osc, "/n", in: range)
+      assert_equal [range.begin, range.end], value.args.drop(1), range.inspect
+    end
+    [5, nil..nil, 0..0, 1.0..1, 0.., ..1, "a".."z", 0..Float::INFINITY, -Float::INFINITY..0, (2**64)..(2**64 + 1),
+     0..10**400, 0r..1r, [0, 1], { lo: 0 }, :wide].each do |range|
+      e = assert_raises(ArgumentError, range.inspect) { by(:osc, "/n", in: range) }
+      assert_includes e.message, "in: is the range the sender's numbers move in", range.inspect
+      assert_includes e.message, "like by(:osc, \"/n\", in: 0..127). You gave #{range.inspect} for in:.", range.inspect
+    end
+  end
+
+  def test_an_osc_value_says_what_it_follows
+    pulse = dot.pulse(to: 3)
+    {
+      by(:osc, "/bass") => { osc: "/bass" },
+      by(:osc, "/note", in: 0..127) => { osc: "/note", lo: 0, hi: 127 },
+      by(:osc, "/fader", in: 1.0..0.5) => { osc: "/fader", lo: 1.0, hi: 0.5 },
+      on_osc("/kick") => { osc: "/kick", hit: true }
+    }.each do |value, fields|
+      assert_equal fields, value.reaction, value.inspect
+      part = pulse.by(value)
+      assert_kind_of Asobi::Reaction, part
+      assert_same pulse, part.motion
+      assert_equal "value", part.turn
+      want = { key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil, bands: nil,
+               osc: nil, lo: nil, hi: nil, hit: nil }.merge(fields)
+      assert_equal want, part.to_h.except(:motion, :turn), part.inspect
+      assert_equal({ turn: "value" }.merge(fields), Asobi::Drawing.turn(part))
+    end
+    assert_equal pulse.by(:osc, "/bass"), pulse.by(by(:osc, "/bass")), "after a motion, as a value"
+    assert_equal pulse.by(:osc, "/n", in: 0..9), pulse.by(Asobi.by(:osc, "/n", in: 0..9))
+    assert_equal pulse.by(:osc, "/n", in: 0..9), pulse.by("osc", "/n", in: 0...9)
+    refute_equal pulse.by(:osc, "/n"), pulse.by(on_osc("/n"))
+    assert_includes pulse.by(:osc, "/n", in: 0..9).inspect, 'value osc "/n" in 0..9'
+    assert_includes pulse.by(on_osc("/k")).inspect, 'value osc "/k" hit'
+    moving = dot.spin.pulse.by(:osc, "/n", in: 0..9)
+    assert_instance_of Asobi::Motion, moving
+    assert_equal ["value", "/n", 0, 9, nil], [moving.plan.turn, moving.plan.osc, moving.plan.lo, moving.plan.hi, moving.plan.hit]
+    assert_equal({ turn: "value", osc: "/n", lo: 0, hi: 9 }, Asobi::Drawing.turn(moving.plan))
+    assert_equal "/n", [dot.pulse, dot].to_art.by(:osc, "/n", in: 0..9).osc, "a list's by takes in: too"
+  end
+
+  def test_an_osc_value_cannot_sound_and_says_what_it_follows
+    pulse = dot.pulse
+    {
+      -> { pulse.by(:osc, "/bass").sounding(:pop) } => 'by(:osc, "/bass")',
+      -> { pulse.by(:osc, "/note", in: 0..127).sounding(:pop) } => 'by(:osc, "/note", in: 0..127)',
+      -> { pulse.by(on_osc("/kick")).sounding(:pop) } => 'by(on_osc("/kick"))',
+      -> { dot.spin.pulse.by(on_osc("/kick")).sounding(:pop) } => 'by(on_osc("/kick"))'
+    }.each do |write, by|
+      e = assert_raises(ArgumentError, by) { write.call }
+      assert_includes e.message, "#{by} follows a value, so there is no moment to play a sound at."
+    end
+  end
+
+  def test_sums_with_osc_values_teach_by
+    e = assert_raises(TypeError) { by(:osc, "/bass") + 0.1 }
+    assert_includes e.message, "(by(:osc, \"/bass\") + 0.1)"
+    e = assert_raises(TypeError) { 2 * on_osc("/kick") }
+    assert_includes e.message, "(2 * on_osc(\"/kick\"))"
+    e = assert_raises(TypeError) { dot.pulse(to: by(:osc, "/n", in: 0..127)) }
+    assert_includes e.message, "a value like by(:osc, \"/n\", in: 0..127) can't stand in for one"
+  end
+
+  def test_osc_needs_its_address
+    {
+      -> { by(:osc) } => ["by(:osc)", 'by(:osc, "/bass")'],
+      -> { by(:osc, nil) } => ["by(:osc)", 'by(:osc, "/bass")'],
+      -> { Asobi.by(:osc) } => ["by(:osc)", 'by(:osc, "/bass")'],
+      -> { dot.pulse.by(:osc) } => ["by(:osc)", 'by(:osc, "/bass")'],
+      -> { dot.pulse.by(:osc, in: 0..1) } => ["by(:osc)", 'by(:osc, "/bass")'],
+      -> { on_osc } => ["on_osc", 'on_osc("/kick")'],
+      -> { on_osc(nil) } => ["on_osc", 'on_osc("/kick")'],
+      -> { Asobi.on_osc } => ["on_osc", 'on_osc("/kick")'],
+      -> { dot.flash.on_osc } => ["on_osc", 'on_osc("/kick")']
+    }.each do |write, (word, example)|
+      e = assert_raises(ArgumentError, word) { write.call }
+      assert_equal Asobi::Messages.text(:osc_needs_address, word:, example:), e.message
+      assert_includes e.message, "#{word} needs the OSC address it listens to"
+      assert e.message.end_with?("like #{example}")
+    end
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { on_osc }
+      assert_equal "on_osc には、聞く OSC のアドレスを / で始まる文字列で書いてください（送り手が送る先のアドレスです）。" \
+                   "例：on_osc(\"/kick\")", e.message
+    end
+  end
+
+  # A Symbol, or text without its /, shows the address it would be.
+  def test_a_wrong_address_shows_one_that_works
+    {
+      -> { by(:osc, :bass) } => [":bass", 'by(:osc, "/bass")'],
+      -> { by(:osc, "bass") } => ['"bass"', 'by(:osc, "/bass")'],
+      -> { by(:osc, :"/drop") } => [':"/drop"', 'by(:osc, "/drop")'],
+      -> { dot.pulse.by(:osc, :drop) } => [":drop", 'by(:osc, "/drop")'],
+      -> { on_osc(:kick) } => [":kick", 'on_osc("/kick")'],
+      -> { on_osc("snare") } => ['"snare"', 'on_osc("/snare")'],
+      -> { dot.flash.on_osc(:"/hat") } => [':"/hat"', 'on_osc("/hat")'],
+      -> { by(:osc, "/a b") } => ['"/a b"', 'by(:osc, "/bass")'],
+      -> { on_osc("/k*") } => ['"/k*"', 'on_osc("/kick")'],
+      -> { by(:osc, 3) } => ["3", 'by(:osc, "/bass")']
+    }.each do |write, (got, example)|
+      e = assert_raises(ArgumentError, got) { write.call }
+      assert_equal Asobi::Messages.text(:bad_osc_address, got:, example:), e.message
+    end
+  end
+
+  def test_in_goes_with_osc_alone
+    knob = by(:slider, :size)
+    {
+      -> { by(:mic, in: 0..1) } => "by(:mic, in: 0..1)",
+      -> { by(:mic, :low, in: 0..1) } => "by(:mic, :low, in: 0..1)",
+      -> { by(:slider, :size, in: 0..10) } => "by(:slider, :size, in: 0..10)",
+      -> { Asobi.by(:mouse_x, in: 0..1) } => "by(:mouse_x, in: 0..1)",
+      -> { by(:music, bands: 8, in: 0..1) } => "by(:music, bands: 8, in: 0..1)",
+      -> { dot.pulse.by(:mic, in: 0..1) } => "by(:mic, in: 0..1)",
+      -> { dot.pulse.by(knob, in: 0..1) } => "by(by(:slider, :size), in: 0..1)",
+      -> { dot.pulse.by(by(:osc, "/a"), in: 0..1) } => 'by(by(:osc, "/a"), in: 0..1)',
+      -> { dot.spin.pulse.by(on_beat, in: 0..1) } => "by(on_beat, in: 0..1)"
+    }.each do |write, got|
+      e = assert_raises(ArgumentError, got) { write.call }
+      assert_equal Asobi::Messages.text(:in_only_osc, got:), e.message
+      assert_includes e.message, "in: goes inside by(:osc, ...), after the address"
+      assert_includes e.message, "like by(:osc, \"/note\", in: 0..127). You gave #{got}."
+    end
+    assert_includes assert_raises(ArgumentError) { by(:nope, in: 0..1) }.message, "by can follow", "a wrong source first"
+    assert_includes assert_raises(ArgumentError) { by(:mic, in: 0..1, toggle: true) }.message, "no toggle:"
+  end
+
+  def test_toggle_on_osc_teaches_where_it_belongs
+    [
+      [:on_osc, -> { on_osc("/k", toggle: true) }],
+      [:on_osc, -> { on_osc("/k", toggle: false) }],
+      [:on_osc, -> { Asobi.on_osc("/k", toggle: true) }],
+      [:on_osc, -> { dot.flash.on_osc("/k", toggle: true) }],
+      [:on_osc, -> { [dot.flash, dot].to_art.on_osc("/k", toggle: true) }],
+      [:by, -> { by(:osc, "/k", toggle: true) }],
+      [:by, -> { dot.pulse.by(:osc, "/k", toggle: true) }]
+    ].each do |word, write|
+      e = assert_raises(ArgumentError, word.to_s) { write.call }
+      assert_equal Asobi::Messages.text(:toggle_not_here, word:), e.message
+    end
+  end
+
+  def test_on_osc_is_a_value_word_everywhere_and_asobi_dot_gives_the_same
+    assert Object.private_method_defined?(:on_osc)
+    refute 5.respond_to?(:on_osc)
+    assert Asobi.respond_to?(:on_osc)
+    assert_includes Asobi::Values::WORDS, :on_osc
+    assert_raises(NoMethodError) { 5.on_osc("/k") }
+    assert_kind_of Asobi::Reaction, dot.flash.on_osc("/k"), "a picture's on_osc is its reaction word"
+  end
+
+  def test_inside_a_class_bare_osc_words_teach_asobi_dot
+    {
+      by: [picture_class { circle(20).pulse(to: 2).by(by(:osc, "/bass")) }, 'circle(20).pulse(to: 2).by(Asobi.by(:osc, "/bass"))'],
+      on_osc: [picture_class { circle(20).pulse(to: 2).by(on_osc("/kick")) }, 'circle(20).pulse(to: 2).by(Asobi.on_osc("/kick"))']
+    }.each do |word, (planet, example)|
+      e = assert_raises(ArgumentError, word.to_s) { planet.new.to_art }
+      assert_equal Asobi::Messages.text(:value_in_class, word:, example:), e.message
+      assert_empty Thread.current[Asobi::Reactions::FINDING]
+    end
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { picture_class { circle(20).pulse(to: 2).by(on_osc("/kick")) }.new.to_art }
+      assert_includes e.message, "受け手なしの on_osc はその絵自身の反応の言葉"
+      assert_includes e.message, "例：circle(20).pulse(to: 2).by(Asobi.on_osc(\"/kick\"))"
+    end
+  end
+
+  def test_inside_a_class_asobi_dot_makes_the_osc_value_and_on_osc_is_its_own_word
+    [
+      [picture_class { circle(20).pulse(to: 2).by(Asobi.by(:osc, "/bass")) }, "value", { osc: "/bass" }],
+      [picture_class { circle(20).pulse(to: 2).by(Asobi.by(:osc, "/n", in: 0..127)) }, "value", { osc: "/n", lo: 0, hi: 127 }],
+      [picture_class { circle(20).pulse(to: 2).by(Asobi.on_osc("/kick")) }, "value", { osc: "/kick", hit: true }],
+      [picture_class { circle(20).pulse(to: 2).by(:osc, "/bass", in: 1..0) }, "value", { osc: "/bass", lo: 1, hi: 0 }],
+      [picture_class { circle(20).flash.on_osc("/kick") }, "osc", { osc: "/kick" }]
+    ].each do |planet, turn, fields|
+      part = planet.new.to_art
+      assert_kind_of Asobi::Reaction, part
+      assert_equal turn, part.turn
+      fields.each { |name, want| assert_equal want, part.public_send(name), name }
+    end
+    flower = picture_class { circle(10).pulse }
+    assert_equal "/kick", flower.new.on_osc("/kick").osc, "on_osc on a picture of a class: its own word, as on_beat"
+    assert_equal "/n", flower.new.by(Asobi.by(:osc, "/n")).osc
+    assert_equal [1, 0], flower.new.by(:osc, "/n", in: 1..0).then { [_1.lo, _1.hi] }
+  end
+
+  def test_with_pure_asobi_dot_makes_the_osc_values
+    out = IO.popen([RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e",
+                    'require "asobi/pure"; puts Asobi.on_osc("/kick").code, Asobi.by(:osc, "/n", in: 0..127).code, ' \
+                    'Object.private_method_defined?(:on_osc), Asobi.circle(3).flash.on_osc("/k").turn, ' \
+                    'Asobi.circle(3).pulse.by(Asobi.on_osc("/k")).hit'],
+                   err: [:child, :out], &:read)
+    assert_equal ['on_osc("/kick")', 'by(:osc, "/n", in: 0..127)', "false", "osc", "true"], out.lines.map(&:chomp)
   end
 end
