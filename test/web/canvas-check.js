@@ -658,6 +658,91 @@ const MOVING_ATTACKS = [
     for (let i = 0; i < 15; i++) push(r, ["react", { turn: "key", key: `F${i + 1}`, toggle: true }, ["draw", 0, 0]]);
     r.values.toggles.push(...Array.from({ length: 15 }, (_, i) => `F${i + 1}`));
   }],
+  // 0.4.1's OSC (DESIGN.md section 17): an address / then 1 to 63 of [A-Za-z0-9_./-], used and declared alike;
+  // in: (lo and hi, both and apart), hit (true) on an address only; turn "osc" of one address
+  ...[["__proto__", "__proto__"], ["constructor", "constructor"], ["without /", "bass"], ["/", "/"], ["of 65", "/" + "a".repeat(64)],
+    ["with a space", "/ba ss"], ["with *", "/ba*"], ["with #", "/#bass"], ["with ?", "/bass?"], ["with a comma", "/a,b"],
+    ["with [", "/a[1]"], ["with {", "/{a}"], ["'/bass\\n'", "/bass\n"], ["'/bass\\t'", "/bass\t"], ["with é", "/bassé"],
+    ["of an emoji", "/😀"], ["with \\", "/a\\b"], ["''", ""], ["as a number", 1], ["null", null], ["true", true], ["as a list", ["/bass"]],
+    ["as an object", {}]]
+    .map(([name, v]) => [`an OSC address ${name}`, "osc", (r) => {
+      reactOf(r, "value", (f) => f.osc === "/bass").osc = v;
+      r.values.osc[0] = v;
+    }]),
+  ...[["__proto__", "__proto__"], ["without /", "kick"], ["of 65", "/" + "k".repeat(64)], ["as a number", 0], ["as a list", ["/kick"]]]
+    .map(([name, v]) => [`a turn osc's address ${name}`, "osc", (r) => {
+      reactOf(r, "osc", (f) => f.osc === "/snare").osc = v;
+      r.values.osc[4] = v;
+    }]),
+  ["an OSC address not declared", "osc", (r) => { r.values.osc.splice(0, 1); }],
+  ["an OSC address a turn osc uses, not declared", "osc", (r) => { r.values.osc.splice(4, 1); }],
+  ["an OSC address only a screen effect uses, not declared", "osc", (r) => { r.values.osc.pop(); }],
+  ["an OSC address declared, not used", "osc", (r) => { r.values.osc.push("/spare"); }],
+  ["an OSC address declared twice", "osc", (r) => { r.values.osc.push("/bass"); }],
+  ["an OSC address declared in another case", "osc", (r) => { r.values.osc[0] = "/Bass"; }],
+  ["an OSC address used in another case", "osc", (r) => { reactOf(r, "value", (f) => f.osc === "/bass").osc = "/BASS"; }],
+  ["an OSC address declared with a slash at the end", "osc", (r) => { r.values.osc[0] = "/bass/"; }],
+  ["an OSC address declared as a slider", "osc", (r) => { r.values.sliders.push("/bass"); r.values.osc.splice(0, 1); }],
+  ["a slider declared as an OSC address", "osc", (r) => { r.values.osc.push("size"); r.values.sliders = []; }],
+  ["OSC addresses empty", "osc", (r) => { r.values.osc = []; }],
+  ...[["as a string", "/bass"], ["null", null], ["as an object", { 0: "/bass" }], ["true", true]]
+    .map(([name, v]) => [`OSC addresses ${name}`, "osc", (r) => { r.values.osc = v; }]),
+  ["17 OSC addresses", "osc", (r) => {
+    for (let i = 0; i < 10; i++) push(r, ["react", { turn: "value", osc: `/x${i}` }, ["draw", 0, 0]]);
+    r.values.osc.push(...Array.from({ length: 10 }, (_, i) => `/x${i}`));
+  }],
+  ["OSC addresses with __proto__", "osc", (r) => text(JSON.stringify(r).replace('"values":{', '"values":{"__proto__":{"osc":["/bass"]},'))],
+  ["a value of an address with __proto__", "osc", (r) => text(JSON.stringify(r).replace('{"turn":"value","osc":"/bass"}',
+    '{"turn":"value","__proto__":{"osc":"/bass"}}'))],
+  ["a turn osc with __proto__", "osc", (r) => text(JSON.stringify(r).replace('{"turn":"osc","osc":"/snare","note":60}',
+    '{"turn":"osc","__proto__":{"osc":"/snare"},"note":60}'))],
+  // in: and hit
+  ["an OSC value's lo without hi", "osc", (r) => { delete reactOf(r, "value", (f) => f.osc === "/note").hi; }],
+  ["an OSC value's hi without lo", "osc", (r) => { delete reactOf(r, "value", (f) => f.osc === "/note").lo; }],
+  ["an OSC value's lo and hi the same", "osc", (r) => { reactOf(r, "value", (f) => f.osc === "/note").hi = 0; }],
+  ["an OSC value's lo and hi the same, floats", "osc", (r) => Object.assign(reactOf(r, "value", (f) => f.osc === "/fader"), { lo: 0.5, hi: 0.5 })],
+  ...fields("osc", "an OSC value's lo", (r) => [reactOf(r, "value", (f) => f.osc === "/note"), "lo"], [["as a string", "0"], ["null", null],
+    ["true", true], ["as a list", [0]], ["NaN", NaN], ["Infinity", INF], ["-Infinity", { raw: "-1e999" }], ["as an object", {}]]),
+  ...fields("osc", "an OSC value's hi", (r) => [reactOf(r, "value", (f) => f.osc === "/note"), "hi"], [["as a string", "127"], ["null", null],
+    ["Infinity", INF], ["as a list", [127]]]),
+  ...fields("osc", "an OSC value's hit", (r) => [reactOf(r, "value", (f) => f.osc === "/kick"), "hit"], [["false", false], ["as a string", "true"],
+    ["1", 1], ["null", null], ["as a list", [true]], ["as an object", {}]]),
+  ["an OSC value's hit with lo and hi", "osc", (r) => Object.assign(reactOf(r, "value", (f) => f.osc === "/kick"), { lo: 0, hi: 1 })],
+  ["an OSC value's hit with lo", "osc", (r) => { reactOf(r, "value", (f) => f.osc === "/kick").lo = 0; }],
+  ["an OSC value in: with hit", "osc", (r) => { reactOf(r, "value", (f) => f.osc === "/note").hit = true; }],
+  ...[["slider", "size"], ["from", "mic"], ["key", "1"], ["beat", "mic"]]
+    .map(([k, v]) => [`an OSC value with a ${k}`, "osc", (r) => { reactOf(r, "value", (f) => f.osc === "/bass")[k] = v; }]),
+  ["a slider with an OSC address", "osc", (r) => { reactOf(r, "value", (f) => f.slider === "size").osc = "/bass"; }],
+  ...[["slider", "size", "lo", 0, "hi", 1], ["slider", "size", "hit", true], ["slider", "size", "lo", 0], ["slider", "size", "hi", 1]]
+    .map(([k, v, ...more]) => [`a ${k} value with ${more.filter((_, i) => i % 2 === 0).join(" and ")}`, "osc", (r) => {
+      const f = reactOf(r, "value", (f) => f[k] === v);
+      for (let i = 0; i < more.length; i += 2) f[more[i]] = more[i + 1];
+    }]),
+  ...[["what", "low"], ["band", 0], ["toggle", true], ["sound", "pop"], ["note", 60]]
+    .map(([k, v]) => [`an OSC value with a ${k}`, "osc", (r) => { reactOf(r, "value", (f) => f.osc === "/bass")[k] = v; }]),
+  // turn "osc": osc, and a sound or a note, nothing else
+  ["a turn osc without an address", "osc", (r) => { delete reactOf(r, "osc", (f) => f.osc === "/snare").osc; r.values.osc.splice(4, 1); }],
+  ...[["toggle", true], ["key", "1"], ["from", "mic"], ["slider", "size"], ["beat", "mic"], ["what", "low"], ["band", 0], ["lo", 0],
+    ["hi", 1], ["hit", true], ["peak", 1]]
+    .map(([k, v]) => [`a turn osc with a ${k}`, "osc", (r) => { reactOf(r, "osc", (f) => f.osc === "/snare")[k] = v; }]),
+  ["a turn osc with lo and hi", "osc", (r) => Object.assign(reactOf(r, "osc", (f) => f.osc === "/snare"), { lo: 0, hi: 1 })],
+  ...fields("osc", "a turn osc's note", (r) => [reactOf(r, "osc", (f) => f.osc === "/snare"), "note"], [["128", 128], ["-1", -1], ["60.5", 60.5]]),
+  ...fields("osc", "a turn osc's sound", (r) => [reactOf(r, "osc", (f) => f.osc === "/kick"), "sound"], [["boom", "boom"], ["''", ""], ["1", 1]]),
+  ...[["click", {}], ["hover", {}], ["key", { key: "1" }], ["beat", { from: "mic" }]]
+    .map(([turn, more]) => [`a ${turn} with an OSC address`, "osc", (r) => { push(r, ["react", { turn, ...more, osc: "/bass" }, ["draw", 0, 0]]); }]),
+  ...[["OSC", "OSC"], ["Osc", "Osc"], ["osc ", "osc "], ["midi", "midi"]]
+    .map(([name, turn]) => [`a turn ${name}`, "osc", (r) => { reactOf(r, "osc", (f) => f.osc === "/snare").turn = turn; }]),
+  ["an OSC address on a word", "osc", (r) => { wordOf(r, "bounce").osc = "/bass"; }],
+  ["hit on a word", "osc", (r) => { wordOf(r, "bounce").hit = true; }],
+  // screen effects of OSC: a value's head, never a turn osc
+  ["a screen effect of a turn osc", "osc", (r) => { r.screen.glitch = { turn: "osc", osc: "/kick" }; }],
+  ["a screen effect's lo without hi", "osc", (r) => { delete r.screen.crt.hi; }],
+  ["a screen effect's lo and hi the same", "osc", (r) => { r.screen.crt.hi = -1.5; }],
+  ["a screen effect's hit with lo", "osc", (r) => { r.screen.glitch.lo = 0; }],
+  ["a screen effect's hit false", "osc", (r) => { r.screen.glitch.hit = false; }],
+  ["a screen effect of an address not declared", "osc", (r) => { r.screen.crt.osc = "/crt2"; }],
+  ["a screen effect of an address without /", "osc", (r) => { r.screen.crt.osc = "crt"; r.values.osc[6] = "crt"; }],
+  ["a screen effect of an OSC address and a slider", "osc", (r) => { r.screen.crt.slider = "size"; }],
   // laters
   ...[["0", 0], ["-1", -1], ["as a string", "1"], ["NaN", NaN], ["null", null]]
     .map(([name, v]) => [`later ${name}`, "react", (r) => { node(r, "later")[1] = v; }]),
@@ -859,6 +944,20 @@ Object.assign(result.edges, {
   "16 sliders and 16 toggles": answer(declared(sliding(knobs(16)).concat(toggled(switches(16))), { sliders: knobs(16), toggles: switches(16) })),
   "16 sliders and 17 toggles": answer(declared(sliding(knobs(16)).concat(toggled(switches(17))), { sliders: knobs(16), toggles: switches(17) }))
 });
+// 0.4.1's: OSC addresses, 16 (one in a value and a turn osc counted once), 1 to 63 after the /.
+const addresses = (n) => Array.from({ length: n }, (_, i) => `/osc/${i}`);
+const hearing = (names) => names.flatMap((osc, i) => [["react", { turn: "value", osc, ...(i % 2 ? { lo: 0, hi: 127 } : { hit: true }) }, ["draw", 0, 0]],
+  ["react", { turn: "osc", osc, sound: "kick" }, ["draw", 0, 0]]]);
+Object.assign(result.edges, {
+  "16 OSC addresses": answer(declared(hearing(addresses(16)), { osc: addresses(16) })),
+  "17 OSC addresses": answer(declared(hearing(addresses(17)), { osc: addresses(17) })),
+  "16 sliders, 16 toggles and 16 OSC addresses": answer(declared(sliding(knobs(16)).concat(toggled(switches(16)), hearing(addresses(16))),
+    { sliders: knobs(16), toggles: switches(16), osc: addresses(16) })),
+  "16 sliders, 16 toggles and 17 OSC addresses": answer(declared(sliding(knobs(16)).concat(toggled(switches(16)), hearing(addresses(17))),
+    { sliders: knobs(16), toggles: switches(16), osc: addresses(17) })),
+  "an OSC address of 64": answer(declared(hearing(["/" + "a".repeat(63)]), { osc: ["/" + "a".repeat(63)] })),
+  "an OSC address of 65": answer(declared(hearing(["/" + "a".repeat(64)]), { osc: ["/" + "a".repeat(64)] }))
+});
 
 // (d2) frames counted by the biggest frame for each child: parts of random
 // frames (holes and draws) and children, two frames nodes and a used part
@@ -913,7 +1012,7 @@ for (const [name, passes] of JSON.parse(fs.readFileSync(path.join(dir, "sliders.
 // a budget).
 function wrong(r) {
   const problems = [];
-  const values = r.values || {}, used = { sliders: new Set(), toggles: new Set() };
+  const values = r.values || {}, used = { sliders: new Set(), toggles: new Set(), osc: new Set() };
   const within = (i, size, what) => {
     if (!(Number.isInteger(i) && i >= 0 && i < size)) problems.push(`${what} ${i}`);
   };
@@ -929,7 +1028,11 @@ function wrong(r) {
     if ("slider" in f) used.sliders.add(f.slider);
     if ("toggle" in f && (f.toggle !== true || !("key" in f) && f.turn !== "click")) problems.push(`a toggle ${f.toggle} on ${f.turn}`);
     if (f.toggle && "key" in f) used.toggles.add(f.key);
-    if (f.turn === "value" && ["from", "slider", "key", "beat"].filter((k) => k in f).length !== 1) problems.push("a value's sources");
+    if (f.turn === "value" && ["from", "slider", "key", "beat", "osc"].filter((k) => k in f).length !== 1) problems.push("a value's sources");
+    if ("osc" in f) used.osc.add(f.osc);
+    if (f.turn === "osc" && !("osc" in f)) problems.push("a turn osc of no address");
+    if (("lo" in f || "hi" in f) && !(typeof f.lo === "number" && typeof f.hi === "number" && f.lo !== f.hi && "osc" in f)) problems.push("in: of an OSC value");
+    if ("hit" in f && !(f.hit === true && "osc" in f && !("lo" in f))) problems.push(`a hit ${f.hit}`);
   };
   if ("screen" in r) {
     const fx = r.screen;
@@ -997,7 +1100,7 @@ function wrong(r) {
   frames.forEach((part, m) => part.flat().forEach((c) => walk(c, r.shared.length, null, true, [`frames ${m}`])));
   walk(r.scene, r.shared.length, false, false, []);
   if (budget < 0) problems.push("too big to look through");
-  for (const k of ["sliders", "toggles"]) {
+  for (const k of ["sliders", "toggles", "osc"]) {
     const list = values[k] || [];
     if (list.length > 16 || new Set(list).size !== list.length || list.length !== used[k].size || !list.every((x) => used[k].has(x))) {
       problems.push(`${k} declared ${JSON.stringify(list)}, used ${JSON.stringify([...used[k]])}`);

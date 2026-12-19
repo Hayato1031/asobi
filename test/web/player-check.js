@@ -1047,4 +1047,243 @@ const fx = {};
 }
 
 out.screen = fx;
+
+// ==== 0.4.1: OSC (DESIGN.md section 17) on pretend pages ===========================
+// player.osc(m) as live.html hands it what /events sends ({ on }, { a, v }, { a },
+// { a, v, was }): only an address the picture declares and a finite number; values
+// 0..1 (in: lo..hi either way), on_osc's fall, a turn "osc" react played once with its
+// sound, P, was, a stage by its lead's reacts, the meter, the screen effects. The sound
+// graph is a stand-in (an AudioContext of no sound) so that the player's own
+// record of the sounds it started (_internals.sound().played) can be read.
+class ParamStub { constructor() { this.value = 0; } setValueAtTime() {} linearRampToValueAtTime() {} exponentialRampToValueAtTime() {} cancelScheduledValues() {} }
+class NodeStub {
+  constructor(ctx) {
+    this.context = ctx; this.fftSize = 2048; this.frequencyBinCount = 1024;
+    for (const k of ["gain", "frequency", "Q", "threshold", "knee", "ratio", "attack", "release"]) this[k] = new ParamStub();
+  }
+  connect() {} disconnect() {} start() {} stop() {}
+  getFloatTimeDomainData(a) { a.fill(0); } getFloatFrequencyData(a) { a.fill(-100); }
+}
+class AudioStub {
+  constructor() { this.currentTime = 0; this.sampleRate = 48000; this.state = "running"; this.destination = new NodeStub(this); }
+  resume() { return Promise.resolve(); } close() {}
+  createBuffer(c, n) { const d = new Float32Array(n); return { getChannelData: () => d }; }
+}
+for (const k of ["Gain", "DynamicsCompressor", "WaveShaper", "Analyser", "Oscillator", "BufferSource", "BiquadFilter"]) {
+  AudioStub.prototype["create" + k] = function () { return new NodeStub(this); };
+}
+const OSC = ["/bass", "/note", "/fader", "/kick", "/snare"];
+// 0 by(:osc, "/bass"), 1 in: 0..127, 2 in: 1..0.5, 3 on_osc("/kick"), 4 and 5 two turn "osc" reacts of /kick (one
+// sound), 6 a turn "osc" react of /snare (a note, 0.5 s)
+const OSC_REACTS = [{ turn: "value", osc: "/bass" }, { turn: "value", osc: "/note", lo: 0, hi: 127 }, { turn: "value", osc: "/fader", lo: 1, hi: 0.5 },
+                    { turn: "value", osc: "/kick", hit: true }, { turn: "osc", osc: "/kick", sound: "kick" }, { turn: "osc", osc: "/kick", sound: "kick" },
+                    { turn: "osc", osc: "/snare", note: 60, length: 0.5 }];
+const oscReel = (extra) => canvasReel(OSC_REACTS, { osc: OSC }, Object.assign({ moving: true }, extra));
+const round = (list) => list.map((v) => Math.round(v * 1e9) / 1e9);
+const osc = {};
+
+// ---- values, in:, on_osc's fall, turn "osc" played once and its sound; bad messages --
+{
+  const pg = page(1e12), h = pg.mount(), I = pg.sb.AsobiPlayer._internals;
+  pg.sb.AudioContext = AudioStub;
+  h.player.update(oscReel());
+  const drive = (ms) => (pg.frame(ms), round(pg.last().drive));
+  const send = (ms, m) => { pg.now = ms; return h.player.osc(m); };
+  const played = (from) => I.sound().played.filter((p) => p.at >= from).map((p) => [p.part, p.sound || p.note]);
+  const rest = drive(0);
+  // a number as it is (0..1); in: lo..hi (127..0 the other way); a message without one keeps it
+  const at = { "/bass": 0, "/note": 1, "/fader": 2 }, values = [];
+  let ms = 100;
+  for (const [a, v] of [["/bass", 0.62], ["/bass", 2], ["/bass", -1], ["/bass", 0.25], ["/bass", undefined], ["/note", 63.5], ["/note", -10],
+                        ["/note", 200], ["/note", 127], ["/fader", 0.75], ["/fader", 1], ["/fader", 0.5], ["/fader", 0]]) {
+    send(ms += 20, v === undefined ? { a } : { a, v });
+    values.push([a, v === undefined ? null : v, drive(ms += 10)[at[a]]]);
+  }
+  // on_osc and the turn "osc" reacts before any key or click in the player: they play, no sound yet
+  send(1000, { a: "/kick" });
+  const silent = { drive: drive(1250), played: played(0) };
+  pg.frame(1600); pg.now = 1610; pg.key("x"); // a key in the player: its sound may start (browsers want a gesture)
+  send(2000, { a: "/kick", v: 0.5 });
+  const fall = [2000, 2250, 2500, 2600].map((t) => drive(t)[3]);
+  const plays = [2250, 2600, 3100].map((t) => drive(t).slice(4));
+  const kickSounds = played(2000);
+  send(3200, { a: "/snare" });
+  const snare = { drive: [3450, 3800].map((t) => drive(t)[6]), sounds: played(3200) };
+  // was (sent again as a tab connects): the number only, nothing starts
+  send(4000, { a: "/kick", was: 1 }); send(4000, { a: "/bass", v: 0.3, was: 1 });
+  const was = { drive: drive(4100), sounds: played(4000) };
+  // bad messages: dropped (an address the picture declares with a bad number: no number)
+  const before = drive(4200), sounds = I.sound().played.length;
+  const bad = [null, undefined, 7, "x", [], {}, { a: "/nope", v: 1 }, { a: "/Bass", v: 1 }, { a: "bass", v: 1 }, { a: "/bass ", v: 1 },
+    { a: "/KICK" }, { a: "/kick/" }, { a: " /kick" }, { a: ["/bass"], v: 1 }, { a: ["/kick"] }, { a: { toString: () => "/kick" } }, { a: 1, v: 1 },
+    { a: "/bass", v: "0.9" }, { a: "/bass", v: NaN }, { a: "/bass", v: Infinity }, { a: "/bass", v: -Infinity }, { a: "/bass", v: null },
+    { a: "/bass", v: true }, { a: "/bass", v: [0.9] }, { a: "/bass", v: { valueOf: () => 0.9 } }, { a: "/bass", v: 1e999 }, { a: "/note", v: -1e999 },
+    { v: 0.9 }, { on: "4568", a: "/x" }, { on: NaN }, { on: Infinity }, { on: [4568] },
+    JSON.parse('{"a":"/bass","__proto__":{"v":0.9}}'), JSON.parse('{"__proto__":{"a":"/kick","v":0.9}}'),
+    JSON.parse('{"a":"__proto__","v":0.9}'), JSON.parse('{"a":"constructor","v":0.9}'), JSON.parse('{"a":"toString"}')];
+  const answers = bad.map((m) => { try { send(4210, m); return "ok"; } catch (e) { return "threw: " + e.message; } });
+  osc.values = { rest, values, silent, fall, plays, kickSounds, snare, was,
+                 bad: { count: bad.length, threw: answers.filter((a) => a !== "ok"), unchanged: JSON.stringify(drive(4300)) === JSON.stringify(before),
+                        sounds: I.sound().played.length - sounds,
+                        prototype: [({}).v, ({}).a, vm.runInContext("({}).v", pg.sb), Object.keys(Object.prototype).length] } };
+  // a new Reel keeps the numbers by address; a turn "osc" react of another address stops its play
+  send(5000, { a: "/kick" });
+  drive(5100);
+  h.player.update(oscReel());
+  const kept = drive(5200);
+  h.player.update(canvasReel(OSC_REACTS.map((d, i) => (i === 4 ? Object.assign({}, d, { osc: "/snare" }) : d)), { osc: OSC }, { moving: true }));
+  osc.values.newReel = { kept, renamed: drive(5300) };
+}
+
+// ---- P: by(:osc) moves the picture (drawn again at that moment), on_osc starts nothing ---
+{
+  const pg = page(1e12), h = pg.mount(), I = pg.sb.AsobiPlayer._internals;
+  pg.sb.AudioContext = AudioStub;
+  h.player.update(oscReel());
+  pg.run(0, 500); pg.key("x");
+  pg.frame(1000); pg.now = 1010; pg.key("p");
+  pg.frame(1000 + 1000 / 60);
+  const frozen = pg.last(), n0 = pg.draws.length, sounds = I.sound().played.length;
+  pg.now = 1100; h.player.osc({ a: "/kick" }); pg.run(1110, 1500);
+  const hit = { draws: pg.draws.length - n0, sounds: I.sound().played.length - sounds };
+  pg.now = 1600; h.player.osc({ a: "/bass", v: 0.7 }); h.player.osc({ a: "/note", v: 31.75 }); pg.run(1610, 2000);
+  const moved = { draws: pg.draws.length - n0, t: pg.last().t, drive: round(pg.last().drive) };
+  pg.now = 2100; h.player.osc({ a: "/bass", v: 0.7 }); pg.run(2110, 2500);
+  const same = pg.draws.length - n0;
+  pg.frame(3000); pg.now = 3010; pg.key("p");
+  pg.run(3000 + 1000 / 60, 3300);
+  osc.pause = { frozenT: frozen.t, hit, moved, same, after: { t: Math.round(pg.last().t * 1e6) / 1e6, drive: round(pg.last().drive) },
+                sounds: I.sound().played.length - sounds };
+}
+
+// ---- a stage window: its own numbers and on_osc from its own /events, the turn "osc" ---
+// reacts as its lead played them (the lead's react message); alone, it plays them itself.
+{
+  const A = 1e12, B = A + 2500, hp = page(A), sp = page(B), lone = page(B);
+  const hand1 = hp.mount(), stage = sp.mount({ controls: false, keys: false, sound: false }), alone = lone.mount({ controls: false, keys: false, sound: false });
+  hand1.player.update(oscReel()); stage.player.update(oscReel()); alone.player.update(oscReel());
+  const FR = 1000 / 60, OPEN = 150, sent = []; // the stage pages open on the hand's frame 150 (2.5 s)
+  let f = 0, frames = 0, differ = 0, worst = 0;
+  const deliver = (m) => { sent.push(m.type); stage.player.follow(structuredClone(m)); };
+  // a message both windows' /events send at once, between two frames (the stage alone too)
+  const both = (m) => {
+    const t = (f - 0.5) * FR;
+    hp.now = t; hand1.player.osc(structuredClone(m)); sp.now = t - 2500; stage.player.osc(structuredClone(m)); lone.now = t - 2500; alone.player.osc(structuredClone(m));
+  };
+  const step = (n) => {
+    for (const end = f + n; f < end; f++) {
+      if (f >= OPEN && (f - OPEN) % 120 === 0) hand1.player.lead(deliver);
+      hp.frame(f * FR); if (f >= OPEN) sp.frame(f * FR - 2500), lone.frame(f * FR - 2500);
+      if (f > OPEN) {
+        const a = hp.last(), b = sp.last();
+        const d = Math.max(Math.abs(a.t - b.t), ...a.drive.map((x, i) => Math.abs(x - b.drive[i])));
+        frames++; worst = Math.max(worst, d); if (d > 1e-6) differ++;
+      }
+    }
+  };
+  step(OPEN + 30);
+  both({ a: "/bass", v: 0.4 }); step(10);
+  both({ a: "/kick" }); step(20);
+  both({ a: "/note", v: 100 }); both({ a: "/snare" }); step(40);
+  both({ a: "/kick", v: 1 }); step(10);
+  both({ a: "/bass", v: 0.8, was: 1 }); both({ a: "/kick", was: 1 }); step(40);
+  const same = { frames, differ, worst, types: [...new Set(sent)].sort() };
+  // only the stage hears /kick (as when its /events is a moment ahead): its on_osc, none of its plays
+  const t = (f - 0.5) * FR;
+  sp.now = t - 2500; stage.player.osc({ a: "/kick" }); lone.now = t - 2500; alone.player.osc({ a: "/kick" });
+  step(1);
+  const own = { stage: round(sp.last().drive), hand: round(hp.last().drive), alone: round(lone.last().drive) };
+  osc.stage = { same, own, alonePlayed: lone.draws.filter((d) => d.drive[4] > 0).length };
+}
+
+// ---- the meter (L): OSC's rows under the sound's --------------------------------
+{
+  const rows = (h) => h.meter.children.map((r) => [r.textContent, r.children.length]);
+  const pg = page(1e12), h = pg.mount();
+  h.player.update(oscReel());
+  pg.frame(0); pg.key("l"); pg.frame(20);
+  const first = rows(h);
+  pg.now = 30; h.player.osc({ on: 4568 }); h.player.osc({ a: "/bass", v: 0.625 }); h.player.osc({ a: "/kick" }); h.player.osc({ a: "/note", v: 100.004 });
+  pg.frame(40);
+  const lit = rows(h);
+  pg.frame(200);
+  const after = rows(h);
+  const ja = page(1e12), j = ja.mount({ language: "ja" });
+  j.player.update(oscReel()); ja.frame(0); ja.key("l"); ja.frame(20);
+  const mic = page(1e12), m = mic.mount();
+  m.player.update(canvasReel([{ turn: "value", from: "mic" }, { turn: "value", osc: "/x" }], { osc: ["/x"] }));
+  mic.frame(0); mic.key("l"); mic.frame(20);
+  const none = page(1e12), n = none.mount();
+  n.player.update(canvasReel([{ turn: "click" }]));
+  n.player.osc({ on: 4568 }); none.frame(0); none.key("l"); none.frame(20);
+  osc.meter = { first, lit, after, ja: rows(j)[1][0], mic: rows(m), none: rows(n) };
+}
+
+// ---- no OSC here: no reel yet, an SVG Reel, a reel without OSC, after destroy ------
+{
+  const pg = page(1e12), h = pg.mount(), tries = [];
+  const t = (m) => { try { h.player.osc(m); tries.push("ok"); } catch (e) { tries.push("threw: " + e.message); } };
+  t({ on: 4568 }); t({ a: "/bass", v: 1 });
+  h.player.update({ frames: ["<g/>"], fps: 1, view: [0, 0, 10, 10], background: "#000" }); pg.frame(0);
+  t({ a: "/bass", v: 1 }); t(null);
+  h.player.update(canvasReel([{ turn: "value", slider: "s" }], { sliders: ["s"] })); pg.frame(20);
+  t({ a: "/bass", v: 1 }); t({ a: "/kick" });
+  pg.frame(40);
+  const drive = pg.last().drive;
+  h.player.destroy(); t({ a: "/bass", v: 1 });
+  osc.none = { tries, drive };
+}
+
+// ---- screen effects: glitch: on_osc("/kick"), crt: by(:osc, "/crt", in: 0..127) ------
+{
+  const pg = screenPage(1e12), h = pg.mount();
+  h.player.update(fxReel({ glitch: { turn: "value", osc: "/kick", hit: true }, crt: { turn: "value", osc: "/crt", lo: 0, hi: 127 } }, { osc: ["/kick", "/crt"] }));
+  const L = (ms) => (pg.frame(ms), pg.lastFx());
+  pg.frame(0);
+  const first = pg.fx.length;
+  pg.now = 1000; h.player.osc({ a: "/kick" }); h.player.osc({ a: "/crt", v: 63.5 });
+  const glitch = [1000, 1250, 1500].map((ms) => L(ms).L.glitch), crt = pg.lastFx().L.crt;
+  const steps = [1000, 1100, 1250].map((ms) => L(ms).step);
+  pg.key("p"); pg.run(1520, 1700);
+  const n = pg.fx.length;
+  pg.now = 1710; h.player.osc({ a: "/kick" }); pg.run(1720, 1900);
+  const hitPaused = pg.fx.length - n;
+  pg.now = 1910; h.player.osc({ a: "/crt", v: 127 }); pg.run(1920, 2100);
+  osc.screen = { first, glitch, crt, steps, hitPaused, paused: pg.fx.slice(n).map((d) => [d.t, d.L.crt, d.L.glitch]) };
+}
+
+// ---- live.html (beside player.js): /events' "osc" messages to flat.player.osc only, on / and
+// /stage alike; one not JSON, or before there is a player, dropped. Its module script run with
+// stand-ins for the page (a ghost: any field, any call).
+{
+  const html = fs.readFileSync(path.join(path.dirname(process.argv[2]), "live.html"), "utf8");
+  const code = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import .*$/gm, "");
+  const ghost = () => new Proxy(function () {}, {
+    get: (t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" ? undefined : k in t ? t[k] : (t[k] = ghost())),
+    apply: () => ghost(), construct: () => ghost()
+  });
+  const live = (pathname) => {
+    const sources = [], calls = [], played = [];
+    const flat = { player: null };
+    class Flat { constructor() { Object.assign(this, ghost()); this.reel = null; return Object.assign(flat, { play: (r) => played.push(r), side() {} }); } }
+    class EventSource { constructor(url) { this.url = url; this.on = {}; sources.push(this); } addEventListener(t, f) { (this.on[t] ||= []).push(f); } }
+    const ctx = vm.createContext({ Flat, Subtitles: function () { return ghost(); }, SideCode: function () { return ghost(); }, EventSource,
+      document: ghost(), location: { pathname, hash: "" }, navigator: { language: "en" }, history: ghost(), fetch: () => new Promise(() => {}),
+      requestAnimationFrame() {}, setInterval() {}, addEventListener() {}, open() {}, performance, MutationObserver: function () { return ghost(); },
+      BroadcastChannel: function () { return ghost(); }, JSON, Object, String, Error });
+    vm.runInContext(code, ctx);
+    const s = sources.find((x) => x.url === "/events"), send = (data) => { try { s.on.osc.forEach((f) => f({ data })); return "ok"; } catch (e) { return "threw " + e.message; } };
+    const tries = [send('{"a":"/bass","v":0.62}')]; // before a player: dropped
+    flat.player = { osc: (m) => calls.push(m) };
+    tries.push(send('{"on":4568}'), send('{"a":"/bass","v":0.62}'), send('{"a":"/kick"}'), send('{"a":"/bass","v":0.62,"was":1}'),
+               send("not json"), send(""), send("{"), send("null"), send('{"__proto__":{"a":"/kick"}}'));
+    flat.player = { osc: () => { throw new Error("no"); } };
+    tries.push(send('{"a":"/kick"}'));
+    return { sources: sources.map((x) => x.url), listeners: Object.keys(s.on), osc: s.on.osc.length, tries, calls: JSON.parse(JSON.stringify(calls)),
+             played: played.length, protoKeys: Object.keys(calls[calls.length - 1] || {}) };
+  };
+  osc.live = { flat: live("/"), stage: live("/stage") };
+}
+
+out.osc = osc;
 console.log(JSON.stringify(out));
