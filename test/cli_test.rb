@@ -4,9 +4,11 @@ require_relative "test_helper"
 require "open3"
 require "tmpdir"
 require "rbconfig"
+require "json"
 
 class CliTest < Minitest::Test
   EXE = File.expand_path("../exe/asobi", __dir__)
+  LIB = File.expand_path("../lib", __dir__)
 
   # Run exe/asobi in +dir+ with English messages; the live view never starts
   # (ASOBI_CREATE_ONLY=1 stops it right after play.rb is made or found).
@@ -128,6 +130,63 @@ class CliTest < Minitest::Test
       _out, err, = asobi("--port", dir:, lang: "ja_JP.UTF-8")
       assert_includes err, "数字"
       assert_includes err, "asobi --port 4600"
+    end
+  end
+
+  # exe/asobi as it is, with Live.run stood in for: it prints what it was
+  # given, as JSON, and nothing starts.
+  def options_given(*args, dir:)
+    stand_in = File.join(dir, "stand_in.rb")
+    File.write(stand_in, <<~RUBY)
+      require "asobi"
+      require "asobi/live"
+      require "json"
+      Asobi::Live.define_singleton_method(:run) { |file, **options| puts JSON.generate(options.merge(file:)) }
+    RUBY
+    env = { "ASOBI_BROWSER" => "0", "LC_ALL" => "C.UTF-8", "LANG" => "C.UTF-8" }
+    out, err, status = capture3_utf8(env, RbConfig.ruby, "-I", LIB, "-r", stand_in, EXE, *args, chdir: dir)
+    assert status.success?, err
+    JSON.parse(out.lines.last)
+  end
+
+  def test_osc_options_reach_the_live_view
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "f.rb"), "show circle\n")
+      assert_equal({ "port" => 4567, "open" => true, "osc_port" => 4568, "osc_lan" => false, "file" => "f.rb" },
+                   options_given("f.rb", dir:))
+      assert_equal({ "port" => 4567, "open" => false, "osc_port" => 9000, "osc_lan" => true, "file" => "f.rb" },
+                   options_given("--osc", "9000", "--osc-lan", "f.rb", "--no-open", dir:))
+      assert_equal 65_535, options_given("--osc=65535", "f.rb", dir:)["osc_port"]
+      assert_equal 1, options_given("f.rb", "--osc", "1", dir:)["osc_port"]
+      assert options_given("--osc-lan", "f.rb", dir:)["osc_lan"]
+    end
+  end
+
+  def test_osc_without_a_good_port_number_says_it_needs_one
+    Dir.mktmpdir do |dir|
+      [%w[--osc], %w[--osc abc], %w[--osc 0], %w[--osc 65536], %w[--osc=-1], %w[--osc 4.5], %w[--os x]].each do |args|
+        out, err, status = asobi(*args, dir:)
+        assert_equal 1, status.exitstatus, args.inspect
+        assert_equal "", out
+        assert_equal "--osc needs a port number from 1 to 65535, like:  asobi --osc 9000\n", err, args.inspect
+      end
+      _out, err, = asobi("--osc", "x", dir:, lang: "ja_JP.UTF-8")
+      assert_equal "--osc には 1 から 65535 までのポート番号が必要です。例：asobi --osc 9000\n", err
+      _out, err, = asobi("--port", "x", dir:)
+      assert_includes err, "--port needs a number", "--port still speaks of --port"
+      _out, err, = asobi("--osc-lan=yes", dir:)
+      assert_includes err, "doesn't know --osc-lan=yes"
+    end
+  end
+
+  def test_help_tells_of_osc_in_both_languages
+    Dir.mktmpdir do |dir|
+      out, = asobi("--help", dir:)
+      assert_includes out, "--osc N            listen for OSC on port N, when the sketch uses it (default 4568)"
+      assert_includes out, "--osc-lan          take OSC from other devices on the network too"
+      out, = asobi("help", dir:, lang: "ja_JP.UTF-8")
+      assert_includes out, "--osc N            スケッチが OSC を使うとき、ポート N で受ける（初期値 4568）"
+      assert_includes out, "--osc-lan          ネットワークのほかの機器からの OSC も受ける"
     end
   end
 

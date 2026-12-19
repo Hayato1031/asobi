@@ -538,8 +538,8 @@ class ReelTest < Minitest::Test
               star.pulse.by(Asobi.on_beat(:music)), star.spin.pulse.when_pressed("1", toggle: true),
               [Asobi.circle, star.pulse.by(size)].to_art.spin(every: 2),
               (star.spin(every: 2) + Asobi.circle.pulse(every: 3)).when_pressed("1", toggle: true)]
-    text = "Sliders, switches (toggle: true), the bands of a sound (bands:) and values from when_pressed and on_beat " \
-           "play only on the Canvas renderer. Leave out renderer: :svg"
+    text = "Sliders, switches (toggle: true), the bands of a sound (bands:), values from when_pressed and on_beat, " \
+           "and OSC (by(:osc, ...), on_osc) play only on the Canvas renderer. Leave out renderer: :svg"
     stage3.each do |picture|
       assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }.message, text, picture.inspect
       assert_equal "canvas", Asobi::Reel.of(picture)["asobi"], picture.inspect
@@ -548,7 +548,8 @@ class ReelTest < Minitest::Test
     assert_raises(ArgumentError) { Asobi::Reel.steps(stage3[6], renderer: :svg) }
     in_language(:ja) do
       assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(stage3[0], renderer: :svg) }.message,
-                      "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値は Canvas でだけ動きます。renderer: :svg を外してください"
+                      "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値・OSC（by(:osc, ...)・on_osc）は " \
+                      "Canvas でだけ動きます。renderer: :svg を外してください"
       assert_includes Asobi::Sketch.run("show circle.spin.when_clicked(toggle: true), renderer: :svg\n", name: "s.rb")["error"],
                       "Canvas でだけ動きます"
     end
@@ -564,6 +565,38 @@ class ReelTest < Minitest::Test
     [star.spin.when_pressed("a"), star.pulse.on_beat, star.pulse.by(:mouse_x), star.pulse.when_clicked, star.spin.while_hovered,
      star.pulse.by(:mic, :low)].each do |picture|
       assert Asobi::Reel.of(picture, renderer: :svg)["parts"], picture.inspect
+    end
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # OSC plays only on the Canvas renderer too (DESIGN.md section 17): a
+  # value (by(:osc), with in:, on_osc as a value) and on_osc after a motion,
+  # alone or leaving words on the page clock, teach :svg_values with
+  # renderer: :svg, in English and in Japanese. Saved as .svg, each part is
+  # at rest, as the same picture with one of 0.3's reactions saves it.
+  def test_renderer_svg_teaches_about_osc_and_a_saved_svg_draws_it_at_rest
+    star = Asobi.star(radius: 10)
+    osc = [star.pulse(to: 3).by(Asobi.by(:osc, "/bass")), star.pulse.by(Asobi.by(:osc, "/note", in: 0..127)),
+           star.pulse.by(Asobi.on_osc("/kick")), star.flash.on_osc("/kick"), star.flash.on_osc("/kick").sounding(:kick),
+           star.spin.pulse.on_osc("/hat"), star.spin.pulse.by(:osc, "/bass"), [Asobi.circle, star.flash.on_osc("/k")].to_art.spin(every: 2)]
+    message = Asobi::Messages.text(:svg_values)
+    osc.each do |picture|
+      assert_equal message, assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }.message, picture.inspect
+      assert_equal "canvas", Asobi::Reel.of(picture)["asobi"], picture.inspect
+    end
+    assert_raises(ArgumentError) { Asobi::Reel.preview(osc[5], renderer: :svg) }
+    in_language(:ja) do
+      assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(osc[3], renderer: :svg) }.message,
+                      "OSC（by(:osc, ...)・on_osc）は Canvas でだけ動きます。"
+    end
+    assert_includes Asobi::Sketch.run(%(show circle.flash.on_osc("/kick"), renderer: :svg\n), name: "s.rb")["error"], message
+    {
+      star.pulse(to: 3).by(Asobi.by(:osc, "/bass")) => star.pulse(to: 3).by(:mouse_x),
+      star.pulse(to: 3).by(Asobi.on_osc("/kick")) => star.pulse(to: 3).by(:mouse_x),
+      star.flash.on_osc("/kick").sounding(:kick) => star.flash.on_beat
+    }.each do |picture, before|
+      assert_equal before.to_svg, picture.to_svg, picture.inspect
     end
   ensure
     Asobi::Sketch.forget

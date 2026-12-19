@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require_relative "osc_packets"
 require "asobi/live"
 require "tmpdir"
 require "json"
@@ -12,6 +13,8 @@ require "open3"
 require "rbconfig"
 
 class LiveTest < Minitest::Test
+  include OscPackets
+
   # The live view's tests read the SVG of the frames it sends: every reel
   # here is an SVG reel, whatever the default renderer.
   def setup
@@ -29,6 +32,7 @@ class LiveTest < Minitest::Test
   def teardown
     @server&.stop
     @runner&.join(3)
+    @sockets&.each { _1.close unless _1.closed? }
     FileUtils.remove_entry(@dir)
     Asobi::Reel.default_renderer = @renderer
   end
@@ -225,6 +229,24 @@ class LiveTest < Minitest::Test
     @server = Asobi::Live::Server.new(port: busy)
     refute_equal busy, @server.port
     assert_operator @server.port, :>, busy
+  ensure
+    holder&.close
+  end
+
+  # A port is taken when something answers there, asked of the socket
+  # itself (DESIGN.md section 17, "空いているポートの見分け"): on macOS
+  # 27.3, Socket.tcp(connect_timeout:) took a refused connect for an answer.
+  def test_a_port_nothing_listens_on_is_free_and_a_listened_one_is_taken
+    @server = Asobi::Live::Server.new(port: 0)
+    holder = TCPServer.new("127.0.0.1", 0)
+    spare = TCPServer.new("127.0.0.1", 0)
+    free = spare.addr[1]
+    spare.close
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    refute @server.send(:taken?, free), "nothing listens on #{free}"
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 0.3, "a refusal is an answer at once"
+    assert @server.send(:taken?, holder.addr[1]), "a TCPServer listens there"
+    assert @server.send(:taken?, @server.port), "the live view itself"
   ensure
     holder&.close
   end
@@ -1531,5 +1553,408 @@ class LiveTest < Minitest::Test
       assert_in_delta (2 - Math.cos(Math::PI * v))**2, step["area"].fdiv(rest), 0.05 * (2 - Math.cos(Math::PI * v))**2, "at #{v}"
     end
     assert_operator got["click"]["slider"], :>, 0.6, "a click on the track's three quarters moves it there"
+  end
+
+  # ---- OSC (DESIGN.md section 17): heard over UDP, passed on as "osc" events ----
+
+  # A reel as the Ruby side makes it for a sketch that uses these OSC
+  # addresses (by(:osc, "/bass"), on_osc("/kick")).
+  def osc_reel(*addresses)
+    { "asobi" => "canvas", "v" => 1, "values" => { "osc" => addresses }, "code" => "show it", "error" => nil }
+  end
+
+  # A server on free ports (OSC too); what it says is in @said.
+  def osc_server(**options)
+    @said = StringIO.new
+    @server = Asobi::Live::Server.new(port: 0, osc_port: 0, out: @said, **options)
+  end
+
+  def send_osc(bytes, port = @server.osc.port)
+    udp = UDPSocket.new
+    udp.send(bytes, 0, "127.0.0.1", port)
+  ensure
+    udp&.close
+  end
+
+  # A raw socket on /events that tells the events apart: next_event answers
+  # [name, data] (the name is nil for a reel, "osc" for OSC); quiet? is
+  # true when nothing comes for a while.
+  def named_events
+    socket = TCPSocket.new("127.0.0.1", @server.port)
+    socket.write "GET /events HTTP/1.1\r\nHost: 127.0.0.1:#{@server.port}\r\nAccept: text/event-stream\r\n\r\n"
+    Timeout.timeout(5) { assert_match(%r{\AHTTP/1.1 200}, socket.gets) }
+    Timeout.timeout(5) { loop { break if socket.gets.strip.empty? } } # headers
+    (@sockets ||= []) << socket
+    stream = Object.new
+    stream.define_singleton_method(:next_event) do |seconds = 3|
+      Timeout.timeout(seconds) do
+        name = nil
+        loop do
+          line = socket.gets
+          raise EOFError, "stream closed" if line.nil?
+
+          name = line.chomp.delete_prefix("event: ") if line.start_with?("event: ")
+          return [name, JSON.parse(line.chomp.delete_prefix("data: "))] if line.start_with?("data: ")
+        end
+      end
+    end
+    stream.define_singleton_method(:quiet?) do |seconds = 0.4|
+      next_event(seconds)
+      false
+    rescue Timeout::Error
+      true
+    end
+    stream
+  end
+
+  def test_osc_reaches_every_tab_as_an_osc_event
+    osc_server
+    tab = named_events
+    @server.push(osc_reel("/bass", "/kick"))
+    name, reel = tab.next_event
+    assert_nil name, "the picture still comes as plain data"
+    assert_equal ["/bass", "/kick"], reel["values"]["osc"]
+    port = @server.osc.port
+    assert_equal ["osc", { "on" => port }], tab.next_event, "the tabs hear that OSC is open"
+    send_osc(osc_message("/bass", "f", f32(0.62)))
+    assert_equal ["osc", { "a" => "/bass", "v" => 0.62 }], tab.next_event
+    send_osc(osc_message("/kick"))
+    assert_equal ["osc", { "a" => "/kick" }], tab.next_event
+    send_osc(bundle(1, osc_message("/kick", "i", i32(3)), osc_message("/bass", "T")))
+    assert_equal ["osc", { "a" => "/kick", "v" => 3.0 }], tab.next_event
+    assert_equal ["osc", { "a" => "/bass", "v" => 1.0 }], tab.next_event
+    assert_equal "127.0.0.1", @server.osc.host
+    assert_equal [%(asobi: listening for OSC at 127.0.0.1:#{port} (/bass /kick). From Sonic Pi:  use_osc "localhost", #{port})],
+                 @said.string.lines.map(&:chomp)
+  end
+
+  def test_osc_events_on_the_wire
+    osc_server
+    @server.push(osc_reel("/bass"))
+    socket = TCPSocket.new("127.0.0.1", @server.port)
+    @sockets = [socket]
+    socket.write "GET /events HTTP/1.1\r\nHost: 127.0.0.1:#{@server.port}\r\n\r\n"
+    port = @server.osc.port
+    seen = +""
+    Timeout.timeout(5) { seen << socket.readpartial(65_536) until seen.include?("{\"on\":#{port}}\n\n") }
+    send_osc(osc_message("/bass", "f", f32(0.5)))
+    Timeout.timeout(5) { seen << socket.readpartial(65_536) until seen.include?("/bass\",\"v\":0.5}\n\n") }
+    assert_includes seen, "\n\ndata: {\"asobi\":\"canvas\""
+    assert_includes seen, "\n\nevent: osc\ndata: {\"on\":#{port}}\n\n"
+    assert_includes seen, "\n\nevent: osc\ndata: {\"a\":\"/bass\",\"v\":0.5}\n\n"
+  end
+
+  def test_an_address_the_picture_does_not_use_is_not_passed_on_and_is_told_once
+    osc_server
+    @server.push(osc_reel("/bass"))
+    tab = named_events
+    2.times { tab.next_event } # the picture, OSC open
+    2.times { send_osc(osc_message("/Bass", "f", f32(1))) }
+    send_osc(osc_message("/bass", "f", f32(0.5)))
+    assert_equal ["osc", { "a" => "/bass", "v" => 0.5 }], tab.next_event, "/Bass never comes"
+    assert_equal 1, @said.string.scan("/Bass arrived").size
+    assert_includes @said.string, "asobi: /Bass arrived, but this sketch doesn't use it (it uses /bass)"
+
+    @server.push(osc_reel("/kick")) # the addresses change: told again
+    tab.next_event
+    send_osc(osc_message("/Bass"))
+    send_osc(osc_message("/bass"))
+    send_osc(osc_message("/kick"))
+    assert_equal ["osc", { "a" => "/kick" }], tab.next_event, "/bass is no longer used either"
+    assert_equal 2, @said.string.scan("/Bass arrived").size
+    assert_includes @said.string, "asobi: /bass arrived, but this sketch doesn't use it (it uses /kick)"
+  end
+
+  def test_a_flood_of_unused_addresses_is_told_only_so_far
+    osc_server
+    @server.push(osc_reel("/bass"))
+    tab = named_events
+    2.times { tab.next_event }
+    send_osc(bundle(1, *Array.new(100) { osc_message("/other#{_1}") }))
+    send_osc(osc_message("/bass"))
+    assert_equal ["osc", { "a" => "/bass" }], tab.next_event
+    assert_equal Asobi::Live::TELL_UNUSED, @said.string.scan("arrived").size
+  end
+
+  def test_a_new_tab_hears_the_last_numbers_again
+    osc_server
+    @server.push(osc_reel("/bass", "/kick", "/x"))
+    port = @server.osc.port
+    one = named_events
+    2.times { one.next_event }
+    send_osc(osc_message("/bass", "f", f32(0.25)))
+    send_osc(osc_message("/kick"))
+    send_osc(osc_message("/x", "i", i32(7)))
+    send_osc(osc_message("/bass", "f", f32(0.75)))
+    4.times { one.next_event }
+
+    two = named_events
+    assert_nil two.next_event[0], "the picture first"
+    assert_equal ["osc", { "on" => port }], two.next_event
+    assert_equal ["osc", { "a" => "/bass", "v" => 0.75, "was" => 1 }], two.next_event
+    assert_equal ["osc", { "a" => "/x", "v" => 7.0, "was" => 1 }], two.next_event
+    assert two.quiet?, "nothing for /kick, which brought no number"
+
+    @server.push(osc_reel("/x")) # a save that no longer uses /bass forgets its number
+    @server.push(Asobi::Reel.error("broken", code: "show it")) # a mistake changes nothing
+    three = named_events
+    assert_nil three.next_event[0]
+    assert_equal "broken", three.next_event[1]["error"]
+    assert_equal ["osc", { "on" => port }], three.next_event
+    assert_equal ["osc", { "a" => "/x", "v" => 7.0, "was" => 1 }], three.next_event
+    assert three.quiet?
+  end
+
+  def test_a_mistake_keeps_the_addresses_of_the_last_picture
+    osc_server
+    @server.push(osc_reel("/bass"))
+    @server.push(Asobi::Reel.error("broken", code: "show it"))
+    tab = named_events
+    assert_nil tab.next_event[1]["error"], "the last good picture"
+    assert_equal "broken", tab.next_event[1]["error"]
+    assert_equal "osc", tab.next_event[0]
+    send_osc(osc_message("/bass", "f", f32(0.5)))
+    assert_equal ["osc", { "a" => "/bass", "v" => 0.5 }], tab.next_event
+  end
+
+  def test_a_busy_osc_port_is_told_and_the_picture_still_plays
+    holder = UDPSocket.new
+    holder.bind("127.0.0.1", 0)
+    busy = holder.addr[1]
+    @said = StringIO.new
+    @server = Asobi::Live::Server.new(port: 0, osc_port: busy, out: @said)
+    tab = named_events
+    @server.push(osc_reel("/bass"))
+    assert_equal "show it", tab.next_event[1]["code"]
+    assert tab.quiet?, "no OSC open"
+    assert_nil @server.osc
+    assert_equal ["asobi: couldn't listen for OSC on port #{busy} (another program may be using it). The picture plays on. " \
+                  "Pick another number, and send to that number too, like:  asobi --osc #{busy + 1}"],
+                 @said.string.lines.map(&:chomp)
+    @server.push(osc_reel("/bass"))
+    assert_equal 1, @said.string.lines.size, "said once"
+
+    holder.close # the other program has gone: the next save opens it, at the same number
+    @server.push(osc_reel("/bass"))
+    assert_equal busy, @server.osc.port
+    assert_includes @said.string.lines.last, "listening for OSC at 127.0.0.1:#{busy}"
+  ensure
+    holder&.close unless holder&.closed?
+  end
+
+  def test_what_osc_says_in_japanese
+    in_language(:ja) do
+      holder = UDPSocket.new
+      holder.bind("127.0.0.1", 0)
+      busy = holder.addr[1]
+      said = StringIO.new
+      server = Asobi::Live::Server.new(port: 0, osc_port: busy, out: said)
+      server.push(osc_reel("/bass"))
+      assert_includes said.string, "ポート #{busy} で OSC を待てませんでした"
+      assert_includes said.string, "例：asobi --osc #{busy + 1}"
+      server.stop
+
+      osc_server
+      @server.push(osc_reel("/bass", "/kick"))
+      port = @server.osc.port
+      send_osc(osc_message("/Bass"))
+      Timeout.timeout(5) { sleep 0.01 until @said.string.lines.size == 2 }
+      @server.push(Asobi::Reel.of(Asobi.circle(radius: 2)))
+      send_osc(osc_message("/snare"))
+      Timeout.timeout(5) { sleep 0.01 until @said.string.lines.size == 3 }
+      assert_equal [%(asobi: OSC を 127.0.0.1:#{port} で待っています（/bass /kick）。Sonic Pi なら use_osc "localhost", #{port}),
+                    "asobi: /Bass が届きましたが、このスケッチは使っていません（使っているのは /bass /kick）",
+                    "asobi: /snare が届きましたが、いまのスケッチは OSC を使っていません"],
+                   @said.string.lines.map(&:chomp)
+    ensure
+      server&.stop
+      holder&.close
+    end
+  end
+
+  def test_a_timed_bundle_waits_for_its_time
+    osc_server
+    @server.push(osc_reel("/kick", "/snare", "/bass"))
+    tab = named_events
+    2.times { tab.next_event }
+    sent = Time.now.to_f
+    send_osc(bundle(ntp(sent + 0.5), osc_message("/kick")))
+    send_osc(bundle(ntp(sent + 0.3), osc_message("/snare")))
+    send_osc(osc_message("/bass", "f", f32(0.5)))
+    assert_equal ["osc", { "a" => "/bass", "v" => 0.5 }], tab.next_event, "at once, before the timed ones"
+    assert_equal ["osc", { "a" => "/snare" }], tab.next_event
+    assert_operator Time.now.to_f - sent, :>=, 0.28
+    assert_equal ["osc", { "a" => "/kick" }], tab.next_event
+    waited = Time.now.to_f - sent
+    assert_operator waited, :>=, 0.48
+    assert_operator waited, :<, 1.5
+  end
+
+  def test_a_sketch_that_uses_no_osc_never_opens_it
+    osc_server
+    tab = named_events
+    @server.push(Asobi::Reel.of(Asobi.circle(radius: 2)))
+    @server.push(Asobi::Reel.error("broken", code: "x"))
+    @server.push(osc_reel("/bass").merge("error" => "broken")) # a mistake never opens it
+    @server.push(osc_reel) # nor no addresses
+    4.times { tab.next_event }
+    assert tab.quiet?
+    assert_nil @server.osc
+    assert_empty @said.string
+  end
+
+  def test_osc_stays_open_until_the_server_stops
+    osc_server
+    @server.push(osc_reel("/bass"))
+    osc = @server.osc
+    port = osc.port
+    @server.push(Asobi::Reel.of(Asobi.circle(radius: 2)))
+    assert_same osc, @server.osc
+    tab = named_events
+    tab.next_event
+    assert_equal ["osc", { "on" => port }], tab.next_event
+    send_osc(osc_message("/bass", "f", f32(1)))
+    assert tab.quiet?, "the picture uses no OSC now"
+    assert_includes @said.string, "asobi: /bass arrived, but this sketch uses no OSC now"
+    @server.stop
+    assert osc.stopped?
+    again = UDPSocket.new
+    again.bind("127.0.0.1", port) # the port is free again
+  ensure
+    again&.close
+  end
+
+  def test_osc_lan_listens_on_every_address
+    osc_server(osc_lan: true)
+    @server.push(osc_reel("/bass"))
+    port = @server.osc.port
+    assert_equal "0.0.0.0", @server.osc.host
+    tab = named_events
+    2.times { tab.next_event }
+    send_osc(osc_message("/bass", "f", f32(0.5))) # this computer is on every address too
+    assert_equal ["osc", { "a" => "/bass", "v" => 0.5 }], tab.next_event
+    found = Asobi::Live.lan_addresses
+    found.each { assert_match(/\A(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/, _1) }
+    where = found.empty? ? "port #{port} of this computer (its address was not found" : "#{found.first}:#{port}"
+    assert_includes @said.string, "asobi: listening for OSC from other devices too (/bass). Send it to #{where}"
+  end
+
+  def test_osc_lan_says_when_this_computer_has_no_address
+    live = Asobi::Live.singleton_class
+    live.alias_method(:real_lan_addresses, :lan_addresses)
+    live.define_method(:lan_addresses) { [] }
+    osc_server(osc_lan: true)
+    @server.push(osc_reel("/bass"))
+    port = @server.osc.port
+    assert_includes @said.string, "Send it to port #{port} of this computer (its address was not found: is it on a network?)"
+    in_language(:ja) { assert_includes Asobi::Say.text(:osc_no_address, port:), "住所が見つかりません" }
+  ensure
+    live.alias_method(:lan_addresses, :real_lan_addresses)
+    live.remove_method(:real_lan_addresses)
+  end
+
+  def test_run_and_start_take_the_osc_port_and_lan
+    write "show circle\n"
+    start_run(osc_port: 0, osc_lan: true)
+    @server.push(osc_reel("/bass"))
+    assert_equal "0.0.0.0", @server.osc.host
+    refute_equal Asobi::Live::DEFAULT_OSC_PORT, @server.osc.port
+
+    said = StringIO.new
+    irb = Asobi::Live.start(port: 0, open: false, osc_port: 0, out: said)
+    irb.push(osc_reel("/kick"))
+    assert_equal "127.0.0.1", irb.osc.host
+    assert_includes said.string, "listening for OSC at 127.0.0.1:#{irb.osc.port} (/kick)"
+  ensure
+    irb&.stop
+  end
+
+  def test_run_says_its_own_line_first_then_osc
+    write "show circle\n"
+    out = StringIO.new
+    ready = Queue.new
+    @runner = Thread.new do
+      Asobi::Live.run(@path, port: 0, open: false, out:, osc_port: 0, initial: osc_reel("/bass")) { |s| ready << s }
+    end
+    @server = Timeout.timeout(5) { ready.pop }
+    lines = out.string.lines
+    assert_equal 2, lines.size
+    assert_includes lines[0], "Ctrl-C"
+    assert_includes lines[1], "listening for OSC at 127.0.0.1:#{@server.osc.port} (/bass)"
+  end
+
+  # The whole way, as a show plays it: a sketch that uses OSC, run as the
+  # asobi command runs it; its reel names the addresses (the scene's, then
+  # the screen effects'), and OSC sent over UDP comes out on /events.
+  def test_a_sketch_that_uses_osc_hears_it_end_to_end
+    Asobi::Reel.default_renderer = :canvas # OSC plays in Canvas reels only (svg: :svg_values)
+    write <<~RUBY
+      bass = by(:osc, "/bass")
+      show circle(10).pulse(to: 2).by(bass) + ring(20, 2).flash.on_osc("/kick"),
+           glitch: on_osc("/kick"), crt: by(:osc, "/note", in: 0..127)
+    RUBY
+    start_run(osc_port: 0)
+    tab = named_events
+    reels = []
+    loop do
+      name, data = tab.next_event(10)
+      break assert_equal({ "on" => @server.osc.port }, data) if name == "osc"
+
+      reels << data
+    end
+    reel = reels.last
+    assert_nil reel["error"]
+    assert_equal ["/bass", "/kick", "/note"], reel["values"]["osc"]
+    assert_equal({ "turn" => "value", "osc" => "/kick", "hit" => true }, reel["screen"]["glitch"])
+    assert_equal({ "turn" => "value", "osc" => "/note", "lo" => 0, "hi" => 127 }, reel["screen"]["crt"])
+    send_osc(osc_message("/note", "i", i32(64)))
+    assert_equal ["osc", { "a" => "/note", "v" => 64.0 }], tab.next_event
+    send_osc(bundle(1, osc_message("/kick"), osc_message("/bass", "f", f32(0.5))))
+    assert_equal ["osc", { "a" => "/kick" }], tab.next_event
+    assert_equal ["osc", { "a" => "/bass", "v" => 0.5 }], tab.next_event
+  end
+
+  def test_the_default_osc_port_is_next_to_the_live_view
+    assert_equal 4568, Asobi::Live::DEFAULT_OSC_PORT
+    %i[run start].each do |name|
+      keys = Asobi::Live.method(name).parameters.map(&:last)
+      assert_includes keys, :osc_port
+      assert_includes keys, :osc_lan
+    end
+  end
+
+  def test_only_good_addresses_are_used
+    reel = osc_reel("/bass", "bass", "/a b", :"/sym", 5, "/bass", "/#{"x" * 64}", *Array.new(20) { "/n#{_1}" })
+    used = Asobi::Live.osc_addresses(reel)
+    assert_equal ["/bass", *Array.new(15) { "/n#{_1}" }], used
+    assert used.frozen?
+    assert_equal [], Asobi::Live.osc_addresses({ "values" => { "sliders" => ["size"] } })
+    assert_equal [], Asobi::Live.osc_addresses({ "error" => "x" })
+    assert_equal [], Asobi::Live.osc_addresses({ "values" => { "osc" => "/bass" } })
+  end
+
+  def test_at_most_2000_messages_a_second
+    got = Queue.new
+    osc = Asobi::Live::OSCIn.new(port: 0) { got << _1 }
+    packet = bundle(1, *Array.new(250) { osc_message("/m", "i", i32(_1)) })
+    10.times { send_osc(packet, osc.port) }
+    Timeout.timeout(5) { sleep 0.01 until got.size >= 2_000 }
+    sleep 0.3
+    assert_equal 2_000, got.size
+    assert_equal 0.0, got.pop.number
+  ensure
+    osc&.stop
+  end
+
+  def test_at_most_10000_messages_wait_for_their_time
+    osc = Asobi::Live::OSCIn.new(port: 0) { flunk "nothing is due" }
+    later = Time.now.to_f + 1.9
+    10_001.times { osc.send(:wait, Asobi::OSC::Message.new(address: "/k", number: nil, at: later)) }
+    assert_equal 10_000, osc.instance_variable_get(:@waiting).size
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    osc.stop
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 1, "stopping never waits for the time"
+  ensure
+    osc&.stop
   end
 end

@@ -78,6 +78,7 @@
     bare = !!flat.reel && flat.reel.controls === false;
     if (bare) bar.classList.remove("on");
   };
+  source.addEventListener("osc", (e) => { try { flat.player.osc(JSON.parse(e.data)); } catch { /* not JSON, no player yet */ } });
 
   function setMode(next) {
     mode = next;

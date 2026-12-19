@@ -960,6 +960,103 @@ class CanvasTest < Minitest::Test
     Asobi::Sketch.forget
   end
 
+  # --- 0.4.1: OSC (DESIGN.md section 17: 値と反応の形, リールと check.js) ----
+
+  # The OSC sketch of the design: a value, a value with in:, on_osc as a
+  # value, and on_osc after a motion (with a sound), on the page clock too.
+  OSC_SKETCH = <<~RUBY
+    bass = by(:osc, "/bass")
+    show [
+      circle(20).colored(:hotpink).pulse(to: 3).by(bass),
+      circle(10).colored(:gold).pulse(to: 2).by(:osc, "/note", in: 0..127),
+      star(radius: 30).colored(:cyan).fade(from: 1, to: 0.2).by(on_osc("/kick")),
+      ring(radius: 40).colored(:white).flash.on_osc("/kick").sounding(:kick),
+      square(20).colored(:white).spin.pulse(to: 2).on_osc("/hat"),
+      circle(5).pulse.by(:osc, "/fader", in: 1.0..0.25)
+    ].to_art, on: :black, glitch: on_osc("/glitch"), crt: bass
+  RUBY
+
+  # Each react writes only the fields it has, in REACT_FIELDS' order (turn
+  # osc lo hi hit sound note), and the reel declares the addresses its
+  # reacts and its effects use, in the order the picture first has them,
+  # then the effects' (values.osc, after bands).
+  def test_osc_reacts_write_their_fields_in_order_and_the_reel_declares_the_addresses
+    r = Asobi::Sketch.run(OSC_SKETCH, name: "osc.rb")
+    assert_nil r["error"]
+    assert_equal [{ "turn" => "value", "osc" => "/bass" }, { "turn" => "value", "osc" => "/note", "lo" => 0, "hi" => 127 },
+                  { "turn" => "value", "osc" => "/kick", "hit" => true }, { "turn" => "osc", "osc" => "/kick", "sound" => "kick" },
+                  { "turn" => "osc", "osc" => "/hat" }, { "turn" => "value", "osc" => "/fader", "lo" => 1.0, "hi" => 0.25 }],
+                 reacts_in(r["scene"])
+    assert_equal({ "osc" => %w[/bass /note /kick /hat /fader /glitch] }, r["values"])
+    assert_equal({ "glitch" => { "turn" => "value", "osc" => "/glitch", "hit" => true }, "crt" => { "turn" => "value", "osc" => "/bass" } },
+                 r["screen"])
+    assert_equal r.keys.index("scene") + 1, r.keys.index("values")
+    json = json(r)
+    assert_includes json, '{"turn":"value","osc":"/note","lo":0,"hi":127}', "an Integer stays one: no .0"
+    assert_includes json, '{"turn":"value","osc":"/fader","lo":1.0,"hi":0.25}', "a Float as it was written, not rounded"
+    assert_includes json, '"values":{"osc":["/bass","/note","/kick","/hat","/fader","/glitch"]}'
+    { star.pulse.by(Asobi.by(:osc, "/a")) => %w[turn osc], star.pulse.by(Asobi.by(:osc, "/a", in: 5..1)) => %w[turn osc lo hi],
+      star.pulse.by(Asobi.on_osc("/a")) => %w[turn osc hit], star.flash.on_osc("/a") => %w[turn osc],
+      star.flash.on_osc("/a").sounding(:c4) => %w[turn osc note], star.spin.flash.on_osc("/a").sounding(:pop) => %w[turn osc sound] }
+      .each do |picture, keys|
+        fields = reacts_in(reel(picture)["scene"])
+        assert_equal [keys], fields.map(&:keys), picture.inspect
+        assert_equal({ "osc" => ["/a"] }, reel(picture)["values"], picture.inspect)
+      end
+    assert_equal 1e-4, reacts_in(reel(star.pulse.by(Asobi.by(:osc, "/a", in: 0.0001..0.0002)))["scene"]).first["lo"],
+                 "not Canvas.num: no rounding to 3 places"
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # values.osc keeps each address once, wherever the picture has it (a
+  # shared part, a frames part's frames, a trail), in the order the
+  # picture first has it, and a picture with no OSC writes none.
+  def test_the_reel_declares_each_address_once_where_the_picture_first_has_it
+    r = Asobi::Sketch.run(<<~RUBY, name: "order.rb")
+      unused = by(:osc, "/unused")
+      show [circle.pulse.by(:osc, "/b"), circle.flash.on_osc("/a"), circle.pulse.by(on_osc("/b")),
+            circle.pulse.by(:osc, "/c", in: 0..1).orbit(radius: 5, every: 2).trail(2),
+            [circle.flash.on_osc("/d")].to_art.animate(1) { |p, t| p.move(right: 10 * t) },
+            circle.pulse.by(by(:osc, "/a", in: 9..0))].to_art.in_row
+    RUBY
+    assert_nil r["error"]
+    assert_equal({ "osc" => %w[/b /a /c /d] }, r["values"])
+    assert_equal [{ "turn" => "value", "osc" => "/c", "lo" => 0, "hi" => 1 }], reacts_in(r["shared"]), "a trail's shared part"
+    assert_equal [{ "turn" => "osc", "osc" => "/d" }], reacts_in(r["frames"]).uniq, "in each frame"
+    mixed = reel([star.pulse.by(Asobi.by(:slider, :size)), star.spin.when_pressed("1", toggle: true), star.flash.on_osc("/k"),
+                  Asobi.by(:music, bands: 4).first.then { star.pulse.by(_1) }].to_art)
+    assert_equal({ "sliders" => ["size"], "toggles" => ["1"], "bands" => 4, "osc" => ["/k"] }, mixed["values"])
+    assert_equal %w[sliders toggles bands osc], mixed["values"].keys
+    refute reel(star.spin.on_beat)["values"], "no OSC, no values"
+    refute_includes json(reel(star.pulse.by(:mic, :low))), "osc"
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # 16 addresses (the reacts' and the effects' together, an address in
+  # several forms once) make a reel; the 17th is :too_many_osc, in English
+  # and Japanese, also in a sketch and a preview.
+  def test_sixteen_osc_addresses_make_a_reel_and_seventeen_teach
+    on_osc = ->(count, from = 0) { Array.new(count) { |i| circle(2).pulse(to: 2).by(Asobi.by(:osc, "/a#{from + i}")).move(right: 5 * i) }.to_art }
+    assert_equal Array.new(16) { "/a#{_1}" }, reel(on_osc.(16))["values"]["osc"]
+    both = [on_osc.(8), Array.new(8) { |i| circle(2).flash.on_osc("/a#{i}") }.to_art, on_osc.(8, 8),
+            circle.pulse.by(Asobi.on_osc("/a15"))].to_art
+    assert_equal 16, reel(both)["values"]["osc"].size, "a value, on_osc and its value of one address: one address"
+    error = assert_raises(ArgumentError) { reel(on_osc.(17)) }
+    assert_equal Asobi::Messages.text(:too_many_osc, count: 17), error.message
+    assert_includes error.message, "This picture listens to 17 OSC addresses, more than the 16 asobi can follow"
+    assert_raises(ArgumentError) { reel([on_osc.(16), circle.flash.on_osc("/z")].to_art) }
+    assert_raises(ArgumentError) { Asobi::Reel.preview(on_osc.(17).one_by_one, renderer: :canvas) }
+    in_language(:ja) do
+      assert_includes assert_raises(ArgumentError) { reel(on_osc.(17)) }.message, "この絵が聞く OSC のアドレスは 17 個で、16 個を超えています"
+    end
+    code = "show Array.new(17) { |i| circle(2).flash.on_osc(\"/k\#{i}\").move(right: 5 * i) }.to_art\n"
+    assert_includes Asobi::Sketch.run(code, name: "many.rb")["error"], "This picture listens to 17 OSC addresses"
+  ensure
+    Asobi::Sketch.forget
+  end
+
   # Every stage-3 reel Ruby makes passes the browser's check as it is
   # (lib/asobi/web/check.js, in Node): its copy is the same reel, the keys
   # in the same order. The rehearsal sketch, its parts in shared parts, in

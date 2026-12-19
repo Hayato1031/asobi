@@ -284,7 +284,7 @@ class ReactionTest < Minitest::Test
     assert_match(/\A#<Asobi::Reaction click #<Asobi::Motion /, pulse.when_clicked.inspect)
     assert_match(/\A#<Asobi::Reaction value mic low #<Asobi::Motion /, pulse.by(:mic, :low).inspect)
     assert_match(/\A#<Asobi::Reaction key a pop #<Asobi::Motion /, pulse.when_pressed("a").sounding(:pop).inspect)
-    assert_equal %i[motion turn key from what sound slider toggle beat band bands], pulse.when_clicked.to_h.keys
+    assert_equal %i[motion turn key from what sound slider toggle beat band bands osc lo hi hit], pulse.when_clicked.to_h.keys
   end
 
   def test_colored_all_keeps_what_a_part_follows
@@ -812,5 +812,53 @@ class ReactionTest < Minitest::Test
       assert_includes File.read(html, encoding: "UTF-8"), '"values":{"bands":4}'
     end
     assert_equal 4, bars.to_svg.scan("<circle").size
+  end
+
+  # --- 0.4.1: on_osc after a motion (DESIGN.md section 17; values: test/values_test.rb) ---
+
+  def test_on_osc_plays_the_motion_once_like_a_beat
+    motion = dot.pulse(every: 2)
+    part = motion.on_osc("/kick")
+    assert_kind_of Asobi::Reaction, part
+    assert_equal ["osc", "/kick", nil, nil, nil, nil], [part.turn, part.osc, part.lo, part.hi, part.hit, part.from]
+    assert_equal motion.on_beat.moments(30), part.moments(30), "one loop, as on_beat"
+    assert_equal motion.at(0), part.rest
+    assert_equal motion.on_osc("/kick"), part
+    refute_equal motion.on_osc("/snare"), part
+    refute_equal motion.on_beat, part
+    assert_equal '#<Asobi::Reaction osc "/kick" ', part.inspect[0, 30]
+    assert_equal({ turn: "osc", osc: "/kick" }, Asobi::Drawing.turn(part))
+    assert_equal({ turn: "osc", osc: "/kick", sound: "kick" }, Asobi::Drawing.turn(part.sounding(:kick)))
+    assert_equal({ turn: "osc", osc: "/kick", note: 60 }, Asobi::Drawing.turn(part.sounding(:c4)))
+    assert_equal part.to_h.merge(sound: "pop"), part.sounding(:pop).to_h, "sounding keeps the address"
+    assert_equal "/kick", [dot.flash, dot].to_art.on_osc("/kick").osc, "on a list that becomes a motion"
+    assert_equal "/kick", part.colored(:red, all: true).art.osc, "colored all: keeps it"
+    picked = dot.repeat(6).in_ring(radius: 20).pulse.on_osc("/kick").sounding(:pop).drop(2)
+    assert_equal ["osc", "/kick", "pop"], [picked.turn, picked.osc, picked.sound], "picking keeps every field"
+  end
+
+  def test_on_osc_on_a_motion_that_keeps_the_page_clock_is_a_motion
+    moving = dot.spin.pulse.on_osc("/kick")
+    assert_instance_of Asobi::Motion, moving
+    assert_equal ["osc", "/kick"], [moving.plan.turn, moving.plan.osc]
+    sounding = moving.sounding(:kick)
+    assert_equal ["osc", "/kick", "kick"], [sounding.plan.turn, sounding.plan.osc, sounding.plan.sound]
+    assert_equal({ turn: "osc", osc: "/kick", sound: "kick" }, Asobi::Drawing.turn(sounding.plan))
+  end
+
+  def test_on_osc_on_a_still_picture_teaches_where_to_write_it
+    e = assert_raises(ArgumentError) { dot.on_osc("/kick") }
+    assert_equal Asobi::Messages.text(:reaction_needs_motion, word: :on_osc, example: 'flower.pulse.on_osc("/kick")'), e.message
+    assert_raises(ArgumentError) { dot.pulse.on_osc("/kick").on_osc("/kick") }
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { dot.on_osc("/kick") }
+      assert_includes e.message, "on_osc は動きのコマをめくる言葉です。"
+      assert_includes e.message, "例：flower.pulse.on_osc(\"/kick\")"
+    end
+  end
+
+  def test_on_osc_is_one_of_the_words_sounding_follows
+    assert_includes Asobi::Messages.text(:sounding_needs_reaction), "on_beat, on_osc)"
+    assert_includes assert_raises(ArgumentError) { dot.pulse.sounding(:pop) }.message, "on_osc"
   end
 end

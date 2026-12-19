@@ -1696,6 +1696,81 @@ class SiteTest < Minitest::Test
     assert_equal %w[feedback pixelated glitch chromatic crt], st["levels"], "each effect seen on"
   end
 
+  # 0.4.1's OSC (DESIGN.md section 17) on pretend pages: player.osc as live.html
+  # hands it the receiver's messages. Only the addresses the picture declares and
+  # finite numbers; values 0..1 (in: either way), on_osc's fall, turn "osc" played
+  # once with its sound, was, P, a stage by its lead, the meter, the screen effects
+  # (test/web/player-check.js).
+  def test_player_osc_values_hits_plays_pause_stage_meter_and_screen
+    o = node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__))["osc"]
+
+    v = o["values"]
+    assert_equal [0] * 7, v["rest"], "nothing has come: 0"
+    assert_equal [["/bass", 0.62, 0.62], ["/bass", 2, 1], ["/bass", -1, 0], ["/bass", 0.25, 0.25], ["/bass", nil, 0.25],
+                  ["/note", 63.5, 0.5], ["/note", -10, 0], ["/note", 200, 1], ["/note", 127, 1],
+                  ["/fader", 0.75, 0.5], ["/fader", 1, 0], ["/fader", 0.5, 1], ["/fader", 0, 1]], v["values"],
+                 "a number as it is, 0 to 1; in: 0..127; in: 1..0.5 the other way; a message without a number keeps it"
+    assert_equal({ "drive" => [0.25, 1, 1, 0.25, 0.25, 0.25, 0], "played" => [] }, v["silent"],
+                 "before a key or click in the player: on_osc and the plays go, no sound")
+    assert_equal [1, 0.25, 0, 0], v["fall"], "on_osc: (1 - t / 0.5)^2 at 0, 0.25, 0.5, 0.6 s (a number with it too)"
+    assert_equal [[0.25, 0.25, 0], [0.6, 0.6, 0], [0, 0, 0]], v["plays"], "the address's turn \"osc\" reacts play once (1 s); /snare's rest"
+    assert_equal [[4, "kick"]], v["kickSounds"], "two reacts of one sound: one sound"
+    assert_equal({ "drive" => [0.25, 0], "sounds" => [[6, 60]] }, v["snare"])
+    assert_equal({ "drive" => [0.3, 1, 1, 0, 0, 0, 0], "sounds" => [] }, v["was"], "was: the number only, nothing starts")
+    bad = v["bad"]
+    assert_operator bad["count"], :>=, 35
+    assert_equal({ "threw" => [], "unchanged" => true, "sounds" => 0, "prototype" => [nil, nil, nil, 0] }, bad.except("count"),
+                 "other addresses, other cases, numbers that are no finite number, __proto__: dropped, nothing changed")
+    assert_equal({ "kept" => [0.3, 1, 1, 0.36, 0.2, 0.2, 0], "renamed" => [0.3, 1, 1, 0.16, 0, 0.3, 0] }, v["newReel"],
+                 "a new Reel: the numbers by address; a play goes on unless its react's address changed")
+
+    pa = o["pause"]
+    assert_equal({ "draws" => 0, "sounds" => 0 }, pa["hit"], "paused: on_osc and the plays start nothing")
+    assert_equal({ "draws" => 1, "t" => 1, "drive" => [0.7, 0.25, 0, 0, 0, 0, 0] }, pa["moved"], "paused: by(:osc) moves it, drawn at the paused moment")
+    assert_equal 1, pa["same"], "the same number again: not drawn again"
+    assert_equal({ "t" => 1.3, "drive" => [0.7, 0.25, 0, 0, 0, 0, 0] }, pa["after"], "P again: what came while paused never started")
+    assert_equal 0, pa["sounds"]
+
+    st = o["stage"]
+    assert_operator st["same"]["frames"], :>=, 140
+    assert_equal({ "differ" => 0, "worst" => 0, "types" => %w[clock react values] }, st["same"].except("frames"),
+                 "a stage: its own numbers and on_osc, its lead's plays (react), the same every frame")
+    assert_in_delta 0.966944444, st["own"]["stage"][3], 1e-6, "a /kick only the stage heard: its on_osc"
+    assert_equal 0, st["own"]["hand"][3]
+    assert_equal st["own"]["hand"][4..], st["own"]["stage"][4..], "but no play of its own while it follows"
+    assert_in_delta 1.0 / 120, st["own"]["alone"][4], 1e-6, "a stage on its own plays them itself"
+    assert_operator st["alonePlayed"], :>, 60
+
+    m = o["meter"]
+    rows = ->(head, kinds) { [[head, 0]] + kinds.map { [_1, 0] } } # OSC's rows only: no "doesn't listen to sound" above them
+    assert_equal rows.("OSC comes in through the live view: asobi FILE.rb", ["○ /bass", "○ /note", "○ /fader", "○ /kick", "○ /snare"]), m["first"]
+    assert_equal rows.("OSC 4568", ["● /bass 0.63", "● /note 100", "○ /fader", "● /kick", "○ /snare"]), m["lit"],
+                 "the port; each address: a lamp for 150 ms and its last number (2 decimals at most)"
+    assert_equal rows.("OSC 4568", ["○ /bass 0.63", "○ /note 100", "○ /fader", "○ /kick", "○ /snare"]), m["after"]
+    assert_equal "OSC はライブ表示(asobi ファイル.rb)で受けます", m["ja"]
+    assert_equal [["mic", 4], ["OSC comes in through the live view: asobi FILE.rb", 0], ["○ /x", 0]], m["mic"]
+    assert_equal [["This picture doesn't listen to sound", 0]], m["none"], "no OSC in the picture: no rows"
+
+    assert_equal({ "tries" => ["ok"] * 7, "drive" => [0] }, o["none"], "no reel, an SVG reel, no OSC, destroyed: nothing, no error")
+
+    sc = o["screen"]
+    assert_equal 0, sc["first"]
+    assert_equal [1, 0.25, 0], sc["glitch"], "glitch: on_osc falls as a press does"
+    assert_equal 0.5, sc["crt"], "crt: in: 0..127"
+    assert_equal [12, 13, 15], sc["steps"], "glitch's pattern by the clock (12 a second), as when_pressed's"
+    assert_equal 0, sc["hitPaused"]
+    assert_equal [[1.25, 1, 0.25]], sc["paused"], "paused: a number drawn again at that moment, the glitch as it was"
+
+    o["live"].each do |where, l|
+      assert_equal ["/events"], l["sources"], where
+      assert_equal({ "listeners" => ["osc"], "osc" => 1, "tries" => ["ok"] * 11, "played" => 0, "protoKeys" => ["__proto__"] },
+                   l.slice("listeners", "osc", "tries", "played", "protoKeys"),
+                   "live.html (#{where}): one listener for osc; not JSON, no player yet, a player that throws: nothing thrown, nothing played")
+      assert_equal [{ "on" => 4568 }, { "a" => "/bass", "v" => 0.62 }, { "a" => "/kick" }, { "a" => "/bass", "v" => 0.62, "was" => 1 }, nil,
+                    { "__proto__" => { "a" => "/kick" } }], l["calls"], "#{where}: what JSON.parse gives, to player.osc (which checks it)"
+    end
+  end
+
   # ---- the site's song (play "beat.wav") -----------------------------------------
 
   # A copy of the fixtures with one more word whose example is +code+, built

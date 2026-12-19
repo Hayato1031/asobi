@@ -190,7 +190,7 @@ module Asobi
                    "例：dot.pulse.when_clicked.sounding(:pop)、dot.pulse.on_beat.sounding(:kick)")
   Messages.add(:sounding_needs_reaction,
                en: "sounding plays a sound when a reaction happens, so write it right after a reaction word " \
-                   "(when_clicked, while_hovered, when_pressed, on_beat), like dot.pulse.when_clicked.sounding(:pop)",
-               ja: "sounding は反応したときに音を鳴らす言葉です。反応の言葉（when_clicked、while_hovered、when_pressed、on_beat）の" \
+                   "(when_clicked, while_hovered, when_pressed, on_beat, on_osc), like dot.pulse.when_clicked.sounding(:pop)",
+               ja: "sounding は反応したときに音を鳴らす言葉です。反応の言葉（when_clicked、while_hovered、when_pressed、on_beat、on_osc）の" \
                    "すぐ後ろに書いてください。例：dot.pulse.when_clicked.sounding(:pop)")
 end

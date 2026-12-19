@@ -46,6 +46,55 @@ class MessagesTest < Minitest::Test
     end
   end
 
+  # 0.4.1's teaching errors for OSC (DESIGN.md section 17, "教えるエラー"),
+  # in both languages: each shows a line that works (by(:osc, "/bass"),
+  # in: 0..127).
+  def test_osc_errors_match_design
+    dot = Asobi.circle(radius: 5)
+    {
+      -> { by(:osc) } =>
+        ["by(:osc) needs the OSC address it listens to, in quotes and starting with / (the address the sender sends to), " \
+         "like by(:osc, \"/bass\")",
+         "by(:osc) には、聞く OSC のアドレスを / で始まる文字列で書いてください（送り手が送る先のアドレスです）。" \
+         "例：by(:osc, \"/bass\")"],
+      -> { dot.flash.on_osc(nil) } =>
+        ["on_osc needs the OSC address it listens to, in quotes and starting with / (the address the sender sends to), " \
+         "like on_osc(\"/kick\")",
+         "on_osc には、聞く OSC のアドレスを / で始まる文字列で書いてください（送り手が送る先のアドレスです）。" \
+         "例：on_osc(\"/kick\")"],
+      -> { by(:osc, :bass) } =>
+        ["An OSC address is text that starts with / and has only letters, digits, _, -, . and /, up to 64 characters, " \
+         "like by(:osc, \"/bass\"). You gave :bass.",
+         "OSC のアドレスは、/ で始まり、英数字と _ - . / だけの 64 字までの文字列です（いまは :bass）。例：by(:osc, \"/bass\")"],
+      -> { on_osc("/kick snare") } =>
+        ["An OSC address is text that starts with / and has only letters, digits, _, -, . and /, up to 64 characters, " \
+         "like on_osc(\"/kick\"). You gave \"/kick snare\".",
+         "OSC のアドレスは、/ で始まり、英数字と _ - . / だけの 64 字までの文字列です（いまは \"/kick snare\"）。" \
+         "例：on_osc(\"/kick\")"],
+      -> { by(:osc, "/note", in: 0..) } =>
+        ["in: is the range the sender's numbers move in, from one number to another (both ends written, neither infinite), " \
+         "like by(:osc, \"/note\", in: 0..127). You gave 0.. for in:.",
+         "in: には、送り手の数が動く範囲を「数..別の数」で書いてください。両端とも有限の数です（いまは in: 0..）。" \
+         "例：by(:osc, \"/note\", in: 0..127)"],
+      -> { dot.pulse.by(:mic, in: 0..1) } =>
+        ["in: goes inside by(:osc, ...), after the address: it says the range the numbers an OSC sender sends move in, " \
+         "like by(:osc, \"/note\", in: 0..127). You gave by(:mic, in: 0..1).",
+         "in: は by(:osc, ...) の中、アドレスの後ろに書きます。OSC の送り手が送る数の範囲を書くものです" \
+         "（いまは by(:mic, in: 0..1)）。例：by(:osc, \"/note\", in: 0..127)"],
+      -> { Asobi::Reel.of(Array.new(17) { |i| dot.flash.on_osc("/k#{i}") }.to_art) } =>
+        ["This picture listens to 17 OSC addresses, more than the 16 asobi can follow. Use fewer, " \
+         "or give one address to several motions, like bass = by(:osc, \"/bass\")",
+         "この絵が聞く OSC のアドレスは 17 個で、16 個を超えています。減らすか、1つのアドレスをいくつもの動きに" \
+         "使ってください。例：bass = by(:osc, \"/bass\")"]
+    }.each do |action, (en, ja)|
+      assert_equal en, assert_raises(ArgumentError) { action.call }.message
+      in_language(:ja) { assert_equal ja, assert_raises(ArgumentError) { action.call }.message }
+    end
+    %i[osc_needs_address bad_osc_address bad_osc_range in_only_osc too_many_osc].each do |key|
+      assert Asobi::Messages::TEXTS.key?(key), key
+    end
+  end
+
   def test_detects_language_from_environment
     assert_equal :ja, Asobi::Messages.detect({ "LANG" => "ja_JP.UTF-8" })
     assert_equal :en, Asobi::Messages.detect({ "LANG" => "en_US.UTF-8" })

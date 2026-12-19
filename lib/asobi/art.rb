@@ -481,9 +481,7 @@ module Asobi
       return reaction if reaction.pictures.all? { clear_paint(_1, color).equal?(_1) }
 
       motion = Asobi.change(reaction.motion) { |art| clear_paint(art, color) }
-      Reaction.new(motion:, turn: reaction.turn, key: reaction.key, from: reaction.from, what: reaction.what,
-                   sound: reaction.sound, slider: reaction.slider, toggle: reaction.toggle, beat: reaction.beat,
-                   band: reaction.band, bands: reaction.bands)
+      Reaction.new(**reaction.to_h, motion:)
     end
 
     # The all: of colored and shift_color: true or false, or a teaching error.
