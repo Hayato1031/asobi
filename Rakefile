@@ -22,6 +22,19 @@ namespace :site do
   end
 end
 
+# "Made with asobi" (site/data/community.yml): see the top of that file.
+namespace :community do
+  desc "Show the code of a playground link pasted on stdin (never seen by the shell), invisible characters made visible, with what Tripwire finds"
+  task :read do
+    ruby "-Ilib", "site/community.rb", "read"
+  end
+
+  desc "Make site/data/community/<id>.json for each piece whose picture is missing or stale, running it only inside macOS's sandbox (ALL=1: every piece)"
+  task :make do
+    ruby "-Ilib", "site/community.rb", "make", *(ENV["ALL"] ? ["--all"] : [])
+  end
+end
+
 desc "Golden check: does lib/ make exactly what the released 0.3.0 made? (needs the v0.3.0 tag; add DETERMINISM=1 to run twice)"
 task :golden do
   args = ENV["DETERMINISM"] ? ["--determinism"] : []

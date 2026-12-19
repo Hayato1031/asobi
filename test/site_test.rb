@@ -31,6 +31,9 @@ class SiteTest < Minitest::Test
   def setup
     super
     ENV["ASOBI_LIVE"] = "0"
+    # The fixtures hold a piece someone sent, whose picture the build checks
+    # with node (site/community_check.cjs).
+    skip "node is not installed (the fixtures' community piece is checked with it)" unless AsobiSite.node
     @out = self.class.built
   end
 
@@ -505,11 +508,12 @@ class SiteTest < Minitest::Test
       md = read("#{dir}examples.md")
       assert_includes md, "## #{title}\n"
       assert_includes md, "#{submit}: #{AsobiSite::SUBMIT_ART_URL}"
-      assert_includes md, "#{by}[Test Person & <Co>](https://example.com/test-person)"
+      # someone else's text, with Markdown's marks escaped
+      assert_includes md, "#{by}[Test Person \\& \\<Co\\>](https://example.com/test-person)"
     end
     llms_full = read("llms-full.txt")
     assert_includes llms_full, "## Made with asobi"
-    assert_includes llms_full, "### A small star\nby [Test Person & <Co>](https://example.com/test-person)"
+    assert_includes llms_full, "### A small star\nby [Test Person \\& \\<Co\\>](https://example.com/test-person)"
     assert_includes read("llms.txt"), "Examples (2 pieces)"
   end
 
@@ -519,7 +523,7 @@ class SiteTest < Minitest::Test
       section = community_section(File.read(File.join(out, "examples.html"), encoding: "UTF-8"))
       assert_includes section, %(<span class="label">by Test Person &amp; &lt;Co&gt;</span>)
       refute_includes section, "<a href=\"https://example.com"
-      assert_includes File.read(File.join(out, "examples.md"), encoding: "UTF-8"), "\nby Test Person & <Co>\n"
+      assert_includes File.read(File.join(out, "examples.md"), encoding: "UTF-8"), "\nby Test Person \\& \\<Co\\>\n"
     end
   end
 
@@ -538,7 +542,9 @@ class SiteTest < Minitest::Test
     end
   end
 
-  def test_community_code_that_reaches_outside_stops_the_build_before_any_of_it_runs
+  # Tripwire is a reading aid (the build never runs a piece at all, see
+  # test/community_test.rb): it still names the plain dangers.
+  def test_the_tripwire_names_plain_dangers_in_community_code
     Dir.mktmpdir do |scratch|
       marker = File.join(scratch, "ran")
       message = build_error do |data|
@@ -631,18 +637,22 @@ class SiteTest < Minitest::Test
         YAML
       end
     end
-    assert_includes message, %(community.yml, entry 1 (tiny_star), author_url: should start with https://, got "http://example.com/test-person")
+    assert_includes message, "community.yml, entry 1 (tiny_star), author_url: should be an https:// address (with a host, " \
+                             "without a user name or password, printable ASCII only, at most 200 characters), " \
+                             "got \"http://example.com/test-person\""
     assert_includes message, %(community.yml: id "flower" is also an id in data/examples.yml; both are anchors on the examples page)
     assert_includes message, %(community.yml, entry 3 (no_author): missing required key "author")
   end
 
-  def test_a_community_piece_that_does_not_run_fails_the_build_and_names_it
+  # A piece's code is never run by the build: when it changes, its picture
+  # (community/<id>.json) is stale, and the build says how to make it again.
+  def test_a_community_piece_whose_code_changed_stops_the_build_until_its_picture_is_made_again
     message = build_error do |data|
       edit(File.join(data, "community.yml")) { _1.sub("colored(:gold)", "colord(:gold)") }
     end
-    assert_includes message, "1 example(s) do not run"
-    assert_includes message, "community.yml, tiny_star"
-    assert_includes message, "colord"
+    assert_includes message, "community/tiny_star.json: was made for other code"
+    assert_includes message, "run `rake community:make` again"
+    refute_includes message, "do not run"
   end
 
   CODES = [

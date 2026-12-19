@@ -1,7 +1,7 @@
 <%- home = content.home; pieces = stage_data; first = pieces.first; sec = 0; next_sec = -> { format("%02d", sec += 1) } -%>
 <section class="stage" id="stage" aria-label="<%= h(ui(:stage_label)) %>" style="--stage-bg:<%= h(first["background"]) %>">
   <div class="stage-copy">
-    <p class="label">Ruby · <%= ui(:creative_coding) %> · v<%= Asobi::VERSION %></p>
+    <p class="label">Ruby · <%= ui(:creative_coding) %> · v<%= h(Asobi::VERSION) %></p>
     <h1 class="wordmark">asobi<span class="caret" aria-hidden="true"></span><span class="visually-hidden"> — <%= h(t(home["tagline"])) %></span></h1>
     <p class="tagline"><%= inline(t(home["tagline"])) %></p>
 <%- if home["lead"] -%>
@@ -32,7 +32,7 @@
   </div>
   <p class="visually-hidden" aria-live="polite" id="stage-now"><%= ui(:now_playing) %>: <%= h(first["file"]) %></p>
 <%- pieces.each do |piece| -%>
-  <template data-subs="<%= piece["id"] %>"><%= subtitles(piece["code"]) %></template>
+  <template data-subs="<%= h(piece["id"]) %>"><%= subtitles(piece["code"]) %></template>
 <%- end -%>
   <script type="application/json" id="stage-data"><%= script_json(pieces.map { _1.except("code") }) %></script>
 </section>
@@ -205,7 +205,7 @@
   </div>
   <div class="glimpse">
 <%- gallery_glimpse.each do |ex| code = AsobiSite.display_code(ex["code"]) -%>
-    <a class="card" href="<%= href("examples", ex["id"]) %>">
+    <a class="card" href="<%= h(href("examples", ex["id"])) %>">
       <%= picture(code, t(ex["title"])) %>
       <h3><%= h(t(ex["title"])) %></h3>
     </a>
