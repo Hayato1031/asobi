@@ -158,7 +158,13 @@ class CanvasCheckTest < Minitest::Test
                                        feedback: 0.25, glitch: Asobi.on_beat(:music), chromatic: Asobi.when_pressed("c", toggle: true)),
                "screen-sources" => reel(dot, feedback: Asobi.by(:mouse_x), crt: Asobi.by(:mic, :low), glitch: Asobi.when_pressed("g"),
                                         chromatic: Asobi.when_pressed("x", toggle: true), pixelated: Asobi.by(:music, :pitch)),
-               "screen-still" => reel(red, grain: true, glitch: Asobi.on_beat, crt: Asobi.by(:slider, :scan)) }
+               "screen-still" => reel(red, grain: true, glitch: Asobi.on_beat, crt: Asobi.by(:slider, :scan)),
+               # OSC (DESIGN.md section 17), as the Ruby side writes it
+               "screen-osc" => reel([red.pulse(every: 1, to: 2).by(Asobi.by(:osc, "/bass")),
+                                     gold.flash(every: 0.5).on_osc("/kick").sounding(:kick),
+                                     red.spin(every: 2).by(Asobi.by(:osc, "/dirt/play.1_x-Y", in: 1..0.5)),
+                                     red.fade(every: 1, from: 0, to: 1).by(Asobi.on_osc("/hat"))].to_art.in_row(gap: 4),
+                                    glitch: Asobi.on_osc("/kick"), crt: Asobi.by(:osc, "/note", in: 0..127)) }
     CanvasFuzz.moving_bases.merge("moving-clock-test" => reel(clock_test), "moving-values" => reel(values), **screen).transform_keys { "built-#{_1}" }
   end
 

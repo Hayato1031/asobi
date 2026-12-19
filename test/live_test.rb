@@ -1883,6 +1883,37 @@ class LiveTest < Minitest::Test
     assert_includes lines[1], "listening for OSC at 127.0.0.1:#{@server.osc.port} (/bass)"
   end
 
+  # The whole way, as a show plays it: a sketch that uses OSC, run as the
+  # asobi command runs it; its reel names the addresses (the scene's, then
+  # the screen effects'), and OSC sent over UDP comes out on /events.
+  def test_a_sketch_that_uses_osc_hears_it_end_to_end
+    Asobi::Reel.default_renderer = :canvas # OSC plays in Canvas reels only (svg: :svg_values)
+    write <<~RUBY
+      bass = by(:osc, "/bass")
+      show circle(10).pulse(to: 2).by(bass) + ring(20, 2).flash.on_osc("/kick"),
+           glitch: on_osc("/kick"), crt: by(:osc, "/note", in: 0..127)
+    RUBY
+    start_run(osc_port: 0)
+    tab = named_events
+    reels = []
+    loop do
+      name, data = tab.next_event(10)
+      break assert_equal({ "on" => @server.osc.port }, data) if name == "osc"
+
+      reels << data
+    end
+    reel = reels.last
+    assert_nil reel["error"]
+    assert_equal ["/bass", "/kick", "/note"], reel["values"]["osc"]
+    assert_equal({ "turn" => "value", "osc" => "/kick", "hit" => true }, reel["screen"]["glitch"])
+    assert_equal({ "turn" => "value", "osc" => "/note", "lo" => 0, "hi" => 127 }, reel["screen"]["crt"])
+    send_osc(osc_message("/note", "i", i32(64)))
+    assert_equal ["osc", { "a" => "/note", "v" => 64.0 }], tab.next_event
+    send_osc(bundle(1, osc_message("/kick"), osc_message("/bass", "f", f32(0.5))))
+    assert_equal ["osc", { "a" => "/kick" }], tab.next_event
+    assert_equal ["osc", { "a" => "/bass", "v" => 0.5 }], tab.next_event
+  end
+
   def test_the_default_osc_port_is_next_to_the_live_view
     assert_equal 4568, Asobi::Live::DEFAULT_OSC_PORT
     %i[run start].each do |name|
