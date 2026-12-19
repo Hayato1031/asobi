@@ -51,7 +51,7 @@ Bigger pieces live in `showcase/`. They take a moment longer to draw, so they ar
 
 ## Reactions and sound
 
-Pieces in `reactions/` react to clicks, keys, the pointer and sound, and some make sound. Click the page once to let sound start. Run one with `ruby exe/asobi examples/reactions/instrument.rb`.
+Pieces in `reactions/` react to clicks, keys, the pointer, sound and OSC, and some make sound. Click the page once to let sound start. Run one with `ruby exe/asobi examples/reactions/instrument.rb`.
 
 | file | what it shows |
 |---|---|
@@ -61,5 +61,6 @@ Pieces in `reactions/` react to clicks, keys, the pointer and sound, and some ma
 | `reactions/instrument.rb` | bars that play notes when clicked, and drums on the keys a, s, d, f (`sounding`) |
 | `reactions/music_vj.rb` | a VJ sketch that plays its own loop and follows it (`play`, `by(:music, :low)`, `on_beat(:music)`) |
 | `reactions/self_portrait.rb` | a sketch that reads its own code and draws it: every line is a ring of letters, and the music sweeps a light over it |
+| `reactions/sonic_pi.rb` | a lace flower that plays to Sonic Pi over OSC: the bass opens the petals, every kick jumps the beads and glitches the screen (`by(:osc, "/bass")`, `on_osc("/kick")`). Run it with `asobi`, then paste the Sonic Pi code at the top of the file |
 
 リポジトリのルートで `ruby exe/asobi examples/flower.rb` を実行すると、ブラウザに回転する花が表示されます。コードを書き換えて保存すると、表示も更新されます。[日本語の使い方](../README.ja.md)

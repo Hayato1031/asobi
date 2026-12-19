@@ -138,7 +138,7 @@ show flower.spin(every: 8)
 <details>
 <summary>Open another sketch or choose a port</summary>
 
-To open another sketch, pass its path to `asobi`, for example `asobi sketch.rb`. A file that contains `require "asobi"` and calls `show` also runs with `ruby sketch.rb`. Add `--no-open` to the `asobi` command to open the URL printed in the terminal yourself. The server looks for a free port starting at 4567. Use `--port 5000` to start the search at 5000.
+To open another sketch, pass its path to `asobi`, for example `asobi sketch.rb`. A file that contains `require "asobi"` and calls `show` also runs with `ruby sketch.rb`. Add `--no-open` to the `asobi` command to open the URL printed in the terminal yourself. The server looks for a free port starting at 4567. Use `--port 5000` to start the search at 5000. A sketch that listens for OSC uses port 4568; `--osc 9000` picks another, and `--osc-lan` also takes OSC from other devices on your network.
 
 </details>
 
@@ -415,6 +415,29 @@ show flower.spin(every: 2).when_pressed("1", toggle: true), on: :black,
 
 Drag the knob to swell the flower, press **1** to start and stop the spin, and press **G** for the glitch. Knobs show in the live view, the playground, a saved HTML page and the website's pages, even with `controls: false`. **P** pauses the whole picture and its song while the knobs still work, and **L** shows a meter of the sound the picture hears, to check the microphone before a set. The Stage window shows no knobs, but follows yours.
 
+### Listen to other music tools: OSC
+
+Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton (through Max for Live or TouchOSC) can send OSC messages. `by(:osc, "/bass")` is a value from 0 to 1, the first number sent to the address `/bass`; `on_osc("/kick")` jumps to 1 on every message to `/kick` and falls back in half a second. Both work in a screen effect too, and `ring.flash.on_osc("/kick")` plays a motion once for every message.
+
+```ruby
+bass = by(:osc, "/bass")
+flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold).pulse(to: 2.5).by(bass)
+show flower.spin(every: 6), on: :black, glitch: on_osc("/kick")
+```
+
+In Sonic Pi, send to port 4568, where the live view listens (no other setup):
+
+```ruby
+use_osc "localhost", 4568
+live_loop :beat do
+  osc "/kick"
+  osc "/bass", rand
+  sleep 0.5
+end
+```
+
+`by(:osc, "/note", in: 0..127)` turns a note number into 0 to 1. Press **L** to see which addresses arrive, and with what number. A message the sketch does not use is named in the terminal. Add `--osc-lan` to take OSC from a phone or a tablet on the same network, on a network you trust. The playground and a saved HTML page take no OSC, so there the values stay at 0. A bigger piece is in [examples/reactions/sonic_pi.rb](examples/reactions/sonic_pi.rb).
+
 ### Save the file, see the change
 
 While a sketch runs, asobi watches its file. Save it in your editor and the picture in the browser is replaced without a page reload. The animation clock keeps running, so you can tune a number while watching the motion. While a new motion is being built, the old one keeps playing and a small dot lights up in the corner; the new one, with its song, takes over the moment it is ready.
@@ -428,7 +451,7 @@ While a sketch runs, asobi watches its file. Save it in your editor and the pict
 | Press **F** | Switch to full screen. Press again to go back. |
 | Press **M** | Mute the sound asobi plays. Press again to hear it. |
 | Press **P** | Pause the whole picture, its song and the sound it follows; the knobs still work. Press again to go on from there. |
-| Press **L** | Show or hide a small meter of the sound the picture hears: low, mid and high, and a lamp for the beat. |
+| Press **L** | Show or hide a small meter of the sound the picture hears: low, mid and high, and a lamp for the beat, and a line for each OSC address the picture listens to. |
 | Move the mouse | A small bar appears at the top for a few seconds, with the same choices and a **Stage window** button. |
 | Select **Stage window** | A second, clean window for a projector: the same picture and code, no buttons, and no sound, so the song plays once, from your own window. Pictures that react still move on the stage. It shows no knobs, but follows yours. |
 | Save a sketch with an error | The last picture stays visible, with the error message underneath. The message includes an example of how to fix it. |
@@ -495,6 +518,7 @@ Look up arguments and defaults in the [method reference](https://asobi.myura.me/
 | **Vary smoothly** | `noise(x, y)` for a smooth random number from 0 to 1, and `noise(x, loop: t)` inside `animate` for a loop with no seam |
 | **React** | `when_clicked` `while_hovered` `when_pressed` `on_beat`, and `by` to follow a value (`:mouse_x` `:mouse_y` `:mic` `:music`), with `by(:music, bands: 32)` for a value per band |
 | **Play by hand** | `by(:slider, :size)` for a knob, `toggle: true` on `when_pressed` and `when_clicked` for a switch, and `by(...)`, `on_beat` or `when_pressed("1")` on their own for a value to share; **P** to pause and **L** for a sound meter |
+| **Listen to OSC** | `by(:osc, "/bass")` and `by(:osc, "/note", in: 0..127)` for a value, `on_osc("/kick")` for a jump (or after a motion, to play it once); `asobi --osc N` and `--osc-lan`; **L** to see what arrives |
 | **Make sound** | `play` for a song, `sounding` for effect sounds and notes |
 | **Turn values into pictures** | `to_art` on numbers, arrays, ranges, hashes, strings and symbols, and the `to_art` you define in your own class |
 | **Effects on the screen** | `crt:` `chromatic:` `glitch:` `pixelated:` `feedback:` in `show`, each `true`, a strength from 0 to 1, or a value |
