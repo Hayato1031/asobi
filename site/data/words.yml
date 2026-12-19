@@ -1673,17 +1673,17 @@
   summary: { en: "Play a motion once on every OSC message to an address.", ja: "OSC のメッセージが届くたびに、動きを1回再生する。" }
   details:
     en: |-
-      Write it right after a motion. OSC is how music programs send messages to each other: Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton can send it. The address is text that starts with `/`, the same as the one the sender sends to. `on_osc("/kick")` plays the motion each time a message comes to `/kick`, with a number or without.
+      Write it right after a motion. OSC is how music programs send messages to each other: Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton can send it. `on_osc("/kick")` plays the motion once each time a message comes to the address `/kick`, with a number or without. An address starts with `/` and has only letters, digits, `_`, `-`, `.` and `/`, up to 64 characters, and it must be the same as the one the sender sends to: `/Kick` is not `/kick`.
 
-      The live view (`asobi sketch.rb`) takes OSC on port 4568 of your computer. From Sonic Pi, write `use_osc "localhost", 4568`, then `osc "/kick"`. The playground and a saved `.html` page take no OSC: there, the motion rests.
+      The live view (`asobi sketch.rb`) takes OSC on port 4568 of your computer; `asobi --osc 9000` picks another port. From Sonic Pi, write `use_osc "localhost", 4568`, then `osc "/kick"`. The playground and a saved `.html` page take no OSC: there, the motion rests.
 
-      Written on its own, not after a motion, `on_osc("/kick")` is a value (see `by`): 1 when a message comes, falling back to 0 in half a second. `by(:osc, "/bass")` is the first number the sender sends, from 0 to 1; with `in: 0..127`, from 0 to 127. One picture listens to up to 16 addresses.
+      Written on its own, not after a motion, `on_osc("/kick")` is a value (see `by`): 1 when a message comes, falling back to 0 in half a second. One picture listens to up to 16 addresses.
     ja: |-
-      動きのすぐ後ろに書きます。OSC は、音楽のソフトどうしがメッセージを送り合うしくみです。Sonic Pi、TidalCycles、Strudel、TouchOSC、Ableton などが送れます。アドレスは `/` で始まる文字列で、送り手が送る先と同じものを書きます。`on_osc("/kick")` は、`/kick` にメッセージが届くたびに(数があってもなくても)動きを1回再生します。
+      動きのすぐ後ろに書きます。OSC は、音楽のソフトどうしがメッセージを送り合うしくみです。Sonic Pi、TidalCycles、Strudel、TouchOSC、Ableton などが送れます。`on_osc("/kick")` は、アドレス `/kick` にメッセージが届くたびに(数があってもなくても)動きを1回再生します。アドレスは `/` で始まり、英数字と `_` `-` `.` `/` だけの64字までで、送り手が送る先と同じものを書きます。`/Kick` と `/kick` は別のアドレスです。
 
-      ライブ表示(`asobi sketch.rb`)が、このコンピューターの 4568 番で OSC を受けます。Sonic Pi からなら、`use_osc "localhost", 4568` と書いてから `osc "/kick"`。遊び場と保存した `.html` のページは OSC を受けないので、動きは止まったままです。
+      ライブ表示(`asobi sketch.rb`)が、このコンピューターの 4568 番で OSC を受けます。`asobi --osc 9000` で番号を変えられます。Sonic Pi からなら、`use_osc "localhost", 4568` と書いてから `osc "/kick"`。遊び場と保存した `.html` のページは OSC を受けないので、動きは止まったままです。
 
-      動きの後ろではなく単独で書くと、`on_osc("/kick")` は値になります(`by` を見てください)。メッセージが届くと 1 になり、半秒で 0 に戻ります。`by(:osc, "/bass")` は送り手が送る最初の数で、0 から 1。`in: 0..127` を付けると 0 から 127 の数を受けます。1つの絵で聞けるアドレスは16個までです。
+      動きの後ろではなく単独で書くと、`on_osc("/kick")` は値になります(`by` を見てください)。メッセージが届くと 1 になり、半秒で 0 に戻ります。1つの絵で聞けるアドレスは16個までです。
   examples:
     - code: |
         show ring(radius: 40, thickness: 4).colored(:deeppink).flash.on_osc("/kick").sounding(:kick), on: :black
@@ -1708,7 +1708,7 @@
 
       `by(:slider, :size)` is a knob named size, at the bottom right of the picture: in the live view, in the playground, in a saved `.html` page and on these pages. It goes from 0 to 1 and starts at 0. A name is a symbol or a string of 1 to 32 letters that starts with a letter, so `:大きさ` and `"trail length"` work too. One picture can have up to 16 knobs. In the live view, a knob keeps its place when you save, as long as its name stays the same.
 
-      `by(:osc, "/bass")` follows OSC, the messages music programs like Sonic Pi send (see `on_osc`): the first number sent to the address `/bass`, from 0 to 1, and 0 until one comes. For numbers in another range, say it with `in:`: `by(:osc, "/note", in: 0..127)`. The live view takes OSC; elsewhere the value stays 0.
+      `by(:osc, "/bass")` follows OSC, the messages music programs like Sonic Pi send (see `on_osc`): the first number sent to the address `/bass`, from 0 to 1, and 0 until one comes. For numbers in another range, say it with `in:`: `by(:osc, "/note", in: 0..127)` turns 0 to 127 into 0 to 1 (`in: 127..0` turns it the other way round, and decimals work). A number outside the range is held at 0 or 1. `in:` goes only with `:osc`. The live view takes OSC (port 4568, or `asobi --osc N`); in the playground and a saved `.html` page the value stays 0.
 
       `bands:` splits a sound into bands, from the lowest sound to the highest. Written on its own, `by(:music, bands: 32)` is a list of 32 values (`:mic` works too, from 1 to 64 bands). Give each picture its own band with `map`: `by(:music, bands: 32).map { |band| bar.by(band) }`. One picture uses one number of bands. Like every value, bands need the Canvas renderer, which is the default.
 
@@ -1726,7 +1726,7 @@
 
       `by(:slider, :size)` は、絵の右下に出る size という名前のつまみです。ライブ表示、遊び場、保存した `.html` のページ、このサイトのページに出ます。0 から 1 で、最初は 0 です。名前はシンボルか文字列で、文字で始まる1〜32字です。`:大きさ` や `"trail length"` も使えます。つまみは1つの絵に16個までです。ライブ表示では、保存し直しても、名前が同じつまみは位置を覚えています。
 
-      `by(:osc, "/bass")` は OSC(Sonic Pi などの音楽のソフトが送るメッセージ。`on_osc` を見てください)についていきます。アドレス `/bass` に届いた最初の数で、0 から 1。届くまでは 0 です。ほかの範囲の数は `in:` で範囲を書きます。`by(:osc, "/note", in: 0..127)`。OSC を受けるのはライブ表示で、ほかでは値は 0 のままです。
+      `by(:osc, "/bass")` は OSC(Sonic Pi などの音楽のソフトが送るメッセージ。`on_osc` を見てください)についていきます。アドレス `/bass` に届いた最初の数で、0 から 1。届くまでは 0 です。ほかの範囲の数は `in:` で範囲を書きます。`by(:osc, "/note", in: 0..127)` は 0 から 127 を 0 から 1 にします(`in: 127..0` なら向きが逆、小数も使えます)。範囲の外の数は 0 か 1 で止まります。`in:` が使えるのは `:osc` のときだけです。OSC を受けるのはライブ表示(4568 番、`asobi --osc N` で変更)で、遊び場と保存した `.html` のページでは値は 0 のままです。
 
       `bands:` は音を、低い音から高い音まで、帯に分けます。単独で書くと、`by(:music, bands: 32)` は32個の値の並びになります(`:mic` も使え、帯は1〜64本)。`map` で、絵ごとに自分の帯を渡します。`by(:music, bands: 32).map { |band| bar.by(band) }`。1つの絵で使える帯の数は1つです。ほかの値と同じく、帯は既定の Canvas の描き手で動きます。
 

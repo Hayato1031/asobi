@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.1
+
+asobi listens for OSC. Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton (through Max for Live or TouchOSC) can send it, and a picture's values, motions and screen effects follow it in the live view, without running Ruby again. The design is in DESIGN.md, section 17.
+
+- New words:
+  - `by(:osc, "/bass")` is a value from 0 to 1: the first number sent to the address `/bass`, and 0 until one comes. `by(:osc, "/note", in: 0..127)` turns another range into 0 to 1 (`in: 127..0` turns it the other way round). `in:` goes only with `:osc`.
+  - `on_osc("/kick")` is a value that jumps to 1 when a message comes to the address, with a number or without, and falls back to 0 in half a second, as `on_beat` does. After a motion, `ring.flash.on_osc("/kick")` plays the motion once for every message, and `flower.drift(up: 30).by(:osc, "/bass")` follows a value, as `by(:mouse_x)` does. Both also work in a screen effect: `show art, glitch: on_osc("/kick"), crt: by(:osc, "/crt")`, and as `Asobi.by(:osc, ...)` and `Asobi.on_osc(...)` inside a class and with `require "asobi/pure"`.
+  - An address starts with `/` and has only letters, digits, `_`, `-`, `.` and `/`, up to 64 characters, and only the same address matches. A picture listens to up to 16 addresses. A wrong address, range or a seventeenth address is a teaching error in English or Japanese, and so is `renderer: :svg`, as for the other values.
+- Live view: when a sketch uses OSC, `asobi sketch.rb` listens on UDP port 4568, next to the live view's 4567, and says so in the terminal. It passes on only the addresses the picture uses, to the browser window and the stage window alike; the terminal tells you once when an address arrives that the sketch does not use. The terminal's notes are in English or Japanese. asobi reads the first number of a message (an int, a float, a double, a 64-bit int, or true and false), also inside bundles, and ignores the arguments after it.
+- `asobi --osc N` listens on port N instead. `asobi --osc-lan` also takes OSC from other devices on the network (a phone with TouchOSC), and the terminal shows the address to send to. Use it only on a network you trust.
+- Key `L` shows, besides the sound meter, a line for each OSC address the picture listens to, with the last number that came and a lamp that lights when a message arrives.
+- The playground and a saved `.html` page take no OSC: there, every OSC value stays 0, and nothing breaks. Run the sketch with `asobi` to see it follow.
+- Fixed: on macOS 27.3 the live view could not find a free port, because `Socket.tcp(connect_timeout:)` can return a connected socket for a port that refused. asobi asks the socket itself now.
+- Still no dependencies: OSC is read with Ruby's own `UDPSocket`, and the browser files stay under their size limit.
+- New example: `examples/reactions/sonic_pi.rb`, a lace flower that plays to Sonic Pi, with the Sonic Pi code to paste at the top. The guide has a chapter on OSC, "Connect other music tools (OSC)", and the reference has `on_osc` and `in:` under `by`. Both READMEs describe it.
+
 ## 0.4.0
 
 asobi now draws on a canvas, and you can play a picture by hand: knobs, switches, a pause key, a sound meter and effects over the whole screen, for live coding and VJ sets. New words shape a motion (`ease:`), go round three colours or more, split a song into bands and pick from a group while it moves. The design is in DESIGN.md, section 16.
