@@ -20,6 +20,9 @@ module Asobi
   Messages.add(:cli_bad_port,
                en: "--port needs a number, like:  asobi --port 4600",
                ja: "--port には数字が必要です。例：asobi --port 4600")
+  Messages.add(:cli_bad_osc_port,
+               en: "--osc needs a port number from 1 to 65535, like:  asobi --osc 9000",
+               ja: "--osc には 1 から 65535 までのポート番号が必要です。例：asobi --osc 9000")
   Say.add(:cli_created,
                en: "asobi: made %{file} for you. Change anything in it and save.",
                ja: "asobi: %{file} を作りました。好きなところを書き換えて保存してください。")
@@ -38,6 +41,8 @@ module Asobi
                  options:
                    --port N           start looking for a free port at N (default 4567)
                    --no-open          don't open the browser
+                   --osc N            listen for OSC on port N, when the sketch uses it (default 4568)
+                   --osc-lan          take OSC from other devices on the network too
                TEXT
                ja: <<~TEXT)
                  asobi: Ruby で絵と遊ぶ
@@ -50,6 +55,8 @@ module Asobi
                  オプション:
                    --port N           ポート N から空きを探す（初期値 4567）
                    --no-open          ブラウザを開かない
+                   --osc N            スケッチが OSC を使うとき、ポート N で受ける（初期値 4568）
+                   --osc-lan          ネットワークのほかの機器からの OSC も受ける
                TEXT
   Say.add(:cli_starter_comment,
                en: "Change anything and save. The picture follows.",
@@ -69,19 +76,36 @@ module Asobi
       RUBY
     end
 
+    # The teaching error for a parse error: a missing or wrong number for
+    # --port or --osc (the only options with one; also when shortened,
+    # like --os), or an option asobi doesn't know.
+    def bad_option(error)
+      unless error.is_a?(OptionParser::MissingArgument) || error.is_a?(OptionParser::InvalidArgument)
+        return [:cli_bad_option, { got: error.args.first || error.message }]
+      end
+
+      [error.args.first.to_s.start_with?("--o") ? :cli_bad_osc_port : :cli_bad_port, {}]
+    end
+
     def main(argv)
-      options = { port: Live::DEFAULT_PORT, open: true }
+      options = { port: Live::DEFAULT_PORT, open: true, osc_port: Live::DEFAULT_OSC_PORT, osc_lan: false }
       parser = OptionParser.new do |o|
         o.on("--port N", Integer) { options[:port] = _1 }
         o.on("--no-open") { options[:open] = false }
+        o.on("--osc N", Integer) do |port|
+          raise OptionParser::InvalidArgument, port.to_s unless (1..65_535).cover?(port)
+
+          options[:osc_port] = port
+        end
+        o.on("--osc-lan") { options[:osc_lan] = true }
         o.on("-h", "--help") { options[:help] = true }
         o.on("-v", "--version") { options[:version] = true }
       end
       begin
         args = parser.parse(argv)
       rescue OptionParser::ParseError => e
-        bad_port = e.is_a?(OptionParser::MissingArgument) || e.is_a?(OptionParser::InvalidArgument)
-        warn bad_port ? Messages.text(:cli_bad_port) : Messages.text(:cli_bad_option, got: e.args.first || e.message)
+        key, vars = bad_option(e)
+        warn Messages.text(key, **vars)
         return 1
       end
 
@@ -98,7 +122,7 @@ module Asobi
       end
       return 0 if ENV["ASOBI_CREATE_ONLY"] == "1"
 
-      Live.run(file, port: options[:port], open: options[:open])
+      Live.run(file, **options.slice(:port, :open, :osc_port, :osc_lan))
       0
     rescue IOError, SystemCallError => e
       warn e.message
