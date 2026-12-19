@@ -423,10 +423,26 @@ module Asobi
       end
 
       # Something already answers there (even when binding would not fail).
+      # Asks the socket itself (SO_ERROR, then the peer) whether the connect
+      # went through: on macOS 27.3, Socket.tcp(connect_timeout:) answers
+      # a refused connect with a socket, as if something were there. No
+      # answer within 0.3 s counts as free.
       def taken?(port)
-        Socket.tcp(HOST, port, connect_timeout: 0.3) { true }
+        socket = Socket.new(Socket::AF_INET, Socket::SOCK_STREAM, 0)
+        begin
+          socket.connect_nonblock(Socket.sockaddr_in(port, HOST))
+          return true
+        rescue IO::WaitWritable
+          return false unless IO.select(nil, [socket], nil, 0.3)
+        end
+        return false unless socket.getsockopt(Socket::SOL_SOCKET, Socket::SO_ERROR).int.zero?
+
+        socket.getpeername
+        true
       rescue SystemCallError, IOError
         false
+      ensure
+        socket&.close
       end
 
       def accept_loop

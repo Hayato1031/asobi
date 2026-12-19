@@ -229,6 +229,24 @@ class LiveTest < Minitest::Test
     holder&.close
   end
 
+  # A port is taken when something answers there, asked of the socket
+  # itself (DESIGN.md section 17, "空いているポートの見分け"): on macOS
+  # 27.3, Socket.tcp(connect_timeout:) took a refused connect for an answer.
+  def test_a_port_nothing_listens_on_is_free_and_a_listened_one_is_taken
+    @server = Asobi::Live::Server.new(port: 0)
+    holder = TCPServer.new("127.0.0.1", 0)
+    spare = TCPServer.new("127.0.0.1", 0)
+    free = spare.addr[1]
+    spare.close
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    refute @server.send(:taken?, free), "nothing listens on #{free}"
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 0.3, "a refusal is an answer at once"
+    assert @server.send(:taken?, holder.addr[1]), "a TCPServer listens there"
+    assert @server.send(:taken?, @server.port), "the live view itself"
+  ensure
+    holder&.close
+  end
+
   # ---- a motion arrives in two pushes: a quick preview, then the whole reel ----
 
   def test_a_motion_is_pushed_as_a_preview_then_the_whole_reel
