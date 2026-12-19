@@ -351,10 +351,31 @@ class CanvasCheckTest < Minitest::Test
                 "chromatic": {"turn": "value", "key": "c", "toggle": true}, "crt": {"turn": "value", "from": "mic", "what": "low"}}}
   JSON
 
+  # 0.4.1's OSC (DESIGN.md section 17): by(:osc) with and without in: (127..0
+  # the other way, numbers of a Float), on_osc as a value and as a screen
+  # effect, turn "osc" reacts with a sound, a note and none, an address of every
+  # character an address may have, one only an effect uses; values.osc as Ruby
+  # writes it (after sliders), each react's fields in check.js's order (turn key
+  # from slider beat what band osc lo hi hit toggle sound note). Written by hand
+  # until the Ruby side makes them (its reels are held to these where the parts meet).
+  MOVING_OSC = JSON.parse(<<~JSON)
+    {"scene": ["group", [
+       ["react", {"turn": "value", "osc": "/bass"}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["react", {"turn": "value", "osc": "/note", "lo": 0, "hi": 127}, ["word", {"is": "spin", "every": 4}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "value", "osc": "/fader", "lo": 1, "hi": 0.5}, ["word", {"is": "fade", "every": 1, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "value", "osc": "/kick", "hit": true}, ["word", {"is": "flash", "every": 0.5, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "osc", "osc": "/kick", "sound": "kick"}, ["word", {"is": "pulse", "every": 0.5, "to": 1.4}, ["draw", 0, 0], [-8.4, -8.4, 16.8, 16.8]]],
+       ["react", {"turn": "osc", "osc": "/snare", "note": 60}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
+       ["react", {"turn": "osc", "osc": "/dirt/play.1_x-Y"}, ["word", {"is": "spin", "every": 2}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "value", "slider": "size"}, ["word", {"is": "pulse", "every": 1, "to": 3}, ["draw", 0, 0], [-18, -18, 36, 36]]]]],
+     "values": {"sliders": ["size"], "osc": ["/bass", "/note", "/fader", "/kick", "/snare", "/dirt/play.1_x-Y", "/crt"]},
+     "screen": {"glitch": {"turn": "value", "osc": "/kick", "hit": true}, "crt": {"turn": "value", "osc": "/crt", "lo": -1.5, "hi": 1.5}}}
+  JSON
+
   # A moving reel in the order canvas.rb writes it: { name => reel }.
   def moving_reels
     { "words" => MOVING_WORDS, "react" => MOVING_REACT, "frames" => MOVING_FRAMES, "template" => MOVING_TEMPLATE,
-      "values" => MOVING_VALUES, "screen" => MOVING_SCREEN }.transform_values do |parts|
+      "values" => MOVING_VALUES, "screen" => MOVING_SCREEN, "osc" => MOVING_OSC }.transform_values do |parts|
       reel = { "asobi" => "canvas", "v" => 1, "view" => [-40, -40, 80, 80], "background" => [255, 255, 255, 1], "fps" => 60 }
       reel.merge!(MOVING_TABLES, "shared" => parts.fetch("shared", []))
       reel["frames"] = parts["frames"] if parts["frames"]
@@ -376,9 +397,12 @@ class CanvasCheckTest < Minitest::Test
                 true, "size", "大きさ", "1", ["size"], ["1", "ArrowUp"], { "turn" => "value", "slider" => "size" },
                 { "turn" => "key", "key" => "1", "toggle" => true }, { "turn" => "click", "toggle" => true },
                 { "turn" => "value", "beat" => "music" }, { "sliders" => ["size"] }, { "toggles" => ["1"] },
-                { "crt" => 0.6 }, { "glitch" => { "turn" => "value", "beat" => "mic" } }, 0.5, 1.5, -0.5].freeze
+                { "crt" => 0.6 }, { "glitch" => { "turn" => "value", "beat" => "mic" } }, 0.5, 1.5, -0.5,
+                "osc", "/kick", "/bass", ["/kick"], { "turn" => "osc", "osc" => "/kick" }, { "turn" => "value", "osc" => "/bass" },
+                { "turn" => "value", "osc" => "/note", "lo" => 0, "hi" => 127 }, { "turn" => "value", "osc" => "/kick", "hit" => true },
+                { "osc" => ["/kick"] }, { "glitch" => { "turn" => "value", "osc" => "/kick", "hit" => true } }].freeze
   MOVING_KEYS = %w[fill_shift stroke_shift is every delay peak clockwise turn key from what band sound note values pending
-                   frames slider toggle beat sliders toggles screen feedback pixelated glitch chromatic crt].freeze
+                   frames slider toggle beat sliders toggles screen feedback pixelated glitch chromatic crt osc lo hi hit].freeze
 
   # Moving reels broken at random: half by CanvasFuzz, half with one of the
   # above put in somewhere (and now and then one of CanvasFuzz's changes).
@@ -490,7 +514,8 @@ class CanvasCheckTest < Minitest::Test
               "a frames part of 3,600", "7,200 frames in all", "200,000 nodes by the biggest frame", "200,000 nodes with holes",
               "199,999 nodes in frames used twice", "an unused frame of 200,000 nodes", "frames 1,000 deep",
               "a hole's child 1,000 deep", "words, reacts and laters 1,000 deep", "200,000 nodes with laters",
-              "20,000,000 to draw with holes", "64 bands", "16 sliders", "16 toggles", "16 sliders and 16 toggles"]
+              "20,000,000 to draw with holes", "64 bands", "16 sliders", "16 toggles", "16 sliders and 16 toggles",
+              "16 OSC addresses", "16 sliders, 16 toggles and 16 OSC addresses", "an OSC address of 64"]
     edges = answers["edges"]
     assert_equal passed.sort, edges.select { |_, a| a == "passed" }.keys.sort
     assert_equal ["refused"], (edges.values - ["passed"]).uniq, edges.inspect
