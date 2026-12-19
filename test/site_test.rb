@@ -1742,7 +1742,7 @@ class SiteTest < Minitest::Test
     assert_operator st["alonePlayed"], :>, 60
 
     m = o["meter"]
-    rows = ->(head, kinds) { [["This picture doesn't listen to sound", 0], [head, 0]] + kinds.map { [_1, 0] } }
+    rows = ->(head, kinds) { [[head, 0]] + kinds.map { [_1, 0] } } # OSC's rows only: no "doesn't listen to sound" above them
     assert_equal rows.("OSC comes in through the live view: asobi FILE.rb", ["○ /bass", "○ /note", "○ /fader", "○ /kick", "○ /snare"]), m["first"]
     assert_equal rows.("OSC 4568", ["● /bass 0.63", "● /note 100", "○ /fader", "● /kick", "○ /snare"]), m["lit"],
                  "the port; each address: a lamp for 150 ms and its last number (2 decimals at most)"

@@ -1216,7 +1216,7 @@ const osc = {};
   const none = page(1e12), n = none.mount();
   n.player.update(canvasReel([{ turn: "click" }]));
   n.player.osc({ on: 4568 }); none.frame(0); none.key("l"); none.frame(20);
-  osc.meter = { first, lit, after, ja: rows(j)[1][0], mic: rows(m), none: rows(n) };
+  osc.meter = { first, lit, after, ja: rows(j)[0][0], mic: rows(m), none: rows(n) };
 }
 
 // ---- no OSC here: no reel yet, an SVG Reel, a reel without OSC, after destroy ------
