@@ -171,7 +171,7 @@ class DocsTest < Minitest::Test
   def test_guide_schema
     assert_kind_of Array, GUIDE
     assert_operator GUIDE.size, :>=, 8
-    assert_operator GUIDE.size, :<=, 15
+    assert_operator GUIDE.size, :<=, 14
     ids = GUIDE.map { _1["id"] }
     assert_equal ids.uniq, ids, "guide ids must be unique"
     names = WORDS.map { _1["word"] }
@@ -198,7 +198,6 @@ class DocsTest < Minitest::Test
     ids = GUIDE.map { _1["id"] }
     assert_equal ids.index("glow") + 1, ids.index("screen"), "the chapter on screen effects comes after glow"
     assert_equal ids.index("live") + 1, ids.index("controls"), "the chapter on knobs and switches comes after live"
-    assert_equal ids.index("controls") + 1, ids.index("osc"), "the chapter on OSC (0.4.1) comes after the one on playing by hand"
     assert_equal "own_class", ids.last
   end
 

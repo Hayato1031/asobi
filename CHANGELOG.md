@@ -14,7 +14,7 @@ asobi listens for OSC. Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton (thr
 - The playground and a saved `.html` page take no OSC: there, every OSC value stays 0, and nothing breaks. Run the sketch with `asobi` to see it follow.
 - Fixed: on macOS 27.3 the live view could not find a free port, because `Socket.tcp(connect_timeout:)` can return a connected socket for a port that refused. asobi asks the socket itself now.
 - Still no dependencies: OSC is read with Ruby's own `UDPSocket`, and the browser files stay under their size limit.
-- New example: `examples/reactions/sonic_pi.rb`, a lace flower that plays to Sonic Pi, with the Sonic Pi code to paste at the top. The guide has a chapter on OSC, "Connect other music tools (OSC)", and the reference has `on_osc` and `in:` under `by`. Both READMEs describe it.
+- New example: `examples/reactions/sonic_pi.rb`, a lace flower that plays to Sonic Pi, with the Sonic Pi code to paste at the top. The guide's chapter "Play it by hand" goes on to OSC, and the reference has `on_osc` and `in:` under `by`. Both READMEs describe it.
 
 ## 0.4.0
 

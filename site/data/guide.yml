@@ -550,10 +550,6 @@
     - text:
         en: "Knobs show even with `controls: false`, which hides the record and code buttons: a knob is part of your sketch, like a key it reacts to. The Stage window shows no knobs. It follows the values of your own window, so the picture on the projector moves as you turn a knob."
         ja: "`controls: false` で録画やコードのボタンを隠しても、つまみは出ます。つまみは、反応するキーと同じく、スケッチが自分で書いたものだからです。別ウィンドウには、つまみは出ません。自分のウィンドウの値が届くので、つまみを動かすと、プロジェクターに映した絵もそのまま動きます。"
-
-- id: osc
-  title: { en: "Connect other music tools (OSC)", ja: "ほかの音の道具とつなぐ(OSC)" }
-  steps:
     - text:
         en: "OSC is how music programs send messages to each other: Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton (through Max for Live or TouchOSC) can all send it. A message has an address that starts with `/`, like `/kick`, and sometimes a number. The live view (`asobi sketch.rb`) listens for OSC on port 4568, so the picture moves without Ruby running again. In Sonic Pi, write `use_osc \"localhost\", 4568` once, then `osc \"/kick\"` wherever the kick plays. In the sketch, `on_osc(\"/kick\")` right after a motion plays it once for every message. (On this page nothing sends OSC, so the ring rests. Run it with `asobi` to see it move.)"
         ja: "OSC は、音楽のソフトどうしがメッセージを送り合うしくみです。Sonic Pi、TidalCycles、Strudel、TouchOSC、Ableton(Max for Live か TouchOSC を通して)が送れます。メッセージには `/kick` のように `/` で始まるアドレスがあり、数がつくこともあります。ライブ表示(`asobi sketch.rb`)は 4568 番で OSC を受けるので、Ruby を走らせ直さなくても絵が動きます。Sonic Pi では、`use_osc \"localhost\", 4568` を1回書き、キックが鳴るところに `osc \"/kick\"` と書きます。スケッチでは、動きのすぐ後ろの `on_osc(\"/kick\")` が、メッセージが届くたびに動きを1回再生します。(このページでは何も OSC を送らないので、輪は止まったままです。`asobi` で動かすと動きます。)"
