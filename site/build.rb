@@ -188,6 +188,7 @@ module AsobiSite
       editor_hint: "Edit the code; the picture follows. Tab inserts two spaces. Press Esc, then Tab, to leave the editor.",
       words_hint: "Each word opens its reference in a new tab.",
       reset: "Start again",
+      reset_confirm: "Go back to the example? The code you wrote will be lost, and so will its link.",
       stage_window: "Stage window",
       stage_window_hint: "Opens a window that mirrors the code and the picture, to put on a projector.",
       choose_song: "Choose song",
@@ -299,6 +300,7 @@ module AsobiSite
       editor_hint: "コードを書き換えると絵が変わります。Tab で空白2つ。エディタから出るには Esc のあと Tab。",
       words_hint: "言葉を選ぶと、そのリファレンスが新しいタブで開きます。",
       reset: "最初に戻す",
+      reset_confirm: "見本に戻しますか？ 書いたコードは消え、そのリンクも使えなくなります。",
       stage_window: "別ウィンドウ",
       stage_window_hint: "コードと絵をそのまま映すウィンドウを開きます。プロジェクター用です。",
       choose_song: "曲を選ぶ",
@@ -2906,7 +2908,7 @@ module AsobiSite
 
     def play_config
       ui_keys = %i[loading_ruby ruby_ready running ruby_failed crashed blocked copied copy_failed
-                   share_text art_code_copied art_code_copy_failed art_code_note
+                   share_text art_code_copied art_code_copy_failed art_code_note reset_confirm
                    save_svg save_html saved_svg saved_html wait_to_save save_failed every still reacts saving_svg
                    song_ready song_kind song_unread song_too_big]
       {

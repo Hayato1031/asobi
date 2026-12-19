@@ -893,7 +893,10 @@
   // Choosing an item closes the menu (after the item's own click above).
   shareItems.forEach(function (item) { item.addEventListener("click", function () { closeMenu(true); }); });
 
+  // Back to the default sketch. It takes the code away (and the link in the address bar,
+  // which holds it), so it asks first, unless the code is the default sketch already.
   document.getElementById("reset").addEventListener("click", function () {
+    if (editor.value !== cfg.defaultCode && !window.confirm(U.reset_confirm)) return;
     editor.value = cfg.defaultCode;
     retint();
     postCode();

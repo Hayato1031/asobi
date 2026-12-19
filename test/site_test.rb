@@ -1216,6 +1216,20 @@ class SiteTest < Minitest::Test
                  play_config("ja/playground.html")["ui"]["art_code_note"]
   end
 
+  # Start again takes the code away, and the link that holds it (a Reddit reader lost a
+  # sketch to it, 2026-12-20): unless the code is the default sketch, it asks first.
+  def test_start_again_asks_before_it_throws_the_code_away
+    assert_includes play_config["ui"]["reset_confirm"], "lost"
+    assert_includes play_config("ja/playground.html")["ui"]["reset_confirm"], "消え"
+    js = read("assets/playground.js")
+    handler = js[/document\.getElementById\("reset"\)\.addEventListener\("click", function \(\) \{\n(.*?)\n  \}\);/m, 1]
+    refute_nil handler, "the Start again handler"
+    lines = handler.lines.map(&:strip)
+    assert_equal 'if (editor.value !== cfg.defaultCode && !window.confirm(U.reset_confirm)) return;', lines[0],
+                 "it asks before anything changes"
+    assert_equal "editor.value = cfg.defaultCode;", lines[1]
+  end
+
   # How playground.js fills the two links, and the menu's place on the page.
   def test_playground_share_menu_is_wired_and_not_clipped
     js = read("assets/playground.js")
