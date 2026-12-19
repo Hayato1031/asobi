@@ -2620,3 +2620,138 @@ Canvas リールの細部:
 窓と録画:
 
 - 録画の大きさは ② で決めた(上の「Canvas の描き手」)。窓どうしのメッセージ(BroadcastChannel の名前と欄、反応と hover を別ウィンドウへ送る形)は ③ で決めた(2026-12-13。上の「窓どうしのメッセージ」)。
+
+## 17. 0.4.1 の取り決め(OSC を受ける)
+
+2026-12-19 に決めた。計画は `docs/v0.4.1/plan.md`(git の外)。Sonic Pi・TidalCycles・Strudel・TouchOSC・Ableton などが送る OSC を、ライブ表示が受けて、第16節の値(D1・D2)として絵と画面効果を動かす。Ruby は走らせ直さない。
+
+入れないもの(後の版):Web MIDI、PicoRuby(Web Serial)、`asobi export`、OSC を送る側、アドレスの型(`*` `?` `[...]` `{a,b}`)、2 番目以降の引数や名前つきの引数(Tidal の `/dirt/play` の `gain` など)、`on_osc` のトグル、値のなめらかな追従、TCP の OSC。
+
+### 書き方
+
+```ruby
+by(:osc, "/bass")                      # 値。届いた最初の数。0〜1 の外は 0 か 1 に丸める。まだ届いていなければ 0
+by(:osc, "/note", in: 0..127)          # 0..127 を 0〜1 に。in: 127..0 は向きが逆。小数も可
+on_osc("/kick")                        # 値。届くと 1、0.5 秒で 0(on_beat と同じ形 (1 − τ/0.5)²)
+
+flower.pulse(to: 2).by(:osc, "/bass")  # 動きの後ろ:値で位置を選ぶ(by(:mouse_x) と同じ)
+ring.flash.on_osc("/kick")             # 動きの後ろ:届くたびに1回(on_beat と同じ。sounding も付く)
+show art, glitch: on_osc("/kick"), crt: by(:osc, "/crt")
+Asobi.by(:osc, "/bass"); Asobi.on_osc("/kick")   # クラスの中・require "asobi/pure"(D15)
+```
+
+- 数のないメッセージ(Sonic Pi の `osc "/kick"`)は `on_osc` だけが反応する。`by(:osc)` の値は前の数のまま。
+- 入/切は送り手が 1 と 0 を送り、`by(:osc, "/drop")` で受ける。`on_osc("/k", toggle: true)` と `by(:osc, "/k", toggle: true)` は今の `:toggle_not_here`。
+- 値は届いた数にすぐ合わせる(つまみと同じ。なめらかにしたいときは送り手が細かく送る)。
+- 一時停止 P の間:`by(:osc)` の値は変わる(つまみと同じ)。`on_osc` は始まらない(値も動きの後ろも。拍と同じ。D14 のまま)。
+- アドレス:`/` で始まり、英数字と `_ - . /` だけ、64 字まで(正規表現 `\A/[A-Za-z0-9_.\/-]{1,63}\z`)。Symbol は受けない(`:bass` は教えるエラーで `"/bass"` を見せる)。届いたアドレスと完全に同じときだけ当たる。
+- 1つの絵(画面効果を含む)で使えるアドレスは 16 個まで(つまみと同じ数え方)。
+- `in:` は数の Range(Integer か Float、有限、両端が違う、終わりのある範囲)。`0...127` も `0..127` と同じに読む(両端だけ使う)。`in:` は `:osc` のときだけ。
+- `renderer: :svg` では描けない:第16節の `:svg_values` と同じ扱い(値も、動きの後ろの `on_osc` も)。
+
+### 値と反応の形(Ruby)
+
+| 書き方 | `Value` の source | args | 反応の欄(リールの react の頭) |
+|---|---|---|---|
+| `by(:osc, "/bass")` | `"osc"` | `["/bass"]` | `{ turn: "value", osc: "/bass" }` |
+| `by(:osc, "/note", in: 0..127)` | `"osc"` | `["/note", 0, 127]` | `{ turn: "value", osc: "/note", lo: 0, hi: 127 }` |
+| `on_osc("/kick")` | `"osc_hit"` | `["/kick"]` | `{ turn: "value", osc: "/kick", hit: true }` |
+| `ring.flash.on_osc("/kick")` | (値ではない) | | `{ turn: "osc", osc: "/kick" }`(sound・note も付く) |
+
+- `Value#code` は書いたとおり(`by(:osc, "/note", in: 0..127)`、`on_osc("/kick")`)。`inspect` は `#<asobi value: osc "/bass">`、`#<asobi value: osc "/note" in 0..127>`、`#<asobi value: on_osc "/kick">`。
+- `Reaction` と `Canvas::REACT_FIELDS` に `osc lo hi hit` を足す。`lo`・`hi` は `Canvas.num` で丸めずそのまま(有限の数。Integer はそのまま)。
+- リールの `values` に `osc`(使ったアドレス、初めに出た順、1〜16 個)。画面効果の値は `Screen.values` で足す(つまみと同じ)。上限を超えたら教えるエラー `:too_many_osc`。
+- 遊び場の ruby.wasm でも同じリールができる(Ruby の値の側にソケットはない)。
+
+### 教えるエラー(英日、Messages)
+
+| 名前 | いつ |
+|---|---|
+| `:osc_needs_address` | `by(:osc)`、`on_osc`、`on_osc(nil)` |
+| `:bad_osc_address` | `"bass"`、`:bass`、`:"/bass"`、空白や `*` 入り、65 字以上、文字列でないもの |
+| `:bad_osc_range` | `in: 5`、`in: 0..0`、`in: 0..`、`in: ..1`、`in: "a".."z"`、`in: 0..Float::INFINITY` |
+| `:in_only_osc` | `by(:mic, in: 0..1)` など `:osc` でない by に `in:`、動きの後ろの `by` も同じ |
+| `:too_many_osc` | 1つの絵で 17 個目のアドレス |
+
+文はどれも、書ける形の例(`by(:osc, "/bass")`、`in: 0..127`)を見せる。`:toggle_not_here` は今の文のまま。
+
+### リールと check.js
+
+```json
+{ "values": { "osc": ["/bass", "/kick"] },
+  "screen": { "glitch": { "turn": "value", "osc": "/kick", "hit": true } } }
+```
+
+check.js(安全の境界。足すのは欄だけで、ほかの決まりは変えない):
+
+- 型 `O`:アドレス(上の正規表現と同じ。64 字まで)。
+- 値の react(`turn: "value"`)に `osc:?O lo:?n hi:?n hit:?t`。出どころは from・slider・key・beat・osc のちょうど1つ。`lo` と `hi` は2つそろって、`osc` があり `hit` がないときだけ。`hit` は `osc` があるときだけ。`lo !== hi`。
+- 新しい turn `osc`:`osc:O`(と sound・note)。
+- `values.osc`:1〜16 個のアドレス。react と画面効果が使ったアドレスとちょうど同じ(つまみと同じ `used` の仕組み。キーは `"O" + アドレス`)。
+- 悪いもの(`__proto__` や `constructor` のアドレス、`lo` だけ、`hit` と `lo`、`/` で始まらない、宣言とずれ)は `AsobiCheckError`。壊したリール(`canvas-fuzz.rb`)にも osc の欄を混ぜる。
+
+### 受け口(Ruby、標準ライブラリだけ)
+
+- `lib/asobi/osc.rb`(新しいファイル。ソケットを使わない、読むだけの部分):`Asobi::OSC.read(bytes, now: Time.now.to_f)` → `Asobi::OSC::Message`(`Data`:`address`、`number`(Float か nil)、`at`(出す時刻、Unix 秒の Float か nil=すぐ))の配列。例外は出さない(読めないものは捨てる)。`require "asobi"` では読み込まない(`asobi/live` からだけ)。
+  - メッセージ:アドレス(NUL まで、4 バイト境界まで詰め物)→ 型タグ(`,` で始まる。ないときは引数なし)→ 引数。
+  - 数:型 `i`(int32)・`f`(float32)・`d`(float64)・`h`(int64)のうち最初のもの、`T` は 1、`F` は 0。NaN と無限は数にせず次を見る。すべてビッグエンディアン。
+  - 飛ばす型:`s` `S`(NUL まで+詰め物)、`b`(int32 の長さ+中身+詰め物)、`c` `r` `m`(4)、`t`(8)、`N` `I` `[` `]`(0)。ほかの型が出たら、そのメッセージのそれより後ろは読まない(それまでの数は使う)。
+  - バンドル:`#bundle\0`(8)+ 時刻(8、NTP:上 32 ビットが 1900 年からの秒、下 32 ビットが秒の端数)+ 要素(int32 の大きさ+中身)。要素がまた `#bundle` なら中へ(8 段まで)。時刻 1 は「すぐ」。
+  - 時刻:そのメッセージを包むいちばん内側のバンドルの時刻を Unix 秒に直す(1900 年からの秒 − 2208988800)。now より先で 2 秒以内なら `at` に入れる。過去・2 秒より先・「すぐ」は nil。
+  - 上限:パケット 65,536 バイトまで、1 つのパケットから 256 メッセージまで、アドレス 255 バイトまで(印字できる ASCII 0x21〜0x7E だけ。ほかを含むメッセージは捨てる)。大きさ(要素・文字列・blob)は読む前に残りと比べ、はみ出すものは捨てる(要素1つだけを捨て、ほかの要素は読む)。パケットの長さが 4 の倍数でなくても、読めるところまで読む。
+- `lib/asobi/live.rb`:`Live::OSCIn`(このファイルだけがソケットとスレッドを使う、のまま)。
+  - `UDPSocket` を `127.0.0.1`(`--osc-lan` のときは `0.0.0.0`)の決まったポートに bind。受ける係のスレッド 1 本と、時刻待ちの係のスレッド 1 本(`at` の早い順に並べ、時刻になったら出す。待ちは 10,000 個まで、超えたら捨てる)。
+  - 開くきっかけ(Q1 で本人が A に決めた):`Server#push` が、エラーでないリールの `values.osc` を初めて見たとき。スケッチが OSC を使わなければ開かない(0.4.0 と同じ)。一度開いたら Server を止めるまで開いたまま。irb の `show`(`Live.start`)も同じ。
+  - ポート:既定 `Live::DEFAULT_OSC_PORT = 4568`(ライブ表示 4567 のとなり。Sonic Pi の 4560、Tidal・Strudel の 57120 とぶつからない)。`asobi live.rb --osc 9000` で変える(1〜65535)。
+  - 使われていたら(EADDRINUSE・EACCES):絵は出したまま、知らせ `:osc_busy` を出す。番号をずらさない(送り手の設定と食い違うため)。
+  - `--osc-lan`(Q2 で本人が A に決めた):付けたときだけ `0.0.0.0` で受け、知らせにこの Mac の住所(`Socket.ip_address_list` のうち、ループバックでない IPv4 のプライベート住所。なければ「住所が見つかりません」)とポートを出す。初めてのとき macOS が受信の許可を聞く。
+  - 送るのは、いまの絵(最後のエラーでないリール)の `values.osc` にあるアドレスだけ。ほかのアドレスが届いたら、知らせ `:osc_unused` を、そのアドレスにつき1回だけ出す(使うアドレスの組が変わったら、また出してよい)。
+  - 1 秒に 2,000 メッセージまで(超えた分は捨てる)。
+  - 覚えるもの:アドレスごとの最後の数(使っているアドレスだけ)。新しいタブがつながったら送り直す(`was`)。
+- ブラウザへの道:いまの `/events`(SSE)に名前つきのイベントを足す。リールの道(名前なしの `data:`)は変えない。
+
+```
+event: osc
+data: {"on":4568}                     受け口が開いている(開いたとき全部のタブへ、つながったとき新しいタブへ)
+data: {"a":"/bass","v":0.62}          届いた(数あり)
+data: {"a":"/kick"}                   届いた(数なし)
+data: {"a":"/bass","v":0.62,"was":1}  つないだときの送り直し(on_osc は反応しない)
+```
+
+- 知らせ(Say、英日):`:osc_ready`(`asobi: OSC を 127.0.0.1:4568 で待っています(/bass /kick)。Sonic Pi なら use_osc "localhost", 4568`)、`:osc_ready_lan`(住所とポート)、`:osc_busy`(`--osc 4569` のように別の番号で、送る側も同じ番号に)、`:osc_unused`(`/Bass が届きましたが、このスケッチは使っていません(使っているのは /bass /kick)`)。
+- CLI(`exe/asobi`):`--osc N`、`--osc-lan`、ヘルプ英日。番号でない `--osc` は教えるエラー `:cli_bad_osc_port`。
+
+### 再生画面(player.js・live.html)
+
+- live.html:`source.addEventListener("osc", (e) => …)` で JSON を読み、`flat.player.osc(m)` に渡すだけ。手元も `/stage` も、それぞれ自分の `/events` から受ける(窓どうしの新しいメッセージは足さない)。
+- `player.osc(m)`(返す口に足す)。届いた物は信用しない(第16節「窓どうしのメッセージ」と同じ確かめ方):
+  - `on` が数なら、受け口の番号として覚える(L に出す)。
+  - `a` は、いまのリールの `values.osc` にあるものだけ(宣言の並びの側から比べる。届いた物を表の鍵にしない)。ほかは捨てる。
+  - `v` は `typeof v === "number" && v - v === 0` のときだけ、そのアドレスの数として覚える(丸めるのは使うとき)。
+  - `was` がなく、一時停止していないとき(`frozen === null`):届いた時刻(ページの時計の秒)を覚える。手元に付いていない窓(`leader === null`)なら、`turn: "osc"` で同じアドレスの react を、拍と同じ道で1回再生する(音も)。別ウィンドウが手元に付いている間は、手元の `react`(`plays`)で揃う(③ のまま。`turn: "osc"` は click・key・beat と同じく plays に入る)。
+  - 値が変わったら描き直しの印を立てる(つまみと同じ)。
+- 値(`partValue`):`hit` なら `fall(いま − 届いた時刻)`(届いていなければ 0)。ほかは、数がなければ 0、`lo`・`hi` があれば `(数 − lo) / (hi − lo)`、0〜1 に丸める。
+- 画面効果:screen.js は player の `partValue` で値を読むので、screen.js は変えない(残り 102 バイト)。`glitch: on_osc(...)` の模様は `when_pressed` の値と同じく時計で変わる(拍の時刻では変わらない)。
+- L のモニター:絵が OSC を使うとき、行を足す。受け口の印を聞いていれば見出し `OSC 4568`、聞いていなければ「OSC はライブ表示(asobi ファイル.rb)で受けます / OSC comes in through the live view: asobi FILE.rb」。アドレスごとに1行:アドレス(textContent だけ)、最後の数(小数 2 桁まで)、届いてから 150 ms 光る印。
+- 遊び場・保存した .html・サイトの別ウィンドウ:`osc` は呼ばれないので、値は 0、`on_osc` は来ない。エラーにしない。L だけに上の案内。
+
+### 大きさ(D7)
+
+- 上限 85,000 は上げない(第16節の見張りのまま)。0.4.0 の終わりで 82,771、残りは 2,229。0.4.1 の目安:player.js 1,400、check.js 400、live.html 200、合わせて 2,000 まで。screen.js は変えない。
+- 超えそうなら、L の行を削る(知らせはターミナルにある)。それでも超えるなら本人に聞く。
+
+### 一緒に入れる直し:空いているポートの見分け
+
+- macOS 27.3 で、Ruby 3.3.4 の `Socket.tcp(host, port, connect_timeout:)` が、断られた接続でも例外を出さずにソケットを返す(2026-12-19 に見つけた)。`Live::Server#taken?` がこの呼び方なので、どのポートも使用中に見え、ライブ表示が起動できない。
+- 直し:ノンブロッキングの connect のあと `IO.select` で待ち、`SO_ERROR`(か `getpeername`)でつながったかを確かめる。OS に頼らない確かめのテスト(何も待っていないポートは空き、TCPServer が待っているポートは使用中)を足す。
+
+### テスト
+
+- `test/osc_test.rb`(新しい):型ごと・ビッグエンディアン・詰め物・数なし・文字のあとの数・T/F・NaN を飛ばす・入れ子のバンドル・時刻(すぐ・過去・2 秒以内・2 秒より先)。壊れたもの:正しいパケットを1バイトずつ切ったもの全部、大きさの嘘(負・大きすぎ・はみ出し)、`,` なし、長すぎるアドレス、9 段のバンドル、印字できない文字、種を固めた乱数のパケット 1 万個 → どれも例外を出さない。
+- 値・反応・リール・教えるエラー(英日)・画面効果・`renderer: :svg`・クラスの中と pure。
+- ライブ表示:本物の UDP(テストではポート 0 で空きを取る)→ SSE の `event: osc`。使っていないアドレスは来ない。新しいタブへの送り直し。ポートが使用中の知らせ。時刻つきのバンドルが待つ。スケッチが OSC を使わなければ開かない。`--osc-lan` は 0.0.0.0。
+- CLI:`--osc N`、`--osc-lan`、番号でない `--osc`、ヘルプ英日。
+- check.js:OSC 入りのリールが通る、悪いものが止まる、壊したリールに混ぜる。
+- player:`player.osc` の確かめ(宣言外・文字・NaN を捨てる)、`in:` の計算、0.5 秒の減り方、1 回再生、一時停止の間、別ウィンドウが手元の react で揃う。
+- 変わっていないこと:`rake golden` の想定外 0(OSC を使わない絵は 1 バイトも変わらない)、`rake pixels`、D7 の見張り。
+- `bundle exec rake test` を LANG あり・なしの2通りで全部通す。
