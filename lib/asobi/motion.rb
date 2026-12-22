@@ -66,6 +66,29 @@ module Asobi
       # and answers the picture.
       Combine = Data.define(:parts, :block)
 
+      # The block of a Combine made by on, under and +. dots.reduce(:+) of
+      # moving pictures is one Combine with every dot in its parts, not a
+      # Combine in a Combine for each (Motion.stack), so asking for a moment
+      # does not go deeper with every + (see Many#deep?). Its answer is
+      # nested as it was written: +order+ says when to take the next part
+      # (:part) and when to put the last two together (:on or :under).
+      Pile = Data.define(:order) do
+        def call(pictures)
+          made = []
+          taken = -1
+          order.each do |step|
+            next made << pictures[taken += 1] if step == :part
+
+            b = made.pop
+            a = made.pop
+            made << Many.new(step == :on ? [b, a] : [a, b])
+          end
+          made.last
+        end
+
+        def to_proc = method(:call).to_proc
+      end
+
       # trail: +count+ earlier copies of +source+, +gap+ seconds apart
       # (+tidy+: the times rounded to a billionth, as 0.3).
       Trail = Data.define(:source, :count, :gap, :tidy)
@@ -454,7 +477,9 @@ module Asobi
       # moving part (Asobi::Room), so the block places them by their rooms
       # and the arrangement never changes while they play (D11). A motion
       # if any part is one.
-      def combine(parts, &block)
+      #
+      # +plan+: the same as a plan with more to it (see stack).
+      def combine(parts, plan: nil, &block)
         return block.call(parts) unless parts.any?(Motion)
 
         motions = parts.grep(Motion).uniq(&:__id__)
@@ -467,10 +492,30 @@ module Asobi
               combine(parts.map { _1.equal?(chosen) ? staggered : _1 }, &block)
             end
           end
-        plan = Plan::Combine.new(parts: parts.dup.freeze, block:)
+        plan ||= Plan::Combine.new(parts: parts.dup.freeze, block:)
         build(lcm_period(motions.map(&:every)), stagger:, plan:) do |t|
-          block.call(parts.map { _1.is_a?(Motion) ? _1.roomy(t) : _1 })
+          plan.block.call(plan.parts.map { _1.is_a?(Motion) ? _1.roomy(t) : _1 })
         end
+      end
+
+      # +a+ :on or :under +b+ (pictures or motions). The parts of one that
+      # was itself put together this way become parts of the answer
+      # (Plan::Pile).
+      def stack(a, b, way)
+        parts = []
+        order = []
+        [a, b].each do |thing|
+          inner = thing.plan if thing.is_a?(Motion)
+          if inner.is_a?(Plan::Combine) && inner.block.is_a?(Plan::Pile)
+            parts.concat(inner.parts)
+            order.concat(inner.block.order)
+          else
+            parts << thing
+            order << :part
+          end
+        end
+        plan = Plan::Combine.new(parts: parts.freeze, block: Plan::Pile.new(order: (order << way).freeze))
+        combine([a, b], plan:, &Plan::Pile.new(order: [:part, :part, way]))
       end
 
       # A motion word: +effect+ gets a picture and the phase (0.0 up to 1.0)
@@ -1423,7 +1468,7 @@ module Asobi
     def swell(phase) = (1 - Math.cos(2 * Math::PI * phase)) / 2
 
     # art.rb's versions are replaced (not wrapped) by the ones below.
-    remove_method :art, :pair, :gather, :change
+    remove_method :art, :pair, :stack, :gather, :change
 
     # Pictures only. A Motion is a picture in motion, and is refused with a
     # hint to take one moment of it; things that become motions (a list
@@ -1440,6 +1485,12 @@ module Asobi
       return block.call(a, b) if a.is_a?(Node) && b.is_a?(Node) # still pictures: no motion to make
 
       Motion.combine([Motion.reach(a), Motion.reach(b)]) { |(x, y)| block.call(x, y) }
+    end
+
+    def stack(a, b, way)
+      return Many.new(way == :on ? [b, a] : [a, b]) if a.is_a?(Node) && b.is_a?(Node)
+
+      Motion.stack(Motion.reach(a), Motion.reach(b), way)
     end
 
     def gather(things, as: nil, &block)
