@@ -38,11 +38,12 @@ With the gem installed, you can also run `asobi examples/flower.rb` or `ruby exa
 
 ## Showcase
 
-Bigger pieces live in `showcase/`. They take a moment longer to draw, so they are not in the website's playground. Run one with `ruby exe/asobi examples/showcase/hanabi.rb`.
+Bigger pieces live in `showcase/`. Run Silk with `ruby exe/asobi examples/showcase/silk.rb`.
 
 | file | what it shows |
 |---|---|
-| `showcase/hanabi.rb` | fireworks: fans of sparks that open one by one and leave streaks |
+| [`showcase/silk.rb`](showcase/silk.rb) | 210 ellipses sway in sequence like rippling silk. Move `fold` and `open` to shape the folds. |
+| [`showcase/hanabi.rb`](showcase/hanabi.rb) | fans of sparks that open one by one and leave streaks |
 | `showcase/phyllotaxis.rb` | 400 seeds on a sunflower spiral (`in_spiral`) |
 | `showcase/type_rings.rb` | letters on three rings, turning against each other |
 | `showcase/orbits.rb` | your own `Planet` class with glowing tails (`to_art`, `trail`) |

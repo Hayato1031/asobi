@@ -108,6 +108,7 @@ module AsobiSite
   SHARE_HASHTAGS = %w[asobi_gem ruby].freeze
   AUTHOR_NAME = "Hayato1031"
   AUTHOR_URL = "https://github.com/Hayato1031"
+  SPONSORS_URL = "https://github.com/sponsors/#{AUTHOR_NAME}"
   # The same person under other names, for the structured data (no real name).
   AUTHOR_ALTERNATE_NAMES = ["myura", "みゅーら"].freeze
   AUTHOR_SAME_AS = ["https://github.com/Hayato1031", "https://x.com/lit_myura", "https://rubygems.org/profiles/Myura"].freeze
@@ -200,6 +201,7 @@ module AsobiSite
       song_too_big: "%s is %s MB, too big to save inside the page (#{Asobi::Song::EMBED_LIMIT / 1024 / 1024} MB at most). " \
                     "Use a shorter or more compressed file.",
       footer_playground: "Your sketch runs in your browser. To share it, use “Share” → “Copy link”.",
+      footer_sponsor: "Sponsor asobi on GitHub",
       footer_license: "MIT License",
       view_gem: "View on RubyGems",
       watch_film: "Watch the film", film_info: "Short film · %d seconds · Music",
@@ -312,6 +314,7 @@ module AsobiSite
       song_too_big: "%s は %s MB あり、ページに入れて保存するには大きすぎます（#{Asobi::Song::EMBED_LIMIT / 1024 / 1024} MB まで）。" \
                     "短いファイルか、もっと圧縮したファイルにしてください。",
       footer_playground: "スケッチはブラウザで動きます。「共有」→「リンクをコピー」で人に渡せます。",
+      footer_sponsor: "GitHub Sponsors で asobi の開発を応援する",
       footer_license: "MIT ライセンス",
       view_gem: "RubyGems で見る",
       watch_film: "紹介映像を見る", film_info: "紹介映像 · %d秒 · 音楽あり",

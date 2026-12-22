@@ -125,6 +125,8 @@ class SiteTest < Minitest::Test
         assert footer, "#{file}: missing footer"
         assert_includes footer, Asobi::VERSION, file
         assert_includes footer, contact_link, file
+        sponsor_label = file.start_with?("ja/") ? "GitHub Sponsors で asobi の開発を応援する" : "Sponsor asobi on GitHub"
+        assert_includes footer, %(<a href="https://github.com/sponsors/Hayato1031" aria-label="#{sponsor_label}">♡&nbsp;Sponsor</a>), file
         assert_match license, footer, file
         refute_match(/ruby\.wasm|jsdelivr/i, footer, file)
         if page == "playground"

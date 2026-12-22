@@ -24,23 +24,24 @@ Turn Ruby values and your own classes into pictures with `to_art` — **Object t
 
 <br>
 
-<a href="examples/showcase/hanabi.rb"><img src="docs/readme/media/hanabi.gif" alt="Gold, pink, cyan, orange and violet fireworks open one after another in a dark night sky, then fade." width="100%"></a>
+<a href="examples/showcase/silk.rb"><img src="docs/readme/media/silk.gif" alt="Silk. Fine ivory and red lines ripple like folds of fabric around a shifting opening on a black background." width="100%"></a>
 
 </div>
 
-The fireworks above are drawn by the Ruby below, exactly as written. It makes one spark, fans copies of it into a burst, scatters six bursts across the sky, and opens them one by one.
+**Silk** starts with one ellipse. Arrange 210 copies in a ring and let each sway a little after its neighbour. Ripples travel through the folds. The `fold` and `open` sliders move automatically in the GIF. [Try moving them yourself in the playground][silk].
 
-```rb
+[silk]: https://asobi.myura.me/playground#code=cmVxdWlyZSAiYXNvYmkiCmxlYWYgPSBlbGxpcHNlKDY0LCAyNDApLm91dGxpbmVkCiAgLmNvbG9yZWQoOmNvcm5zaWxrLCAiI2ZmMWM0NiIsIGFuZ2xlOiAwLCBhbGw6IHRydWUpCiAgLnN3YXkoYnk6IDEzOSkuYnkoOnNsaWRlciwgOmZvbGQpCnNpbGsgPSAobGVhZiAqIDIxMCkuY2hhbmdlX2VhY2ggZG8gfGxpbmUsIHR8CiAgcmlzZSA9IDM5ICsgNTQgKiBNYXRoLnNpbig0ICogTWF0aDo6UEkgKiB0KQogIGxpbmUubW92ZSh1cDogMTYxIC0gcmlzZSkuZHJpZnQodXA6IHJpc2UpLmJ5KDpzbGlkZXIsIDpvcGVuKQplbmQuaW5fZmFuLnN3YXkoNi40LCBieTogMzkpLm9uZV9ieV9vbmUoNi40IC8gNzApCnNob3cgc2lsay5nbG93aW5nLCBvbjogOmJsYWNrLCBwYXBlcjogWzgzMiwgNjI0XQo
+
+```ruby
 require "asobi"
-
-spark = petal(15, 1.8).move(up: 28)
-burst = spark.repeat(26).in_fan + spark.repeat(13).in_fan.scale(0.5)
-colors = %i[gold deeppink cyan orange violet]
-sky = burst.repeat(6).change_each { |b, t, i| b.scale(0.75 + i % 3 * 0.3) }
-           .scattered(over: [290, 130], seed: 5).colored(*colors)
-bloom = sky.animate(3) { |b, t| b.scale(0.05 + t**0.35).opacity(1 - t**4) }
-
-show bloom.one_by_one.trail(4).glowing(3), on: "#070812", paper: [360, 200]
+leaf = ellipse(64, 240).outlined
+  .colored(:cornsilk, "#ff1c46", angle: 0, all: true)
+  .sway(by: 139).by(:slider, :fold)
+silk = (leaf * 210).change_each do |line, t|
+  rise = 39 + 54 * Math.sin(4 * Math::PI * t)
+  line.move(up: 161 - rise).drift(up: rise).by(:slider, :open)
+end.in_fan.sway(6.4, by: 39).one_by_one(6.4 / 70)
+show silk.glowing, on: :black, paper: [832, 624]
 ```
 
 ## Made with asobi
@@ -79,6 +80,8 @@ Every piece below is one Ruby file that runs as it is. Select a picture to read 
 <td align="center" colspan="2"><b><a href="examples/reactions/self_portrait.rb">Self-portrait</a></b><br>reads its own code and draws every line as a ring of letters that follows the music · 18 lines</td>
 </tr>
 </table>
+
+<p align="center">♡ Enjoy playing with asobi? <a href="https://github.com/sponsors/Hayato1031">Sponsor its development</a></p>
 
 ## Contents
 
