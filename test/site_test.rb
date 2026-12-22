@@ -171,11 +171,20 @@ class SiteTest < Minitest::Test
     end
   end
 
-  def test_the_install_line_has_the_star_link_beside_it
+  # The first screen stays short: what the page says elsewhere (the version and
+  # RubyGems at its foot, the film right below, GitHub on the bar) is not there.
+  def test_the_first_screen_says_little
     %w[index.html ja/index.html].each do |file|
-      row = read(file)[%r{<div class="install-row">.*?</a>\s*</div>}m]
-      assert_includes row, "gem install asobi", file
-      assert_includes row, %(<a class="star-link" href="https://github.com/Hayato1031/asobi" lang="en"><span aria-hidden="true">★</span> Star on GitHub</a>), file
+      page = read(file)
+      copy = page[%r{<div class="stage-copy">.*?</div>\s*<div class="stage-pic">}m]
+      assert_includes copy, "gem install asobi", file
+      links = copy.scan(/<a [^>]*>/).grep_v(/reference/)
+      assert_equal 2, links.size, "#{file}: play and get started, no more: #{links}"
+      refute_match(/v\d+\.\d+\.\d+|github\.com|rubygems\.org/, copy, file)
+      assert_match(%r{<p class="stage-meta" aria-hidden="true"><span class="sm-index">1/\d+</span> · <span class="sm-file">asobi\.rb</span></p>}, page, file)
+      footer = page[%r{<footer.*?</footer>}m]
+      assert_includes footer, "https://rubygems.org/gems/asobi", file
+      assert_includes footer, "v#{Asobi::VERSION}", file
     end
   end
 
@@ -381,12 +390,7 @@ class SiteTest < Minitest::Test
       assert File.exist?(File.join(@out, "reels", "#{piece["key"]}.js")), "reel for #{piece["id"]} is shipped"
     end
     assert_match(/<section class="stage"[^>]*>.*?<svg class="pic-still"/m, home, "the first frame is there before any script runs")
-    # The stage counts the time in seconds ("time 2.4s"), on its loop.
-    assert_equal 4.0, stage.first["every"]
-    assert_equal "every 4s", stage.first["timing"]
     refute stage.first.key?("frames")
-    assert_includes home, %(<span>time <span class="sm-t">0.0</span>s</span>)
-    assert_includes read("ja/index.html"), %(<span>時刻 <span class="sm-t">0.0</span>s</span>)
     assert_includes home, "gem install asobi"
     assert_includes home, 'href="playground"'
     refute_includes home, 'class="press"' # no press list unless home.yml has one
@@ -2264,7 +2268,7 @@ class SiteTest < Minitest::Test
         refute_includes rendered, "film-new"
         assert_match(%r{id="film-play" role="tabpanel".*?assets/play\.mp4.*?id="film-your-objects" role="tabpanel".*?assets/your-objects\.mp4}m, rendered)
         assert_includes rendered, file.start_with?("ja") ? "紹介映像 · 60秒 · 音楽あり" : "Short film · 60 seconds · Music"
-        assert_includes rendered, 'href="#film"'
+        refute_includes rendered, 'href="#film"', "the film is right under the stage"
         # Where asobi was featured: the quote in its own language, right under the film.
         assert_match(%r{id="films".*?</section>\s*<section class="band press-band" id="press".*?id="beliefs-title"}m, rendered, "#{file}: press sits between the films and the beliefs")
         assert_includes rendered, %(<blockquote cite="https://example.com/weekly/1" lang="en"><p>A bit like a sketchbook.</p></blockquote>)

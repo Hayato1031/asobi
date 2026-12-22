@@ -4,6 +4,9 @@ tagline:
 lead:
   en: "Turn Ruby numbers, strings, arrays, and your own classes into pictures with `to_art`. Every picture returns as an immutable Ruby object you can hold, arrange, and animate."
   ja: "数字も文字も配列も自分のクラスも、`to_art` でそのまま絵になる。生まれた絵もまた、変数に入れ、並べ、動かせる不変の Ruby オブジェクト。"
+stage_lead:
+  en: "Turn Ruby numbers, strings, arrays, and your own classes into pictures with `to_art`."
+  ja: "数字も文字も配列も自分のクラスも、`to_art` でそのまま絵になる。"
 philosophy:
   - en: "Object to Art: ask any Ruby object for `to_art`—numbers, arrays, hashes, or your own classes."
     ja: "Object to Art：数字も配列も自分のクラスも、`to_art` と頼むだけで絵になる。"

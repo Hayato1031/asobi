@@ -527,12 +527,10 @@ class CommunityTest < Minitest::Test
       Asobi.const_set(:VERSION, original)
     end
     assert_equal original, AsobiSite.version
-    # and the pages write it escaped
-    %w[home layout].each do |name|
-      template = File.read(File.expand_path("../site/templates/#{name}.html.erb", __dir__))
-      refute_includes template, "<%= Asobi::VERSION %>", name
-      assert_includes template, "<%= h(Asobi::VERSION) %>", name
-    end
+    # and the pages write it escaped (the foot of every page has it)
+    templates = Dir.glob(File.expand_path("../site/templates/*.erb", __dir__)).to_h { [File.basename(_1), File.read(_1)] }
+    assert_includes templates.fetch("layout.html.erb"), "<%= h(Asobi::VERSION) %>"
+    templates.each { |name, template| refute_match(/(?<!h\()Asobi::VERSION/, template, name) }
     with_data do |data, _dir|
       path = File.join(data, "examples.yml")
       File.write(path, File.read(path).sub("- id: flower", %(- id: 'flower"><b>x')))

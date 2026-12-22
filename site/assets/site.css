@@ -286,20 +286,15 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 :lang(ja) .tagline { line-height: 1.6; }
 .stage-lead { font-size: 16px; line-height: 1.6; color: rgba(255,255,255,.78); max-width: 34em; margin: calc(-1 * var(--s2)) 0 0; }
 :lang(ja) .stage-lead { line-height: 1.75; }
+.stage-lead .phrase { display: inline-block; }
 .cta { display: flex; gap: var(--s3); flex-wrap: wrap; }
-.cta .film-link { align-self: center; }
 .install-line {
   display: inline-flex; align-items: center; gap: var(--s3); align-self: flex-start;
   background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; padding: 6px 6px 6px 14px;
   font: 14px/1 var(--mono); color: #fff;
 }
-.install-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); }
-.star-link { font: 500 14px/1 var(--mono); color: #fff; padding: 10px 0; text-decoration-color: rgba(255,255,255,.4); }
-.star-link:hover { text-decoration-color: #fff; }
-.star-link > span { color: var(--signal); }
 .install-line .ps { color: var(--signal); user-select: none; }
 .install-line code { background: none; padding: 0; font-size: 14px; }
-.install-note { color: rgba(255,255,255,.7); font-size: 14px; max-width: 38em; margin: 0; }
 .stage-foot { position: absolute; z-index: 3; left: var(--s5); right: var(--s6); bottom: var(--s4); display: grid; justify-items: start; gap: var(--s2); pointer-events: none; }
 /* Opens the piece on screen in the playground; home.js keeps the link on it. */
 .stage-edit {
@@ -309,16 +304,14 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 }
 .stage-edit::before { content: ""; border-left: 8px solid var(--signal); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
 .stage-edit:hover { background: rgba(8,8,12,.9); border-color: #fff; }
+.stage-subs { transition: opacity .6s ease, visibility .6s; }
+.stage-subs.away { opacity: 0; visibility: hidden; }
 .stage-subs pre.subs { font-size: 14px; }
 .stage-pic .pic.typing { opacity: .38; }
 .stage-meta {
-  position: absolute; z-index: 3; top: var(--s5); right: var(--gutter); margin: 0;
-  display: flex; gap: var(--s4); align-items: center; flex-wrap: wrap; justify-content: flex-end;
+  position: absolute; z-index: 3; top: var(--s5); right: var(--gutter); margin: 0; padding: 5px 8px; border-radius: 3px; background: rgba(8,8,12,.55);
   font: 12px/1 var(--mono); letter-spacing: .05em; color: rgba(255,255,255,.78); font-variant-numeric: tabular-nums;
 }
-.stage-meta > span { background: rgba(8,8,12,.55); padding: 5px 8px; border-radius: 3px; }
-.stage-meta .live { display: inline-flex; align-items: center; gap: 7px; color: #fff; text-transform: uppercase; letter-spacing: .12em; }
-.stage-meta .ro-dot { animation: rec 1.6s ease-in-out infinite; }
 .stage .tick { position: absolute; z-index: 1; width: 18px; height: 18px; background: url("mark.svg") center / contain no-repeat; opacity: .55; }
 .stage .tick.a { left: -9px; top: var(--s5); }
 .stage .tick.b { right: var(--s5); bottom: var(--s5); }
@@ -329,11 +322,9 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
   .stage-pic .shot { bottom: 64px; } /* the edit link is in a strip under the picture, not over it */
   .stage-foot { left: var(--s3); right: var(--s3); bottom: 10px; gap: 22px; }
   .stage-subs pre.subs { font-size: 10.5px; line-height: 1.5; }
-  .stage-meta { top: var(--s3); right: var(--s3); left: var(--s3); justify-content: flex-start; gap: var(--s2); }
-  .stage-meta .sm-file-wrap { display: none; }
+  .stage-meta { top: var(--s3); right: auto; left: var(--s3); }
   .stage .tick { display: none; }
   .wordmark { font-size: clamp(76px, 25vw, 150px); }
-  .install-note { font-size: 13px; }
 }
 
 /* ---- home: sections below the stage ------------------------------------------------- */
