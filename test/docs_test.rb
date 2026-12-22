@@ -442,8 +442,8 @@ class DocsTest < Minitest::Test
   end
 
   # ------------------------------------------------------- examples/showcase
-  # The bigger pieces shown in the READMEs. They are not on the site, so the
-  # reel size limit does not apply; they only have to run.
+  # The bigger pieces. Only those offered in the playground need to fit
+  # the site's reel size limit.
 
   SHOWCASE = Dir[File.join(DocsHelper::ROOT, "examples", "showcase", "*.rb")].sort
 
@@ -465,7 +465,13 @@ class DocsTest < Minitest::Test
       text = DocsHelper.read(path)
       SHOWCASE.each do |file|
         id = File.basename(file, ".rb")
-        assert_includes text, "examples/showcase/#{id}.rb", "#{name} must link to showcase/#{id}.rb"
+        if id == "hanabi"
+          # The former opening sketch now lives in the examples index.
+          assert_includes text, "(examples/README.md)"
+          assert_includes DocsHelper.read(File.join(DocsHelper::ROOT, "examples", "README.md")), "(showcase/hanabi.rb)"
+        else
+          assert_includes text, "examples/showcase/#{id}.rb", "#{name} must link to showcase/#{id}.rb"
+        end
         assert_path_exists File.join(DocsHelper::ROOT, "docs", "readme", "media", "#{id}.gif")
       end
       text.scan(/(?:src="|\]\()(docs\/[^")]+)/).flatten.each do |image|
@@ -473,13 +479,20 @@ class DocsTest < Minitest::Test
       end
     end
 
-    # The fireworks at the top are too big for the reel limit, so their code
-    # sits in an "rb" block; it must stay the same as the showcase file.
-    define_method("test_#{name.tr(".", "_")}_fireworks_match_the_showcase_file") do
-      block = DocsHelper.read(path)[/^```rb\n(.*?)^```/m, 1]
-      refute_nil block, "#{name} must show the fireworks code in an rb block"
-      source = DocsHelper.read(File.join(DocsHelper::ROOT, "examples", "showcase", "hanabi.rb"))
-      assert_equal source.lines.reject { _1.start_with?("#") }.join, block
+    define_method("test_#{name.tr(".", "_")}_silk_matches_the_showcase_file_and_playground") do
+      text = DocsHelper.read(path)
+      source = DocsHelper.read(File.join(DocsHelper::ROOT, "examples", "showcase", "silk.rb"))
+      code = source.lines.reject { _1.start_with?("#") }.join
+      assert_equal code, DocsHelper.ruby_blocks(text).first
+      assert_includes text, %(<a href="examples/showcase/silk.rb"><img src="docs/readme/media/silk.gif")
+      assert_includes text, "][silk]"
+      directory = path == README_JA ? "ja/" : ""
+      encoded = [code].pack("m0").tr("+/", "-_").delete("=")
+      url = "https://asobi.myura.me/#{directory}playground#code=#{encoded}"
+      assert_includes text, "[silk]: #{url}\n"
+      sponsors = DocsHelper.read(File.join(DocsHelper::ROOT, "docs", "sponsors.md"))
+      reference = path == README_JA ? "silk-ja" : "silk"
+      assert_includes sponsors, "[#{reference}]: #{url}\n"
     end
   end
 end

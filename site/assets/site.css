@@ -112,6 +112,8 @@ main { display: block; }
   align-items: center; gap: var(--s2) var(--s4); background: var(--stage);
 }
 .foot p { margin: 0; }
+.foot-meta { text-wrap: balance; }
+.foot-meta a, .foot-meta span { white-space: nowrap; }
 .foot-brand { justify-self: start; font: 800 21px/1 var(--sans); letter-spacing: -.04em; text-decoration: none; }
 .foot-brand:hover { text-decoration: underline; }
 .foot-note { grid-column: 1 / -1; }

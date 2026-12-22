@@ -24,23 +24,24 @@ Ruby の値や自作クラスを `to_art` で絵に変える（**Object to Art**
 
 <br>
 
-<a href="examples/showcase/hanabi.rb"><img src="docs/readme/media/hanabi.gif" alt="暗い夜空に、金・ピンク・水色・橙・紫の花火が順番に開いては消えていく。" width="100%"></a>
+<a href="examples/showcase/silk.rb"><img src="docs/readme/media/silk.gif" alt="Silk。黒い背景に、赤とアイボリーの細い線が絹のひだのように波打ち、中央の空間が広がったり狭まったりする。" width="100%"></a>
 
 </div>
 
-上の花火は、次の Ruby がそのまま描いたものです。花びらを1枚作り、扇状に並べてひとつの花火にし、6つに増やして空にばらまき、ひとつずつ開かせています。
+**Silk** のもとは、ひとつの楕円です。210個を輪に並べ、少しずつ時間をずらして揺らすと、絹のひだのように波打ちます。GIF では `fold` と `open` のつまみを自動で動かしています。[遊び場で自分でも動かしてみてください][silk]。
 
-```rb
+[silk]: https://asobi.myura.me/ja/playground#code=cmVxdWlyZSAiYXNvYmkiCmxlYWYgPSBlbGxpcHNlKDY0LCAyNDApLm91dGxpbmVkCiAgLmNvbG9yZWQoOmNvcm5zaWxrLCAiI2ZmMWM0NiIsIGFuZ2xlOiAwLCBhbGw6IHRydWUpCiAgLnN3YXkoYnk6IDEzOSkuYnkoOnNsaWRlciwgOmZvbGQpCnNpbGsgPSAobGVhZiAqIDIxMCkuY2hhbmdlX2VhY2ggZG8gfGxpbmUsIHR8CiAgcmlzZSA9IDM5ICsgNTQgKiBNYXRoLnNpbig0ICogTWF0aDo6UEkgKiB0KQogIGxpbmUubW92ZSh1cDogMTYxIC0gcmlzZSkuZHJpZnQodXA6IHJpc2UpLmJ5KDpzbGlkZXIsIDpvcGVuKQplbmQuaW5fZmFuLnN3YXkoNi40LCBieTogMzkpLm9uZV9ieV9vbmUoNi40IC8gNzApCnNob3cgc2lsay5nbG93aW5nLCBvbjogOmJsYWNrLCBwYXBlcjogWzgzMiwgNjI0XQo
+
+```ruby
 require "asobi"
-
-spark = petal(15, 1.8).move(up: 28)
-burst = spark.repeat(26).in_fan + spark.repeat(13).in_fan.scale(0.5)
-colors = %i[gold deeppink cyan orange violet]
-sky = burst.repeat(6).change_each { |b, t, i| b.scale(0.75 + i % 3 * 0.3) }
-           .scattered(over: [290, 130], seed: 5).colored(*colors)
-bloom = sky.animate(3) { |b, t| b.scale(0.05 + t**0.35).opacity(1 - t**4) }
-
-show bloom.one_by_one.trail(4).glowing(3), on: "#070812", paper: [360, 200]
+leaf = ellipse(64, 240).outlined
+  .colored(:cornsilk, "#ff1c46", angle: 0, all: true)
+  .sway(by: 139).by(:slider, :fold)
+silk = (leaf * 210).change_each do |line, t|
+  rise = 39 + 54 * Math.sin(4 * Math::PI * t)
+  line.move(up: 161 - rise).drift(up: rise).by(:slider, :open)
+end.in_fan.sway(6.4, by: 39).one_by_one(6.4 / 70)
+show silk.glowing, on: :black, paper: [832, 624]
 ```
 
 ## asobi で作ったもの
@@ -79,6 +80,8 @@ show bloom.one_by_one.trail(4).glowing(3), on: "#070812", paper: [360, 200]
 <td align="center" colspan="2"><b><a href="examples/reactions/self_portrait.rb">自画像</a></b><br>自分のコードを読み、1行ずつ文字の輪にして、曲に合わせて光を回す · 18行</td>
 </tr>
 </table>
+
+<p align="center">♡ asobi で遊ぶのが楽しかったら、<a href="https://github.com/sponsors/Hayato1031">開発を応援する</a></p>
 
 ## 目次
 
