@@ -196,6 +196,44 @@
     });
   }
 
+  // ---- the menu of a small screen (the button only shows there: site.css) -----
+  // Esc, a press outside, following a link and leaving the menu with Tab close it.
+  function setupMenu() {
+    var bar = document.querySelector(".top"), button = bar && bar.querySelector(".menu-btn"), menu = bar && bar.querySelector(".menu");
+    if (!button || !menu) return;
+    function isOpen() { return bar.classList.contains("menu-open"); }
+    function set(open) {
+      bar.classList.toggle("menu-open", open);
+      button.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    button.addEventListener("click", function () { set(!isOpen()); });
+    menu.addEventListener("click", function (e) { if (e.target.closest("a")) set(false); });
+    document.addEventListener("pointerdown", function (e) { if (isOpen() && !menu.contains(e.target) && !button.contains(e.target)) set(false); });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || !isOpen()) return;
+      set(false);
+      button.focus();
+    });
+    bar.addEventListener("focusout", function (e) {
+      if (isOpen() && e.relatedTarget && !menu.contains(e.relatedTarget) && e.relatedTarget !== button) set(false);
+    });
+    window.addEventListener("pageshow", function () { set(false); }); // back to a page kept as it was left
+  }
+
+  // ---- the stars on the GitHub button --------------------------------------------
+  // The number comes from the site itself (functions/stars.js), never from
+  // GitHub. Without one (opened from the disk, or no answer) nothing shows and
+  // the button is a plain link.
+  function setupStars() {
+    var box = document.querySelector("[data-stars]");
+    if (!box || !window.fetch || location.protocol === "file:") return;
+    fetch(root + "stars").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (!d || !(d.stars >= 0)) return;
+      box.querySelector("b").textContent = Number(d.stars).toLocaleString("en");
+      box.hidden = false;
+    }).catch(function () {});
+  }
+
   // ---- WebMCP: expose read & navigation tools to AI agents when supported ----
   function registerWebMCP(tools) {
     var contexts = [document.modelContext, navigator.modelContext].filter(function (c, i, a) {
@@ -296,7 +334,7 @@
 
   window.AsobiWebMCP = { register: registerWebMCP };
 
-  function setup() { setupPictures(); setupSpy(); setupButtons(); setupWebMCP(); }
+  function setup() { setupPictures(); setupSpy(); setupButtons(); setupMenu(); setupStars(); setupWebMCP(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setup);
   else setup();
 })();
