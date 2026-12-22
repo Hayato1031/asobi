@@ -878,7 +878,7 @@ module Asobi
         inside =
           begin
             if style[:tiles] then many(parts, tiles: true)
-            elsif parts.size == 1 then build(parts[0])
+            elsif parts.size == 1 && !Many.plain?(parts[0]) then build(parts[0])
             else many(parts)
             end
           ensure
@@ -930,13 +930,14 @@ module Asobi
 
       # The nodes of several parts: a group (a plain group inside is laid
       # into it, and one part is itself), or with +tiles+ the slices of a
-      # kaleidoscope, added up.
+      # kaleidoscope, added up. The pictures of plain groups are met here one
+      # by one, however deep they are nested (Many.each_layer).
       def many(parts, tiles: false)
         list = []
         nodes = 0
         depth = 0
         work = 0
-        parts.each do |part|
+        Many.each_layer(parts) do |part|
           node = build(part)
           next unless node
 

@@ -75,6 +75,12 @@ module Asobi
       end
     end
 
+    # The notes on one shelf ({ object => answer }), or nil without notes.
+    def shelf(name)
+      notes = Thread.current[NOTES]
+      notes && (notes[name] ||= {}.compare_by_identity)
+    end
+
     # Run the block with a :box shelf of its own, let go when the block
     # ends: the boxes it works out are kept only while it runs, and the
     # boxes already on the build's shelf are used as they are. For
