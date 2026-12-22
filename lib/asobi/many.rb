@@ -19,7 +19,100 @@ module Asobi
     undef_method :with
 
     def initialize(items:, style: {})
-      super(items: items.map { Asobi.art(_1) }.freeze, style: Asobi::Style.clean(style))
+      items = items.map { Asobi.art(_1) }.freeze
+      deepest = 0
+      items.each do |art|
+        deepest = art.nesting + 1 if art.is_a?(Asobi::Many) && art.nesting >= deepest && art.style.empty?
+      end
+      @nesting = deepest
+      super(items:, style: Asobi::Style.clean(style))
+    end
+
+    # --- groups in groups --------------------------------------------------
+    # a + b + c is a group in a group, ((a, b), c), so dots.reduce(:+) is
+    # nested as deep as there are dots. A walk that calls itself for each
+    # group in a group takes that much of Ruby's stack, and the playground's
+    # Ruby (ruby.wasm) stops for good at about 30. So the walks go through a
+    # deep group with the words below, which use a list and not the stack.
+    # The picture stays nested as it was written, and so does its SVG.
+
+    # How many plain groups lie one inside the other in this group.
+    attr_reader :nesting
+
+    # Nested too deep for a walk that calls itself?
+    def deep? = nesting > Asobi::Many::DEEP
+
+    # A plain group: a Many without a style, as + makes.
+    def self.plain?(art) = art.is_a?(Asobi::Many) && art.style.empty?
+
+    # The pictures of this group, for a question about all of them (any?,
+    # the box around them): its items, or in a deep group the pictures of
+    # the plain groups inside too (of a group met twice, once).
+    def layers
+      return items unless deep?
+
+      found = []
+      Asobi::Many.inside_out(items) { found << _1 unless Asobi::Many.plain?(_1) }
+      found
+    end
+
+    # The items with each picture changed by the block. In a deep group the
+    # block gets the pictures of the plain groups inside, and the groups
+    # stay as they are nested (the same group when nothing in it changed).
+    def change_items(&change)
+      return items.map(&change) unless deep?
+
+      groups = {}.compare_by_identity
+      changed = ->(arts) { arts.map { Asobi::Many.plain?(_1) ? groups[_1] : change.call(_1) } }
+      Asobi::Many.inside_out(items) do |group|
+        next unless Asobi::Many.plain?(group)
+
+        inside = changed.call(group.items)
+        same = inside.each_with_index.all? { |art, i| art.equal?(group.items[i]) }
+        groups[group] = same ? group : Asobi::Many.new(inside)
+      end
+      changed.call(items)
+    end
+
+    # The pictures in +arts+ and in the plain groups there, one by one, from
+    # the inside out: a group comes after everything in it, and only once.
+    # A group that is a key of +known+ is left out, with all that is in it.
+    def self.inside_out(arts, known = {})
+      met = {}.compare_by_identity
+      open = [[nil, arts, 0]] # the groups we are in: [group, its pictures, which one is next]
+      until open.empty?
+        group, inside, i = here = open.last
+        if i == inside.size
+          open.pop
+          yield group if group
+          next
+        end
+        here[2] = i + 1
+        art = inside[i]
+        if !plain?(art) then yield art
+        elsif !met[art] && !known.key?(art)
+          met[art] = true
+          open << [art, art.items, 0]
+        end
+      end
+    end
+
+    # The same pictures in the order they are drawn, without the groups, and
+    # each as often as it is there. A kaleidoscope stays one group: its
+    # slices are drawn added up, which only the whole group can say
+    # (Drawing.slices?).
+    def self.each_layer(arts, &)
+      return arts.each(&) if arts.none? { plain?(_1) }
+
+      open = [[arts, 0]]
+      until open.empty?
+        inside, i = here = open.last
+        next open.pop if i == inside.size
+
+        here[1] = i + 1
+        art = inside[i]
+        plain?(art) && !Asobi::Drawing.slices?(art.items) ? open << [art.items, 0] : yield(art)
+      end
     end
 
     # A Many as it is; any other picture as a group of one. A moving part
@@ -79,7 +172,7 @@ module Asobi
     end
 
     def box(m)
-      inner = Asobi::Box.union(items.map { _1.box(m) })
+      inner = Asobi::Box.union(layers.map { _1.box(m) })
       inner = inner.grow(Asobi::Style.stroke_width(style) / 2.0 * m.stretch) if inner && Asobi::Style.stroked?(style)
       Asobi::Effects.grow(inner, style[:effects], m)
     end
@@ -305,5 +398,9 @@ module Asobi
 
       [w.to_f, h.to_f]
     end
+  end
+
+  class Many
+    DEEP = 8 # plain groups one inside the other that a walk may still call itself for (see deep?)
   end
 end

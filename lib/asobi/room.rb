@@ -270,7 +270,7 @@ module Asobi
         when Path then path_reach(node, m)
         when Transformed then reach(node.art, m * node.matrix)
         when Styled then styled_reach(reach(node.art, m), node.style, m)
-        when Many then styled_reach(node.items.filter_map { reach(_1, m) }.max, node.style, m)
+        when Many then styled_reach(node.layers.filter_map { reach(_1, m) }.max, node.style, m)
         when Shared, Tiling then reach(node.art, m)
         when Room then stand_in_reach(node, m)
         when Reaction
@@ -297,7 +297,7 @@ module Asobi
         case node
         when Room then resolve(node.art, seen)
         when Many
-          items = node.items.map { resolve(_1, seen) }
+          items = node.change_items { resolve(_1, seen) }
           style = resolve_style(node.style, seen)
           same = style.equal?(node.style) && items.each_with_index.all? { |item, i| item.equal?(node.items[i]) }
           same ? node : Many.new(items, over_rooms(style) { Box.union(node.items.map { _1.box(IDENTITY) }) })
@@ -1011,7 +1011,7 @@ module Asobi
         case node
         when Transformed, Shared, Tiling then shift?(node.art)
         when Styled then shifty?(node.style) || shift?(node.art)
-        when Many then shifty?(node.style) || node.items.any? { shift?(_1) }
+        when Many then shifty?(node.style) || node.layers.any? { shift?(_1) }
         when Word then node.is != "shift_color" && shift?(node.child)
         when Later, React then shift?(node.child)
         when Frames then shift?(node.frame.call(0, node.count)) || (node.child ? shift?(node.child) : false)
@@ -1081,7 +1081,7 @@ module Asobi
       # around the same centre at every turn, within ROUND).
       def respread?(node, stretch: false)
         case node
-        when Many then turned_sheet?(node, stretch) || node.items.any? { respread?(_1, stretch:) }
+        when Many then turned_sheet?(node, stretch) || node.layers.any? { respread?(_1, stretch:) }
         when Word, Later then respread?(node.child, stretch:)
         when React then d1?(node) && respread?(node.child, stretch:)
         when Frames then [node.child, node.frame.call(0, node.count)].any? { _1 && respread?(_1, stretch:) }
@@ -1124,7 +1124,7 @@ module Asobi
       def moving?(node)
         case node
         when Ticking, Room, Reaction then true
-        when Many then node.items.any? { moving?(_1) }
+        when Many then node.layers.any? { moving?(_1) }
         when Transformed, Styled, Shared, Tiling then moving?(node.art)
         else false
         end
@@ -1145,7 +1145,7 @@ module Asobi
           window = node.style[:effects]&.[](:clip)
           return true if window && holds_guess?(window, guessed, seen)
 
-          node.is_a?(Many) ? node.items.any? { holds_guess?(_1, guessed, seen) } : holds_guess?(node.art, guessed, seen)
+          node.is_a?(Many) ? node.layers.any? { holds_guess?(_1, guessed, seen) } : holds_guess?(node.art, guessed, seen)
         else false
         end
       end
@@ -1312,7 +1312,7 @@ module Asobi
       def holeless?(node)
         case node
         when HoleArt, Frames, Word, Later, React then false
-        when Many then node.items.all? { holeless?(_1) } && holeless_window?(node.style)
+        when Many then node.layers.all? { holeless?(_1) } && holeless_window?(node.style)
         when Styled then holeless?(node.art) && holeless_window?(node.style)
         when Transformed, Shared, Tiling then holeless?(node.art)
         else true
@@ -1363,7 +1363,7 @@ module Asobi
       def map(node)
         case node
         when Many
-          items = node.items.map { yield _1 }
+          items = node.change_items { yield _1 }
           style = map_style(node.style) { yield _1 }
           same = style.equal?(node.style) && items.each_with_index.all? { |item, i| item.equal?(node.items[i]) }
           same ? node : Many.new(items, style)
@@ -1424,9 +1424,14 @@ module Asobi
         @seen = {}.compare_by_identity
         @runs = Hash.new { |table, key| table[key] = [] } # key => [[transforms, plain], ...] (the first walk)
         @shared = {}.compare_by_identity # the shared frames parts made: not merged again
+        @runs_of = {}.compare_by_identity # a merged frames part => the parts it was merged from
       end
 
       def merge(node)
+        # a deep group (Many#deep?) from the inside out: each finds the one in it merged already
+        if node.is_a?(Many) && node.deep? && node.items.any? { Many.plain?(_1) && !@seen.key?(_1) }
+          Many.inside_out(node.items, @seen) { merge(_1) }
+        end
         @seen.fetch(node) do
           @seen[node] =
             case node
@@ -1545,7 +1550,7 @@ module Asobi
         parts = run.map { Merge.unwrapped(_1) }
         outer = parts.first.last
         undo = Merge.undo(outer)
-        return Clock.merged_frames(run) unless undo
+        return frames_of(run) unless undo
 
         plain = outer.identity?
         matrices = parts.map { |_, matrix| plain ? matrix : undo * matrix }
@@ -1554,14 +1559,25 @@ module Asobi
         key = [first.every, first.delay, first.count, first.value, *parts.map { _1.first.object_id }]
         unless @copies
           @runs[key] << [matrices, plain]
-          return Clock.merged_frames(run)
+          return frames_of(run)
         end
 
         copies = @copies[key]&.find { Merge.same?(_1.matrices, matrices) }
-        return Clock.merged_frames(run) unless copies
+        return frames_of(run) unless copies
 
         copies.frames ||= shared(first, parts.map(&:first), copies.matrices)
         Asobi.transform(copies.frames, outer)
+      end
+
+      # One frames part for +run+. A part of it that was merged itself (from
+      # a group in this group) gives the parts it was merged from: a frame
+      # of a + b + c ... then draws them all at once, not one merged part
+      # inside another for each + (see Many#deep?).
+      def frames_of(run)
+        parts = run.flat_map { @runs_of[_1] || [_1] }
+        made = Clock.merged_frames(parts)
+        @runs_of[made] = parts
+        made
       end
 
       # The frames part copies share: frame i holds each part's frame i,

@@ -188,6 +188,10 @@ module Asobi
       # does with edges. (Laid over each other, two half-covered pixels
       # leave a quarter of what is below showing: a thin line.)
       def group(style, parts)
+        # Deep groups (Many#deep?) from the inside out: each finds the one in it written already.
+        if (written = Memo.shelf(:svg)) && parts.any? { Many.plain?(_1) && _1.deep? && !written.key?(_1) }
+          Many.inside_out(parts, written) { SVG.fragment(_1) }
+        end
         inside = parts.map { SVG.fragment(_1) }
         inside = inside.map { added(_1) } if style[:tiles]
         inside = inside.join

@@ -31,10 +31,10 @@ module Asobi
     # --- combining ---------------------------------------------------------
 
     # This picture on top of +other+.
-    def on(other) = Asobi.pair(self, other) { |a, b| Many.new([b, a]) }
+    def on(other) = Asobi.stack(self, other, :on)
 
     # +other+ on top of this picture.
-    def under(other) = Asobi.pair(self, other) { |a, b| Many.new([a, b]) }
+    def under(other) = Asobi.stack(self, other, :under)
 
     # a + b is a.under(b): what you write later lies on top.
     def +(other) = under(other)
@@ -320,6 +320,9 @@ module Asobi
     # beside, above). Later parts of asobi widen it to pictures in motion.
     def pair(a, b) = yield(art(a), art(b))
 
+    # +a+ :on or :under +b+: a group of the two, the lower one first.
+    def stack(a, b, way) = pair(a, b) { |x, y| Many.new(way == :on ? [y, x] : [x, y]) }
+
     # The one door every list of things goes through on its way to becoming
     # pictures (Array, Range and Hash to_art, change_each ...).
     def gather(things, as: nil) = yield(things.to_a.map { art(_1, as:) })
@@ -336,7 +339,7 @@ module Asobi
     def transform(node, matrix)
       case node
       when Room then node.transformed(matrix)
-      when Many then Many.new(node.items.map { transform(_1, matrix) }, Style.transform(node.style, matrix))
+      when Many then Many.new(node.change_items { transform(_1, matrix) }, Style.transform(node.style, matrix))
       when Transformed
         combined = matrix * node.matrix
         combined.identity? ? node.art : Transformed.new(node.art, combined)
@@ -451,7 +454,7 @@ module Asobi
           else Styled.new(art, style)
           end
         when Many
-          items = node.items.map { clear_paint(_1, color, seen) }
+          items = node.change_items { clear_paint(_1, color, seen) }
           style = Style.clear_paint(node.style, color)
           same = style.equal?(node.style) && items.each_with_index.all? { |item, i| item.equal?(node.items[i]) }
           same ? node : Many.new(items, style)
@@ -839,15 +842,23 @@ module Asobi
     # see changes: only a group with a plain style is thinned (a glow
     # reaches past each picture and a gradient spans the whole group), and
     # a picture with a reacting part always stays (its sound still plays).
-    def thin(art, corners, m = IDENTITY)
+    #
+    # +done+: the groups of a deep group already thinned (see Many#deep?).
+    def thin(art, corners, m = IDENTITY, done = nil)
+      return done[art] if done&.key?(art)
+
       case art
       when Room then art.thinned(corners, m)
       when Many
         return art unless Style.plain?(art.style)
 
+        if art.deep? && done.nil?
+          done = {}.compare_by_identity
+          Many.inside_out(art.items) { done[_1] = thin(_1, corners, m, done) if Many.plain?(_1) }
+        end
         kept = art.items.filter_map do |item|
           # a moving part is thinned as its picture now is, as 0.3 did
-          next thin(item, corners, m) if seen?((item.is_a?(Room) ? item.art : item).box(m), corners)
+          next thin(item, corners, m, done) if seen?((item.is_a?(Room) ? item.art : item).box(m), corners)
 
           item if reacting?(item)
         end
@@ -891,7 +902,7 @@ module Asobi
     def reacting?(node)
       case node
       when Reaction then true
-      when Many then node.items.any? { reacting?(_1) }
+      when Many then node.layers.any? { reacting?(_1) }
       when Transformed then reacting?(node.art)
       when Shared then Memo.recall(:reacting, node) { reacting?(node.art) }
       when Room then reacting?(node.art)
