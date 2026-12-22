@@ -77,6 +77,8 @@ module Asobi
     BATCH = 256      # events written to a tab at once
     HEARTBEAT = 15    # seconds between keep-alive comments
     POLL = 0.2        # seconds between looks at the sketch files
+    SETTLE = 0.05     # seconds a saved file has to stay as it is before it is read
+    HALF_SAVED = 1.0  # seconds a file that has just become empty or gone may take to come back (see settled)
     SLICE = 0.05      # seconds per piece when building a whole Reel in the background
     STOP_GRACE = 0.5  # seconds to wait for a cooperative stop before interrupting a stuck frame
     EVAL_TIMEOUT = 15   # seconds the sketch may run up to its first picture (the preview), as in the playground
@@ -165,13 +167,9 @@ module Asobi
         now = stamps(files)
         next if now[path].nil? || now == seen
 
-        loop do # wait until the editor has finished writing
-          sleep 0.05
-          later = stamps(files)
-          break if later == now || later[path].nil?
+        now = settled(files, seen, now)
+        next if now[path].nil?
 
-          now = later
-        end
         stop(builder) # a newer save: stop building the out-of-date whole Reel
         unload(deps)
         # (only what is needed of the Reel, which the next save would
@@ -185,6 +183,26 @@ module Asobi
     ensure
       stop(builder)
     end
+
+    # The stamps of +files+ once the editor has finished writing: when they
+    # stay the same for a moment. Many editors save by emptying the file (or
+    # taking it away) and then writing it, so a file that had something in it
+    # (+seen+) and is now empty or gone is most likely half saved: it gets
+    # HALF_SAVED seconds to come back before it is taken as it is.
+    def settled(files, seen, now)
+      patience = (HALF_SAVED / SETTLE).round
+      loop do
+        sleep SETTLE
+        later = stamps(files)
+        half = files.any? { |file| written?(seen[file]) && !written?(later[file]) }
+        return later if half ? (patience -= 1).zero? : later == now
+
+        now = later
+      end
+    end
+
+    # Does this stamp say there is something in the file?
+    def written?(stamp) = !stamp.nil? && stamp.last.positive?
 
     # Evaluate a sketch file with a timeout so an endless loop never locks up
     # the live view; the browser keeps the last good picture and shows the error.

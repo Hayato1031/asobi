@@ -195,6 +195,51 @@ class LiveTest < Minitest::Test
     assert_equal ['<circle r="5"/>'], stream.next_event["frames"]
   end
 
+  # Many editors empty the file, then write it. Seen in between, it is half
+  # saved, not a sketch without show: nothing is said until it is whole.
+  def test_a_half_saved_file_is_waited_for
+    write "show circle(radius: 7)\n"
+    start_run
+    stream = events
+    stream.next_event
+    File.open(@path, "w") do |file| # empty from here ...
+      sleep 0.5
+      file.write "show circle(radius: 5)\n" # ... to here
+    end
+    assert_equal ['<circle r="5"/>'], stream.next_event["frames"]
+  end
+
+  def test_a_file_really_left_empty_still_says_what_is_missing
+    write "show circle(radius: 7)\n"
+    start_run
+    stream = events
+    stream.next_event
+    write ""
+    assert_includes stream.next_event["error"], "never calls show"
+    write "show circle(radius: 5)\n"
+    assert_equal ['<circle r="5"/>'], stream.next_event["frames"]
+  end
+
+  # The same for a required file; one that has always been empty holds
+  # nothing up.
+  def test_a_half_saved_file_is_told_from_an_empty_one
+    parts = [@path, File.join(@dir, "part.rb"), File.join(@dir, "empty.rb")]
+    parts.first(2).each { File.write(_1, "1\n") }
+    File.write(parts[2], "")
+    seen = Asobi::Live.stamps(parts)
+    took = lambda do
+      from = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      Asobi::Live.settled(parts, seen, Asobi::Live.stamps(parts))
+      Process.clock_gettime(Process::CLOCK_MONOTONIC) - from
+    end
+    File.write(parts[0], "12\n")
+    assert_operator took.call, :<, 0.8
+    File.write(parts[1], "")
+    assert_operator took.call, :>=, 1.0
+    File.delete(parts[1])
+    assert_operator took.call, :>=, 1.0
+  end
+
   def test_run_returns_when_the_server_stops
     write "show circle\n"
     start_run
