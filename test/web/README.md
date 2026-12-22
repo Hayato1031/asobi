@@ -141,7 +141,12 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   in slices with `{ id, working: true }` between them; a newer request stops the build (`skipped`);
   a failing engine answers `{ id, fatal }`. With `v` in the address hash the worker asks for its two
   own scripts with `?v=<v>` (not the CDN file); a `v` that is not hex is ignored.
-- `playground-check.js` runs `playground.js` on a pretend page with a pretend worker: after Ruby
+- `view-check.mjs` opens the page a shared link leads to (`view.html`) in headless Chrome, with a
+  pretend worker (no ruby.wasm, no network): the code and the line that grows while Ruby comes down,
+  then the picture and Remix; the changed sketch, its shared link and the way back; an error, a frame
+  that is not asobi's, a crash and a sketch that never ends; one of the site's own examples (no
+  worker at all); links without a sketch. `test/view_test.rb` runs it and is skipped without Chrome.
+- `playground-check.js` runs `playground.js` (with the site's `sketch-engine.js`) on a pretend page with a pretend worker: after Ruby
   breaks (`{ id, fatal }` or a worker `error` event) the page starts a fresh worker, shows a short
   message, does not run the crashed code again by itself, runs the newest waiting edit, and stops
   (no loop) when the fresh worker cannot start. The worker is started at `ruby-worker.js?v=<workerVersion>`

@@ -1,0 +1,261 @@
+/* asobi site: runs a sketch in the browser, for the pages that do: the
+ * playground (playground.js) and the page a shared link opens (view.js).
+ * Ruby runs with ruby.wasm in a Web Worker (ruby-worker.js). Only on file://
+ * (where a page cannot start a worker) does it run on the page itself: there
+ * Ruby can reach the whole page, so a site on http/https never does that.
+ *
+ *   AsobiSketch.start(cfg, { lost, again, progress }) -> a promise of an engine
+ *       cfg: the page's config (assets, rubyWasm, workerVersion, timeout,
+ *       finishTimeout: see PageView#engine_config in site/build.rb).
+ *       lost(): Ruby broke later on (see below); start again from there.
+ *       again: true after such a crash: if that start fails too, stop there
+ *       (no restart loop, no switching to the page).
+ *       progress(part): how much of Ruby has come down so far, 0 to 1.
+ *   AsobiSketch.checked(value) -> the Reel as a page may use it, or null
+ *   AsobiSketch.loadScreen(assets) -> a promise: screen.js has been asked for
+ */
+(function () {
+  "use strict";
+
+  // A Reel as the page may use it, or null. A Canvas reel goes through
+  // AsobiCheck (check.js): a fresh copy with only the fields it knows, or it
+  // throws. Any other through AsobiSafeReel: only the SVG asobi writes, and
+  // an error Reel only as its text. Without the checker nothing gets through.
+  function checked(value) {
+    if (value && value.asobi === "canvas") {
+      try { return window.AsobiCheck ? AsobiCheck.reel(value) : null; } catch (e) { return null; }
+    }
+    return window.AsobiSafeReel ? AsobiSafeReel.reel(value) : null;
+  }
+
+  // ---- the Ruby engine ------------------------------------------------------
+  // Both engines (worker and page) answer  run(code, lang, onFirst):
+  //   a promise of the whole Reel as a JSON string, or null when a newer run
+  //   made this one out of date before its whole Reel was made.
+  //   With onFirst, a motion comes in two steps: onFirst(json) gets a quick
+  //   preview ("pending": true, one frame) as soon as the sketch has run.
+  // and  svg(code, lang)  for "Save SVG": a promise of the same code drawn
+  //   again as an SVG Reel (a JSON string). Not an edit: it waits for a
+  //   whole Reel being made and never makes one out of date.
+  // When Ruby itself breaks (a crash inside ruby.wasm), the engine cannot be
+  // trusted again: the run it was working on fails with { crashed: true },
+  // the other waiting runs with { restart: true }, and lost() is called once
+  // so that a fresh engine can be started.
+
+  function b64(text) { return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+
+  function workerEngine(cfg, lost, progress) {
+    return new Promise(function (resolve, reject) {
+      var worker, settled = false, dead = false, runs = {}, nextId = 1, watchdog = 0;
+
+      function waitingIds() {
+        return Object.keys(runs).map(Number).sort(function (a, b) { return a - b; });
+      }
+
+      // Stop the worker for good. The oldest waiting run (the one it was
+      // working on: it answers in order) fails with +why+, the rest restart.
+      function stop(why) {
+        clearTimeout(watchdog);
+        dead = true;
+        worker.terminate();
+        waitingIds().forEach(function (id, i) { runs[id].rej(i === 0 ? why(runs[id]) : { restart: true }); });
+        runs = {};
+      }
+
+      // Ruby broke inside the worker: throw the worker away.
+      function crash(message) {
+        if (dead) return;
+        stop(function () { return { crashed: true, message: message }; });
+        lost();
+      }
+
+      // If the worker stays silent for too long while something waits, it is
+      // stuck (a loop that never ends?): stop it. While a whole Reel is made,
+      // the worker says { working: true } between slices, so silence there
+      // means one slice is stuck.
+      function watch() {
+        clearTimeout(watchdog);
+        var ids = waitingIds();
+        if (!ids.length) return;
+        var allPreviewed = ids.every(function (id) { return runs[id].previewed; });
+        watchdog = setTimeout(function () {
+          stop(function (r) { return { timeout: true, previewed: r.previewed }; });
+        }, allPreviewed ? cfg.finishTimeout : cfg.timeout);
+      }
+
+      var api = {
+        run: function (code, lang, onFirst) {
+          return new Promise(function (res, rej) {
+            if (dead) { rej({ restart: true }); return; }
+            var id = nextId++;
+            runs[id] = { res: res, rej: rej, onFirst: onFirst, previewed: false };
+            worker.postMessage(onFirst ? { id: id, code: code, lang: lang, preview: true } : { id: id, code: code, lang: lang });
+            watch();
+          });
+        },
+        // A song chosen on this page, for play "name". No answer: the worker
+        // takes messages in order, so every run sent after this can play it.
+        offer: function (name, id) {
+          if (!dead) worker.postMessage({ type: "song", name: name, id: id });
+        },
+        svg: function (code, lang) {
+          return new Promise(function (res, rej) {
+            if (dead) { rej({ restart: true }); return; }
+            var id = nextId++;
+            runs[id] = { res: res, rej: rej, onFirst: null, previewed: false };
+            worker.postMessage({ type: "svg", id: id, code: code, lang: lang });
+            watch();
+          });
+        }
+      };
+      try {
+        // A new address for a changed worker: a cache may keep old headers for the old one.
+        var v = cfg.workerVersion;
+        var where = JSON.stringify({ api: cfg.rubyWasm.api, wasm: cfg.rubyWasm.wasm, v: v, progress: !!progress });
+        worker = new Worker(cfg.assets + "ruby-worker.js" + (v ? "?v=" + v : "") + "#" + b64(where));
+      } catch (e) { reject(e); return; }
+      worker.onmessage = function (e) {
+        var m = e.data;
+        if (!m || typeof m !== "object") return; // only the worker's own kind of message
+        if (m.type === "loading") { if (progress) progress(Math.min(1, m.got / cfg.rubyWasm.bytes) || 0); return; }
+        if (m.type === "ready") { settled = true; resolve(api); return; }
+        if (m.type === "failed") { settled = true; worker.terminate(); reject(new Error(m.message)); return; }
+        if (m.fatal) { crash(m.fatal); return; }
+        var r = Object.prototype.hasOwnProperty.call(runs, m.id) ? runs[m.id] : null; // not "__proto__"
+        if (!r) return;
+        if (m.working) { watch(); return; } // still making the whole Reel
+        if (m.pending) {
+          r.previewed = true;
+          if (r.onFirst) r.onFirst(m.json);
+        } else {
+          delete runs[m.id];
+          r.res(m.skipped ? null : m.json);
+        }
+        watch();
+      };
+      worker.onerror = function (e) {
+        if (e && e.preventDefault) e.preventDefault();
+        if (settled) { crash(String((e && e.message) || "worker error")); return; }
+        settled = true;
+        reject(new Error("worker"));
+      };
+    });
+  }
+
+  var added = {}; // each script is added to the page once, even when Ruby restarts
+  function addScript(src) {
+    if (added[src]) return added[src];
+    return added[src] = new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = src; s.async = false;
+      s.onload = resolve;
+      s.onerror = function () { delete added[src]; reject(new Error("could not load " + src)); };
+      document.head.appendChild(s);
+    });
+  }
+
+  // Fallback, on file:// only (see boot): the same engine on the page.
+  // A motion's whole Reel is made in slices too, with a pause between them,
+  // so the page keeps answering (and a newer run can stop the build).
+  // After a crash it boots a fresh Ruby VM on the page.
+  function pageEngine(cfg, lost) {
+    var latest = 0;      // the number of the newest run asked for
+    var building = null; // the run whose whole Reel is being made: { mine, res }
+    var dead = false;
+    var R;               // AsobiRubyEngine
+
+    function stopBuilding() {
+      if (!building) return;
+      var b = building;
+      building = null;
+      b.res(null);
+      R.drop();
+    }
+
+    function crash(rej, e) {
+      building = null;
+      dead = true;
+      rej({ crashed: true, message: String((e && e.message) || e) });
+      lost();
+    }
+
+    // ruby.wasm's browser API: the one external resource (pinned, cdn.jsdelivr.net).
+    return addScript(cfg.rubyWasm.api)
+      .then(function () { return addScript(cfg.assets + "asobi-ruby.js"); })
+      .then(function () { return addScript(cfg.assets + "ruby-engine.js"); })
+      .then(function () { R = window.AsobiRubyEngine; return R.boot(cfg.rubyWasm.wasm); })
+      .then(function () {
+        return {
+          run: function (code, lang, onFirst) {
+            var mine = ++latest;
+            return new Promise(function (res, rej) {
+              setTimeout(function () {
+                if (dead) { rej({ restart: true }); return; }
+                if (onFirst && mine !== latest) { res(null); return; } // a newer run is waiting
+                try {
+                  stopBuilding(); // anything newer ends the build of an older whole Reel
+                  if (!onFirst) { res(R.run(code, lang)); return; }
+                  var first = R.start(code, lang);
+                  if (!first.pending) { res(first.json); return; }
+                  onFirst(first.json);
+                } catch (e) { crash(rej, e); return; }
+                building = { mine: mine, res: res };
+                // Give the page a moment to draw the preview (and to notice new
+                // typing) before the long part.
+                setTimeout(function slice() {
+                  if (dead || !building || building.mine !== mine) return; // stopped (and answered) already
+                  if (mine !== latest) { try { stopBuilding(); } catch (e) { crash(rej, e); } return; }
+                  var done;
+                  try { done = R.step(0.08); } catch (e) { crash(rej, e); return; }
+                  if (!done.done) { setTimeout(slice, 0); return; }
+                  building = null;
+                  res(done.json);
+                }, 50);
+              }, 0);
+            });
+          },
+          offer: function (name, id) {
+            if (dead) return;
+            try { R.offerSong(name, id); } catch (e) { /* not a run: if Ruby itself broke, the next run says so */ }
+          },
+          // (It would forget the motion whose whole Reel is being made: after that.)
+          svg: function (code, lang) {
+            return new Promise(function (res, rej) {
+              setTimeout(function idle() {
+                if (dead) { rej({ restart: true }); return; }
+                if (building) { setTimeout(idle, 50); return; }
+                try { res(R.svg(code, lang)); } catch (e) { crash(rej, e); }
+              }, 0);
+            });
+          }
+        };
+      });
+  }
+
+  var onPage = false; // Ruby runs on the page (file:// only)
+  function start(cfg, options) {
+    if (onPage) return pageEngine(cfg, options.lost);
+    return workerEngine(cfg, options.lost, options.progress).catch(function (e) {
+      // Ruby on the page could reach the whole page: only for file://.
+      if (options.again || location.protocol !== "file:") throw e;
+      onPage = true;
+      return pageEngine(cfg, options.lost);
+    });
+  }
+
+  // screen.js draws the screen effects (crt, glitch, ...). Only a Reel with
+  // "screen" needs it, so the first one brings it in, once. The address is
+  // whole: import() goes from this script's own.
+  var screenJs = null;
+  function loadScreen(assets) {
+    if (!screenJs) {
+      screenJs = import(new URL(assets + "screen.js", location.href).href).catch(function (e) {
+        screenJs = null; // the next Reel with effects tries again
+        if (window.console) console.error("asobi: screen.js", e);
+      });
+    }
+    return screenJs;
+  }
+
+  window.AsobiSketch = { start: start, checked: checked, loadScreen: loadScreen };
+})();

@@ -15,7 +15,8 @@
  * hex digits only between the quotes, so nothing in a sketch can end the
  * literal).
  *
- *   AsobiRubyEngine.boot(wasmUrl) -> Promise
+ *   AsobiRubyEngine.boot(wasmUrl, progress) -> Promise
+ *       progress(got), if given: the bytes that have come down so far (unpacked)
  *   AsobiRubyEngine.run(code, lang) -> JSON string of a Reel
  *
  * The same in two steps, so a motion can be seen at once. The sketch runs
@@ -56,11 +57,21 @@
   // The language as a plain literal: only "ja" or "en".
   function rubyLang(lang) { return lang === "ja" ? '"ja"' : '"en"'; }
 
-  function boot(wasmUrl) {
+  // The same answer, telling progress how much of it has come. Browsers that
+  // cannot do that load it without telling.
+  function counted(response, progress) {
+    if (!progress || !response.ok || !response.body || typeof TransformStream !== "function") return response;
+    var got = 0;
+    return new Response(response.body.pipeThrough(new TransformStream({
+      transform: function (chunk, out) { got += chunk.byteLength; progress(got); out.enqueue(chunk); }
+    })), { headers: { "Content-Type": response.headers.get("Content-Type") || "" } });
+  }
+
+  function boot(wasmUrl, progress) {
     var api = g["ruby-wasm-wasi"];
     if (!api || !api.DefaultRubyVM) return Promise.reject(new Error("ruby.wasm API not loaded"));
     var compiled = WebAssembly.compileStreaming
-      ? WebAssembly.compileStreaming(fetch(wasmUrl)).catch(function () {
+      ? WebAssembly.compileStreaming(fetch(wasmUrl).then(function (r) { return counted(r, progress); })).catch(function () {
           return fetch(wasmUrl).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return WebAssembly.compile(b); });
         })
       : fetch(wasmUrl).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return WebAssembly.compile(b); });

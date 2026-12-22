@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="<%= lang %>" data-root="<%= root %>" data-page="view">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0b0f">
+<title><%= h(ui(:view_title)) %></title>
+<meta name="description" content="<%= h(ui(:view_description)) %>">
+<meta name="robots" content="noindex">
+<%# No canonical and no og:url: they would lose the part of the link that holds the sketch. -%>
+<link rel="icon" href="<%= root %>assets/favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="asobi">
+<meta property="og:title" content="<%= h(ui(:view_title)) %>">
+<meta property="og:description" content="<%= h(ui(:view_description)) %>">
+<meta property="og:locale" content="<%= og_locale %>">
+<meta property="og:image" content="<%= h(OG_IMAGE_URL) %>">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="<%= asset("site.css") %>">
+<script src="<%= asset("check.js") %>" defer></script>
+<script src="<%= asset("paint.js") %>" defer></script>
+<script src="<%= asset("player.js") %>" defer></script>
+<script src="<%= asset("site.js") %>" defer></script>
+<script src="<%= asset("code-url.js") %>" defer></script>
+<script src="<%= asset("tint.js") %>" defer></script>
+<script src="<%= asset("safe-reel.js") %>" defer></script>
+<script src="<%= asset("sketch-engine.js") %>" defer></script>
+<script src="<%= asset("view.js") %>" defer></script>
+</head>
+<body class="view">
+<main>
+<h1 class="visually-hidden"><%= h(ui(:view_title)) %></h1>
+<div id="view-wait" class="view-wait">
+  <pre><code id="view-code"></code></pre>
+  <p id="view-error" class="view-error" role="alert" hidden></p>
+</div>
+<div id="stage" class="view-stage" role="img" aria-label="<%= ui(:picture) %>" hidden></div>
+<p id="status" class="visually-hidden" role="status"></p>
+<div id="view-bar" class="view-bar" aria-hidden="true"></div>
+<noscript><p class="view-error"><%= h(ui(:view_no_script)) %></p></noscript>
+</main>
+<a class="view-brand brand" href="<%= href("index") %>"><img src="<%= root %>assets/favicon.svg" alt="" width="18" height="20">asobi</a>
+<a id="remix" class="view-remix" href="<%= href("remix") %>" title="<%= h(ui(:remix_hint)) %>" hidden><%= ui(:remix) %></a>
+<script type="application/json" id="view-config"><%= script_json(view_config) %></script>
+</body>
+</html>
