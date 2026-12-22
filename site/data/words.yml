@@ -1058,6 +1058,8 @@
 
       An array that holds something in motion becomes a motion.
 
+      An array or a hash can hold itself: `row = [6, 9, 12]`, then `row << row`. Ruby writes `[6, 9, 12, [...]]`, and here an arrow that goes round and back stands in the place of `[...]`. Your own objects that point back at each other get the same arrow.
+
       What `to_art` makes of an array is a group (a `Many`), so you can pick from it and still have a picture: `[3, 1, 4, 1, 5].to_art.take(3)` is the first three circles, where they were.
 
       You do not need to call `to_art` yourself to show things: `show` and the words `on`, `under`, `beside` and `above` ask for it for you.
@@ -1081,6 +1083,8 @@
       並びの間は小さなすき間(4)で、絵の真ん中がそろいます。`gap:` と `align:` で変えられます。`in_row` と同じ書き方です。`[circle, square].to_art(gap: 10, align: :bottom)` は、2つを同じ線の上に立たせます。表では、`gap:` は列どうしと行どうしのすき間、`align:` は行の中の絵の上下のそろえ方です。ハッシュは、キーを値に寄せたままです。
 
       動きを含む配列は、全体が動きになります。
+
+      配列やハッシュは、自分を中に入れることもできます(`row = [6, 9, 12]` のあとに `row << row`)。Ruby は `[6, 9, 12, [...]]` と書き、asobi は `[...]` の場所に、ぐるっと回って戻る矢印を置きます。自作のオブジェクトが互いを指しているときも、同じ矢印になります。
 
       配列の `to_art` は絵の集まり(`Many`)なので、一部を選び出しても絵のままです。`[3, 1, 4, 1, 5].to_art.take(3)` は最初の3つの丸で、元の場所にあります。
 

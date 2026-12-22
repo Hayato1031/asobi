@@ -314,19 +314,7 @@ module Asobi
     #   Asobi.art(8)                       a disc of radius 8
     #   Asobi.art([3, 1, 4], as: star)     three stars in a row
     #   Asobi.art(planet)                  whatever planet.to_art answers
-    def art(object, as: nil)
-      original = object
-      16.times do
-        return object if object.is_a?(Node)
-
-        built_in = Convert.call(object, as)
-        return built_in if built_in
-        raise Messages.error(TypeError, :not_art, thing: describe(original)) unless object.respond_to?(:to_art)
-
-        object = object.to_art
-      end
-      raise Messages.error(TypeError, :to_art_loop, thing: describe(original))
-    end
+    def art(object, as: nil) = Convert.follow(object, as) { _1.is_a?(Node) }
 
     # The one door every two-picture word goes through (on, under, +,
     # beside, above). Later parts of asobi widen it to pictures in motion.
@@ -1037,6 +1025,33 @@ module Asobi
 
     module_function
 
+    # Ask +thing+ for its picture: by the rules below when it is one of
+    # Ruby's own kinds, else by its own to_art, and so on with what that
+    # answers, until the block says it is one. On the way it is on the
+    # trail (Cycle), so a thing that holds itself gets the mark there.
+    def follow(thing, as)
+      asked = nil
+      object = thing
+      16.times do
+        return object if yield(object)
+
+        built_in = call(object, as)
+        return built_in if built_in
+        raise Messages.error(TypeError, :not_art, thing: Asobi.send(:describe, thing)) unless object.respond_to?(:to_art)
+
+        unless asked&.any? { _1.equal?(object) } # (a to_art that answers self goes on to the error below)
+          return Cycle::MARK if Cycle.inside?(object)
+
+          Cycle.enter(object)
+          (asked ||= []) << object
+        end
+        object = object.to_art
+      end
+      raise Messages.error(TypeError, :to_art_loop, thing: Asobi.send(:describe, thing))
+    ensure
+      asked&.each { Cycle.leave(_1) }
+    end
+
     # A picture, or nil when +object+ is not one of Ruby's own kinds.
     def call(object, as)
       case object
@@ -1044,9 +1059,26 @@ module Asobi
       when Numeric then object.real? ? number(object, as) : nil
       when String then Asobi.text(object)
       when Symbol then Asobi.text(object.to_s)
-      when Array then sequence(object, as)
       when Range then sequence(range_items(object), as)
-      when Hash then table(object, as)
+      when Array then Cycle.once(object) { sequence(object, as) }
+      when Hash then Cycle.once(object) { table(object, as) }
+      when Cell then object.picture(as)
+      end
+    end
+
+    # A cell of a table that could lead back to its row. It becomes a
+    # picture with the row on the trail (Cycle): the row itself is never
+    # asked, only its cells.
+    Cell = Data.define(:row, :thing) do
+      def self.of(row, thing)
+        case thing
+        when Node, Numeric, String, Symbol, nil then thing # these lead nowhere
+        else new(row, thing)
+        end
+      end
+
+      def picture(as)
+        Cycle.once(row) { defined?(Motion) ? Motion.reach(thing, as:) : Asobi.art(thing, as:) }
       end
     end
 
@@ -1080,17 +1112,27 @@ module Asobi
       example = "[circle, square].to_art(gap: 10, align: :bottom)"
       gap = gap.nil? ? GAP : Check.number(gap, word: :to_art, name: :gap, example:)
       side = align.nil? ? :center : Anchor.align(align, word: :to_art, along: :row, example:)
-      case object
-      when Hash then table(object, as, gap, side)
-      when Range then sequence(range_items(object), as, gap, side)
-      else sequence(object.to_a, as, gap, side)
+      if defined?(Motion) && as.is_a?(Motion) # its shape at each moment, so the trail starts here each time
+        return Motion.combine([as]) { |(shape)| laid_out(object, shape, gap:, align:) }
+      end
+
+      Cycle.once(object) do
+        case object
+        when Hash then table(object, as, gap, side)
+        when Range then sequence(range_items(object), as, gap, side)
+        else sequence(object.to_a, as, gap, side)
+        end
       end
     end
 
     # Side by side with a small gap. A list with lists in it is a table
-    # (see grid).
+    # (see grid). A list that leads back to this one is not laid out again:
+    # it is one picture, the mark.
     def sequence(items, as, gap = GAP, align = :center)
-      return grid(items, as, gap, align) if items.any?(Array)
+      if items.any?(Array)
+        items = items.map { _1.is_a?(Array) && Cycle.inside?(_1) ? Cycle::MARK : _1 }
+        return grid(items, as, gap, align) if items.any?(Array)
+      end
 
       Asobi.gather(items, as:) { |arts| Many.new(arts).in_row(gap:, align:) }
     end
@@ -1103,7 +1145,7 @@ module Asobi
     # a Many of its cells, so colours given to it go row by row.
     def grid(items, as, gap = GAP, align = :center)
       counts = items.map { _1.is_a?(Array) ? _1.size : nil }
-      cells = items.flat_map { _1.is_a?(Array) ? _1 : [_1] }
+      cells = items.flat_map { |row| row.is_a?(Array) ? row.map { Cell.of(row, _1) } : [row] }
       Asobi.gather(cells, as:) do |arts|
         at = 0
         rows = counts.map do |n|

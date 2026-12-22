@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: things that hold themselves become a picture instead of stopping with `SystemStackError`. After `row = [6, 9, 12]` and `row << row`, `row.to_art` is three discs and an arrow that goes round and back, in the place where Ruby writes `[...]`. It works for arrays, hashes and your own classes, also when they come back to themselves through others (a parent and its children), and with `as:`, `gap:` and `align:`. The arrow takes colours like any other picture. A list that is only used in two places is drawn in both, as before, and no other picture changes.
+- Fixed: the live view no longer shows "never calls show" for a moment when an editor empties the file before it writes it. A file that has just become empty or gone gets up to a second to come back.
+
 ## 0.4.1
 
 asobi listens for OSC. Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton (through Max for Live or TouchOSC) can send it, and a picture's values, motions and screen effects follow it in the live view, without running Ruby again. The design is in DESIGN.md, section 17.

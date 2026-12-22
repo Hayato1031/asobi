@@ -249,6 +249,7 @@ flower.save("flower.svg", grain: true)
 | `nil` | 何もない絵 |
 | 動き(Motion)を含む配列 | 全体が動きになる |
 | `to_art` を持つオブジェクト | その `to_art` の結果 |
+| 自分を中に持つもの(循環) | 自分がもう一度出てくる場所に「自分に戻る印」(輪の矢印)を1つ置いて、そこで止まる |
 
 表の細部:
 
@@ -259,6 +260,14 @@ flower.save("flower.svg", grain: true)
 - 空の行(`[]`)や、どのセルも何もない列は場所を取らない(`in_row` が何もない絵を飛ばすのと同じ)。
 - ハッシュのキーを右に寄せるのは、どのキーも自分の値からすき間4のところにあって組が読みやすく、
   キーの列も値の列も間の線でまっすぐそろうから。左にそろえると短いキーが値から遠くなり、真ん中にそろえるとどちらの列もがたつく。
+
+自分を中に持つもの(`row = [6, 9, 12]; row << row`)の細部:
+
+- 印が出るのは、Ruby の `inspect` が `[...]` や `{...}` と書くのと同じ場所。配列・ハッシュ・自作クラスのどれでも、`a → b → a` のように間に何かをはさんでも同じ。0.4.1 までは `SystemStackError` で落ちていた。
+- 見分けるのは「いま絵にしている途中の、まったく同じ物」(`==` ではなく `equal?`)だけ。同じ配列が2か所に出てくるだけなら、両方ともふつうに描く。
+- 印は文字1つぶんの高さの、塗りの形1つ(`Asobi::Cycle::MARK`)。ほかの絵と同じに並び、`colored` の色が付く。`as:` の形にはならない。配列の中では1枚の絵として数え、配列(表の行)とは見なさない。
+- 縮んだ自分をくり返し描く案は選ばなかった。自分が何か所にも出てくる(親と子が互いを持つ)と、部品が段ごとに何倍にも増える(自分が8つで約3万7千個)。
+- 自作クラスの `to_art` を自分で直接呼ぶ(`node.to_art`)と、呼ばれたことが asobi から見えないので、もう1周してから印になる。`show node` や `Asobi.art(node)` なら、すぐ印になる。
 
 自作クラスは **`to_art` を書くだけ** で、`show`、配列の `to_art`、`on` / `under` / `beside` などの相手として渡せる。
 `planet.rotate(20)` のように直接メソッドを呼びたいときだけ、クラスに `include Asobi::Art` を足す
@@ -381,6 +390,7 @@ show flower, paper: [800, 800]       # 800×800 の紙の中央に置く(はみ�
 - `show` を複数回呼んだら、最後のものが出る。
 - **`ruby flower.rb` で実行したとき**:スクリプトの終わりに(`at_exit`)ライブ表示を始める。
   ブラウザを開き、そのファイルとスケッチから `require_relative` した同フォルダ配下の `.rb` ファイル(部品)を見張り、保存のたびに読み込み直して差し替える。Ctrl-C で終了。
+  ファイルを一度空にしてから書くエディタがあるので、中身のあったファイルが空になったか消えたときは、1秒まで中身が戻るのを待ってから読む(そのあいだはエラーを出さない)。
   Ruby 本体や gem の置き場所(`$LOAD_PATH`、`Gem.path` など)にあるファイルは、同じフォルダの下にあっても部品にしない。
   部品を読み直す前に、部品のファイルで作った一番外側の定数(クラス、モジュール、定数)を消す。だから `class Planet < Struct.new(:size)` のような書き方でも読み直せ、「定数の作り直し」の警告も出ない。
 - **irb で `show` したとき**:裏でライブ表示を始め、`show` のたびに差し替える。
@@ -722,6 +732,7 @@ lib/asobi/geometry.rb     アフィン変換、外接箱
 lib/asobi/art.rb          Asobi::Art(絵の言葉)、Asobi.art と to_art の変換(表を含む)、基準点と align: の名前(Asobi::Anchor)、万華鏡(Asobi::Kaleidoscope と、敷き詰める窓 Asobi::Tiling、使い回す絵 Asobi::Shared)
 lib/asobi/nodes.rb        形の実体(Circle、Rect、Path、Text、Styled、Transformed ...)
 lib/asobi/many.rb         Asobi::Many と並べ方、選び方(select、take、many[1..3] ...)
+lib/asobi/cycle.rb        自分を中に持つものの見分け(いま絵にしている途中の物の表)と、自分に戻る印
 lib/asobi/shapes.rb       形の言葉(第4節)と、数の助けの言葉(hsl、noise、bpm、beats)
 lib/asobi/color.rb        色名の表、Oklab での混色、hsl、Gradient
 lib/asobi/tempo.rb        テンポ(bpm と beats が使う。スケッチごとに 120 に戻る)
@@ -1129,7 +1140,7 @@ show flower, glitch: knob          # 同じ値を画面効果にも
   どれも秒で決め、bpm には合わせない(拍は外の音から来るので、スケッチの bpm と合うとは限らない)。速さを書ける形(`on_beat(fade: 0.3)` など)は 0.4.0 に入れない。
 - **クラスの中と pure(D15。2026-12-13 に本人が決めた)**:`include Asobi::Art` したクラスの中では、受け手なしの `by` は今までどおり、その絵自身の反応の言葉(Ruby の決まりどおり。クラスの中の `spin` が自分を回すのと同じ読み方)。
   値は `Asobi.by(...)`(`Asobi.on_beat`、`Asobi.when_pressed(...)` も)と書く:`def to_art = circle(20).pulse(to: 2).by(Asobi.by(:slider, :size))`。`require "asobi/pure"` でも同じ書き方(`Asobi.circle(20).pulse(to: 2).by(Asobi.by(:slider, :size))`)で、Object に `by` は増えない。覚えることが1つで済む。
-  クラスの中で値のつもりの `by(:slider, :size)` を書くと、内側の `by` が自分の `Art#by` → 自分の to_art → … と回り、いまは SystemStackError になる。これを教えるエラー `:value_in_class` にして、`Asobi.by` を教える(作りは下の「Ruby での持ち方」)。
+  クラスの中で値のつもりの `by(:slider, :size)` を書くと、内側の `by` が自分の `Art#by` → 自分の to_art → … と回り、そのままでは終わらない。これを教えるエラー `:value_in_class` にして、`Asobi.by` を教える(作りは下の「Ruby での持ち方」)。
   選ばなかった案(クラスの中でも `by(...)` だけで値にする):to_art を作っている途中かどうかで同じ1行の意味が変わり、`Flower.new.to_art` のように直接呼ぶと途中だと分からない。防ぐには include したクラスの to_art を包む仕掛け(prepend)が要り、壊れやすい。
 - **値の計算と、数の代わりの値**(2026-12-13 に決めた。上の「新しい書き方」の 0.4.0 に入れないもの):値には `+` `-` `*` `/` と `coerce` を置き、どれも教えるエラー `:value_math`(`on_beat * knob`、`knob + 0.1`。`2 * knob` も coerce から同じ)。
   言葉の数は `Check.number`(messages.rb)を通るので、そこで値が来たら `need_number` の前に `:value_as_number`(`pulse(to: knob)`、`circle(knob)`、`spin(every: knob)`。1か所なので言葉ごとに足さない)。
@@ -1166,7 +1177,7 @@ Ruby での持ち方(2026-12-13 に決めた):
   `Shapes::WORDS` には入れない(art.rb は Art の中で Shapes の言葉を private にするので、入れると Art の反応の `by` と食い合う)。値を Motion の一種にはしない(絵でないのに、絵の言葉が全部付いてしまう)。
 - `Motion#by` と `Art#by` は値も受ける(`flower.pulse.by(knob)`)。`flower.spin.by(:slider, :angle)` も書ける(いまの `VALUE_SOURCES` に slider を足す)。出どころの間違いは、いまの `bad_value_source` のまま(文は変えず、出どころの並びに slider が入る)。
 - つまみの並びは、スケッチの1回の実行で名前を作った順(コードを上から読んだ順。絵の中の順にすると、これとずれる)。Tempo と同じく `Sketch.run`・`forget` で戻す。
-- クラスの中の見張り(D15):`Reactions.motion_of` は、いま作っている絵の表(スレッドごと。同じ物かで見る)に自分を入れ、ensure で消す。同じ絵が2度目に来たら `:value_in_class`。`by` `on_beat` `when_pressed` `when_clicked` `while_hovered` の全部がここを通る。
+- クラスの中の見張り(D15):`Reactions.motion_of` は、いま絵にしている途中の物の表(`Asobi::Cycle`。スレッドごと。同じ物かで見る。第7節の循環と同じ表)を見て、自分がもう入っていたら `:value_in_class`。`by` `on_beat` `when_pressed` `when_clicked` `while_hovered` の全部がここを通る。
   WeakMap は使わない(Ruby 3.3 の CI で GC が落ちた。99cc4a8)。
 
 ### トグル(D6)
