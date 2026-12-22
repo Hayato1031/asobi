@@ -617,6 +617,8 @@ Issues are welcome in English or Japanese. For a bug, a small sketch that shows 
 
 Want to fix a bug, improve the docs, or share a sketch? [Fork asobi](https://github.com/Hayato1031/asobi/fork), make your change on a branch in your fork, and open a pull request against `Hayato1031/asobi:main`. English and Japanese are both welcome. For a larger change, an issue is a good place to discuss the idea first.
 
+Made something with asobi? I’d love to see it! If you’ve used it for a live show, an exhibition, an event, or a commercial project, even a quick [note about how you used it](https://myura.me/en/contact/) would make my day. Commercial use is welcome. No prior permission is needed, and getting in touch is entirely optional.
+
 For talks, events, press, or private inquiries that don't belong in a public issue, please use the [contact form](https://myura.me/en/contact/).
 
 ## License

@@ -196,6 +196,20 @@
     });
   }
 
+  // ---- the stars on the GitHub button --------------------------------------------
+  // The number comes from the site itself (functions/stars.js), never from
+  // GitHub. Without one (opened from the disk, or no answer) nothing shows and
+  // the button is a plain link.
+  function setupStars() {
+    var box = document.querySelector("[data-stars]");
+    if (!box || !window.fetch || location.protocol === "file:") return;
+    fetch(root + "stars").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (!d || !(d.stars >= 0)) return;
+      box.querySelector("b").textContent = Number(d.stars).toLocaleString("en");
+      box.hidden = false;
+    }).catch(function () {});
+  }
+
   // ---- WebMCP: expose read & navigation tools to AI agents when supported ----
   function registerWebMCP(tools) {
     var contexts = [document.modelContext, navigator.modelContext].filter(function (c, i, a) {
@@ -296,7 +310,7 @@
 
   window.AsobiWebMCP = { register: registerWebMCP };
 
-  function setup() { setupPictures(); setupSpy(); setupButtons(); setupWebMCP(); }
+  function setup() { setupPictures(); setupSpy(); setupButtons(); setupStars(); setupWebMCP(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setup);
   else setup();
 })();

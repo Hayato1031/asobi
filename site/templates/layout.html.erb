@@ -56,6 +56,7 @@
 <%- end -%>
     </ul>
   </nav>
+  <a class="github" href="<%= GITHUB_URL %>"><%= GITHUB_MARK %><span class="github-name">GitHub</span><span class="stars" data-stars hidden><span aria-hidden="true">★</span> <b></b><span class="visually-hidden"> <%= ui(:stars) %></span></span></a>
   <nav class="lang" aria-label="<%= ui(:language) %>">
 <%- LANGUAGES.each do |code, name| -%>
 <%- if code == lang -%>

@@ -14,7 +14,10 @@
       <a class="film-link" href="#film"><%= ui(:watch_film) %></a>
 <%- end -%>
     </div>
+    <div class="install-row">
     <div class="install-line"><span class="ps" aria-hidden="true">$</span><code id="install-cmd">gem install asobi</code><button type="button" class="small" data-copy="install-cmd" data-copied="<%= h(ui(:copied_short)) %>"><%= ui(:copy) %></button></div>
+    <a class="star-link" href="<%= GITHUB_URL %>" lang="en"><span aria-hidden="true">★</span> Star on GitHub</a>
+    </div>
     <p class="install-note"><%= inline(t(home["install"])) %> <a href="<%= RUBYGEMS_URL %>"><%= ui(:view_gem) %></a></p>
   </div>
   <div class="stage-pic">
@@ -278,6 +281,11 @@
   </dl>
 </section>
 <%- end -%>
+
+<section class="band contribute" id="made" aria-labelledby="made-title">
+  <h2 id="made-title"><%= ui(:made_title) %></h2>
+  <p><%= made_text %></p>
+</section>
 
 <section class="band contribute" id="contribute" aria-labelledby="contribute-title">
   <h2 id="contribute-title"><%= ui(:contribute) %></h2>

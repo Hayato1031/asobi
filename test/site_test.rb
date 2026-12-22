@@ -142,6 +142,65 @@ class SiteTest < Minitest::Test
                     %(<a href="https://myura.me/contact/">お問い合わせフォーム</a>)
   end
 
+  # The way to GitHub: on every page, a plain link that works without the
+  # number of stars (site.js shows the number when /stars answers).
+  def test_every_page_has_the_github_button_and_no_number_of_its_own
+    PAGES.each do |page|
+      { "#{page}.html" => "stars", "ja/#{page}.html" => "スター" }.each do |file, stars|
+        header = read(file)[%r{<header class="top">.*?</header>}m]
+        button = header[%r{<a class="github" href="https://github\.com/Hayato1031/asobi">.*?</a>}m]
+        assert button, "#{file}: the GitHub button"
+        assert_includes button, %(<span class="github-name">GitHub</span>), file
+        assert_match(%r{<span class="stars" data-stars hidden><span aria-hidden="true">★</span> <b></b><span class="visually-hidden"> #{stars}</span></span>}, button, file)
+      end
+    end
+  end
+
+  def test_the_install_line_has_the_star_link_beside_it
+    %w[index.html ja/index.html].each do |file|
+      row = read(file)[%r{<div class="install-row">.*?</a>\s*</div>}m]
+      assert_includes row, "gem install asobi", file
+      assert_includes row, %(<a class="star-link" href="https://github.com/Hayato1031/asobi" lang="en"><span aria-hidden="true">★</span> Star on GitHub</a>), file
+    end
+  end
+
+  # The numbers are counted from the files, on the page and in its Markdown twin.
+  def test_the_gallery_leads_to_every_sketch_on_github
+    dir = File.expand_path("../examples", __dir__)
+    count = ->(*path) { Dir.glob(File.join(dir, *path, "*.rb")).size }
+    showcase, reactions, all = count["showcase"], count["reactions"], count["**"]
+    more = showcase + reactions
+    assert_equal({ showcase:, reactions:, more:, all: }, AsobiSite.sketches)
+    { "" => ["#{more} more on GitHub", "See all #{all} sketches", "#{showcase} bigger pieces in", "#{reactions} in"],
+      "ja/" => ["GitHub に、あと#{more}作あります", "全#{all}作を見る", "が#{showcase}作", "が#{reactions}作"] }.each do |lang, (title, button, *texts)|
+      html = read("#{lang}examples.html")
+      section = html[%r{<section class="more-examples" id="more-examples".*?</section>}m]
+      assert_includes html, %(<p class="all-examples"><a href="#more-examples">), lang
+      assert_operator html.index(section), :<, html.index('id="community"'), "before the pieces people sent"
+      assert_includes section, %(<h2 id="more-examples-title">#{title}</h2>)
+      assert_includes section, %(<a class="btn" href="https://github.com/Hayato1031/asobi/tree/main/examples">#{button}</a>)
+      %w[showcase reactions].each { assert_includes section, %(<a href="https://github.com/Hayato1031/asobi/tree/main/examples/#{_1}">#{_1}</a>) }
+      texts.each { assert_includes section, _1 }
+      twin = read("#{lang}examples.md")
+      [title, button, *texts].each { assert_includes twin, _1 }
+    end
+  end
+
+  # The same words on the home page, in its Markdown twin and in the README.
+  def test_the_invitation_to_tell_how_asobi_was_used
+    { en: ["index", "README.md", "No prior permission is needed"], ja: ["ja/index", "README.ja.md", "事前の許可は不要"] }.each do |lang, (page, readme, free)|
+      made = AsobiSite.made_text(lang)
+      assert_includes made, free
+      assert_includes made, "](#{AsobiSite::CONTACT_URLS.fetch(lang)})"
+      section = read("#{page}.html")[%r{<section\b[^>]*id="made"[^>]*>.*?</section>}m]
+      assert_includes section, %(<a href="#{AsobiSite::CONTACT_URLS.fetch(lang)}">)
+      assert_includes section, free
+      refute_includes section, "](", "the link is a link"
+      assert_includes read("#{page}.md"), made
+      assert_includes File.read(File.expand_path("../#{readme}", __dir__), encoding: "UTF-8"), made
+    end
+  end
+
   def test_every_internal_link_and_anchor_resolves
     checked = 0
     html_files.each do |file|
@@ -2303,8 +2362,8 @@ class SiteTest < Minitest::Test
     assert_equal 1, routes["version"]
     assert_equal [], routes["exclude"]
     expected = %w[/ /guide /reference /examples /playground /ja/ /ja/guide /ja/reference /ja/examples /ja/playground]
-    assert_equal expected.sort, routes["include"].sort
-    routes["include"].each do |path|
+    assert_equal (expected + ["/stars"]).sort, routes["include"].sort # /stars: functions/stars.js
+    expected.each do |path|
       html = path.end_with?("/") ? "#{path}index.html" : "#{path}.html"
       assert File.file?(File.join(@out, html)), html
       assert File.file?(File.join(@out, AsobiSite.markdown_path(*page_and_lang(path)))), path
@@ -2358,6 +2417,8 @@ class SiteTest < Minitest::Test
     # The middleware keeps its own list of pages: it must know every page the
     # build routes to it, or a new page would quietly answer HTML only.
     routes = JSON.parse(read("_routes.json"))["include"]
+    assert_nil result["routes"].delete_at(routes.index("/stars")), "/stars is not a page"
+    routes.delete("/stars")
     assert_equal routes.map { AsobiSite.markdown_path(*page_and_lang(_1)) }, result["routes"]
     assert_equal [false, true, true, false, false, true, false], result["accepts"]
 
@@ -2377,6 +2438,43 @@ class SiteTest < Minitest::Test
     post = result["post"]
     assert_equal "<html></html>", post["body"]
     assert_nil post["vary"]
+  end
+
+  # /stars: GitHub first, shields.io when GitHub says no, and 503 (never a wrong
+  # number) when neither has one. No request leaves the test.
+  def test_stars_function_answers_a_number_or_says_it_has_none
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+
+    script = <<~JS
+      const m = await import(process.argv[1]);
+      const json = (data, ok = true) => ({ ok, json: async () => data });
+      let asked = [];
+      const net = (github, shields) => async (url) => {
+        asked.push(new URL(url).host);
+        const answer = url.includes("api.github.com") ? github : shields;
+        if (answer === "down") throw new Error("down");
+        return answer;
+      };
+      const run = async (github, shields) => {
+        asked = [];
+        globalThis.fetch = net(github, shields);
+        const res = await m.onRequestGet({ request: new Request("https://asobi.myura.me/stars"), waitUntil() {} });
+        return { status: res.status, cache: res.headers.get("cache-control"), body: await res.json(), asked };
+      };
+      console.log(JSON.stringify([
+        await run(json({ stargazers_count: 45 }), "down"),
+        await run(json({}, false), json({ value: "46" })),
+        await run("down", json({ value: "1.2k" })),
+        await run(json({ message: "no" }), "down")
+      ]));
+    JS
+    out, err, status = capture3_utf8(node, "--input-type=module", "-e", script, "file://#{File.expand_path("../functions/stars.js", __dir__)}")
+    assert status.success?, err
+    github, shields, *none = JSON.parse(out)
+    assert_equal [200, "public, max-age=3600", { "stars" => 45 }, ["api.github.com"]], github.values
+    assert_equal [200, { "stars" => 46 }, %w[api.github.com img.shields.io]], shields.values_at("status", "body", "asked")
+    none.each { assert_equal [503, "no-store", false], [_1["status"], _1["cache"], _1["body"].key?("stars")] }
   end
 
   # ---- word counts and links -------------------------------------------------

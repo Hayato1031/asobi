@@ -3,12 +3,18 @@
     <p class="label"><%= ui(:pieces_count, content.examples.size) %></p>
     <h1><%= ui(:examples) %></h1>
     <p class="lead"><%= ui(:examples_lead) %></p>
+    <p class="all-examples"><a href="#more-examples"><%= ui(:more_examples_jump, sketches[:more]) %></a></p>
   </header>
   <div class="gallery">
 <%- content.examples.each_with_index do |ex, i| -%>
     <%= gallery_piece(ex, %(<span class="n">#{format("%02d", i + 1)}</span> · #{h(ex["id"])}.rb)) -%>
 <%- end -%>
   </div>
+  <section class="more-examples" id="more-examples" aria-labelledby="more-examples-title">
+    <h2 id="more-examples-title"><%= ui(:more_examples_title, sketches[:more]) %></h2>
+    <p><%= more_examples_text %></p>
+    <a class="btn" href="<%= EXAMPLES_URL %>"><%= ui(:more_examples_button, sketches[:all]) %></a>
+  </section>
 </div>
 
 <div class="wave-rule" aria-hidden="true"></div>
