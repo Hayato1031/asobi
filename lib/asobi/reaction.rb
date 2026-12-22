@@ -469,31 +469,19 @@ module Asobi
       when_clicked: "circle(20).pulse.when_clicked", while_hovered: "circle(20).spin.while_hovered"
     }.freeze
 
-    # The Thread.current slot (as Memo's and Parts'): the pictures whose
-    # motion a reaction word is finding right now, by identity.
-    FINDING = :asobi_finding
-
     # The motion +thing+ is, or a teaching error naming +word+ (and showing
     # +example+, how to write it inside a class).
     #
     # Inside a class that includes Asobi::Art a bare by (on_beat,
     # when_pressed, on_osc, when_clicked, while_hovered) is the picture's own
-    # reaction word. To find the picture's motion its to_art runs, meets
-    # the same word on the same picture, and would wait for itself until
-    # Ruby's stack ran out (SystemStackError). So each picture whose motion
-    # is being found is noted here (per thread, and taken off again
-    # however that ends), and one met a second time is that loop: the
-    # teaching error :value_in_class, which shows Asobi.by (D15).
+    # reaction word. To find the picture's motion its to_art runs, and meets
+    # the same word on the same picture, which is still becoming a picture
+    # (Cycle.inside?): that is the teaching error :value_in_class, which
+    # shows Asobi.by (D15).
     def self.motion_of(thing, word, example: IN_CLASS.fetch(word))
-      finding = (Thread.current[FINDING] ||= {}.compare_by_identity)
-      raise Messages.error(ArgumentError, :value_in_class, word:, example:) if finding.key?(thing)
+      raise Messages.error(ArgumentError, :value_in_class, word:, example:) if Cycle.inside?(thing)
 
-      finding[thing] = true
-      begin
-        found = Motion.reach(thing)
-      ensure
-        finding.delete(thing)
-      end
+      found = Motion.reach(thing)
       return found if found.is_a?(Motion)
 
       raise Messages.error(ArgumentError, :reaction_needs_motion, word:, example: EXAMPLES.fetch(word))

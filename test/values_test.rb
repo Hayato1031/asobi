@@ -199,7 +199,7 @@ class ValuesTest < Minitest::Test
         assert_includes e.message, "Inside a class that includes Asobi::Art, #{word} without a receiver"
         assert_includes e.message, "Write a value with Asobi. in front"
         assert_includes e.message, "like #{Asobi::Reactions::IN_CLASS.fetch(word)}"
-        assert_empty Thread.current[Asobi::Reactions::FINDING], "#{word}: the watcher lets go of every picture"
+        assert_empty Thread.current[Asobi::Cycle::TRAIL], "#{word}: the watcher lets go of every picture"
       end
     end
     in_language(:ja) do
@@ -263,7 +263,7 @@ class ValuesTest < Minitest::Test
     twice = picture_class { [one, one] }
     assert_equal true, twice.new.when_clicked(toggle: true).toggle
     assert_equal "size", flower.new.by(Asobi.by(:slider, :size)).slider
-    assert_empty Thread.current[Asobi::Reactions::FINDING]
+    assert_empty Thread.current[Asobi::Cycle::TRAIL]
   end
 
   # --- no sums, and no value where a number belongs ----------------------------
@@ -817,7 +817,7 @@ class ValuesTest < Minitest::Test
     }.each do |word, (planet, example)|
       e = assert_raises(ArgumentError, word.to_s) { planet.new.to_art }
       assert_equal Asobi::Messages.text(:value_in_class, word:, example:), e.message
-      assert_empty Thread.current[Asobi::Reactions::FINDING]
+      assert_empty Thread.current[Asobi::Cycle::TRAIL]
     end
     in_language(:ja) do
       e = assert_raises(ArgumentError) { picture_class { circle(20).pulse(to: 2).by(on_osc("/kick")) }.new.to_art }

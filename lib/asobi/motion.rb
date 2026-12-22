@@ -426,19 +426,7 @@ module Asobi
         return combine([as]) { |(shape)| reach(object, as: shape) } if as.is_a?(Motion)
         return object if object.is_a?(Node)
 
-        original = object
-        16.times do
-          return object if object.is_a?(Node) || object.is_a?(Motion)
-
-          built_in = Convert.call(object, as)
-          return built_in if built_in
-          unless object.respond_to?(:to_art)
-            raise Messages.error(TypeError, :not_art, thing: Asobi.send(:describe, original))
-          end
-
-          object = object.to_art
-        end
-        raise Messages.error(TypeError, :to_art_loop, thing: Asobi.send(:describe, original))
+        Convert.follow(object, as) { _1.is_a?(Node) || _1.is_a?(Motion) }
       end
 
       # The picture +thing+ shows at +seconds+.
