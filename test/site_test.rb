@@ -156,6 +156,21 @@ class SiteTest < Minitest::Test
     end
   end
 
+  # A small screen folds the pages and the language into a menu: its button
+  # comes right before it, so Tab goes from the button into the menu.
+  def test_every_page_has_the_menu_of_a_small_screen
+    PAGES.each do |page|
+      { "#{page}.html" => "Menu", "ja/#{page}.html" => "メニュー" }.each do |file, name|
+        header = read(file)[%r{<header class="top">.*?</header>}m]
+        assert_match(%r{<button type="button" class="menu-btn" aria-expanded="false" aria-controls="menu"><span class="visually-hidden">#{name}</span>.*?</button>\s*<div class="menu" id="menu">}, header, file)
+        menu = header[%r{<div class="menu" id="menu">.*?</div>}m]
+        assert_includes menu, 'class="nav"', file
+        assert_includes menu, 'class="lang"', file
+        refute_includes menu, 'class="github"', "#{file}: GitHub stays on the bar"
+      end
+    end
+  end
+
   def test_the_install_line_has_the_star_link_beside_it
     %w[index.html ja/index.html].each do |file|
       row = read(file)[%r{<div class="install-row">.*?</a>\s*</div>}m]

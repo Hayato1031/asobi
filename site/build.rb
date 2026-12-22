@@ -170,7 +170,7 @@ module AsobiSite
   # Every word of the page chrome, in both languages.
   UI = {
     en: {
-      site: "asobi", skip: "Skip to content", menu: "Site",
+      site: "asobi", skip: "Skip to content", menu: "Site", menu_button: "Menu",
       index: "Home", guide: "Getting started", reference: "Reference", examples: "Examples", playground: "Playground",
       language: "Language",
       play_now: "Play now", install: "Install", open_in_playground: "Open in playground",
@@ -290,7 +290,7 @@ module AsobiSite
       }
     },
     ja: {
-      site: "asobi", skip: "本文へ移動", menu: "サイト",
+      site: "asobi", skip: "本文へ移動", menu: "サイト", menu_button: "メニュー",
       index: "トップ", guide: "はじめかた", reference: "リファレンス", examples: "見本集", playground: "遊び場",
       language: "表示言語",
       play_now: "遊んでみる", install: "インストール", open_in_playground: "遊び場で開く",
