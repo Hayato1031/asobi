@@ -29,8 +29,11 @@
       <span><%= ui(:time) %> <span class="sm-t">0.0</span>s</span>
       <span class="sm-every"><%= h(first["timing"]) %></span>
     </p>
-    <div class="stage-subs">
-      <%= subtitles(first["code"]) %>
+    <div class="stage-foot">
+      <div class="stage-subs">
+        <%= subtitles(first["code"]) %>
+      </div>
+      <a class="stage-edit" href="<%= h(first["play"]) %>"><%= ui(:edit_sketch) %></a>
     </div>
   </div>
   <p class="visually-hidden" aria-live="polite" id="stage-now"><%= ui(:now_playing) %>: <%= h(first["file"]) %></p>
@@ -296,6 +299,7 @@
   </div>
   <p><%= ui(:pr_invitation) %> <a href="<%= GITHUB_URL %>/fork"><%= ui(:fork_repo) %></a></p>
   <p><%= ui(:contact_invitation) %> <a href="<%= contact_url %>"><%= ui(:contact_form) %></a></p>
+  <p class="sponsor-line"><span aria-hidden="true">♡</span> <%= ui(:sponsor_invitation) %><wbr><a href="<%= SPONSORS_URL %>"><%= ui(:sponsor_link) %></a></p>
 </section>
 <script src="<%= asset("home.js") %>" defer></script>
 <script src="<%= asset("films.js") %>" defer></script>

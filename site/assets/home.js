@@ -5,7 +5,8 @@
  * every so often, the next piece's code is typed over the picture, and when
  * the code is complete the picture becomes what the code makes. Only while
  * the stage is on screen and the tab is visible. With prefers-reduced-motion
- * the first picture simply stays.
+ * the first picture simply stays. "Edit this sketch" opens the piece whose
+ * picture is on screen: its link changes with the picture, not with the code.
  */
 (function () {
   "use strict";
@@ -16,6 +17,7 @@
   var pieces = JSON.parse(document.getElementById("stage-data").textContent);
   var pic = stage.querySelector(".stage-pic .pic");
   var subs = stage.querySelector(".stage-subs");
+  var edit = stage.querySelector(".stage-edit");
   var meta = {
     file: stage.querySelector(".sm-file"), index: stage.querySelector(".sm-index"), t: stage.querySelector(".sm-t"),
     every: stage.querySelector(".sm-every"), now: document.getElementById("stage-now")
@@ -61,6 +63,7 @@
     meta.file.textContent = piece.file;
     meta.index.textContent = (pieces.indexOf(piece) + 1) + "/" + pieces.length;
     meta.every.textContent = piece.timing;
+    edit.href = piece.play;
     meta.now.textContent = meta.now.textContent.replace(/:.*$/, ": " + piece.file);
   }
 
@@ -115,7 +118,9 @@
     function swap() {
       if (!loaded || !typed || !busy) return;
       pic.classList.add("fading");
-      setTimeout(function () {
+      setTimeout(function change() {
+        if (!busy) return; // paused meanwhile: the piece on screen stays, with its code
+        if (edit.matches(":active")) { setTimeout(change, 60); return; } // not under a finger on the link
         idx = i; reel = loaded;
         stage.style.setProperty("--stage-bg", piece.background);
         if (player) player.update(reel); // the clock runs on (the page's; a SVG reel's from the mount)

@@ -342,6 +342,35 @@ class SiteTest < Minitest::Test
     end
   end
 
+  # "Edit this sketch" on the stage: on the first piece before any script runs,
+  # and home.js moves it with the picture. "Play" keeps the beginner's flower.
+  def test_the_stage_links_to_the_piece_on_screen_in_the_playground
+    { "index.html" => "Edit this sketch", "ja/index.html" => "この作品を編集" }.each do |file, label|
+      page = read(file)
+      stage = JSON.parse(page[%r{<script type="application/json" id="stage-data">(.*?)</script>}m, 1])
+      refute_empty stage, file
+      assert_includes page, %(<a class="stage-edit" href="#{stage.first["play"]}">#{label}</a>), file
+      stage.each do |piece|
+        code = AsobiSite.decode_code(piece["play"][/\Aplayground#code=(.+)\z/, 1])
+        shown = page[%r{<template data-subs="#{piece["id"]}">(.*?)</template>}m, 1].gsub(/<[^>]+>/, "")
+        assert_equal CGI.unescapeHTML(shown).split, code.split, "#{file}: #{piece["id"]}'s link holds the code on screen"
+      end
+      assert_includes page, %(<a class="btn primary" href="playground">), file
+    end
+    js = read("assets/home.js")
+    assert_match(/function showMeta\(piece\) \{[^}]*edit\.href = piece\.play;/, js)
+    assert_includes js, 'if (edit.matches(":active"))'
+  end
+
+  def test_home_invites_to_sponsor_once_after_the_ways_to_help
+    { "index.html" => ["Enjoy playing with asobi? ", "Sponsor its development"],
+      "ja/index.html" => ["asobi で遊ぶのが楽しかったら、", "開発を応援する"] }.each do |file, (text, link)|
+      help = read(file)[%r{<section\b[^>]*id="contribute"[^>]*>.*?</section>}m]
+      line = %(<p class="sponsor-line"><span aria-hidden="true">♡</span> #{text}<wbr><a href="https://github.com/sponsors/Hayato1031">#{link}</a></p>)
+      assert help.rstrip.end_with?("#{line}\n</section>"), "#{file}: the last line of the ways to help"
+    end
+  end
+
   def test_home_hero_plays_and_has_the_install_line
     home = read("index.html")
     # The stage lists the pieces it plays; each is a real reel shipped beside the page.
