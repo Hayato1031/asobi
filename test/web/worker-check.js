@@ -1,7 +1,7 @@
 // Checks the playground worker's messages (site/playground/ruby-worker.js)
 // with a pretend Ruby engine, in plain Node (no browser, no ruby.wasm).
 //
-//   node test/web/worker-check.js _site/assets/ruby-worker.js
+//   node test/web/worker-check.js _site/assets/VERSION/ruby-worker.js
 //
 // Prints a JSON object: for each scenario, the messages the worker sent.
 // test/site_test.rb runs it and checks the answers.
@@ -53,12 +53,12 @@ class QueuedChannel {
   }
 }
 
-function startWorker(extra = {}) {
+function startWorker() {
   const out = [];
   const log = [];
   const order = [];
   const imports = [];
-  const hash = Buffer.from(JSON.stringify({ api: "api.js", wasm: "ruby.wasm", ...extra })).toString("base64").replace(/=+$/, "");
+  const hash = Buffer.from(JSON.stringify({ api: "api.js", wasm: "ruby.wasm" })).toString("base64").replace(/=+$/, "");
   const sandbox = {
     location: { hash: "#" + hash },
     atob: (s) => Buffer.from(s, "base64").toString("binary"),
@@ -113,10 +113,8 @@ async function until(fn, ms = 2000) {
     result.fatal = { out: w.out, log: w.log };
   }
 
-  // 4. With a version, the site's own two scripts are asked for with ?v=<v>
-  //    and the pinned CDN file is not. A v that is not hex is ignored.
-  result.versioned = { imports: startWorker({ v: "0a1b" }).imports };
-  result.notHex = ["../x", "a&b", 12].map((v) => ({ imports: startWorker({ v }).imports }));
+  // 4. What the worker loads: the pinned CDN file and the site's own two scripts.
+  result.imports = startWorker().imports;
 
   // 5. A song chosen on the page ({ type: "song" }) is offered before the
   //    run sent after it, and gets no answer.

@@ -280,15 +280,15 @@ class SiteTest < Minitest::Test
       assert_includes hrefs, "../playground.html"
       refute_includes hrefs, "./"
       assert_includes hrefs.grep(/\Areference\.html#/).first.to_s, "reference.html#"
-      # The CSS and JS keep their version: a file:// address loads with ?v= too.
-      css = Digest::SHA256.file(File.join(out, "assets", "site.css")).hexdigest[0, 12]
-      assert_includes hrefs, "../assets/site.css?v=#{css}"
-      assert_equal read("ja/index.html")[/assets\/site\.css\?v=\h+/], "assets/site.css?v=#{css}", "the same bytes, the same version"
+      # The CSS and JS are in the same folder as in the site itself.
+      css = part("site.css", out).delete_prefix("#{out}/")
+      assert_includes hrefs, "../#{css}"
+      assert_equal read("ja/index.html")[%r{assets/\h{12}/site\.css}], css, "the same bytes, the same version"
     end
   end
 
   def test_only_external_resource_is_ruby_wasm_from_jsdelivr
-    externals = (html_files + Dir.glob(File.join(@out, "assets", "*.{js,css}"))).flat_map do |f|
+    externals = (html_files + Dir.glob(part("*.{js,css}")) + [File.join(@out, "assets", "again.js")]).flat_map do |f|
       source = File.read(f, encoding: "UTF-8")
       # Navigation, social previews, and search metadata contain URLs but do not load resources.
       if f.end_with?(".html")
@@ -366,7 +366,7 @@ class SiteTest < Minitest::Test
       end
       assert_includes page, %(<a class="btn primary" href="playground">), file
     end
-    js = read("assets/home.js")
+    js = read_part("home.js")
     assert_match(/function showMeta\(piece\) \{[^}]*edit\.href = piece\.play;/, js)
     assert_includes js, 'if (edit.matches(":active"))'
   end
@@ -439,7 +439,7 @@ class SiteTest < Minitest::Test
   def test_pages_load_the_canvas_scripts_in_order_and_screen_js_only_where_needed
     PAGES.flat_map { ["#{_1}.html", "ja/#{_1}.html"] }.each do |rel|
       html = read(rel)
-      at = ->(name) { html.index(%r{<script src="(?:\.\./)?assets/#{Regexp.escape(name)}\?v=\h{12}" defer></script>}) }
+      at = ->(name) { html.index(%r{<script src="(?:\.\./)?assets/\h{12}/#{Regexp.escape(name)}" defer></script>}) }
       assert at.("check.js") && at.("paint.js") && at.("player.js") && at.("site.js"), rel
       assert at.("check.js") < at.("paint.js") && at.("paint.js") < at.("player.js") && at.("player.js") < at.("site.js"), rel
       if rel.end_with?("reference.html")
@@ -450,7 +450,7 @@ class SiteTest < Minitest::Test
       end
       assert_equal AsobiSite::PAGE_KNOBS, html[/<html\b[^>]*>/].include?(" data-knobs"), rel
     end
-    assert File.exist?(File.join(@out, "assets", "screen.js"))
+    assert File.exist?(part("screen.js"))
   end
 
   # site.js with a pretend page and player: how the pages mount a player.
@@ -494,7 +494,7 @@ class SiteTest < Minitest::Test
   # from the page's root, so the site's song plays from / and /ja/ alike.
   # No buttons, no keys; the sliders with data-knobs.
   def test_pages_mount_players_with_the_song_through_the_page
-    site_js = File.join(@out, "assets", "site.js")
+    site_js = part("site.js")
     { %w[ja 1] => "../assets/beat.wav", %w[en 0] => "assets/beat.wav" }.each do |(lang, knobs), url|
       out, err, status = capture3_utf8(node, "-e", SITE_JS_MOUNT, site_js, lang, knobs)
       assert status.success?, err
@@ -508,9 +508,9 @@ class SiteTest < Minitest::Test
       assert got["clock"]
       assert_equal %w[2.4 2.4 75.2 0.0 0.0], got["loops"]
     end
-    home_js = read("assets/home.js")
+    home_js = read_part("home.js")
     assert_includes home_js, "S.mount(host)", "the stage mounts its player the same way, on the page's clock"
-    [site_js, File.join(@out, "assets", "home.js")].each do |file|
+    [site_js, part("home.js")].each do |file|
       js = File.read(file, encoding: "UTF-8")
       refute_match(/AsobiPlayer\.mount\(host, \{/, js, file)
       refute_match(/\breel\.frames\b|data-count|\.fps\b/, js, file)
@@ -792,7 +792,7 @@ class SiteTest < Minitest::Test
       }))));
     JS
     cases = CODES.map { { "code" => _1, "encoded" => AsobiSite.encode_code(_1) } }
-    out, err, status = capture3_utf8(node, "-e", script, File.join(@out, "assets", "code-url.js"), stdin_data: JSON.generate(cases))
+    out, err, status = capture3_utf8(node, "-e", script, part("code-url.js"), stdin_data: JSON.generate(cases))
     assert status.success?, err
     JSON.parse(out.force_encoding(Encoding::UTF_8)).zip(CODES).each do |js, code|
       assert_equal code, js["decoded"]
@@ -805,7 +805,7 @@ class SiteTest < Minitest::Test
   # ---- the browser bundle ------------------------------------------------------
 
   def test_browser_bundle_is_one_file_without_sockets_threads_or_requires
-    ruby = read("assets/asobi.rb")
+    ruby = read_part("asobi.rb")
     refute_match(/require\s+["']socket["']/, ruby)
     refute_includes ruby, "TCPServer"
     refute_includes ruby, "Thread.new"
@@ -814,7 +814,7 @@ class SiteTest < Minitest::Test
     refute_includes ruby, "lib/asobi/live.rb"
     assert_includes ruby, "module Web"
     assert_includes ruby, 'ENV["ASOBI_LIVE"] = "0"'
-    js = read("assets/asobi-ruby.js")
+    js = read_part("asobi-ruby.js")
     assert_equal ruby, JSON.parse(js[/self\.ASOBI_RUBY = (.*);\n\z/m, 1].gsub("<\\/", "</"))
   end
 
@@ -828,7 +828,7 @@ class SiteTest < Minitest::Test
       random = JSON.parse(Asobi::Web.run("show circle(Random.new(24).rand * 20)\\n", "en")) # Ruby's own Random
       puts JSON.generate([good["asobi"], good["error"], bad["error"], defined?(Asobi::Live).inspect, random["error"]])
     RUBY
-    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, part("asobi.rb"))
     assert status.success?, err
     kind, error, bad, live, random = JSON.parse(out.force_encoding(Encoding::UTF_8))
     assert_equal "canvas", kind
@@ -852,17 +852,17 @@ class SiteTest < Minitest::Test
       puts JSON.generate([first["pending"], first["frames"].size, waiting, whole == JSON.parse(Asobi::Web.run(code, "en")),
                           still["pending"], Asobi::Web.waiting?, Asobi::Web.finish])
     RUBY
-    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, part("asobi.rb"))
     assert status.success?, err
     assert_equal [true, 1, true, true, nil, false, nil], JSON.parse(out)
   end
 
   def test_playground_engine_speaks_in_two_steps
-    worker = read("assets/ruby-worker.js")
+    worker = read_part("ruby-worker.js")
     assert_includes worker, "preview: true"
     assert_includes worker, "skipped: true"
     assert_includes worker, "working: true"
-    engine = read("assets/ruby-engine.js")
+    engine = read_part("ruby-engine.js")
     assert_includes engine, "Asobi::Web.start"
     assert_includes engine, "Asobi::Web.finish"
     assert_includes engine, "Asobi::Web.finish_some"
@@ -884,14 +884,14 @@ class SiteTest < Minitest::Test
   # The site's CSP has no 'unsafe-eval', and the js gem runs JS.eval
   # (Function(code)) as it loads: the engine must never ask for it.
   def test_ruby_engine_does_without_the_js_bridge
-    engine = read("assets/ruby-engine.js")
+    engine = read_part("ruby-engine.js")
     refute_match(/require\s*\(?\s*["']js["']/, engine)
     refute_includes engine, ".wrap("
   end
 
   # Strings reach Ruby as Ruby source (test/web/ruby-string-check.js).
   def test_ruby_engine_writes_strings_as_hex_ruby_literals
-    result = node_check("ruby-string-check.js", File.join(@out, "assets", "ruby-engine.js"))
+    result = node_check("ruby-string-check.js", part("ruby-engine.js"))
     assert_equal 9, result["cases"].size
     result["cases"].each do |c|
       assert c["shape"], "only hex between the quotes: #{c["expr"]}"
@@ -909,11 +909,11 @@ class SiteTest < Minitest::Test
       html = read(file)
       config = JSON.parse(html[%r{id="play-config">(.*?)</script>}m, 1])
       assert_includes config["ui"]["blocked"], words, file
-      safe = html.index(%r{<script src="[^"]*assets/safe-reel\.js\?v=\h{12}" defer></script>})
-      play = html.index(%r{<script src="[^"]*assets/playground\.js\?v=\h{12}" defer></script>})
+      safe = html.index(%r{<script src="[^"]*assets/\h{12}/safe-reel\.js" defer></script>})
+      play = html.index(%r{<script src="[^"]*assets/\h{12}/playground\.js" defer></script>})
       assert safe && play && safe < play, "#{file}: safe-reel.js loads before playground.js"
     end
-    assert File.exist?(File.join(@out, "assets", "safe-reel.js"))
+    assert File.exist?(part("safe-reel.js"))
   end
 
   def test_headers_set_a_content_security_policy_for_every_page
@@ -939,72 +939,66 @@ class SiteTest < Minitest::Test
     refute_includes headers, "X-Frame-Options"
   end
 
-  # The worker's address changes with the headers and the worker's scripts,
-  # so a cache that kept old headers for the old address is not asked.
-  def test_worker_address_carries_a_version_of_the_headers_and_scripts
-    versions = %w[playground.html ja/playground.html].map do |page|
-      JSON.parse(read(page)[%r{id="play-config">(.*?)</script>}m, 1]).fetch("workerVersion")
-    end
-    assert_equal 1, versions.uniq.size
-    assert_match(/\A[0-9a-f]{12}\z/, versions.first)
-
-    block = read("_headers")[%r{^/\*\n((?:  .*\n)+)}, 1]
-    digest = Digest::SHA256.new
-    block.lines.each { digest << _1.strip << "\n" }
-    %w[ruby-worker.js ruby-engine.js asobi-ruby.js].each { digest << File.binread(File.join(@out, "assets", _1)) }
-    assert_equal 3, block.lines.size
-    assert_equal digest.hexdigest[0, 12], versions.first
-
-    assert_includes read("assets/sketch-engine.js"), "ruby-worker.js\" + (v ? \"?v=\" + v"
-    assert_includes read("assets/ruby-worker.js"), '"asobi-ruby.js" + q'
-  end
-
-  # The real domain asks for every page again but lets a browser keep JS and
-  # CSS for 4 hours, so the pages load the site's own CSS and JS with a
-  # version of their content (?v=): after a deploy, a changed file has a new
-  # address and the new page never runs with the old script.
-  def test_pages_load_the_sites_own_css_and_js_with_the_version_of_their_bytes
-    version = ->(name) { Digest::SHA256.file(File.join(@out, "assets", name)).hexdigest[0, 12] }
+  # After a deploy, Cloudflare's servers do not all have the new files at once
+  # and browsers keep JS and CSS for 4 hours. So the site's scripts and styles
+  # are in a folder named after what is in them, and a page loads them only
+  # from its own build's folder: never a new page with an old script. What
+  # Ruby's worker and the stage window load comes by relative paths, from the
+  # same folder.
+  def test_pages_load_the_sites_own_css_and_js_from_their_builds_folder
+    folder = part("").delete_prefix("#{@out}/")
+    assert_match(%r{\Aassets/\h{12}/\z}, folder)
     everywhere = %w[site.css check.js paint.js player.js site.js]
     only = { "index" => %w[home.js films.js], "reference" => %w[screen.js],
              "playground" => %w[code-url.js tint.js safe-reel.js sketch-engine.js playground.js] }
     PAGES.each do |page|
       { "#{page}.html" => "", "ja/#{page}.html" => "../" }.each do |rel, root|
-        own = read(rel).scan(/\s(?:src|href)="([^"]*)"/).flatten.grep(%r{\A(?:\.\./)?assets/[^"?#]+\.(?:js|css)(?:[?#]|\z)})
-        names = own.map do |url|
-          match = %r{\A#{Regexp.escape(root)}assets/([\w-]+\.(?:js|css))\?v=(\h{12})\z}.match(url)
-          assert match, "#{rel}: #{url} has no version"
-          assert_equal version.(match[1]), match[2], "#{rel}: #{url} is not the version of the file in the site"
-          match[1]
-        end
-        assert_equal (everywhere + only.fetch(page, [])).sort, names.sort, rel
+        own = read(rel).scan(/\s(?:src|href)="([^"]*\.(?:js|css)(?:[?#][^"]*)?)"/).flatten.reject { _1.start_with?("https://") }
+        assert_equal "#{root}assets/again.js", own.shift, "#{rel}: before any part, so that it hears one that does not come"
+        assert_equal (everywhere + only.fetch(page, [])).map { "#{root}#{folder}#{_1}" }.sort, own.sort, rel
       end
     end
+    { "playground.html" => "", "ja/playground.html" => "../" }.each { |rel, root| assert_equal "#{root}#{folder}", play_config(rel)["parts"] }
+    assert_empty Dir.glob(File.join(@out, "assets", "*.{js,css,rb}")).map { File.basename(_1) } - ["again.js"], "no second copy under a name that stays"
+    # The pictures keep their names, one folder up from the style that shows them.
+    urls = read_part("site.css").scan(/url\("([^"]*)"\)/).flatten.uniq
+    assert_equal %w[../grid.svg ../mark.svg ../wave.svg], urls.sort
+    urls.each { assert File.file?(File.expand_path(_1, part(""))), _1 }
   end
 
-  def test_an_assets_version_changes_with_its_bytes
-    Dir.mktmpdir do |out|
-      FileUtils.mkdir_p(File.join(out, "assets"))
-      file = File.join(out, "assets", "site.css")
-      versions = ["body { color: red }\n", "body { color: blue }\n"].map do |css|
-        File.write(file, css)
-        builder = AsobiSite::Builder.new(data: FIXTURES, out:, log: nil)
-        v = builder.asset_version("site.css")
-        assert_equal Digest::SHA256.hexdigest(css)[0, 12], v
-        File.write(file, "changed after the pages were written\n")
-        assert_equal v, builder.asset_version("site.css"), "taken once per build, as every page has it"
-        v
+  # The folder's name: the same for the same parts, another when any part, its
+  # place or a header changes (Ruby's worker takes its policy from its own
+  # response, and a cache may keep old headers for an old address).
+  def test_the_folder_of_parts_is_named_after_what_is_in_it
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, "stage", "main.js")
+      FileUtils.mkdir_p(File.dirname(file))
+      File.write(File.join(dir, "site.css"), "body { color: red }\n")
+      File.write(file, "let a;\n")
+      name = lambda do |headers = nil|
+        builder = AsobiSite::Builder.new(data: FIXTURES, out: File.join(dir, "out"), log: nil)
+        builder.instance_variable_set(:@all_pages_headers, headers) if headers
+        builder.send(:digest_parts, dir)
       end
-      refute_equal versions.first, versions.last
-      error = assert_raises(AsobiSite::BuildError) { AsobiSite::Builder.new(data: FIXTURES, out:, log: nil).asset_version("nope.js") }
-      assert_includes error.message, "assets/nope.js"
+      first = name.()
+      assert_match(/\A\h{12}\z/, first)
+      assert_equal first, name.()
+      others = [name.(["Permissions-Policy: camera=()"])]
+      File.write(file, "let b;\n")
+      others << name.()
+      File.rename(file, File.join(dir, "stage", "other.js"))
+      others << name.()
+      assert_equal 4, [first, *others].uniq.size
     end
+    builder = AsobiSite::Builder.new(data: FIXTURES, out: @out, log: nil)
+    assert_equal File.basename(part("")), builder.send(:digest_parts, part("")), "the site's own"
+    assert_raises(AsobiSite::BuildError) { builder.part("site.css") } # not written yet
   end
 
   # The checker (site/assets/safe-reel.js) with every Reel the site built,
   # and with attacks (test/web/safe-reel-check.js).
   def test_safe_reel_lets_asobis_own_reels_through_and_nothing_else
-    result = node_check("safe-reel-check.js", File.join(@out, "assets", "safe-reel.js"), File.join(@out, "reels"))
+    result = node_check("safe-reel-check.js", part("safe-reel.js"), File.join(@out, "reels"))
 
     reels = result["reels"]
     assert_operator reels["count"], :>, 0
@@ -1068,7 +1062,7 @@ class SiteTest < Minitest::Test
     Dir.mktmpdir do |dir|
       file = File.join(dir, "nested.json")
       File.write(file, JSON.generate(nested))
-      checked = node_check("safe-reel-check.js", File.join(@out, "assets", "safe-reel.js"), File.join(@out, "reels"), file)["nested"]
+      checked = node_check("safe-reel-check.js", part("safe-reel.js"), File.join(@out, "reels"), file)["nested"]
       assert_equal({ "count" => nested.size, "rejected" => [], "changed" => [] }, checked)
       drawn = node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__), file)["nested"]
       assert_equal({ "count" => nested.size, "cut" => [] }, drawn)
@@ -1078,9 +1072,9 @@ class SiteTest < Minitest::Test
   # The checker refuses exactly what the player and the stage would cut short:
   # all three stop copies at the same numbers.
   def test_the_checker_the_player_and_the_stage_stop_copies_at_the_same_numbers
-    files = { "safe-reel.js" => File.join(@out, "assets", "safe-reel.js"),
+    files = { "safe-reel.js" => part("safe-reel.js"),
               "player.js" => File.expand_path("../lib/asobi/web/player.js", __dir__),
-              "svgframe.js" => File.join(@out, "assets", "stage", "svgframe.js") }
+              "svgframe.js" => part("stage/svgframe.js") }
     limits = files.transform_values do |path|
       text = File.read(path, encoding: "UTF-8")
       [text[/\bCOPY_LIMIT = (\d+);/, 1], text[/\bCOPY_TEXT = (\d+);/, 1]]
@@ -1106,7 +1100,7 @@ class SiteTest < Minitest::Test
         assert_equal 20 + 2, frame.scan(%(<g style="isolation:isolate">)).size, "inside each window, and the two groups of slices"
         assert_equal 8, frame.scan("<!--asobi:p1-->").size, "the reacting dot in every slice"
       end
-      result = node_check("safe-reel-check.js", File.join(out, "assets", "safe-reel.js"), File.join(out, "reels"))
+      result = node_check("safe-reel-check.js", part("safe-reel.js", out), File.join(out, "reels"))
       assert_equal [], result["reels"]["rejected"]
       assert_equal [], result["reels"]["changed"]
     end
@@ -1129,7 +1123,7 @@ class SiteTest < Minitest::Test
       Asobi::Web.drop
       puts JSON.generate([slices > 1, whole == Asobi::Web.run(code, "en"), half, Asobi::Web.waiting?, Asobi::Web.finish_some("0")])
     RUBY
-    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, part("asobi.rb"))
     assert status.success?, err
     assert_equal [true, true, nil, false, nil], JSON.parse(out)
   end
@@ -1147,7 +1141,7 @@ class SiteTest < Minitest::Test
 
   # The worker with a pretend engine (test/web/worker-check.js).
   def test_worker_makes_the_whole_reel_in_slices_and_stops_for_a_newer_edit
-    result = node_check("worker-check.js", File.join(@out, "assets", "ruby-worker.js"))
+    result = node_check("worker-check.js", part("ruby-worker.js"))
 
     whole = result["whole"]["out"].reject { _1["type"] }
     assert_equal({ "id" => 1, "json" => "preview:motion a", "pending" => true }, whole.first)
@@ -1166,8 +1160,7 @@ class SiteTest < Minitest::Test
     assert_equal 1, fatal["id"]
     assert_includes fatal["fatal"], "unreachable"
 
-    assert_equal [["api.js", "asobi-ruby.js?v=0a1b", "ruby-engine.js?v=0a1b"]], result["versioned"]["imports"]
-    assert_equal [[["api.js", "asobi-ruby.js", "ruby-engine.js"]]] * 3, result["notHex"].map { _1["imports"] }
+    assert_equal [["api.js", "asobi-ruby.js", "ruby-engine.js"]], result["imports"], "the site's own two come from the worker's folder"
 
     song = result["song"]
     assert_equal ["song my.mp3 0123456789ab", "start still"], song["order"], "a song is offered before the run sent after it"
@@ -1183,7 +1176,7 @@ class SiteTest < Minitest::Test
   def playground_check
     self.class.instance_variable_get(:@playground_check) ||
       self.class.instance_variable_set(:@playground_check,
-                                       node_check("playground-check.js", File.join(@out, "assets", "playground.js"),
+                                       node_check("playground-check.js", part("playground.js"),
                                                   File.join(@out, "playground.html")))
   end
 
@@ -1196,9 +1189,7 @@ class SiteTest < Minitest::Test
     result = playground_check
     crashed = result["crashed"]
 
-    version = JSON.parse(read("playground.html")[%r{id="play-config">(.*?)</script>}m, 1]).fetch("workerVersion")
-    assert_equal version, result["workerStart"]["v"], "the address and the hash carry the same version"
-    assert_equal "assets/ruby-worker.js?v=#{version}", result["workerStart"]["path"]
+    assert_equal part("ruby-worker.js").delete_prefix("#{@out}/"), result["workerStart"], "Ruby's worker is one of the page's own parts"
 
     then_ = result["fatalThen"]
     assert_equal [true, false], then_["workers"].map { _1["terminated"] }, "the broken worker is replaced"
@@ -1237,7 +1228,9 @@ class SiteTest < Minitest::Test
     https = result["httpsNoWorker"]
     assert_equal result["ruby_failed"], https["status"]
     assert_equal 0, https["scripts"], "on https, never Ruby on the page"
+    assert_equal 3, https["workers"].size, "a part can be missing for a moment (test/parts_test.rb)"
     assert_equal 1, result["fileNoWorker"]["scripts"], "on file://, the page engine is the fallback"
+    assert_equal 1, result["fileNoWorker"]["workers"].size, "at once"
 
     saving = result["saving"]
     assert_equal saving["saveSvg"], saving["stillLabel"]
@@ -1263,7 +1256,7 @@ class SiteTest < Minitest::Test
     assert_includes html["content"], "\\u003c/script>"
     assert_includes html["content"], "data:audio/wav;base64,UklGRg=="
     assert_includes html["content"], '"volume":0.5'
-    assert_equal ["assets/beat.wav", "assets/player.js"], saving["fetched"].sort
+    assert_equal ["assets/beat.wav", part("player.js").delete_prefix("#{@out}/")].sort, saving["fetched"].sort
     refute_includes saving["afterAttackDownload"]["content"], "onerror", "attack frames never enter a download"
     assert_includes read("playground.html"), 'id="download"'
     assert_includes read("ja/playground.html"), "HTML を保存"
@@ -1285,7 +1278,7 @@ class SiteTest < Minitest::Test
       assert_includes config["ui"]["song_too_big"], "20 MB"
       assert config["ui"]["song_unread"]
     end
-    assert_match(/\.play\.dropping::after/, read("assets/site.css"))
+    assert_match(/\.play\.dropping::after/, read_part("site.css"))
   end
 
   # ---- Share: Copy link, Post on X, Send to Made with asobi --------------------
@@ -1332,7 +1325,7 @@ class SiteTest < Minitest::Test
   def test_start_again_asks_before_it_throws_the_code_away
     assert_includes play_config["ui"]["reset_confirm"], "lost"
     assert_includes play_config("ja/playground.html")["ui"]["reset_confirm"], "消え"
-    js = read("assets/playground.js")
+    js = read_part("playground.js")
     handler = js[/document\.getElementById\("reset"\)\.addEventListener\("click", function \(\) \{\n(.*?)\n  \}\);/m, 1]
     refute_nil handler, "the Start again handler"
     lines = handler.lines.map(&:strip)
@@ -1343,12 +1336,12 @@ class SiteTest < Minitest::Test
 
   # How playground.js fills the two links, and the menu's place on the page.
   def test_playground_share_menu_is_wired_and_not_clipped
-    js = read("assets/playground.js")
+    js = read_part("playground.js")
     assert_includes js, "xLink.href = CodeURL.postOnX(cfg.postOnX, U.share_text, viewLink(), cfg.hashtags);"
     assert_includes js, "CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX, U.art_code_note)"
     assert_includes js, "var ART_URL_MAX = 8000;"
     assert_match(/function shareLinks\(\) \{\n    replaceHash\(sketchHash\(\)\);/, js, "the same link as Copy link")
-    css = read("assets/site.css")
+    css = read_part("site.css")
     assert_match(/\.share-menu \{[^}]*position: absolute;[^}]*z-index: 10;/, css)
     assert_match(/\.share-menu\[hidden\] \{ display: none; \}/, css)
     # nothing around the menu cuts it off
@@ -1384,7 +1377,7 @@ class SiteTest < Minitest::Test
         long: api.submitArt(c.form, c.long, 8000, c.note)
       }));
     JS
-    out, err, status = capture3_utf8(node, "-e", script, File.join(@out, "assets", "code-url.js"), stdin_data: JSON.generate(cases))
+    out, err, status = capture3_utf8(node, "-e", script, part("code-url.js"), stdin_data: JSON.generate(cases))
     assert status.success?, err
     got = JSON.parse(out.force_encoding(Encoding::UTF_8))
 
@@ -1531,7 +1524,7 @@ class SiteTest < Minitest::Test
       ja = JSON.parse(Asobi::Web.run(%(play "missing.mp3"\\nshow circle\\n), "ja"))["error"]
       puts JSON.generate([offered, refused, mine, beat, still, en, ja, Asobi::Sketch.playground.frozen?])
     RUBY
-    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, part("asobi.rb"))
     assert status.success?, err
     offered, refused, mine, beat, still, en, ja, frozen = JSON.parse(out.force_encoding(Encoding::UTF_8))
     assert offered
@@ -1564,9 +1557,9 @@ class SiteTest < Minitest::Test
   end
 
   def test_ruby_engine_offers_songs_as_hex_ruby_literals
-    engine = read("assets/ruby-engine.js")
+    engine = read_part("ruby-engine.js")
     assert_includes engine, %("Asobi::Web.offer_song(" + rubyString(name) + ", " + rubyString(id) + ")")
-    assert_includes read("assets/ruby-worker.js"), 'msg.type === "song"'
+    assert_includes read_part("ruby-worker.js"), 'msg.type === "song"'
   end
 
   # Editing in the 3D worlds keeps the stage's clock running (as the flat
@@ -1938,11 +1931,11 @@ class SiteTest < Minitest::Test
         assert_includes shot, page.start_with?("ja") ? "反応する" : "reacts"
       end
       # the playground offers the same file, with the same id
-      bundle = File.read(File.join(out, "assets", "asobi.rb"), encoding: "UTF-8")
+      bundle = read_part("asobi.rb", out)
       assert_includes bundle, %("beat.wav" => Song.new(path: "beat.wav", id: "#{Digest::SHA256.file(song).hexdigest[0, 12]}", src: "assets/beat.wav"))
       # and the reel keeps that src: the pages hand the player a function that
       # puts their own root in front of it (test_pages_mount_players_with_the_song_through_the_page)
-      assert_match(/cfg\.assets \+ s\.src\.slice\(7\)/, File.read(File.join(out, "assets", "playground.js"), encoding: "UTF-8"))
+      assert_match(/cfg\.assets \+ s\.src\.slice\(7\)/, read_part("playground.js", out))
     end
   end
 
@@ -2177,11 +2170,11 @@ class SiteTest < Minitest::Test
     assert_includes headers, "Link:"
     assert_includes headers, "application/linkset+json"
 
-    site_js = read("assets/site.js")
+    site_js = read_part("site.js")
     assert_includes site_js, "registerTool"
     assert_includes site_js, "asobi_lookup_word"
 
-    play_js = read("assets/playground.js")
+    play_js = read_part("playground.js")
     assert_includes play_js, "asobi_run_code"
   end
 
@@ -2574,14 +2567,16 @@ class SiteTest < Minitest::Test
     assert_match(/noindex/, html)
     # It plays the Reel itself while the playground is hidden: with the site's
     # own checker and player, the same files the playground uses.
-    %w[assets/safe-reel.js assets/player.js].each do |src|
-      assert_includes scripts.map { |attrs, _| attrs[/\bsrc="([^"]*)"/, 1] }, src
-      assert File.file?(File.join(@out, src)), "#{src} is not in the site"
-    end
+    own = scripts.map { |attrs, _| attrs[/\bsrc="([^"]*)"/, 1] } + html.scan(/<link rel="stylesheet" href="([^"]*)"/).flatten
+    folder = part("").delete_prefix("#{@out}/")
+    assert_equal %W[assets/again.js #{folder}safe-reel.js #{folder}player.js], own & %W[assets/again.js #{folder}safe-reel.js #{folder}player.js]
+    own.each { |src| assert File.file?(File.join(@out, src)), "#{src} is not in the site" }
+    assert_equal ["assets/again.js"], own.reject { _1.start_with?(folder) }, "all of one build"
+    refute_includes html, '"part:'
   end
 
   def test_stage_files_import_only_relative_paths
-    files = Dir.glob(File.join(@out, "assets", "stage", "**", "*.{js,mjs}"))
+    files = Dir.glob(part("stage/**/*.{js,mjs}"))
     files.each do |file|
       # Block comments go first: three.js's own doc comments show imports
       # from "three/addons/..." as usage examples.
@@ -2601,7 +2596,7 @@ class SiteTest < Minitest::Test
       rel = file.delete_prefix("#{AsobiSite::STAGE}/")
       next if rel == "stage.html"
 
-      assert File.file?(File.join(@out, "assets", "stage", rel)), "#{rel} was not copied"
+      assert File.file?(part("stage/#{rel}")), "#{rel} was not copied"
     end
     refute_includes read("sitemap.xml"), "stage"
     %w[llms.txt llms-full.txt].each { |f| refute_match(%r{/stage\b}, read(f), f) if File.exist?(File.join(@out, f)) }
@@ -2613,12 +2608,12 @@ class SiteTest < Minitest::Test
   # pages load them, and no file of the same name lives under site/.
   def test_the_live_views_files_are_copied_byte_for_byte_and_kept_once
     AsobiSite::SHARED.each do |name, rel|
-      assert_equal File.binread(File.join(AsobiSite::WEB, name)), File.binread(File.join(@out, rel)), rel
+      assert_equal File.binread(File.join(AsobiSite::WEB, name)), File.binread(part(rel)), rel
     end
     site_files = Dir.glob(File.join(AsobiSite::SITE, "**", "*")).select { File.file?(_1) }.reject { _1.include?("/vendor/") }
     assert_empty AsobiSite::SHARED.keys & site_files.map { File.basename(_1) }, "a shared file is kept under site/ too"
-    %w[code.js subtitles.js side.js flat.js flat.css grain.js].each { assert_equal "assets/stage/#{_1}", AsobiSite::SHARED[_1] }
-    assert_equal "assets/tint.js", AsobiSite::SHARED["tint.js"]
+    %w[code.js subtitles.js side.js flat.js flat.css grain.js].each { assert_equal "stage/#{_1}", AsobiSite::SHARED[_1] }
+    assert_equal "tint.js", AsobiSite::SHARED["tint.js"]
     # The live view serves the same ones to its own pages, and the check, the
     # painter and the screen effects of Canvas reels, which the site shares.
     assert_equal (AsobiSite::SHARED.keys - ["player.js"]).sort,
@@ -2779,7 +2774,7 @@ class SiteTest < Minitest::Test
       File.write(data, JSON.generate("grain" => grain["frames"][0], "plain" => plain["frames"][0],
                                      "parts" => { "frame" => reacting["frames"][0], "parts" => reacting["parts"] },
                                      "nested" => nested_reels))
-      out, err, status = capture3_utf8(node, File.expand_path("web/stage-check.mjs", __dir__), File.join(@out, "assets", "stage", "svgframe.js"), data)
+      out, err, status = capture3_utf8(node, File.expand_path("web/stage-check.mjs", __dir__), part("stage/svgframe.js"), data)
       assert status.success?, err
       JSON.parse(out)
     end
@@ -2790,9 +2785,9 @@ class SiteTest < Minitest::Test
   # hears; the worker checks it (AsobiSafeReel) and hands frames over as svg
   # Blobs. The main thread hears that channel only when there is no worker.
   def test_stage_reel_text_goes_to_the_stages_worker_only
-    play = read("assets/playground.js")
-    worker = read("assets/stage/reel-worker.js")
-    main = read("assets/stage/main.js")
+    play = read_part("playground.js")
+    worker = read_part("stage/reel-worker.js")
+    main = read_part("stage/main.js")
     assert_includes play, 'new BroadcastChannel("asobi-stage-reel")'
     assert_match(/\(reelChannel \|\| channel\)\.postMessage\(m\)/, play)
     assert_includes worker, 'new BroadcastChannel("asobi-stage-reel")'
@@ -2807,21 +2802,21 @@ class SiteTest < Minitest::Test
   # documents and their garbage collection never stop the stage. Its page
   # loads only the site's own script, and an svg only becomes an image there.
   def test_stage_rasteriser_is_a_sandboxed_page_with_only_its_own_script
-    html = read("assets/stage/raster-frame.html")
+    html = read_part("stage/raster-frame.html")
     scripts = html.scan(%r{<script\b([^>]*)>(.*?)</script>}m)
     assert_equal [['src="raster-frame.js"', ""]], scripts.map { |a, b| [a.strip, b.strip] }
     assert_match(/noindex/, html)
-    far = read("assets/stage/far-raster.js")
+    far = read_part("stage/far-raster.js")
     assert_includes far, 'f.setAttribute("sandbox", "allow-scripts");'
     refute_includes far, "allow-same-origin"
-    frame = read("assets/stage/raster-frame.js")
+    frame = read_part("stage/raster-frame.js")
     assert_includes frame, 'd.blob.type !== "image/svg+xml"'
     assert_includes frame, "URL.createObjectURL(d.blob)"
     refute_match(/innerHTML|insertAdjacentHTML|document\.write/, frame)
   end
 
   def test_playground_opens_the_stage_in_a_window_of_its_own
-    js = read("assets/playground.js")
+    js = read_part("playground.js")
     # noopener: its own browsing context group (and so, normally, its own
     # process): neither window's work can stall the other.
     assert_match(/window\.open\(cfg\.stage, "_blank", "popup,noopener,/, js)

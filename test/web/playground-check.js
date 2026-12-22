@@ -2,7 +2,7 @@
 // Ruby crash, in plain Node with a pretend page and a pretend worker
 // (no browser, no ruby.wasm).
 //
-//   node test/web/playground-check.js _site/assets/playground.js _site/playground.html
+//   node test/web/playground-check.js _site/assets/VERSION/playground.js _site/playground.html
 //
 // Prints a JSON object with what happened in each scenario.
 // test/site_test.rb runs it and checks the answers.
@@ -10,7 +10,7 @@
 // With Canvas reels (stage 6), test/playground_canvas_test.rb runs:
 //
 //   node --experimental-vm-modules test/web/playground-check.js \
-//     _site/assets/playground.js _site/playground.html canvas reels.json
+//     _site/assets/VERSION/playground.js _site/playground.html canvas reels.json
 //
 // reels.json: { name: { code, whole, preview?, svg? } }, what the playground's
 // runner answers for each code (made by Ruby, see that test); the pretend
@@ -50,7 +50,8 @@ const assets = path.dirname(playJs);
 const safeSource = fs.readFileSync(path.join(assets, "safe-reel.js"), "utf8");
 const checkSource = fs.readFileSync(path.join(assets, "check.js"), "utf8");
 const paintSource = fs.readFileSync(path.join(assets, "paint.js"), "utf8");
-const engineSource = fs.readFileSync(path.join(assets, "sketch-engine.js"), "utf8"); // starts the worker
+// (starts the worker; the waits before it is asked for again are cut short)
+const engineSource = fs.readFileSync(path.join(assets, "sketch-engine.js"), "utf8").replace("[1000, 3000]", "[10, 10]");
 const ATTACK = '<image href="x:" onerror="alert(1)"/>';
 const config = fs.readFileSync(playHtml, "utf8").match(/id="play-config">([\s\S]*?)<\/script>/)[1];
 
@@ -384,7 +385,7 @@ async function canvasScenarios() {
   const reels = JSON.parse(fs.readFileSync(reelsFile, "utf8"));
   const AsobiCheck = require(path.resolve(assets, "check.js"));
   const passes = (value) => { try { AsobiCheck.reel(value); return true; } catch (e) { return false; } };
-  const result = { ui: cfg.ui, assets: cfg.assets };
+  const result = { ui: cfg.ui, assets: cfg.assets, parts: cfg.parts };
   const wait = (ms = 450) => sleep(ms); // an edit is sent 350 ms after the typing stops
   const still = JSON.parse(reels.still.whole);
   const json = (o) => JSON.stringify(o);
@@ -748,13 +749,11 @@ async function canvasScenarios() {
     result.fatalAfter = brief(p);
   }
 
-  // The worker is started at an address with the version, and the hash says the same.
+  // Where the worker is started from.
   {
     const p = page({});
     await sleep(50);
-    const [path, hash] = p.workers[0].url.split("#");
-    const where = JSON.parse(Buffer.from(hash.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
-    result.workerStart = { path, v: where.v };
+    result.workerStart = p.workers[0].url.split("#")[0];
   }
 
   // 2. The worker itself breaks (an error event): the same.
@@ -824,7 +823,8 @@ async function canvasScenarios() {
   }
 
   // 7. On http/https a worker that cannot start does not lead to Ruby on
-  //    the page (it could reach the whole page): stop and say so. On
+  //    the page (it could reach the whole page): three tries, then stop and
+  //    say so. On
   //    file:// the page engine is still the fallback.
   {
     const p = page({ failBootAfter: 0, protocol: "https:" });

@@ -37,7 +37,7 @@ const server = http.createServer((q, r) => {
   const { pathname } = new URL(q.url, "http://x");
   const send = (status, type, body) => { r.writeHead(status, { "Content-Type": type, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": csp }); r.end(body); };
   if (pathname === "/go") { if (going) r.end(); else held.push(r); return; }
-  if (pathname === "/assets/ruby-worker.js") { workers += 1; send(200, "text/javascript", WORKER); return; }
+  if (/^\/assets\/[0-9a-f]{12}\/ruby-worker\.js$/.test(pathname)) { workers += 1; send(200, "text/javascript", WORKER); return; }
   const file = [pathname, pathname + ".html"].map((p) => path.join(dir, p)).find((p) => fs.existsSync(p) && fs.statSync(p).isFile());
   if (!file) { send(404, "text/html", "not found"); return; }
   let body = fs.readFileSync(file);

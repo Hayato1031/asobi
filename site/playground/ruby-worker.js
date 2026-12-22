@@ -1,7 +1,6 @@
 /* asobi playground: runs Ruby off the page, so typing never freezes.
- * Started as  new Worker("assets/ruby-worker.js?v=<v>#<base64url of JSON {api, wasm, v, progress}>").
- * v names this version of the site's own scripts: they are asked for with ?v=<v>, so a
- * cache that kept old ones under their plain address is not asked (v is only hex digits).
+ * Started as  new Worker("assets/<version>/ruby-worker.js#<base64url of JSON {api, wasm, progress}>").
+ * The site's own two scripts come from the same folder, so they are from the same build.
  *
  * Messages in:  { id, code, lang }                 one step: answers the whole Reel
  *               { id, code, lang, preview: true }  two steps: a motion's preview first
@@ -33,8 +32,7 @@ var config = JSON.parse(atob(self.location.hash.slice(1).replace(/-/g, "+").repl
 var ready;
 try {
   // ruby.wasm's browser API from the jsDelivr CDN (pinned version; the only external resource).
-  var q = typeof config.v === "string" && /^[0-9a-f]{1,64}$/.test(config.v) ? "?v=" + config.v : "";
-  importScripts(config.api, "asobi-ruby.js" + q, "ruby-engine.js" + q);
+  importScripts(config.api, "asobi-ruby.js", "ruby-engine.js");
   var told = 0;
   ready = self.AsobiRubyEngine.boot(config.wasm, config.progress === true && function (got) {
     var now = Date.now();

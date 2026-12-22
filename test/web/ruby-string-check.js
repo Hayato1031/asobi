@@ -2,7 +2,7 @@
 // without the js gem: rubyString(text) is Ruby source for the same string,
 // with nothing but hex digits between its quotes. Plain Node.
 //
-//   node test/web/ruby-string-check.js _site/assets/ruby-engine.js
+//   node test/web/ruby-string-check.js _site/assets/VERSION/ruby-engine.js
 //
 // Prints a JSON object (test/site_test.rb checks it and evals each
 // expression in Ruby); exits 1 when the script itself cannot run.

@@ -5,14 +5,15 @@
  * Ruby can reach the whole page, so a site on http/https never does that.
  *
  *   AsobiSketch.start(cfg, { lost, again, progress }) -> a promise of an engine
- *       cfg: the page's config (assets, rubyWasm, workerVersion, timeout,
+ *       cfg: the page's config (parts, rubyWasm, timeout,
  *       finishTimeout: see PageView#engine_config in site/build.rb).
  *       lost(): Ruby broke later on (see below); start again from there.
  *       again: true after such a crash: if that start fails too, stop there
  *       (no restart loop, no switching to the page).
  *       progress(part): how much of Ruby has come down so far, 0 to 1.
  *   AsobiSketch.checked(value) -> the Reel as a page may use it, or null
- *   AsobiSketch.loadScreen(assets) -> a promise: screen.js has been asked for
+ *   AsobiSketch.loadScreen(parts) -> a promise: screen.js has been asked for
+ *       (window.AsobiScreen when it came)
  *   AsobiSketch.settings(player, reel, back) -> how the picture on screen is
  *       set by hand (what a link keeps: see code-url.js), or null: all at its
  *       start
@@ -116,10 +117,8 @@
         }
       };
       try {
-        // A new address for a changed worker: a cache may keep old headers for the old one.
-        var v = cfg.workerVersion;
-        var where = JSON.stringify({ api: cfg.rubyWasm.api, wasm: cfg.rubyWasm.wasm, v: v, progress: !!progress });
-        worker = new Worker(cfg.assets + "ruby-worker.js" + (v ? "?v=" + v : "") + "#" + b64(where));
+        var where = JSON.stringify({ api: cfg.rubyWasm.api, wasm: cfg.rubyWasm.wasm, progress: !!progress });
+        worker = new Worker(cfg.parts + "ruby-worker.js#" + b64(where));
       } catch (e) { reject(e); return; }
       worker.onmessage = function (e) {
         var m = e.data;
@@ -188,8 +187,8 @@
 
     // ruby.wasm's browser API: the one external resource (pinned, cdn.jsdelivr.net).
     return addScript(cfg.rubyWasm.api)
-      .then(function () { return addScript(cfg.assets + "asobi-ruby.js"); })
-      .then(function () { return addScript(cfg.assets + "ruby-engine.js"); })
+      .then(function () { return addScript(cfg.parts + "asobi-ruby.js"); })
+      .then(function () { return addScript(cfg.parts + "ruby-engine.js"); })
       .then(function () { R = window.AsobiRubyEngine; return R.boot(cfg.rubyWasm.wasm); })
       .then(function () {
         return {
@@ -239,10 +238,24 @@
       });
   }
 
+  // What a page asks for later can be missing for a moment too, right after a
+  // deploy (see again.js), when the page itself is fine: ask(n) is tried again
+  // (n: 0, 1, 2) after a second, then after three. Not on file://: what is not
+  // on the disk does not come.
+  var WAITS = [1000, 3000];
+  function patiently(ask, n) {
+    n = n || 0;
+    return ask(n).catch(function (e) {
+      if (n >= WAITS.length || location.protocol === "file:") throw e;
+      return new Promise(function (go) { setTimeout(go, WAITS[n]); }).then(function () { return patiently(ask, n + 1); });
+    });
+  }
+
   var onPage = false; // Ruby runs on the page (file:// only)
   function start(cfg, options) {
     if (onPage) return pageEngine(cfg, options.lost);
-    return workerEngine(cfg, options.lost, options.progress).catch(function (e) {
+    function ask() { return workerEngine(cfg, options.lost, options.progress); }
+    return (options.again ? ask() : patiently(ask)).catch(function (e) {
       // Ruby on the page could reach the whole page: only for file://.
       if (options.again || location.protocol !== "file:") throw e;
       onPage = true;
@@ -254,9 +267,12 @@
   // "screen" needs it, so the first one brings it in, once. The address is
   // whole: import() goes from this script's own.
   var screenJs = null;
-  function loadScreen(assets) {
+  function loadScreen(parts) {
     if (!screenJs) {
-      screenJs = import(new URL(assets + "screen.js", location.href).href).catch(function (e) {
+      var url = new URL(parts + "screen.js", location.href).href;
+      screenJs = patiently(function (n) {
+        return import(n ? url + "?again=" + n : url); // some browsers keep an import that failed: another address asks afresh
+      }).catch(function (e) {
         screenJs = null; // the next Reel with effects tries again
         if (window.console) console.error("asobi: screen.js", e);
       });

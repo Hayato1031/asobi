@@ -1,7 +1,7 @@
 // Checks the playground's checker for what an engine sends
 // (site/assets/safe-reel.js), in plain Node.
 //
-//   node test/web/safe-reel-check.js _site/assets/safe-reel.js _site/reels [nested.json]
+//   node test/web/safe-reel-check.js _site/assets/VERSION/safe-reel.js _site/reels [nested.json]
 //
 // Every Reel the site built from its own examples must pass, with the same
 // frames and parts, and so must every Reel in nested.json ([{ name, reel }],

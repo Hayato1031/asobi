@@ -6,20 +6,22 @@
 <meta name="robots" content="noindex">
 <title>asobi stage</title>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/stage/flat.css">
-<link rel="stylesheet" href="assets/stage/stage.css">
-<!-- The stage window: a mirror of the playground (see assets/stage/main.js).
+<script src="assets/again.js"></script>
+<link rel="stylesheet" href="part:stage/flat.css">
+<link rel="stylesheet" href="part:stage/stage.css">
+<!-- The stage window: a mirror of the playground (see stage/main.js).
      The site's own classic scripts first (deferred ones run before the module):
      tint.js colours the code; safe-reel.js checks a Reel and player.js plays
      it here, by this window's own clock, as the playground does. flat.css and
      the flat and side views' modules are the live view's own (lib/asobi/web,
-     copied here by site/build.rb). -->
-<script src="assets/tint.js" defer></script>
-<script src="assets/safe-reel.js" defer></script>
-<script src="assets/check.js" defer></script>
-<script src="assets/paint.js" defer></script>
-<script src="assets/player.js" defer></script>
-<script type="module" src="assets/stage/main.js"></script>
+     copied here by site/build.rb). part:NAME becomes the file's address in
+     this build's folder (Builder#write_stage_page). -->
+<script src="part:tint.js" defer></script>
+<script src="part:safe-reel.js" defer></script>
+<script src="part:check.js" defer></script>
+<script src="part:paint.js" defer></script>
+<script src="part:player.js" defer></script>
+<script type="module" src="part:stage/main.js"></script>
 </head>
 <body>
 <canvas id="world" aria-hidden="true"></canvas>

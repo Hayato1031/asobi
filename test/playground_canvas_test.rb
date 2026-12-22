@@ -67,7 +67,7 @@ class PlaygroundCanvasTest < Minitest::Test
     file = File.join(out, "reels.json")
     return file if File.exist?(file)
 
-    json, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", MAKE, File.join(out, "assets", "asobi.rb"),
+    json, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", MAKE, part("asobi.rb", out),
                                       stdin_data: JSON.generate(CODES))
     assert status.success?, err
     made = JSON.parse(json)
@@ -81,7 +81,7 @@ class PlaygroundCanvasTest < Minitest::Test
       out = self.class.built
       html = File.join(out, lang == "ja" ? "ja/playground.html" : "playground.html")
       json, err, status = capture3_utf8(node, "--experimental-vm-modules", "--no-warnings", CHECK,
-                                        File.join(out, "assets", "playground.js"), html, "canvas", reels)
+                                        part("playground.js", out), html, "canvas", reels)
       assert status.success?, err
       JSON.parse(json)
     end
@@ -152,7 +152,7 @@ class PlaygroundCanvasTest < Minitest::Test
 
   def test_save_html_of_a_canvas_reel_carries_the_sites_scripts_like_reel_page
     both do |r, lang|
-      assets = r["assets"]
+      assets, parts = r.values_at("assets", "parts")
       html = r["saveHtml"]
       three = ["/*PLAYER*/ v", "/*CHECK*/ va", "/*PAINT*/ va"]
       { "moving" => three, "song" => three, "user" => three, "screen" => three + ["/*SCREEN*/ v"] }.each do |name, scripts|
@@ -167,8 +167,8 @@ class PlaygroundCanvasTest < Minitest::Test
         refute got["blob"], "#{lang} #{name}"
         refute got["user"], "#{lang} #{name}"
       end
-      assert_equal %w[check.js paint.js player.js].map { assets + _1 }, html["moving"]["fetched"]
-      assert_equal %w[check.js paint.js player.js screen.js].map { assets + _1 }, html["screen"]["fetched"]
+      assert_equal %w[check.js paint.js player.js].map { parts + _1 }, html["moving"]["fetched"]
+      assert_equal %w[check.js paint.js player.js screen.js].map { parts + _1 }, html["screen"]["fetched"]
       assert_nil html["moving"]["reel"]["song"]
       assert_equal({ "id" => "3ff79180f05b", "src" => "data:audio/wav;base64," }, html["song"]["reel"]["song"])
       assert_includes html["song"]["fetched"], "#{assets}beat.wav"
@@ -227,12 +227,13 @@ class PlaygroundCanvasTest < Minitest::Test
   def test_the_first_reel_with_effects_brings_screen_js_once
     both do |r, lang|
       screen = r["screen"]
-      assert_equal ["http://x/assets/screen.js"], screen["early"]["imports"], "#{lang}: from the site's assets, a whole address"
+      address = "http://x/#{r["parts"].delete_prefix("../")}screen.js"
+      assert_equal [address], screen["early"]["imports"], "#{lang}: one of the page's parts, a whole address"
       assert_equal 1, screen["early"]["given"]
       assert_equal 2, screen["given"], "#{lang}: the same reel again once screen.js is here"
       assert screen["again"]
       assert_equal 1, screen["next"]
-      assert_equal ["http://x/assets/screen.js"], screen["imports"], "#{lang}: once"
+      assert_equal [address], screen["imports"], "#{lang}: once"
       assert screen["window"]
     end
   end
