@@ -98,7 +98,9 @@ module Asobi
     end
 
     # The same pictures in the order they are drawn, without the groups, and
-    # each as often as it is there.
+    # each as often as it is there. A kaleidoscope stays one group: its
+    # slices are drawn added up, which only the whole group can say
+    # (Drawing.slices?).
     def self.each_layer(arts, &)
       return arts.each(&) if arts.none? { plain?(_1) }
 
@@ -109,7 +111,7 @@ module Asobi
 
         here[1] = i + 1
         art = inside[i]
-        plain?(art) ? open << [art.items, 0] : yield(art)
+        plain?(art) && !Asobi::Drawing.slices?(art.items) ? open << [art.items, 0] : yield(art)
       end
     end
 

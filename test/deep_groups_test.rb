@@ -113,6 +113,18 @@ class DeepGroupsTest < Minitest::Test
     assert_equal flat, Reel.json(Reel.of(pictures.reverse.reduce(:on).colored(:navy)))
   end
 
+  # A kaleidoscope's slices are drawn added up ("tiles"), or thin gaps show
+  # where they meet: also when it is one of the pictures put together.
+  def test_a_kaleidoscope_among_other_pictures_keeps_its_slices_together
+    tiles = ->(art) { Reel.json(Reel.of(art)).scan('["tiles",').size }
+    turned = dots(3).reduce(:+).kaleidoscope(5)
+    assert_equal 1, tiles.call(turned)
+    assert_equal 1, tiles.call(circle(3).beside(turned))
+    assert_equal 1, tiles.call(turned + circle(3))
+    assert_equal 1, tiles.call((dots(20) + [turned] + dots(20)).reduce(:+))
+    assert_equal 2, tiles.call(turned + turned.move(right: 200))
+  end
+
   def test_a_deep_group_met_twice_is_drawn_twice
     all = dots(20).reduce(:+)
     twice = all + all
