@@ -62,6 +62,8 @@
   function stageAlive() { return !!channel && performance.now() < aliveUntil; }
   function post(message) { try { channel.postMessage(message); } catch (e) { /* a closed channel: nothing to tell */ } }
 
+  // The player's lead goes (back) to the stage window, while there is one.
+  function leadStage() { if (stageAlive()) player.lead(post); }
   function postCode() { if (stageAlive()) post({ type: "code", code: editor.value }); }
   function postError() { if (stageAlive()) post({ type: "error", error: stageError }); }
 
@@ -208,6 +210,8 @@
   var fcEl = document.getElementById("play-fc");
   var downloadBtn = document.getElementById("download");
   var onScreen = null;     // the checked Reel on screen (never an error Reel)
+  // How the link says the sketch is set (sliders, switches), until its whole picture has it.
+  var linkSet = CodeURL.settings(location.hash);
   var onScreenCode = null; // the code that made it
   var onScreenLook = null; // what it is (see look), worked out once
   // A motion's whole Reel is on its way while something else stays on
@@ -271,6 +275,13 @@
     AsobiSketch.loadScreen(cfg.assets).then(function () { if (window.AsobiScreen && onScreen === reel) player.update(reel); });
   }
 
+  // Sets the picture on screen (of this Reel) as the link says, once.
+  function setFromLink(reel) {
+    if (!linkSet) return;
+    AsobiSketch.setTo(player, stage, reel, linkSet, leadStage);
+    if (!reel.pending) linkSet = null; // (a motion's first look: the whole one comes)
+  }
+
   function show(reel, code) {
     // While something is on screen, a motion's quick preview (one still
     // frame, "pending") is not shown: the picture here and on the stage
@@ -290,6 +301,7 @@
     }
     pendingBuild = false;
     player.update(reel);
+    if (reel && !reel.error) setFromLink(reel);
     stageError = reel && reel.error ? String(reel.error) : null;
     postError();
     if (stageAlive()) attach();
@@ -501,7 +513,10 @@
   retint();
 
   // ---- the address keeps the code -----------------------------------------
-  function sketchHash() { return "#code=" + CodeURL.encode(editor.value); }
+  // The code, and what is set by hand: the sliders, and the switches that are on.
+  function sketchHash() {
+    return CodeURL.withSettings("#code=" + CodeURL.encode(editor.value), linkSet || AsobiSketch.settings(player, onScreen, leadStage));
+  }
   // The link Share hands out: the page that shows the sketch (view.js).
   function viewLink() { return new URL(cfg.view + sketchHash(), location.href).href; }
   function replaceHash(hash) {
@@ -517,9 +532,24 @@
     debounce = setTimeout(request, 350);
   });
 
+  // So does what is set by hand, once a slider is let go, or a key or a click
+  // may have switched something. A sketch with nothing to set writes nothing.
+  function keepSettings(e) {
+    if (e.target === editor) return;
+    var hash = sketchHash();
+    if (hash !== location.hash && (hash + location.hash).indexOf("&set=") >= 0) replaceHash(hash);
+  }
+  stage.addEventListener("change", keepSettings);
+  stage.addEventListener("pointerup", keepSettings);
+  window.addEventListener("keyup", keepSettings);
+
   window.addEventListener("hashchange", function () {
     var code = CodeURL.fromHash(location.hash);
-    if (code !== null && code !== editor.value) { editor.value = code; retint(); postCode(); request(); }
+    if (code !== null && location.hash !== sketchHash()) {
+      linkSet = CodeURL.settings(location.hash) || { s: Object.create(null), k: [], p: [] };
+      if (code !== editor.value) { editor.value = code; retint(); postCode(); request(); }
+      else if (onScreen) setFromLink(onScreen);
+    }
     // Jumping to the word list changes the fragment. Keep the edited sketch in the translation link.
     if (code === null && editor.value !== cfg.defaultCode) AsobiSite.setLanguageHash(sketchHash());
   });
@@ -672,6 +702,7 @@
   document.getElementById("reset").addEventListener("click", function () {
     if (editor.value !== cfg.defaultCode && !window.confirm(U.reset_confirm)) return;
     editor.value = cfg.defaultCode;
+    linkSet = null;
     retint();
     postCode();
     replaceHash("");

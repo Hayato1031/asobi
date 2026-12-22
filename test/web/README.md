@@ -145,7 +145,9 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   pretend worker (no ruby.wasm, no network): the code and the line that grows while Ruby comes down,
   then the picture and Remix; the changed sketch, its shared link and the way back; an error, a frame
   that is not asobi's, a crash and a sketch that never ends; one of the site's own examples (no
-  worker at all); links without a sketch. `test/view_test.rb` runs it and is skipped without Chrome.
+  worker at all); links without a sketch. Links that say how the sketch is set (`&set=`: sliders,
+  switches, pads) are followed to the picture, Remix, the address, a reload, Share, a stage window
+  and another link in the same tab. `test/view_test.rb` runs it and is skipped without Chrome.
 - `playground-check.js` runs `playground.js` (with the site's `sketch-engine.js`) on a pretend page with a pretend worker: after Ruby
   breaks (`{ id, fatal }` or a worker `error` event) the page starts a fresh worker, shows a short
   message, does not run the crashed code again by itself, runs the newest waiting edit, and stops

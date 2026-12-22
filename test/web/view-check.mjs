@@ -8,6 +8,8 @@
 // answers.json: { code: [messages without id] }, in order. A code that is not
 // there gets no answer; the Japanese pages wait only 0.3 s for one.
 // Prints what each page showed as JSON; test/view_test.rb checks it.
+// A link with "&set=" (how the sketch is set by hand) is followed from the
+// page it opens to Remix, a reload, Share and a stage window.
 // Exits with 2 when there is no Chrome (chrome-lib.mjs).
 import fs from "node:fs";
 import http from "node:http";
@@ -97,6 +99,78 @@ for (const [name, address] of [["nothing", "/view"], ["unreadable", "/ja/view#co
   await c.goto(base + address);
   await until(`!!document.getElementById("code")`);
   out[name] = await c.evaluate("location.pathname + location.hash");
+}
+
+// ---- a link that says how the sketch is set ------------------------------------
+const set = (o) => "&set=" + Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url");
+const setOf = (link) => { const m = /&set=([^&]*)/.exec(link); return m ? JSON.parse(Buffer.from(m[1], "base64url")) : null; };
+const knobs = () => c.evaluate(`Object.fromEntries([...document.querySelectorAll(".asobi-knobs input")].map((r) => [r.getAttribute("aria-label"), +r.value]))`);
+const move = (name, value) => c.evaluate(`(() => { const r = document.querySelector('.asobi-knobs input[aria-label="${name}"]');
+  r.value = ${value}; for (const type of ["input", "change"]) r.dispatchEvent(new Event(type, { bubbles: true })); })()`);
+const press = (key) => c.evaluate(`(() => { document.activeElement.blur(); for (const type of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(type, { key: "${key}", bubbles: true })); })()`);
+const remixLink = () => c.evaluate(`(() => { const r = document.getElementById("remix"); r.dispatchEvent(new Event("pointerdown")); return r.hash; })()`);
+const pixels = async () => { await sleep(150); return c.evaluate(`document.querySelector("#stage canvas.asobi-canvas").toDataURL()`); };
+const PLAYS = `!!document.getElementById("code") && !document.getElementById("download").disabled`;
+
+// The picture is the one a hand would have set.
+await open("/view" + hash(names.dial) + set({ s: { size: 0.5 } }));
+const linked = await pixels();
+await open("/view" + hash(names.dial));
+const start = await pixels();
+await move("size", 0.5);
+out.dial = { byHand: linked === await pixels(), moved: linked !== start };
+
+// Everything at once; then a slider and a switch by hand, and Remix.
+const link = hash(names.board) + set({ s: { size: 0.25, gone: 1 }, k: ["1", "9"], p: [2, 40] });
+await open("/view" + link);
+out.set = { knobs: await knobs(), remix: setOf(await remixLink()) };
+await move("size", 0.7319);
+await press("1");
+await press("2");
+out.set.address = await c.evaluate("location.hash") === link;
+await c.evaluate(`document.getElementById("remix").click()`);
+await until(`location.pathname === "/remix" && ${PLAYS}`);
+const there = async () => ({ knobs: await knobs(), address: setOf(await c.evaluate("location.hash")) });
+out.remixed = await there();
+// Each hand on its own writes the address: a slider let go, a key, a click on the middle pad (at 0, 0).
+await move("wide", 1);
+out.slid = (await there()).address;
+await press("2");
+out.pressed = (await there()).address;
+const [x, y] = await c.evaluate(`(() => { const s = document.querySelector("#stage svg.asobi-svg"), r = s.getBoundingClientRect(), v = s.viewBox.baseVal, k = Math.min(r.width / v.width, r.height / v.height);
+  return [r.left + r.width / 2 - (v.x + v.width / 2) * k, r.top + r.height / 2 - (v.y + v.height / 2) * k]; })()`);
+for (const type of ["mousePressed", "mouseReleased"]) await c.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+out.kept = await there();
+await c.evaluate("location.reload()");
+await sleep(100);
+await until(PLAYS);
+out.reloaded = await there();
+// A stage window goes on hearing after Share has read the settings; an edit keeps them.
+await c.evaluate(`(() => { window.heard = []; window.stageSays = new BroadcastChannel("asobi-stage");
+  stageSays.onmessage = (e) => { if (e.data.type === "values") heard.push(e.data.sliders.size); }; stageSays.postMessage({ type: "hello", seq: null }); })()`);
+await until("heard.length > 0");
+const shareLink = `(() => { document.getElementById("share").click(); const url = new URL(document.getElementById("share-x").href).searchParams.get("url"); document.getElementById("share").click(); return url; })()`;
+out.boardShared = await c.evaluate(shareLink);
+await move("size", 0.5);
+await until("heard.at(-1) === 0.5");
+await c.evaluate(`(() => { const e = document.getElementById("code"); e.value = ${JSON.stringify(names.dial)}; e.dispatchEvent(new Event("input")); })()`);
+await until(`document.querySelectorAll(".asobi-knobs input").length === 1`);
+out.edited = { knobs: await knobs(), shared: setOf(await c.evaluate(shareLink)) };
+await c.evaluate(`stageSays.close()`);
+// Another link in the same tab: set as that one says.
+await c.evaluate(`location.hash = ${JSON.stringify(hash(names.board) + set({ s: { wide: 0.125 }, k: ["2"] }))}`);
+await until(`document.querySelectorAll(".asobi-knobs input").length === 2`);
+out.another = { knobs: await knobs(), shared: setOf(await c.evaluate(shareLink)) };
+await c.evaluate(`location.hash = ${JSON.stringify(hash(names.board))}`);
+await until(`[...document.querySelectorAll(".asobi-knobs input")].every((r) => +r.value === 0)`);
+out.plain = await c.evaluate(shareLink);
+
+// Links anyone could write.
+out.odd = {};
+for (const [name, text] of Object.entries({ "not base64url": "&set=%7B%7D", "not JSON": set("{"), "a list": set("[1]"), "nothing": set("null"), "out of range": set({ s: { size: 9, wide: -1 }, k: 5, p: "x" }),
+  "other types": set({ s: { size: "1", wide: null }, k: [1, {}, null], p: [-1, 0.5, 1e99, "0"] }), "names of JavaScript": set('{"s":{"__proto__":1,"constructor":1},"k":["__proto__","toString"],"p":[]}') })) {
+  await open("/view" + hash(names.board) + text);
+  out.odd[name] = { knobs: await knobs(), remix: setOf(await remixLink()) };
 }
 out.errors = errors;
 out.base = base;

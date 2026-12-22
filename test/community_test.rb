@@ -546,7 +546,10 @@ class CommunityTest < Minitest::Test
     report = Community::Reader.report("#{link}\n")
     assert_includes report, "   1 | show circle"
     assert_includes report, "Tripwire finds nothing. That is not the same as safe"
-    ["https://asobi.myura.me/playground#code='; touch /tmp/x; '", "#code=abc$(id)", "#code=", "abc def"].each do |pasted|
+    # A link from Share says after the code how the sketch was set by hand: only the code is read.
+    assert_equal report, Community::Reader.report("#{link.sub("playground", "view")}&set=#{AsobiSite.encode_code(%({"s":{"size":0.5}}))}\n")
+    ["https://asobi.myura.me/playground#code='; touch /tmp/x; '", "#code=abc$(id)", "#code=", "abc def",
+     "#code=abc&set=$(id)", "#code=abc$(id)&set=abc", "#code=&set=abc", "#code=abc&other=abc", "#code=abc&set=abc&set=abc"].each do |pasted|
       error = assert_raises(AsobiSite::BuildError, pasted) { Community::Reader.report(pasted) }
       assert_includes error.message, "only letters, digits, \"-\" and \"_\" (base64url)"
     end

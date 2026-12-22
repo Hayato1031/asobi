@@ -13,6 +13,13 @@
  *       progress(part): how much of Ruby has come down so far, 0 to 1.
  *   AsobiSketch.checked(value) -> the Reel as a page may use it, or null
  *   AsobiSketch.loadScreen(assets) -> a promise: screen.js has been asked for
+ *   AsobiSketch.settings(player, reel, back) -> how the picture on screen is
+ *       set by hand (what a link keeps: see code-url.js), or null: all at its
+ *       start
+ *   AsobiSketch.setTo(player, box, reel, set, back): sets it so; box: where
+ *       the player was mounted
+ *       back(): the player's lead was used and can go back to its listener
+ *       (a page with a stage window; never called when nothing had to be read)
  */
 (function () {
   "use strict";
@@ -257,5 +264,86 @@
     return screenJs;
   }
 
-  window.AsobiSketch = { start: start, checked: checked, loadScreen: loadScreen };
+  // ---- how a sketch is set: sliders, switches, pads ---------------------------
+  // Read and set through what the player has for a stage window (lead and
+  // follow: DESIGN.md section 16, 窓どうしのメッセージ) and its sliders' own
+  // inputs, so player.js needs nothing for it. An SVG Reel has none of these.
+
+  // The switches of a Reel, as [the react's number, its key or null (a pad)].
+  var switchesOf = new WeakMap();
+  function switches(reel) {
+    var list = switchesOf.get(reel);
+    if (!list) {
+      list = [];
+      try {
+        AsobiPaint.prepare(reel).reacts.forEach(function (r, i) {
+          if (r.toggle && (r.turn === "key" || r.turn === "click")) list.push([i, r.turn === "key" ? r.key : null]);
+        });
+      } catch (e) { list = []; } // (a Reel the player cannot draw either)
+      switchesOf.set(reel, list);
+    }
+    return list;
+  }
+
+  // The player's clock, values and reacts now. lead() tells them at once; a
+  // listener that throws is told nothing more. (It takes the place of the one
+  // before, so back() puts that one back.)
+  function told(player, back) {
+    var got = {};
+    player.lead(function (m) { got[m.type] = m; throw got; });
+    if (back) back();
+    return got;
+  }
+
+  function settings(player, reel, back) {
+    if (!reel || reel.asobi !== "canvas") return null;
+    var values = reel.values || {}, out = {}, on = {}, pad = 0;
+    if (!values.sliders && !values.toggles && !switches(reel).length) return null;
+    var now = told(player, back);
+    if (!now.react) return null; // nothing is drawn
+    (values.sliders || []).forEach(function (name) {
+      var v = Math.round(now.values.sliders[name] * 1000) / 1000;
+      if (v) (out.s = out.s || Object.create(null))[name] = v;
+    });
+    var keys = (values.toggles || []).filter(function (k) { return (now.react.switches[k] || [])[0]; });
+    if (keys.length) out.k = keys;
+    // A play is [react, start, switched off at (null: not), on again after that round].
+    now.react.plays.forEach(function (p) { on[p[0]] = p[2] === null || p[3]; });
+    switches(reel).forEach(function (s) {
+      if (s[1] !== null) return;
+      if (on[s[0]]) (out.p = out.p || []).push(pad);
+      pad++;
+    });
+    return out.s || out.k || out.p ? out : null;
+  }
+
+  // What set does not name goes to its start. A name the sketch does not have
+  // does nothing. A switch that is on starts its motion now, without its sound.
+  function setTo(player, box, reel, set, back) {
+    if (!reel || reel.asobi !== "canvas") return;
+    box.querySelectorAll(".asobi-knobs input").forEach(function (input) {
+      var v = set.s[input.getAttribute("aria-label")] || 0;
+      if (+input.value === v) return;
+      input.value = v;
+      input.dispatchEvent(new Event("input"));
+    });
+    var keys = (reel.values || {}).toggles || [], list = switches(reel), pad = 0;
+    if (!keys.length && !list.length) return;
+    var now = told(player, back), clock = now.clock, react = now.react;
+    if (!react || clock.paused !== null) return; // nothing is drawn, or P: nothing starts
+    var c = (performance.timeOrigin + performance.now() - clock.origin) / 1000, mine = {};
+    react.switches = {};
+    keys.forEach(function (k) { if (set.k.indexOf(k) >= 0) react.switches[k] = [true, c, 1]; });
+    list.forEach(function (s) { mine[s[0]] = s[1] === null ? set.p.indexOf(pad++) >= 0 : set.k.indexOf(s[1]) >= 0; });
+    react.plays = react.plays.filter(function (p) { return !(p[0] in mine); });
+    list.forEach(function (s) { if (mine[s[0]]) react.plays.push([s[0], c, null, false]); });
+    // For a moment the player follows this page, as a stage window follows its lead.
+    clock.hidden = false;
+    clock.id = react.id = "link";
+    player.follow(clock);
+    player.follow(react);
+    player.follow({ type: "bye", id: "link" });
+  }
+
+  window.AsobiSketch = { start: start, checked: checked, loadScreen: loadScreen, settings: settings, setTo: setTo };
 })();

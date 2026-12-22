@@ -2,6 +2,12 @@
  * The same rules as site/build.rb (AsobiSite.encode_code / code_key):
  *   encode: base64url (no padding) of the UTF-8 bytes
  *   key:    "r" + FNV-1a 32-bit hex of the UTF-8 bytes
+ * After the code, a link can say how the sketch is set (settings, withSettings):
+ *   #code=<base64url>&set=<base64url of JSON>
+ *   { "s": { slider's name: 0 to 1 }, "k": [keys switched on], "p": [pads
+ *     clicked on: 0 is the sketch's first] }
+ * Only what is not at its start is in it, so a sketch nobody touched has the
+ * link it always had, and a page that knows no "set" still finds the code.
  * And the addresses the playground's Share menu sends a sketch to (postOnX,
  * submitArt): they use nothing but their arguments, so test/site_test.rb
  * checks them in plain Node.
@@ -37,6 +43,25 @@
     try { return decode(m[1]); } catch (e) { return null; }
   }
 
+  // "...&set=..." -> { s, k, p }, or null when the link has none. Anyone can
+  // write a link: only numbers from 0 to 1, texts and whole numbers come out
+  // (sketch-engine.js then looks for the names the sketch itself has).
+  function settings(hash) {
+    var m = /&set=([A-Za-z0-9_-]+)/.exec(hash || ""), out = { s: Object.create(null), k: [], p: [] }, v, s;
+    if (!m) return null;
+    try { v = Object(JSON.parse(decode(m[1]))); } catch (e) { return null; }
+    s = Object(v.s);
+    Object.keys(s).forEach(function (name) { if (typeof s[name] === "number" && s[name] >= 0 && s[name] <= 1) out.s[name] = s[name]; });
+    if (Array.isArray(v.k)) out.k = v.k.filter(function (k) { return typeof k === "string"; });
+    if (Array.isArray(v.p)) out.p = v.p.filter(function (i) { return Number.isInteger(i) && i >= 0; });
+    return out;
+  }
+
+  // The same link with these settings in place of its own (null: with none).
+  function withSettings(hash, set) {
+    return hash.replace(/&set=[^&]*/g, "") + (set ? "&set=" + encode(JSON.stringify(set)) : "");
+  }
+
   // X's page for writing a post (base: its web intent, site/build.rb's
   // X_POST_URL) with the text, the link and the tags filled in. X's names:
   // text, url, and hashtags as a comma-separated list without "#".
@@ -55,7 +80,7 @@
     return url.length <= max ? { url: url, filled: true } : { url: form + "&code=" + encodeURIComponent(note), filled: false };
   }
 
-  var api = { encode: encode, decode: decode, key: key, fromHash: fromHash, postOnX: postOnX, submitArt: submitArt };
+  var api = { encode: encode, decode: decode, key: key, fromHash: fromHash, settings: settings, withSettings: withSettings, postOnX: postOnX, submitArt: submitArt };
   g.AsobiCodeURL = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof self !== "undefined" ? self : this);

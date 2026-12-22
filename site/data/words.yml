@@ -1710,7 +1710,7 @@
 
       Written on its own, not after a motion, `by` makes a value. Keep it in a variable and give it to motions with `by`: `knob = by(:slider, :size)`, then `flower.pulse(to: 3).by(knob)`. One value can move several motions, and the strength of a screen effect too: `show flower, glitch: knob`. `on_beat` and `when_pressed("1")` on their own are values as well.
 
-      `by(:slider, :size)` is a knob named size, at the bottom right of the picture: in the live view, in the playground, in a saved `.html` page and on these pages. It goes from 0 to 1 and starts at 0. A name is a symbol or a string of 1 to 32 letters that starts with a letter, so `:大きさ` and `"trail length"` work too. One picture can have up to 16 knobs. In the live view, a knob keeps its place when you save, as long as its name stays the same.
+      `by(:slider, :size)` is a knob named size, at the bottom right of the picture: in the live view, in the playground, in a saved `.html` page and on these pages. It goes from 0 to 1 and starts at 0. A name is a symbol or a string of 1 to 32 letters that starts with a letter, so `:大きさ` and `"trail length"` work too. One picture can have up to 16 knobs. In the live view, a knob keeps its place when you save, as long as its name stays the same. A link from Share in the playground opens with the knobs where you left them, and with the switches (`toggle: true`) you left on.
 
       `by(:osc, "/bass")` follows OSC, the messages music programs like Sonic Pi send (see `on_osc`): the first number sent to the address `/bass`, from 0 to 1, and 0 until one comes. For numbers in another range, say it with `in:`: `by(:osc, "/note", in: 0..127)` turns 0 to 127 into 0 to 1 (`in: 127..0` turns it the other way round, and decimals work). A number outside the range is held at 0 or 1. `in:` goes only with `:osc`. The live view takes OSC (port 4568, or `asobi --osc N`); in the playground and a saved `.html` page the value stays 0.
 
@@ -1728,7 +1728,7 @@
 
       動きの後ろではなく単独で書くと、`by` は値を作ります。値は変数に入れておき、動きの後ろの `by` に渡します。`knob = by(:slider, :size)` と書いて、`flower.pulse(to: 3).by(knob)`。1つの値で、いくつもの動きも、画面効果の強さも動かせます。`show flower, glitch: knob`。単独で書いた `on_beat` と `when_pressed("1")` も値です。
 
-      `by(:slider, :size)` は、絵の右下に出る size という名前のつまみです。ライブ表示、遊び場、保存した `.html` のページ、このサイトのページに出ます。0 から 1 で、最初は 0 です。名前はシンボルか文字列で、文字で始まる1〜32字です。`:大きさ` や `"trail length"` も使えます。つまみは1つの絵に16個までです。ライブ表示では、保存し直しても、名前が同じつまみは位置を覚えています。
+      `by(:slider, :size)` は、絵の右下に出る size という名前のつまみです。ライブ表示、遊び場、保存した `.html` のページ、このサイトのページに出ます。0 から 1 で、最初は 0 です。名前はシンボルか文字列で、文字で始まる1〜32字です。`:大きさ` や `"trail length"` も使えます。つまみは1つの絵に16個までです。ライブ表示では、保存し直しても、名前が同じつまみは位置を覚えています。遊び場の「共有」のリンクは、つまみを動かした位置と、入れておいたスイッチ(`toggle: true`)のまま開きます。
 
       `by(:osc, "/bass")` は OSC(Sonic Pi などの音楽のソフトが送るメッセージ。`on_osc` を見てください)についていきます。アドレス `/bass` に届いた最初の数で、0 から 1。届くまでは 0 です。ほかの範囲の数は `in:` で範囲を書きます。`by(:osc, "/note", in: 0..127)` は 0 から 127 を 0 から 1 にします(`in: 127..0` なら向きが逆、小数も使えます)。範囲の外の数は 0 か 1 で止まります。`in:` が使えるのは `:osc` のときだけです。OSC を受けるのはライブ表示(4568 番、`asobi --osc N` で変更)で、遊び場と保存した `.html` のページでは値は 0 のままです。
 
