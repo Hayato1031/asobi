@@ -335,7 +335,7 @@ module Asobi
           def main.inspect = "main"
           def main.to_s = "main"
           @main = main
-          main.instance_eval(code, path, 1)
+          run_on(main, code, path)
         rescue SystemExit
           # a sketch that says exit still gets to show what it showed
         rescue ScriptError, StandardError => e
@@ -482,6 +482,14 @@ module Asobi
     private :play
   end
 end
+
+# Runs a sketch's code on +main+. Written out here, outside module Asobi, on
+# purpose: code given to instance_eval as a String sees the constants of the
+# place that calls it. Called from inside the module, a sketch's Random was
+# Asobi::Random (not Ruby's own), and the class Room of a helper file was
+# Asobi::Room. From here they are what plain `ruby sketch.rb` finds.
+def (Asobi::Sketch).run_on(main, code, path) = main.instance_eval(code, path, 1)
+Asobi::Sketch.private_class_method :run_on
 
 Object.include(Asobi::ShowWord)
 Object.include(Asobi::PlayWord)

@@ -718,16 +718,18 @@ class SiteTest < Minitest::Test
       eval(File.read(ARGV[0], encoding: "UTF-8"), TOPLEVEL_BINDING, "asobi.rb", 1)
       good = JSON.parse(Asobi::Web.run(%(require "asobi"\\nshow circle(radius: 3).spin\\n), "en"))
       bad = JSON.parse(Asobi::Web.run("show circel\\n", "ja"))
-      puts JSON.generate([good["asobi"], good["error"], bad["error"], defined?(Asobi::Live).inspect])
+      random = JSON.parse(Asobi::Web.run("show circle(Random.new(24).rand * 20)\\n", "en")) # Ruby's own Random
+      puts JSON.generate([good["asobi"], good["error"], bad["error"], defined?(Asobi::Live).inspect, random["error"]])
     RUBY
     out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, File.join(@out, "assets", "asobi.rb"))
     assert status.success?, err
-    kind, error, bad, live = JSON.parse(out.force_encoding(Encoding::UTF_8))
+    kind, error, bad, live, random = JSON.parse(out.force_encoding(Encoding::UTF_8))
     assert_equal "canvas", kind
     assert_nil error
     assert_match(/\Aplay\.rb:1 /, bad)
     assert_includes bad, "もしかして"
     assert_equal "nil", live
+    assert_nil random
   end
 
   # The playground's two steps: start answers a motion's preview at once,
