@@ -1,11 +1,12 @@
 /* asobi home: the stage.
  * The first piece is on the page as inline SVG (its picture at 0 seconds)
  * before any script runs. Here it starts to play, on the page's clock
- * (AsobiSite.mount), and "time 2.4s" counts its seconds in the loop; then,
- * every so often, the next piece's code is typed over the picture, and when
- * the code is complete the picture becomes what the code makes. Only while
- * the stage is on screen and the tab is visible. With prefers-reduced-motion
- * the first picture simply stays.
+ * (AsobiSite.mount); then, every so often, the next piece's code is typed
+ * over the picture, and when the code is complete the picture becomes what
+ * the code makes. The code stays a moment to be read, then leaves the picture
+ * alone. Only while the stage is on screen and the tab is visible. With
+ * prefers-reduced-motion the first picture simply stays, with its code. "Edit this sketch" opens the piece whose
+ * picture is on screen: its link changes with the picture, not with the code.
  */
 (function () {
   "use strict";
@@ -16,15 +17,16 @@
   var pieces = JSON.parse(document.getElementById("stage-data").textContent);
   var pic = stage.querySelector(".stage-pic .pic");
   var subs = stage.querySelector(".stage-subs");
+  var edit = stage.querySelector(".stage-edit");
   var meta = {
-    file: stage.querySelector(".sm-file"), index: stage.querySelector(".sm-index"), t: stage.querySelector(".sm-t"),
-    every: stage.querySelector(".sm-every"), now: document.getElementById("stage-now")
+    file: stage.querySelector(".sm-file"), index: stage.querySelector(".sm-index"), now: document.getElementById("stage-now")
   };
   var HOLD = 13000;      // ms a piece plays before the next one is written
+  var READ = 5000;       // ms of them its code is over the picture
   var FADE = 450;        // ms, matches .stage-pic .pic transition
 
-  var idx = 0, reel = null, player = null, host = null, t0 = 0;
-  var onScreen = false, holdTimer = 0, typeTimer = 0, raf = 0, busy = false;
+  var idx = 0, reel = null, player = null, host = null;
+  var onScreen = false, holdTimer = 0, readTimer = 0, typeTimer = 0, busy = false;
 
   function template(id) { return stage.querySelector('template[data-subs="' + id + '"]'); }
 
@@ -38,29 +40,19 @@
     host.setAttribute("aria-hidden", "true");
     pic.appendChild(host);
     player = S.mount(host);
-    t0 = performance.now(); // a SVG reel counts from here; a Canvas reel on the page's clock
-    if (reel) player.update(reel);
-    tick();
+    player.update(reel);
   }
   function unmount() {
     if (!player) return;
     player.destroy(); player = null;
     if (host) host.remove();
     host = null;
-    cancelAnimationFrame(raf); raf = 0;
-  }
-  function tick() {
-    raf = requestAnimationFrame(tick);
-    if (!reel || !player) return;
-    var now = performance.now();
-    var f = S.inLoop(reel.asobi === "canvas" ? S.clock(now) : (now - t0) / 1000, pieces[idx].every || 0);
-    if (meta.t.textContent !== f) meta.t.textContent = f;
   }
 
   function showMeta(piece) {
     meta.file.textContent = piece.file;
     meta.index.textContent = (pieces.indexOf(piece) + 1) + "/" + pieces.length;
-    meta.every.textContent = piece.timing;
+    edit.href = piece.play;
     meta.now.textContent = meta.now.textContent.replace(/:.*$/, ": " + piece.file);
   }
 
@@ -75,6 +67,7 @@
     var code = document.createElement("code");
     pre.appendChild(code);
     subs.replaceChildren(pre);
+    subs.classList.remove("away");
     var caret = document.createElement("span");
     caret.className = "caret";
     var total = lines.join("\n").length;
@@ -115,7 +108,9 @@
     function swap() {
       if (!loaded || !typed || !busy) return;
       pic.classList.add("fading");
-      setTimeout(function () {
+      setTimeout(function change() {
+        if (!busy) return; // paused meanwhile: the piece on screen stays, with its code
+        if (edit.matches(":active")) { setTimeout(change, 60); return; } // not under a finger on the link
         idx = i; reel = loaded;
         stage.style.setProperty("--stage-bg", piece.background);
         if (player) player.update(reel); // the clock runs on (the page's; a SVG reel's from the mount)
@@ -127,14 +122,16 @@
     }
   }
   function hold() {
-    clearTimeout(holdTimer);
-    if (onScreen && pieces.length > 1) holdTimer = setTimeout(next, HOLD);
+    clearTimeout(holdTimer); clearTimeout(readTimer);
+    if (!onScreen) return;
+    readTimer = setTimeout(function () { subs.classList.add("away"); }, READ);
+    if (pieces.length > 1) holdTimer = setTimeout(next, HOLD);
   }
 
   // Stop everything off screen (or in a hidden tab); put back the current
   // piece's code if it was being written.
   function pause() {
-    clearTimeout(holdTimer);
+    clearTimeout(holdTimer); clearTimeout(readTimer);
     if (typeTimer) { clearInterval(typeTimer); typeTimer = 0; }
     if (busy) {
       busy = false;

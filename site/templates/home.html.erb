@@ -1,36 +1,27 @@
 <%- home = content.home; pieces = stage_data; first = pieces.first; sec = 0; next_sec = -> { format("%02d", sec += 1) } -%>
 <section class="stage" id="stage" aria-label="<%= h(ui(:stage_label)) %>" style="--stage-bg:<%= h(first["background"]) %>">
   <div class="stage-copy">
-    <p class="label">Ruby · <%= ui(:creative_coding) %> · v<%= h(Asobi::VERSION) %></p>
+    <p class="label">Ruby · <%= ui(:creative_coding) %></p>
     <h1 class="wordmark">asobi<span class="caret" aria-hidden="true"></span><span class="visually-hidden"> — <%= h(t(home["tagline"])) %></span></h1>
     <p class="tagline"><%= inline(t(home["tagline"])) %></p>
-<%- if home["lead"] -%>
-    <p class="stage-lead"><%= inline(t(home["lead"])) %></p>
+<%- if (lead = home["stage_lead"] || home["lead"]) -%>
+    <p class="stage-lead"><%= t(lead).split(/(?<=、)/).map { %(<span class="phrase">#{inline(_1)}</span>) }.join %></p>
 <%- end -%>
     <div class="cta">
       <a class="btn primary" href="<%= href("playground") %>"><%= ui(:play) %></a>
       <a class="btn" href="<%= href("guide") %>"><%= ui(:get_started) %></a>
-<%- if home["films"].any? { _1["first"] } -%>
-      <a class="film-link" href="#film"><%= ui(:watch_film) %></a>
-<%- end -%>
     </div>
-    <div class="install-row">
     <div class="install-line"><span class="ps" aria-hidden="true">$</span><code id="install-cmd">gem install asobi</code><button type="button" class="small" data-copy="install-cmd" data-copied="<%= h(ui(:copied_short)) %>"><%= ui(:copy) %></button></div>
-    <a class="star-link" href="<%= GITHUB_URL %>" lang="en"><span aria-hidden="true">★</span> Star on GitHub</a>
-    </div>
-    <p class="install-note"><%= inline(t(home["install"])) %> <a href="<%= RUBYGEMS_URL %>"><%= ui(:view_gem) %></a></p>
   </div>
   <div class="stage-pic">
     <%= picture(first["code"], t(home["tagline"]), css: "stage-shot", live: false, readout: false) %>
     <span class="tick a" aria-hidden="true"></span><span class="tick b" aria-hidden="true"></span>
-    <p class="stage-meta" aria-hidden="true">
-      <span class="live"><span class="ro-dot"></span><%= ui(:live) %></span>
-      <span class="sm-file-wrap"><span class="sm-index">1/<%= pieces.size %></span> · <span class="sm-file"><%= h(first["file"]) %></span></span>
-      <span><%= ui(:time) %> <span class="sm-t">0.0</span>s</span>
-      <span class="sm-every"><%= h(first["timing"]) %></span>
-    </p>
-    <div class="stage-subs">
-      <%= subtitles(first["code"]) %>
+    <p class="stage-meta" aria-hidden="true"><span class="sm-index">1/<%= pieces.size %></span> · <span class="sm-file"><%= h(first["file"]) %></span></p>
+    <div class="stage-foot">
+      <div class="stage-subs">
+        <%= subtitles(first["code"]) %>
+      </div>
+      <a class="stage-edit" href="<%= h(first["play"]) %>"><%= ui(:edit_sketch) %></a>
     </div>
   </div>
   <p class="visually-hidden" aria-live="polite" id="stage-now"><%= ui(:now_playing) %>: <%= h(first["file"]) %></p>
@@ -296,6 +287,7 @@
   </div>
   <p><%= ui(:pr_invitation) %> <a href="<%= GITHUB_URL %>/fork"><%= ui(:fork_repo) %></a></p>
   <p><%= ui(:contact_invitation) %> <a href="<%= contact_url %>"><%= ui(:contact_form) %></a></p>
+  <p class="sponsor-line"><span aria-hidden="true">♡</span> <%= ui(:sponsor_invitation) %><wbr><a href="<%= SPONSORS_URL %>"><%= ui(:sponsor_link) %></a></p>
 </section>
 <script src="<%= asset("home.js") %>" defer></script>
 <script src="<%= asset("films.js") %>" defer></script>

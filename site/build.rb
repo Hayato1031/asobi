@@ -18,6 +18,9 @@
 #                                  code typed over the picture first. Pick
 #                                  pieces on a dark background (the stage is
 #                                  dark). Without it the hero just plays.
+#   stage_lead:                    the one sentence under the tagline of the
+#                                  stage. Without it the whole lead: is shown
+#                                  there (lead: is also what machines read).
 #   steps:                         "one word at a time": a piece built up step
 #     - word: petal                by step. Each step's code is a complete
 #       code: |                    sketch (run at build time like any other
@@ -207,7 +210,6 @@ module AsobiSite
       footer_playground: "Your sketch runs in your browser. To share it, use “Share” → “Copy link”.",
       footer_sponsor: "Sponsor asobi on GitHub",
       footer_license: "MIT License",
-      view_gem: "View on RubyGems",
       watch_film: "Watch the film", film_info: "Short film · %d seconds · Music",
       films_label: "Films", film_version: "asobi %s",
       contribute: "Help improve asobi",
@@ -217,6 +219,8 @@ module AsobiSite
       contact: "Contact",
       contact_invitation: "For talks, events, press or private inquiries rather than a public issue, get in touch directly.",
       contact_form: "Contact form",
+      sponsor_invitation: "Enjoy playing with asobi? ", sponsor_link: "Sponsor its development",
+      edit_sketch: "Edit this sketch",
       press_label: "Featured in", press_more: "Also featured in",
       groups: { "shapes" => "Shapes", "combine" => "Combine", "change" => "Change", "color" => "Colour",
                 "effect" => "Effects", "arrange" => "Arrange", "to_art" => "Object to Art", "motion" => "Motion",
@@ -249,7 +253,7 @@ module AsobiSite
       submit_art: "Submit your art", community_by: "by %s",
       playground_title: "Playground",
       get_started: "Get started", play: "Play", copy: "Copy", copied_short: "Copied",
-      show_code: "Code", now_playing: "Now playing", live: "live", still: "still", reacts: "reacts", effects: "effects", time: "time", saving_svg: "Drawing the SVG...",
+      show_code: "Code", now_playing: "Now playing", still: "still", reacts: "reacts", effects: "effects", saving_svg: "Drawing the SVG...",
       every: "every %ss", frames: "%d frames", stage_label: "A piece playing, with its code",
       philosophy: "What asobi believes",
       articles_label: "Written by the author", written_in_en: "in English", written_in_ja: "in Japanese",
@@ -327,7 +331,6 @@ module AsobiSite
       footer_playground: "スケッチはブラウザで動きます。「共有」→「リンクをコピー」で人に渡せます。",
       footer_sponsor: "GitHub Sponsors で asobi の開発を応援する",
       footer_license: "MIT ライセンス",
-      view_gem: "RubyGems で見る",
       watch_film: "紹介映像を見る", film_info: "紹介映像 · %d秒 · 音楽あり",
       films_label: "Films", film_version: "asobi %s",
       contribute: "asobi の改善に参加する",
@@ -337,6 +340,8 @@ module AsobiSite
       contact: "お問い合わせ",
       contact_invitation: "公開の Issue には書きにくい登壇・取材・イベントのご依頼や個人的なご連絡は、フォームから直接お送りください。",
       contact_form: "お問い合わせフォーム",
+      sponsor_invitation: "asobi で遊ぶのが楽しかったら、", sponsor_link: "開発を応援する",
+      edit_sketch: "この作品を編集",
       press_label: "紹介されたところ", press_more: "ほかの紹介",
       groups: { "shapes" => "形", "combine" => "合わせる", "change" => "変える", "color" => "色",
                 "effect" => "効果", "arrange" => "並べる", "to_art" => "Object to Art（オブジェクトを絵に）", "motion" => "動き",
@@ -369,7 +374,7 @@ module AsobiSite
       submit_art: "作品を送る", community_by: "作：%s",
       playground_title: "遊び場",
       get_started: "はじめる", play: "遊ぶ", copy: "コピー", copied_short: "コピーしました",
-      show_code: "コード", now_playing: "再生中", live: "再生中", still: "静止画", reacts: "反応する", effects: "効果", time: "時刻", saving_svg: "SVG を描いています…",
+      show_code: "コード", now_playing: "再生中", still: "静止画", reacts: "反応する", effects: "効果", saving_svg: "SVG を描いています…",
       every: "%s秒で1周", frames: "%dコマ", stage_label: "作品とそのコード",
       philosophy: "asobi の考え",
       articles_label: "作者が書いた記事", written_in_en: "英語", written_in_ja: "日本語",
@@ -1342,6 +1347,7 @@ module AsobiSite
       ids = ->(key) { raw[key].nil? ? nil : Array(raw[key]).map(&:to_s) }
       { "tagline" => text(raw["tagline"], "#{here}, tagline"),
         "lead" => text(raw["lead"], "#{here}, lead", required: false),
+        "stage_lead" => text(raw["stage_lead"], "#{here}, stage_lead", required: false),
         "philosophy" => lines,
         "hero_code" => code(raw["hero_code"], "#{here}, hero_code"),
         "install" => text(raw["install"], "#{here}, install"),
@@ -2290,6 +2296,8 @@ module AsobiSite
         lines << ""
         lines << "#{ui_lang[:install]}: `gem install asobi`"
         lines << ""
+        lines << home["install"][lang]
+        lines << ""
         unless home["articles"].empty?
           lines << "## #{ui_lang[:articles_label]}"
           lines << ""
@@ -2899,20 +2907,13 @@ module AsobiSite
     end
 
     # What home.js needs for each piece of the stage (its reel comes from
-    # reels/<key>.js). Its readout counts the time in seconds: every is its
-    # loop (nil: it does not move by itself).
+    # reels/<key>.js).
     def stage_data
       stage_pieces.map do |piece|
         r = result_for(piece["code"])
         reel = r.reel
         @screen ||= r.effects? # the stage's player draws them (screen.js)
-        timing = if r.moving? then r.every <= LOOP_SHOWN ? ui(:every, seconds(r.every)) : ""
-                 elsif r.reacts? then ui(:reacts)
-                 elsif r.effects? then ui(:effects)
-                 else ui(:still)
-                 end
-        { "id" => piece["id"], "key" => r.key, "file" => "#{piece["id"]}.rb", "background" => css_color(reel["background"]), "timing" => timing,
-          "every" => r.moving? ? r.every.to_f.round(6) : nil, "title" => t(piece["title"]),
+        { "id" => piece["id"], "key" => r.key, "file" => "#{piece["id"]}.rb", "background" => css_color(reel["background"]), "title" => t(piece["title"]),
           "play" => play_href(piece["code"]), "code" => piece["code"] }
       end
     end
