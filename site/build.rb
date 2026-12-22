@@ -144,7 +144,8 @@ module AsobiSite
   RUBY_WASM_API = "@ruby/wasm-wasi"
   RUBY_WASM = {
     "api" => "https://cdn.jsdelivr.net/npm/#{RUBY_WASM_API}@#{RUBY_WASM_VERSION}/dist/browser.umd.js",
-    "wasm" => "https://cdn.jsdelivr.net/npm/#{RUBY_WASM_RUBY}@#{RUBY_WASM_VERSION}/dist/ruby+stdlib.wasm"
+    "wasm" => "https://cdn.jsdelivr.net/npm/#{RUBY_WASM_RUBY}@#{RUBY_WASM_VERSION}/dist/ruby+stdlib.wasm",
+    "bytes" => 30_635_497 # of the wasm file, unpacked: how far its download has come (view.js). It changes with the version
   }.freeze
   # Cloudflare puts its Web Analytics script into the pages on the real
   # domain; it sends what it counts to cloudflareinsights.com.
@@ -207,6 +208,11 @@ module AsobiSite
       song_unread: "Could not read %s.",
       song_too_big: "%s is %s MB, too big to save inside the page (#{Asobi::Song::EMBED_LIMIT / 1024 / 1024} MB at most). " \
                     "Use a shorter or more compressed file.",
+      remix: "Remix", remix_hint: "Opens this code in the playground, to change it. The link you were given stays as it is.",
+      view_title: "A sketch made with asobi",
+      view_description: "A picture written in a few lines of Ruby. Watch it here, then remix it in your browser.",
+      view_crashed: "Ruby stopped working while it ran this sketch.",
+      view_no_script: "This page needs JavaScript to draw the picture.",
       footer_playground: "Your sketch runs in your browser. To share it, use “Share” → “Copy link”.",
       footer_sponsor: "Sponsor asobi on GitHub",
       footer_license: "MIT License",
@@ -328,6 +334,11 @@ module AsobiSite
       song_unread: "%s を読み込めませんでした。",
       song_too_big: "%s は %s MB あり、ページに入れて保存するには大きすぎます（#{Asobi::Song::EMBED_LIMIT / 1024 / 1024} MB まで）。" \
                     "短いファイルか、もっと圧縮したファイルにしてください。",
+      remix: "Remix", remix_hint: "このコードを遊び場で開いて、書き換えます。受け取ったリンクはそのまま残ります。",
+      view_title: "asobi で作った作品",
+      view_description: "数行の Ruby で描いた絵です。ここで見て、そのままブラウザで書き換えて遊べます。",
+      view_crashed: "このスケッチの実行中に Ruby が止まってしまいました。",
+      view_no_script: "絵を描くには JavaScript が必要です。",
       footer_playground: "スケッチはブラウザで動きます。「共有」→「リンクをコピー」で人に渡せます。",
       footer_sponsor: "GitHub Sponsors で asobi の開発を応援する",
       footer_license: "MIT ライセンス",
@@ -1610,7 +1621,10 @@ module AsobiSite
       prepare_out
       write_assets
       write_reels
-      LANGUAGES.each_key { |lang| PAGES.each_key { |page| write_page(page, lang) } }
+      LANGUAGES.each_key do |lang|
+        PAGES.each_key { |page| write_page(page, lang) }
+        write_share_pages(lang)
+      end
       write_search_files
       all = @results.values
       say "built #{@out} (#{all.size} pictures, #{all.count(&:moving?)} moving, #{all.count(&:reacts?)} reacting, " \
@@ -1896,11 +1910,22 @@ module AsobiSite
     end
 
     def write_page(page, lang)
-      view = PageView.new(self, page, lang)
-      html = view.render
-      path = lang == :en ? File.join(@out, "#{page}.html") : File.join(@out, "ja", "#{page}.html")
-      File.write(path, html)
+      File.write(page_file(page, lang), PageView.new(self, page, lang).render)
     end
+
+    # What a shared link opens, and where its Remix goes. They are not among
+    # PAGES, so the sitemap, the llms files and the Markdown twins never see
+    # them.
+    #   view.html   shows the sketch and nothing else (view.js)
+    #   remix.html  the playground's own bytes at a second address, so that
+    #               counting opened pages tells how many people went on from a
+    #               shared link (its canonical address is the playground's)
+    def write_share_pages(lang)
+      File.write(page_file("view", lang), PageView.new(self, "view", lang).partial("view"))
+      FileUtils.cp(page_file("playground", lang), page_file("remix", lang))
+    end
+
+    def page_file(page, lang) = File.join(*[@out, ("ja" if lang == :ja), "#{page}.html"].compact)
 
     def write_search_files
       entries = LANGUAGES.keys.product(PAGES.keys).map do |lang, page|
@@ -2966,6 +2991,28 @@ module AsobiSite
                    share_text art_code_copied art_code_copy_failed art_code_note reset_confirm
                    save_svg save_html saved_svg saved_html wait_to_save save_failed every still reacts saving_svg
                    song_ready song_kind song_unread song_too_big]
+      engine_config(ui_keys).merge(
+        "stage" => stage_href,
+        "view" => href("view"), # the page Share's links open
+        "reels" => "#{root}reels/",
+        "defaultCode" => default_play_code,
+        "defaultKey" => result_for(default_play_code).key,
+        "songKinds" => Asobi::Song::KINDS,            # the files "Choose song" takes, and their MIME types
+        "songEmbedLimit" => Asobi::Song::EMBED_LIMIT, # the biggest song a saved asobi.html takes inside it
+        # Share → Post on X and Send to Made with asobi (the issue form)
+        "postOnX" => X_POST_URL,
+        "hashtags" => SHARE_HASHTAGS,
+        "submitArt" => SUBMIT_ART_URL
+      )
+    end
+
+    # The page a shared link opens (view.js).
+    def view_config
+      engine_config(%i[loading_ruby running ruby_failed blocked view_crashed]).merge("playground" => href("playground"))
+    end
+
+    # What a page needs to run a sketch (sketch-engine.js), with these UI texts.
+    def engine_config(ui_keys)
       {
         "lang" => @lang.to_s,
         "ui" => ui_keys.to_h { [_1.to_s, ui(_1)] }.merge("too_slow" => ui(:too_slow, PLAY_TIMEOUT),
@@ -2973,19 +3020,9 @@ module AsobiSite
         "timeout" => PLAY_TIMEOUT * 1000,
         "finishTimeout" => PLAY_WHOLE_TIMEOUT * 1000,
         "assets" => "#{root}assets/",
-        "stage" => stage_href,
-        "reels" => "#{root}reels/",
         "rubyWasm" => RUBY_WASM,
         "workerVersion" => @builder.worker_version,
-        "defaultCode" => default_play_code,
-        "defaultKey" => result_for(default_play_code).key,
-        "words" => word_list,
-        "songKinds" => Asobi::Song::KINDS,            # the files "Choose song" takes, and their MIME types
-        "songEmbedLimit" => Asobi::Song::EMBED_LIMIT, # the biggest song a saved asobi.html takes inside it
-        # Share → Post on X and Send to Made with asobi (the issue form)
-        "postOnX" => X_POST_URL,
-        "hashtags" => SHARE_HASHTAGS,
-        "submitArt" => SUBMIT_ART_URL
+        "words" => word_list
       }
     end
 

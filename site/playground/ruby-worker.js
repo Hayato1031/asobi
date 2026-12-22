@@ -1,5 +1,5 @@
 /* asobi playground: runs Ruby off the page, so typing never freezes.
- * Started as  new Worker("assets/ruby-worker.js?v=<v>#<base64url of JSON {api, wasm, v}>").
+ * Started as  new Worker("assets/ruby-worker.js?v=<v>#<base64url of JSON {api, wasm, v, progress}>").
  * v names this version of the site's own scripts: they are asked for with ?v=<v>, so a
  * cache that kept old ones under their plain address is not asked (v is only hex digits).
  *
@@ -16,6 +16,8 @@
  *                                                  the sketch afresh, which would forget the
  *                                                  motion being built).
  * Messages out: { type: "ready" } | { type: "failed", message }
+ *               { type: "loading", got }     only with progress: true: the bytes of Ruby
+ *                                            that have come down (ten times a second at most)
  *               { id, json }                 the whole Reel (the last answer for this id)
  *               { id, json, pending: true }  a motion's quick preview; { id, json } follows
  *               { id, working: true }        the whole Reel is still being made (sent
@@ -33,7 +35,13 @@ try {
   // ruby.wasm's browser API from the jsDelivr CDN (pinned version; the only external resource).
   var q = typeof config.v === "string" && /^[0-9a-f]{1,64}$/.test(config.v) ? "?v=" + config.v : "";
   importScripts(config.api, "asobi-ruby.js" + q, "ruby-engine.js" + q);
-  ready = self.AsobiRubyEngine.boot(config.wasm);
+  var told = 0;
+  ready = self.AsobiRubyEngine.boot(config.wasm, config.progress === true && function (got) {
+    var now = Date.now();
+    if (now - told < 100) return;
+    told = now;
+    self.postMessage({ type: "loading", got: got });
+  });
 } catch (e) {
   ready = Promise.reject(e);
 }

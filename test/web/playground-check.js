@@ -15,7 +15,7 @@
 // reels.json: { name: { code, whole, preview?, svg? } }, what the playground's
 // runner answers for each code (made by Ruby, see that test); the pretend
 // worker answers a code from it, and { type: "svg" } with its svg. The page's
-// check.js, paint.js and ruby-worker.js (next to playground.js) are the real
+// check.js, paint.js, sketch-engine.js and ruby-worker.js (next to playground.js) are the real
 // ones; import() (screen.js) is answered by a pretend module.
 //
 // The pretend worker answers like ruby-worker.js. What it does depends on
@@ -50,6 +50,7 @@ const assets = path.dirname(playJs);
 const safeSource = fs.readFileSync(path.join(assets, "safe-reel.js"), "utf8");
 const checkSource = fs.readFileSync(path.join(assets, "check.js"), "utf8");
 const paintSource = fs.readFileSync(path.join(assets, "paint.js"), "utf8");
+const engineSource = fs.readFileSync(path.join(assets, "sketch-engine.js"), "utf8"); // starts the worker
 const ATTACK = '<image href="x:" onerror="alert(1)"/>';
 const config = fs.readFileSync(playHtml, "utf8").match(/id="play-config">([\s\S]*?)<\/script>/)[1];
 
@@ -345,7 +346,8 @@ function page(options) {
       return m;
     }
   };
-  vm.runInContext(source, win, options.importScreen ? importHook : {});
+  vm.runInContext(engineSource, win, options.importScreen ? importHook : {});
+  vm.runInContext(source, win);
 
   const editor = elements.code;
   return {

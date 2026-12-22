@@ -955,7 +955,7 @@ class SiteTest < Minitest::Test
     assert_equal 3, block.lines.size
     assert_equal digest.hexdigest[0, 12], versions.first
 
-    assert_includes read("assets/playground.js"), "ruby-worker.js\" + (v ? \"?v=\" + v"
+    assert_includes read("assets/sketch-engine.js"), "ruby-worker.js\" + (v ? \"?v=\" + v"
     assert_includes read("assets/ruby-worker.js"), '"asobi-ruby.js" + q'
   end
 
@@ -967,7 +967,7 @@ class SiteTest < Minitest::Test
     version = ->(name) { Digest::SHA256.file(File.join(@out, "assets", name)).hexdigest[0, 12] }
     everywhere = %w[site.css check.js paint.js player.js site.js]
     only = { "index" => %w[home.js films.js], "reference" => %w[screen.js],
-             "playground" => %w[code-url.js tint.js safe-reel.js playground.js] }
+             "playground" => %w[code-url.js tint.js safe-reel.js sketch-engine.js playground.js] }
     PAGES.each do |page|
       { "#{page}.html" => "", "ja/#{page}.html" => "../" }.each do |rel, root|
         own = read(rel).scan(/\s(?:src|href)="([^"]*)"/).flatten.grep(%r{\A(?:\.\./)?assets/[^"?#]+\.(?:js|css)(?:[?#]|\z)})
@@ -1344,7 +1344,7 @@ class SiteTest < Minitest::Test
   # How playground.js fills the two links, and the menu's place on the page.
   def test_playground_share_menu_is_wired_and_not_clipped
     js = read("assets/playground.js")
-    assert_includes js, "xLink.href = CodeURL.postOnX(cfg.postOnX, U.share_text, location.href, cfg.hashtags);"
+    assert_includes js, "xLink.href = CodeURL.postOnX(cfg.postOnX, U.share_text, viewLink(), cfg.hashtags);"
     assert_includes js, "CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX, U.art_code_note)"
     assert_includes js, "var ART_URL_MAX = 8000;"
     assert_match(/function shareLinks\(\) \{\n    replaceHash\(sketchHash\(\)\);/, js, "the same link as Copy link")
