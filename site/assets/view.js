@@ -1,6 +1,7 @@
 /* asobi: the page a shared link opens (view#code=<base64url>). It only shows
  * the sketch: the code while Ruby comes down, then the picture over the whole
- * window, and Remix, which opens the same code in the playground. The link
+ * window, set as the link says (its sliders and switches), and Remix, which
+ * opens the same code in the playground, set as it is here by then. The link
  * stays as it was made: nothing here writes to the address.
  *
  * Anyone can write the code in a link, so a Reel is checked exactly as the
@@ -23,9 +24,17 @@
   var bar = document.getElementById("view-bar");
   var remix = document.getElementById("remix");
   var player = null, onScreen = null;
+  var set = AsobiCodeURL.settings(location.hash); // until the whole picture has it
 
   document.getElementById("view-code").innerHTML = AsobiTint(code, cfg.words);
-  remix.hash = location.hash; // all of it, as it came
+  // All of the link as it came, but for what a hand has set here since.
+  function carry() {
+    remix.hash = onScreen && !set ? AsobiCodeURL.withSettings(location.hash, AsobiSketch.settings(player, onScreen)) : location.hash;
+  }
+  carry();
+  // (pointerdown: for a new tab, or the link copied from its menu, too)
+  remix.addEventListener("pointerdown", carry);
+  remix.addEventListener("click", carry);
   // Another link opened in this same tab.
   window.addEventListener("hashchange", function () { location.reload(); });
 
@@ -44,6 +53,8 @@
     }
     onScreen = reel;
     player.update(reel);
+    if (set) AsobiSketch.setTo(player, stage, reel, set);
+    if (!reel.pending) set = null; // (a motion's first look: the whole one comes)
     waitBox.hidden = true;
     if (reel.screen && !window.AsobiScreen) {
       // Drawn without its effects until screen.js is here, then once more with them.

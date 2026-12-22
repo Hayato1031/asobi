@@ -304,7 +304,8 @@ function page(options) {
       mounts.push(opts || {});
       return {
         update: (reel) => { given.push(reel); shown.push(asPlayed(reel, opts)); return reel; },
-        lead: (send) => { leads.push(given.length); send({ type: "clock", origin: 0, paused: null, hidden: false, id: "lead" }); }
+        // (a listener may throw to hear no more, as with player.js)
+        lead: (send) => { leads.push(given.length); try { send({ type: "clock", origin: 0, paused: null, hidden: false, id: "lead" }); } catch (e) { /* it heard enough */ } }
       };
     }
   };
@@ -326,7 +327,7 @@ function page(options) {
     addEventListener: () => {},
     console: { error: () => {}, log: () => {} },
     AsobiPlayer: FakePlayer,
-    AsobiCodeURL: { fromHash: () => null, key: () => "k", encode: () => "e" },
+    AsobiCodeURL: { fromHash: () => null, key: () => "k", encode: () => "e", settings: () => null, withSettings: (hash) => hash },
     AsobiSite: { loadReel: (key, done) => { if (options.prebuilt) setTimeout(() => done(options.prebuilt), 0); },
                  setLanguageHash: () => {}, pad: String, frameAt: () => 0 }
   };

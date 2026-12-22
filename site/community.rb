@@ -4,7 +4,8 @@
 #
 #   rake community:read    (ruby -Ilib site/community.rb read)
 #     Reads a playground link from stdin (paste it, then press Return and
-#     Ctrl-D): the shell never sees it. Only base64url may follow "#code=".
+#     Ctrl-D): the shell never sees it. Only base64url may follow "#code="
+#     (and "&set=", how the sketch was set by hand: that part is not read).
 #     Prints the code with every invisible character made visible, and what
 #     Tripwire points at.
 #
@@ -342,6 +343,7 @@ module AsobiSite
         text = text.scrub("?") unless text.valid_encoding?
         text = text.strip
         fragment = text.include?("#code=") ? text.split("#code=", 2).last : text
+        fragment = fragment.sub(/&set=[A-Za-z0-9_-]+\z/, "") # the sliders' places (code-url.js), not code
         unless fragment.match?(/\A[A-Za-z0-9_-]+\z/)
           raise BuildError, "after \"#code=\" a playground link has only letters, digits, \"-\" and \"_\" (base64url); " \
                             "this one has something else, so it was not read. Copy the link again"

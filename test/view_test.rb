@@ -87,7 +87,14 @@ class ViewTest < Minitest::Test
   CODES = {
     edited: "# mine: a <b>red</b> dot\nshow circle(3).colored(:red)\n",
     motion: "show circle(3).pulse\n", error: "show circle.colord(:red)\n", attack: "show circle # attack\n",
-    crash: "show circle # crash\n", stuck: "loop { 1 }\n", example: EXAMPLE
+    crash: "show circle # crash\n", stuck: "loop { 1 }\n", example: EXAMPLE,
+    dial: "show circle(9).colored(:red).pulse(to: 3).by(:slider, :size)\n",
+    board: <<~RUBY
+      pad = square(9).colored(:red).pulse(to: 1.5).when_clicked(toggle: true)
+      dot = circle(5).pulse(to: 3).by(:slider, :size).sway(by: 90).by(:slider, :wide)
+      lamp = circle(4).pulse(to: 2).by(when_pressed("2", toggle: true))
+      show (pad * 3).in_row(gap: 5) + dot.move(up: 30) + star.move(right: 40).spin.when_pressed("1", toggle: true) + lamp.move(down: 30)
+    RUBY
   }.freeze
 
   def seen
@@ -99,7 +106,9 @@ class ViewTest < Minitest::Test
         CODES[:motion] => [{ json: JSON.generate(whole.merge("pending" => true)), pending: true }, { json: JSON.generate(whole) }],
         CODES[:error] => [{ json: JSON.generate(error: "play.rb:1  no colord", code: CODES[:error]) }],
         CODES[:attack] => [{ json: JSON.generate(attack) }],
-        CODES[:crash] => [{ fatal: "unreachable" }]
+        CODES[:crash] => [{ fatal: "unreachable" }],
+        CODES[:dial] => [{ json: made(CODES[:dial]) }],
+        CODES[:board] => [{ json: JSON.generate(JSON.parse(made(CODES[:board])).merge("pending" => true)), pending: true }, { json: made(CODES[:board]) }]
       }
       file = File.join(@out, "..", "#{File.basename(@out)}-answers.json")
       File.write(file, JSON.generate(answers))
@@ -155,6 +164,39 @@ class ViewTest < Minitest::Test
       assert_equal CODES[name.to_sym], page["code"], name
       assert page["remix"], "#{name}: Remix, to put it right"
     end
+  end
+
+  # "&set=" after the code: the sliders (s), the keys switched on (k) and the
+  # pads clicked on (p), so far as the sketch has them.
+  def test_a_link_shows_the_sketch_as_it_was_set_by_hand
+    assert_equal({ "byHand" => true, "moved" => true }, seen["dial"], "the same picture as with the slider moved by hand")
+    set = seen["set"]
+    assert_equal({ "size" => 0.25, "wide" => 0 }, set["knobs"])
+    assert_equal({ "s" => { "size" => 0.25 }, "k" => ["1"], "p" => [2] }, set["remix"], "what the sketch does not have is left out")
+    assert_equal true, set["address"], "the link that was given stays as it was"
+  end
+
+  def test_remix_a_reload_and_share_keep_what_is_set_by_hand
+    assert_equal({ "knobs" => { "size" => 0.732, "wide" => 0 }, "address" => { "s" => { "size" => 0.732 }, "k" => ["2"], "p" => [2] } },
+                 seen["remixed"], "set as it was when Remix was pressed")
+    sliders = { "size" => 0.732, "wide" => 1 }
+    assert_equal({ "s" => sliders, "k" => ["2"], "p" => [2] }, seen["slid"], "a slider let go writes the address")
+    assert_equal({ "s" => sliders, "p" => [2] }, seen["pressed"], "so does a key")
+    kept = { "knobs" => sliders, "address" => { "s" => sliders, "p" => [1, 2] } }
+    assert_equal [kept, kept], seen.values_at("kept", "reloaded"), "and a click, and a reload has them all"
+    link = "#code=#{AsobiSite.encode_code(CODES[:board])}&set=#{AsobiSite.encode_code(JSON.generate(kept["address"]))}"
+    assert_equal "#{seen["base"]}/view#{link}", seen["boardShared"]
+    assert_equal({ "knobs" => { "size" => 0.5 }, "shared" => { "s" => { "size" => 0.5 } } }, seen["edited"], "an edit keeps the sliders it still has")
+  end
+
+  def test_another_link_in_the_same_tab_sets_the_sketch_as_it_says
+    assert_equal({ "knobs" => { "size" => 0, "wide" => 0.125 }, "shared" => { "s" => { "wide" => 0.125 }, "k" => ["2"] } }, seen["another"])
+    assert_equal "#{seen["base"]}/view#code=#{AsobiSite.encode_code(CODES[:board])}", seen["plain"], "nothing set: the link it always was"
+  end
+
+  def test_settings_that_make_no_sense_do_nothing
+    assert_equal 7, seen["odd"].size
+    seen["odd"].each { |name, page| assert_equal({ "knobs" => { "size" => 0, "wide" => 0 }, "remix" => nil }, page, name) }
   end
 
   def test_a_link_without_a_sketch_goes_to_the_playground
