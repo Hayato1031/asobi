@@ -831,6 +831,7 @@ README.md / README.ja.md
 - **`colored` と線**:線だけの絵(`line`、`arc` など)に `colored` すると線の色が変わる。
 - **スケッチの評価**:`Asobi::Sketch.run(source, name:)` が文字列から、`evaluate(path)` がファイルから Reel を返す。
   スケッチのエラーでは例外を投げず、エラーの Reel を返す。
+  スケッチから見える定数は、素の `ruby sketch.rb` と同じ(評価は `module Asobi` の外で呼ぶ)。`Random` は Ruby 標準のもので、asobi の中の定数は `Asobi::` を付けて書く。
 - **Reel の fps**:1周を等間隔に切るので、fps は小数になることがある(`fps = コマ数 / every`)。
 - **サイト**:ページは `guide.html`、`ja/guide.html` のような平らなファイル。動く例の Reel は1つ 1.5MB まで。
   超えるとコマを間引いて警告する(0.4.0 の ⑥ からは、間引くのは SVG のリールだけ。Canvas のリールにはコマの数がなく、1.5MB を超えたらビルドを文で止める。第16節「⑥ の細部」)。

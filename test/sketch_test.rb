@@ -223,6 +223,37 @@ class SketchTest < Minitest::Test
     refute Object.new.respond_to?(:leak_dot, true)
   end
 
+  # A sketch sees the constants plain `ruby sketch.rb` sees, not the ones
+  # inside module Asobi (Random used to be Asobi::Random here).
+  def test_random_in_a_sketch_is_rubys_own
+    source = "class Dot\n  def to_art = circle(Random.new(24).rand * 20)\nend\nshow [circle(Random.new(24).rand * 20), Dot.new]\n"
+    size = Random.new(24).rand * 20
+    wanted = with_renderer(:svg) { Asobi::Sketch.run("show [circle(#{size}), circle(#{size})]\n") }
+    [Asobi::Sketch.run(source), Asobi::Sketch.evaluate(sketch(source))].each { assert_nil _1["error"], _1["error"].to_s }
+    assert_equal wanted["frames"], with_renderer(:svg) { Asobi::Sketch.run(source) }["frames"]
+  end
+
+  def test_no_constant_inside_asobi_hides_one_from_a_sketch
+    names = (Asobi.constants + Asobi::Sketch.constants).uniq
+    source = "$seen = #{names.inspect}.to_h { |name| [name, (eval(name.to_s) rescue :none)] }\nshow circle\n"
+    assert_nil Asobi::Sketch.run(source)["error"]
+    wanted = names.to_h { |name| [name, Object.const_defined?(name) ? Object.const_get(name) : :none] }
+    assert_equal wanted, $seen
+    assert_same ::Random, $seen[:Random]
+  ensure
+    $seen = nil
+  end
+
+  # Room is a class inside asobi too.
+  def test_a_helper_files_class_wins_over_asobis_own_of_the_same_name
+    sketch("class Room\n  def to_art = square(20)\nend\n", name: "house.rb")
+    path = sketch("require_relative \"house\"\nshow Room.new\n")
+    reel = Asobi::Sketch.evaluate(path)
+    assert_nil reel["error"], reel["error"].to_s
+  ensure
+    Object.send(:remove_const, :Room) if Object.const_defined?(:Room, false)
+  end
+
   def test_run_japanese_and_a_binary_string
     source = "# 日本語\nshow text(\"あそび\")\n".b
     reel = Asobi::Sketch.run(source)
