@@ -153,6 +153,10 @@
 - item: "examples/twist.rb"
   reason: "new in 0.4.0 (stage 6): spin(ease: :snap) on each beat, shift_color with three colours and glitch: on_beat(:music); 0.3.0 has no ease:, and the SVG run stops at :svg_screen."
 
+# The README showcase uses the playground's Canvas sliders.
+- item: "examples/showcase/silk.rb"
+  reason: "0.3.0 rejects :slider in by(:slider, :fold). The current SVG run stops at :svg_values because the fold and open sliders require Canvas."
+
 # --- 0.4.1: OSC (DESIGN.md section 17) ------------------------------------------
 - item: "words.yml: on_osc, example 1"
   reason: "new in 0.4.1: flash.on_osc(\"/kick\"); 0.3.0 has no on_osc, and the SVG run stops at :svg_values."
