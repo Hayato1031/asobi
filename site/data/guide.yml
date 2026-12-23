@@ -567,7 +567,7 @@
       words: [on_osc]
       link:
         page: integrations/sonic-pi
-        text: { en: "Tutorial: Using Sonic Pi", ja: "チュートリアル：Sonic Pi 連携" }
+        text: { en: "Tutorial: asobi × Sonic Pi", ja: "チュートリアル：asobi × Sonic Pi 連携" }
     - text:
         en: "A message with a number can steer a value. `by(:osc, \"/bass\")` is the first number sent to `/bass`, from 0 to 1, and 0 until one comes. For another range, add `in:`: `by(:osc, \"/note\", in: 0..127)` turns a MIDI note number into 0 to 1. Give the value to a motion with `by`, or to a screen effect. Here the bass swells the flower, and the note sets how much of the CRT screen shows. The address must be the same as the sender's, letter for letter, and one picture listens to up to 16 addresses."
         ja: "数のついたメッセージは、値を動かせます。`by(:osc, \"/bass\")` は、`/bass` に届いた最初の数で、0 から 1。届くまでは 0 です。ほかの範囲の数は `in:` を足します。`by(:osc, \"/note\", in: 0..127)` は、MIDI のノート番号を 0 から 1 にします。値は、動きの後ろの `by` や画面効果に渡せます。ここでは、バスで花がふくらみ、ノートでブラウン管の効きが変わります。アドレスは、送り手のものと1文字も違わずに書きます。1つの絵で聞けるアドレスは16個までです。"

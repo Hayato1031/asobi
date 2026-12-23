@@ -3,7 +3,7 @@
 # the Sonic Pi code. `code` is code; [text](address) is a link, to https:... or to a page of this
 # site ("guide#controls").
 
-title: { en: "Tutorial: Using Sonic Pi", ja: "チュートリアル：Sonic Pi 連携" }
+title: { en: "Tutorial: asobi × Sonic Pi", ja: "チュートリアル：asobi × Sonic Pi 連携" }
 description:
   en: "Live visuals for Sonic Pi in Ruby: write one OSC line next to each sound, and a picture moves in time. Try the beat in your browser, then run it yourself."
   ja: "Sonic Pi の音に合わせて動くビジュアルを、Ruby で作ります。音のとなりに OSC を1行ずつ書くだけです。ブラウザでビートを試してから、短い2つのコードをそのまま手元で動かせます。"
