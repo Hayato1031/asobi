@@ -1211,6 +1211,40 @@ class SiteTest < Minitest::Test
     assert_nil random
   end
 
+  # The playground has nowhere to put a file, and none of the files a page
+  # is made of: a sketch that saves shows its picture all the same, writes
+  # nothing, and still hears about a mistake in what it gave to save.
+  def test_browser_bundle_goes_on_when_a_sketch_saves
+    fine = ['square(20).spin.save("a.html")', 'square(20).spin.save("a.html", crt: true, title: "A", on: :black, paper: [80, 80])',
+            'play "beat.wav"; square(20).spin.save("a.html")', 'square(20).save("a.html")', 'square(20).save("a.svg")',
+            'square(20).save("folder/a.svg")', 'raise "not its path" unless square(20).spin.save("a.html") == "a.html"']
+    wrong = { 'square(20).spin.save("a.svg")' => "to save the animation", 'square(20).save("a.png")' => "save can write",
+              'square(20).spin.save("a.html", on: :blakc)' => ":black", 'square(20).spin.save("a.html", crtt: true)' => "crtt",
+              'square(20).spin.save("a.html", paper: 3)' => "[width, height]", 'square(20).save("a.svg", crt: true)' => "never go into SVG" }
+    script = <<~RUBY
+      eval(File.read(ARGV[0], encoding: "UTF-8"), TOPLEVEL_BINDING, "asobi.rb", 1)
+      answers = JSON.parse(ARGV[1]).map { |line| JSON.parse(Asobi::Web.run(line + "\nshow circle\n", "en")).slice("asobi", "error") }
+      puts JSON.generate([answers, Dir.children(".")])
+    RUBY
+    Dir.mktmpdir do |dir|
+      out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, part("asobi.rb"),
+                                       JSON.generate(fine + wrong.keys), chdir: dir)
+      assert status.success?, err
+      answers, files = JSON.parse(out)
+      fine.zip(answers) { |line, answer| assert_equal({ "asobi" => "canvas", "error" => nil }, answer, line) }
+      wrong.zip(answers.drop(fine.size)) { |(line, message), answer| assert_match(/\Aplay\.rb:1 .*#{Regexp.escape(message)}/, answer["error"], line) }
+      assert_empty files
+    end
+  end
+
+  # So the reference sends people to the playground's buttons, by their names.
+  def test_the_reference_names_the_buttons_that_save_in_the_playground
+    save = YAML.safe_load_file(File.expand_path("../site/data/words.yml", __dir__)).find { _1["word"] == "save" }
+    %i[en ja].each do |lang|
+      AsobiSite::UI.fetch(lang).values_at(:save_html, :save_svg).each { |button| assert_includes save["details"][lang.to_s], button }
+    end
+  end
+
   # The playground's two steps: start answers a motion's preview at once,
   # finish the whole Reel (what run answers in one step).
   def test_browser_bundle_answers_a_preview_first

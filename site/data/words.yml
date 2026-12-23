@@ -2006,6 +2006,8 @@
       A picture that reacts keeps reacting in a saved `.html` page: `dot.pulse.when_clicked.save("dot.html")`. If the sketch has a `play` line above, the song goes inside the page, so the page plays it anywhere (a song of up to 20 MB). A `.svg` has no sound and does not react.
 
       A `.html` page also takes the screen effects of `show`, and keeps its knobs: `flower.spin.save("flower.html", crt: true)`. A `.svg` file cannot have effects.
+
+      In the playground, `save` writes no file. Use the “Save HTML” button there, or “Save SVG” for a still picture.
     ja: |-
       止まった絵は SVG ファイルになります。`flower.save("flower.svg")`。動きは、どのブラウザでもひとりでに動く HTML ページになります。`flower.spin.save("flower.html")`。どちらも `show` と同じ `on:`、`paper:`、`grain:` を受け付けます。`flower.save("flower.svg", grain: true)`。
 
@@ -2014,6 +2016,8 @@
       反応する絵は、保存した `.html` のページでも反応します。`dot.pulse.when_clicked.save("dot.html")`。上の行に `play` があれば、曲もページの中に入るので、どこで開いても流れます(20 MB までの曲)。`.svg` には音がなく、反応もしません。
 
       `.html` のページは `show` の画面効果も受け付け、つまみもそのまま使えます。`flower.spin.save("flower.html", crt: true)`。`.svg` には効果を入れられません。
+
+      遊び場では、`save` と書いてもファイルはできません。遊び場の「HTML を保存」ボタン(止まった絵なら「SVG を保存」)を使ってください。
   examples:
     - code: |
         flower = petal(40, 16).repeat(8).in_fan.colored(:crimson, :navy)
