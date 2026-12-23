@@ -39,44 +39,69 @@ export function partsOf(site) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const TRIES = 3; // starts of Chrome before giving up: now and then one never comes up on GitHub's machines
+
 // Launches Chrome with a throwaway profile and a DevTools port picked by Chrome
 // itself (port 0, read back from DevToolsActivePort). Answers { send, evaluate,
 // on, close }. close() kills Chrome and removes the profile; it also runs at exit.
-// profileIn: the folder to make the profile in (default: the system's temp folder).
+// A Chrome that ends at once, or shows no page in 20 s, is started again, with a
+// new profile. profileIn: the folder to make the profile in (default: the
+// system's temp folder).
 export async function launch({ headless = true, width = 1280, height = 800, scale = 1, emulate = true, extraArgs = [], profileIn = os.tmpdir() } = {}) {
   const chromePath = needChrome();
   fs.mkdirSync(profileIn, { recursive: true });
-  const profile = fs.mkdtempSync(path.join(profileIn, "asobi-chrome-"));
-  const args = [
-    ...(headless ? ["--headless=new"] : []),
-    "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--force-color-profile=srgb",
-    "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
-    "--remote-debugging-port=0", `--user-data-dir=${profile}`, `--window-size=${width},${height}`,
-    ...extraArgs, "about:blank",
-  ];
-  const chrome = spawn(chromePath, args, { stdio: "ignore", detached: false });
-  let ws, closed = false;
+  let ws, chrome, profile, closed = false;
+  const remove = () => {
+    try { chrome && chrome.kill("SIGKILL"); } catch {}
+    try { profile && fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch {} // Chrome's helpers may still write
+  };
   const close = () => {
     if (closed) return;
     closed = true;
     try { ws && ws.close(); } catch {}
-    try { chrome.kill("SIGKILL"); } catch {}
-    try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch {} // Chrome's helpers may still write
+    remove();
   };
   process.on("exit", close);
   for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { close(); process.exit(130); });
 
-  let port, target;
-  for (let i = 0; i < 200 && !target; i++) {
-    try {
-      if (!port) port = +fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0];
-      target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page");
-    } catch {}
-    if (!target) await sleep(100);
-  }
-  if (!target) { close(); throw new Error("Chrome did not start (no DevTools page)"); }
+  // One start of Chrome: its page in DevTools, or why there is none.
+  const start = async () => {
+    profile = fs.mkdtempSync(path.join(profileIn, "asobi-chrome-"));
+    const said = path.join(profile, "stderr.txt"), err = fs.openSync(said, "w");
+    chrome = spawn(chromePath, [
+      ...(headless ? ["--headless=new"] : []),
+      "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--force-color-profile=srgb",
+      "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
+      "--remote-debugging-port=0", `--user-data-dir=${profile}`, `--window-size=${width},${height}`,
+      ...extraArgs, "about:blank",
+    ], { stdio: ["ignore", "ignore", err], detached: false });
+    fs.closeSync(err);
+    const until = Date.now() + 20_000;
+    let ended = null, port;
+    chrome.on("error", (e) => { ended = e.message; });
+    chrome.on("exit", (code, signal) => { ended ??= `it ended with ${signal || code}`; });
+    while (!ended && Date.now() < until) {
+      try {
+        if (!port) port = +fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0];
+        const pages = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(2000) })).json();
+        const target = pages.find((t) => t.type === "page");
+        if (target) return { target };
+      } catch {}
+      await sleep(100);
+    }
+    let words = "";
+    try { words = fs.readFileSync(said, "utf8").trim().split("\n").slice(-5).join("\n"); } catch {}
+    return { why: `${ended || "no DevTools page in time"}${words && "\n" + words}` };
+  };
 
-  ws = new WebSocket(target.webSocketDebuggerUrl);
+  let got;
+  for (let n = 1; !(got = await start()).target; n++) {
+    remove();
+    if (n === TRIES) { close(); throw new Error(`Chrome did not start (${TRIES} tries): ${got.why}`); }
+    console.error(`Chrome did not start, trying again: ${got.why}`);
+  }
+
+  ws = new WebSocket(got.target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", () => reject(new Error("DevTools socket failed"))); });
   let id = 0;
   const waiting = {}, listeners = [];

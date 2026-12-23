@@ -1,7 +1,9 @@
+# `rake check` runs all of this on your own computer, before a push.
 name: test
 
 on:
   push:
+    branches: [main] # a branch is tested through its pull request, once and not twice
   pull_request:
 
 permissions:
