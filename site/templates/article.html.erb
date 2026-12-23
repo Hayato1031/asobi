@@ -1,0 +1,10 @@
+<article class="work-page learn">
+  <h1><%= h(heading).sub(/\A(.+?[:：])(\s*)(.+)\z/, '<span>\1</span>\2<span>\3</span>') %></h1>
+  <%= text_html(lead) %>
+  <div class="learn-top"><%= picture(article.top, heading, readout: false) %></div>
+<%= blocks(rest) %>
+</article>
+<section class="work-page learn-more" aria-labelledby="more-title">
+  <h2 id="more-title"><%= ui(:more_tutorials) %></h2>
+<%= partial("_tutorials") %>
+</section>

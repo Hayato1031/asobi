@@ -21,5 +21,10 @@
   "crt_radar": "bbfb17e4642fc742f7211af07fe09c8d80340389a7de80a5f3a02ef8ba5c2641",
   "crown": "eb3dfe5b228e3ff74275f11376a2a7d6ea969e42bb3b4b3836683fd3fb4ea061",
   "twist": "366adf614aad13d2e7a7a5da0431dc62a9e682ba18310718f3dafca749694b2c",
+  "learn-generative-art": "555f03a91f16e1a4eca15b09229366c3607f890bcf91fbce4e93972d81305e6c",
+  "learn-live-coding": "0cebc5316a43d9ccd934275a6564caf050a5c6f7cbbd775e702e06e31d923c7e",
+  "learn-music-visualizer": "fbd3c2d060c2ebe8b365fca39dce2f1991d50c50b4bd3f9a4e28d6a7e6ca8013",
+  "learn-ruby-objects-to-art": "e10b0020711eb1af1e5f33b3b685a546865636f14685c46857ddfd36588799e4",
+  "learn-svg-animation": "30d650e34b8c98ff86fd78f52c553f77832dd8407f8cfcddb9c83c08c926b9d5",
   "sonic_pi": "f50b8cf23bfdb7fd1f896b8736e5fc162cc9a4895ed956f1d70bb12e897adfca"
 }

@@ -4,6 +4,8 @@
 // this to the page URLs, so no other file passes through here.
 
 const PAGES = ["guide", "reference", "examples", "playground", "integrations/sonic-pi"];
+// The tutorials (site/data/learn): only the ones that exist are routed here.
+const TUTORIAL = /^learn\/[a-z-]+$/;
 
 // "/" -> "/index.md", "/ja/" -> "/ja/index.md", "/guide" -> "/guide.md";
 // null for anything that is not a page.
@@ -13,7 +15,7 @@ export function markdownPath(pathname) {
   const [, lang = "", page] = match;
   if (page === "") return `${lang}/index.md`;
   // "/ja" with no slash is not a page; the clean URL is "/ja/".
-  return PAGES.includes(page) ? `${lang}/${page}.md` : null;
+  return PAGES.includes(page) || TUTORIAL.test(page) ? `${lang}/${page}.md` : null;
 }
 
 // True when text/markdown is wanted at least as much as text/html (q-values;

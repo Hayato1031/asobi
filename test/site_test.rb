@@ -16,7 +16,7 @@ require "asobi/live"
 # test/site/fixtures (the same schema as site/data).
 class SiteTest < Minitest::Test
   FIXTURES = File.expand_path("site/fixtures", __dir__)
-  PAGES = %w[index guide reference examples playground integrations/sonic-pi].freeze
+  PAGES = %w[index guide reference examples playground integrations/sonic-pi learn/first-flower].freeze
   WORK_PAGES = %w[examples/flower examples/words].freeze # a page for each piece of the fixtures
 
   # One build of the fixtures, shared by the read-only tests.
@@ -637,12 +637,130 @@ class SiteTest < Minitest::Test
     drawn = JSON.parse(File.read(File.join(AsobiSite::CARDS, "cards.json")))
     now = gallery.to_h { [_1["id"], Digest::SHA256.hexdigest(AsobiSite.display_code(_1["code"]))] }
     now["sonic_pi"] = Digest::SHA256.hexdigest(AsobiSite.drums[:art])
+    tutorials.each { |article| now["learn-#{article.slug}"] = Digest::SHA256.hexdigest(article.top) }
     old = now.reject { |id, sha| drawn[id] == sha }.keys
     assert_empty old, "pictures to draw again: run rake site:cards"
     assert_equal now.keys.sort, Dir.glob(File.join(AsobiSite::CARDS, "*.png")).map { File.basename(_1, ".png") }.sort
     now.each_key do |id|
       head = File.binread(File.join(AsobiSite::CARDS, "#{id}.png"), 24)
       assert_equal [1200, 630], head.unpack("x16N2"), id
+    end
+  end
+
+  # ---- the tutorials (site/article.rb, site/data/learn) -----------------------
+
+  def tutorials = AsobiSite::Article.all(File.expand_path("../site/data/learn", __dir__))
+
+  def test_a_tutorials_markdown_becomes_a_page
+    page = read("learn/first-flower.html")
+    text = page[%r{<article class="work-page learn">.*?</article>}m]
+    assert_includes page, "<title>Tutorial: A first flower - Ruby Creative Coding | asobi</title>"
+    assert_includes page, '<meta name="description" content="One petal, and then a flower that turns.">'
+    assert_includes text, "<h1><span>Tutorial:</span> <span>A first flower</span></h1>"
+    assert_includes text, '<p>Draw with <strong>asobi</strong>. It is a <a href="https://rubygems.org/gems/asobi">gem</a>.</p>'
+    assert_includes text, %(<ul><li><em>First</em> point</li>\n<li>Second point, with <a href="../reference#circle"><code>circle</code></a>) +
+                          %(<ol><li>one</li>\n<li>two</li></ol>\n<p>More about the second.</p></li>\n<li>Third point</li></ul>)
+    assert_includes text, '<h2 id="step-1"><span class="n">1</span> One petal</h2>'
+    assert_includes text, "<p>A line &amp; another line of the same paragraph.</p>"
+    assert_includes text, '<p class="try"><strong>Try it:</strong> Change <code>40</code>.</p>'
+    assert_includes text, "<h3>On your own computer</h3>"
+    assert_includes text, '<a href="../guide#install">how to install</a> and <a href="../examples/flower">the flower</a>'
+    assert_includes text, "<code>No &lt;song&gt; here\n</code>"
+    assert_includes text, '<img src="../pictures/first-flower/dot.webp" alt="A dot" width="32" height="20" loading="lazy"><figcaption>Just a dot.</figcaption>'
+    assert File.file?(File.join(@out, "pictures", "first-flower", "dot.webp"))
+    assert_includes text, "<thead><tr><th>Way</th><th><code>code</code></th></tr></thead><tbody><tr><td>One</td><td><code>a</code></td></tr>"
+
+    ja = read("ja/learn/first-flower.html")
+    assert_includes ja, "<h1><span>チュートリアル：</span><span>はじめての花</span></h1>"
+    assert_includes ja, '<h2 id="step-2"><span class="n">2</span> 花</h2>'
+    assert_includes ja, '<p class="try"><strong>変えてみる：</strong>'
+    assert_includes ja, '<img src="../../pictures/first-flower/dot.webp"'
+  end
+
+  # The pictures are the programs', live; the lines a program adds are marked;
+  # and only what runs in a browser has a link to the playground.
+  def test_a_tutorials_programs
+    text = read("learn/first-flower.html")[%r{<article class="work-page learn">.*?</article>}m]
+    petal, flower, * = codes = AsobiSite::Article.new(File.join(FIXTURES, "learn", "first-flower")).programs
+    assert_equal 3, codes.size, "the one that needs a song file is not run"
+    assert_equal ["petal(40, 16)"] * 3, codes.map { _1[/petal\(40, 16\)/] }
+    links = text.scan(%r{<a class="to-play" href="\.\./playground#code=([^"]+)">}).flatten.map { AsobiSite.decode_code(_1) }
+    assert_equal [petal, flower], links
+    live = "r#{AsobiSite.code_key(flower).delete_prefix("r")}"
+    assert_equal 2, text.scan(%(data-reel="#{live}")).size, "at the top, and under its program"
+    assert_equal ["Picture: Tutorial: A first flower", "Picture: One petal", "Picture: Eight petals"], text.scan(/aria-label="([^"]+)"/).flatten
+    assert_includes text, "<figcaption>They turn, <code>spin</code>.</figcaption>"
+    codes.each { assert File.file?(File.join(@out, "reels", "#{AsobiSite.code_key(_1)}.js")) }
+    stills = text.scan(/<img class="pic-still" src="\.\.\/(reels\/[^"]+\.svg)" alt="" loading="lazy">/).flatten
+    assert_equal [petal, flower].map { "reels/#{AsobiSite.code_key(_1)}.svg" }, stills, "the one at the top is in the page"
+    stills.each { assert_match(%r{\A<svg xmlns="http://www.w3.org/2000/svg" viewBox="[^"]+"[^>]*><rect [^>]+/><.*</svg>\z}m, read(_1)) }
+
+    marked = text.scan(%r{<pre class="code"><code>(.*?)</code></pre>}m).flatten.map do |code|
+      code.scan(%r{<span class="ln new"[^>]*>(.*?)</span>(?=<span class="ln|\z)}m).flatten.map { _1.gsub(/<[^>]+>/, "").strip }
+    end
+    assert_equal [[], ["flower = leaf.repeat(8).in_fan", "show flower.spin"], []], marked.first(3)
+  end
+
+  def test_the_ways_to_a_tutorial
+    { "" => "A first flower", "ja/" => "はじめての花" }.each do |lang, name|
+      guide = read("#{lang}guide.html")
+      assert_includes guide, '<li><a href="#tutorials">'
+      list = guide[%r{<section class="chapter" id="tutorials".*?</section>}m]
+      assert_equal %w[learn/first-flower integrations/sonic-pi], list.scan(/<a href="([^"]+)"/).flatten
+      assert_includes list, "<b>#{name}</b>"
+      own = read("#{lang}learn/first-flower.html")[%r{<section class="work-page learn-more".*?</section>}m]
+      assert_equal %w[../integrations/sonic-pi], own.scan(/<a href="([^"]+)"/).flatten, "the others, not itself"
+      graph = JSON.parse(read("#{lang}learn/first-flower.html")[%r{<script type="application/ld\+json">(.*?)</script>}m, 1]).fetch("@graph")
+      steps = graph.find { _1["@type"] == "BreadcrumbList" }["itemListElement"].map { _1["item"] }
+      assert_equal ["", "guide", "learn/first-flower"].map { "https://asobi.myura.me/#{lang}#{_1}" }, steps
+    end
+    assert_includes read("llms.txt"), "[Tutorial: A first flower](https://asobi.myura.me/learn/first-flower) · [Markdown](https://asobi.myura.me/learn/first-flower.md): One petal"
+  end
+
+  def test_a_tutorials_markdown_twin_reads_alone
+    md = read("ja/learn/first-flower.md")
+    assert_match(%r{\A<!-- Canonical: https://asobi.myura.me/ja/learn/first-flower -->\n\n# チュートリアル：はじめての花\n\n}, md)
+    assert_includes md, "(https://asobi.myura.me/ja/guide#install) and [the flower](https://asobi.myura.me/ja/examples/flower)"
+    assert_includes md, "[`circle`](https://asobi.myura.me/ja/reference#circle)"
+    assert_includes md, "![A dot](https://asobi.myura.me/pictures/first-flower/dot.webp)\nJust a dot."
+    refute_match(/\(art\)|```ruby \w/, md)
+    assert_equal 5, md.scan("```ruby\n").size
+  end
+
+  def test_mistakes_in_a_tutorial_stop_the_build
+    { ->(d) { File.delete("#{d}/ja.md") } => "site/data/learn/first-flower/ja.md is missing (a tutorial is in both languages)",
+      ->(d) { edit("#{d}/ja.md") { _1.sub("repeat(8)", "repeat(9)") } } => "the programs of en.md and ja.md are not the same",
+      ->(d) { %w[en ja].each { |l| edit("#{d}/#{l}.md") { _1.sub("```ruby top", "```ruby") } } } => "one program should be marked top (```ruby top), 0 are",
+      ->(d) { File.delete("#{d}/dot.webp") } => "no such picture: dot.webp",
+      ->(d) { FileUtils.touch("#{d}/old.webp") } => "no text shows old.webp",
+      ->(d) { edit("#{d}/en.md") { _1.sub("description:", "about:") } } => "should have a title and a description",
+      ->(d) { edit("#{d}/en.md") { _1.sub("## The end", "#### The end") } } => "en.md: this is not Markdown the tutorials know: \"#### The end\"",
+      ->(d) { edit("#{d}/en.md") { _1.sub("Bye.", "<b>Bye.</b>") } } => "this is not Markdown the tutorials know",
+      ->(d) { edit("#{d}/en.md") { _1.sub("```text", "```") } } => "``` should say what the code is",
+      ->(d) { edit("#{d}/en.md") { _1.sub("| One | `a` |", "| One |") } } => "a table needs",
+      ->(d) { edit("#{d}/en.md") { _1.sub("guide#install", "nowhere#install") } } => "learn/first-flower: a link goes to nowhere#install, which is not a page",
+      ->(d) { %w[en ja].each { |l| edit("#{d}/#{l}.md") { _1.sub("show flower.spin", "show flower.spinn") } } } => "learn/first-flower, program 2",
+      ->(d) { File.write("#{d}/dot.webp", "GIF89a") } => "dot.webp should be a plain lossy WebP",
+      ->(d) { File.rename(d, "#{d}_2") } => "the folder's name should be like generative-art" }.each do |change, words|
+      assert_includes build_error { |data| change.(File.join(data, "learn", "first-flower")) }, words
+    end
+  end
+
+  # The site's own tutorials: every link in them leads somewhere, to the part it names, too.
+  def test_the_links_of_the_real_tutorials
+    content = AsobiSite::Content.new(File.expand_path("../site/data", __dir__))
+    anchors = { "guide" => content.guide.map { _1["id"] }, "reference" => content.words.map { AsobiSite.anchor(_1["word"]) } }
+    pages = AsobiSite::PAGES.keys + content.articles.map(&:page) + content.examples.map { AsobiSite.work_page(_1["id"]) }
+    assert_equal %w[generative-art live-coding music-visualizer ruby-objects-to-art svg-animation], tutorials.map(&:slug)
+    tutorials.each do |article|
+      AsobiSite::LANGUAGES.each_key do |lang|
+        text = File.read(File.join(article.dir, "#{lang}.md"), encoding: "UTF-8")
+        refute_match(%r{https://asobi\.myura\.me}, text, "a page of the site by its name, so that it stays in its language")
+        text.scan(/(?<!!)\[(?:`[^`]*`|[^\]`\n])+\]\((?!https:)([^)#\s]+)(?:#([^)\s]+))?\)/) do |page, part|
+          assert_includes pages, page, "#{article.slug}/#{lang}.md"
+          assert_includes anchors.fetch(page), part, "#{article.slug}/#{lang}.md" if part
+        end
+      end
     end
   end
 
@@ -2791,7 +2909,7 @@ class SiteTest < Minitest::Test
     files = Dir.glob(File.join(@out, "**", "*.md"), File::FNM_DOTMATCH).map { "/#{_1.delete_prefix(File.join(@out, ""))}" }
     assert_includes files, "/ja/index.md"
     assert_includes files, "/.well-known/agent-skills/asobi/SKILL.md"
-    assert_equal AsobiSite.markdown_paths.sort, files.sort
+    assert_equal AsobiSite.markdown_paths(PAGES).sort, files.sort
     files.each do |path|
       headers = matching_header_blocks(path).flat_map { |_, hs| hs }
       assert_equal ["text/markdown; charset=utf-8"], headers.select { |n, _| n.casecmp?("content-type") }.map { |_, v| v }, path
@@ -2852,7 +2970,7 @@ class SiteTest < Minitest::Test
       const chrome = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
       const summary = async (res) => ({ status: res.status, type: res.headers.get("content-type"), vary: res.headers.get("vary"), csp: res.headers.get("content-security-policy"), location: res.headers.get("content-location"), body: await res.text() });
       console.log(JSON.stringify({
-        paths: ["/", "/ja/", "/guide", "/ja/playground", "/assets/site.js", "/nope", "/guide.md", "/ja/integrations/sonic-pi", "/integrations", "/ja", "/ja/ja/"].map((p) => m.markdownPath(p)),
+        paths: ["/", "/ja/", "/guide", "/ja/playground", "/assets/site.js", "/nope", "/guide.md", "/ja/integrations/sonic-pi", "/ja/learn/first-flower", "/learn/", "/integrations", "/ja", "/ja/ja/"].map((p) => m.markdownPath(p)),
         routes: JSON.parse(fs.readFileSync(out + "/_routes.json", "utf8")).include.map((p) => m.markdownPath(p)),
         accepts: [chrome, "text/markdown", "text/markdown, text/html, */*", "text/html, text/markdown;q=0.5", "text/markdown;q=0", " Text/Markdown ; charset=utf-8 ", null].map((a) => m.prefersMarkdown(a)),
         markdown: await summary(await m.onRequest(context("GET", "/reference", "text/markdown"))),
@@ -2864,7 +2982,7 @@ class SiteTest < Minitest::Test
     assert status.success?, err
     result = JSON.parse(out.force_encoding(Encoding::UTF_8))
 
-    assert_equal ["/index.md", "/ja/index.md", "/guide.md", "/ja/playground.md", nil, nil, nil, "/ja/integrations/sonic-pi.md", nil, nil, nil], result["paths"]
+    assert_equal ["/index.md", "/ja/index.md", "/guide.md", "/ja/playground.md", nil, nil, nil, "/ja/integrations/sonic-pi.md", "/ja/learn/first-flower.md", nil, nil, nil, nil], result["paths"]
     # The middleware keeps its own list of pages: it must know every page the
     # build routes to it, or a new page would quietly answer HTML only.
     routes = JSON.parse(read("_routes.json"))["include"]

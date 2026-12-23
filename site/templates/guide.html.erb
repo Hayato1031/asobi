@@ -6,6 +6,7 @@
 <%- content.guide.each_with_index do |ch, n| -%>
       <li><a href="#<%= h(ch["id"]) %>"><span class="num"><%= format("%02d", n + 1) %></span><%= h(t(ch["title"])) %></a></li>
 <%- end -%>
+      <li><a href="#tutorials"><span class="num" aria-hidden="true">→</span><%= ui(:tutorials) %></a></li>
     </ol>
   </nav>
 </aside>
@@ -42,6 +43,11 @@
 <%- end -%>
   </section>
 <%- end -%>
+  <section class="chapter" id="tutorials" aria-labelledby="tutorials-title" data-spy-target>
+    <h2 id="tutorials-title"><%= ui(:tutorials) %></h2>
+    <p><%= ui(:tutorials_lead) %></p>
+<%= partial("_tutorials") %>
+  </section>
   <section class="doc-next" aria-labelledby="doc-next-title">
     <h2 id="doc-next-title"><%= ui(:next_steps) %></h2>
     <div class="cta">
