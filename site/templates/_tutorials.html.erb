@@ -1,0 +1,8 @@
+<div class="tutorials">
+<%- tutorials.each do |page, name, description, code| -%>
+  <a href="<%= h(href(page)) %>">
+    <%= picture(code, name, live: false, readout: false, file: content.articles.any? { _1.top == code }) %>
+    <span><b><%= h(name) %></b><span><%= h(description) %></span></span>
+  </a>
+<%- end -%>
+</div>

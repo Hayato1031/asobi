@@ -49,6 +49,10 @@
 # it with the same checkers the pages use, and stops at a missing, stale or
 # wrong one.
 #
+# site/data/learn/SLUG/ (optional) is a tutorial at /learn/SLUG: en.md, ja.md
+# and their pictures. What the Markdown may hold is at the top of
+# site/article.rb.
+#
 # Decoration made by asobi itself (Decor below, drawn with the library at
 # build time): the favicon, the registration mark on paper cards, the
 # sketchbook grid behind the pages and the wave rule between sections.
@@ -70,6 +74,7 @@ ENV["ASOBI_LIVE"] = "0"
 $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
 require "asobi"
 require_relative "piece" # SESSION_SEED, REEL_BUDGET and the steps of one run (Piece)
+require_relative "article" # the tutorials under /learn (Article)
 
 module AsobiSite
   ROOT = File.expand_path("..", __dir__)
@@ -305,7 +310,8 @@ module AsobiSite
       words_count: ->(n) { n == 1 ? "1 word" : "#{n} words" }, on_this_page: "On this page", file: "play.rb", words_jump: "Words",
       skip_editor: "Skip to the picture",
       groups_jump: "Groups",
-      next_steps: "Keep exploring",
+      next_steps: "Keep exploring", tutorials: "Tutorials", more_tutorials: "More tutorials",
+      tutorials_lead: "Make one thing from beginning to end.",
       seo_titles: {
         "index" => "asobi — Object to Art. Art to Object. | Ruby Creative Coding",
         "guide" => "Getting started — Object to Art in %d chapters | asobi",
@@ -438,7 +444,8 @@ module AsobiSite
       words_count: "%d語", on_this_page: "このページ", file: "play.rb", words_jump: "言葉",
       skip_editor: "絵へ移動",
       groups_jump: "グループ一覧",
-      next_steps: "さらに学ぶ",
+      next_steps: "さらに学ぶ", tutorials: "チュートリアル", more_tutorials: "ほかのチュートリアル",
+      tutorials_lead: "作品をひとつ、最初から最後まで作ります。",
       seo_titles: {
         "index" => "asobi — Object to Art. Art to Object. | Ruby クリエイティブコーディング",
         "guide" => "はじめかた — 全%d章で学ぶ Object to Art | asobi",
@@ -541,10 +548,11 @@ module AsobiSite
   # The path of a page's Markdown twin ("/index.md", "/ja/guide.md").
   def markdown_path(page, lang) = "#{lang == :en ? "/" : "/#{lang}/"}#{page}.md"
 
-  # Every Markdown file the build writes, as a URL path: the page twins of both
-  # languages and the agent skill. _headers has one rule per entry.
-  def markdown_paths
-    LANGUAGES.keys.product(PAGES.keys).map { |lang, page| markdown_path(page, lang) } +
+  # Every Markdown file a build with these +pages+ writes, as a URL path: the
+  # page twins of both languages and the agent skill. _headers has one rule per
+  # entry.
+  def markdown_paths(pages)
+    LANGUAGES.keys.product(pages).map { |lang, page| markdown_path(page, lang) } +
       ["/.well-known/agent-skills/asobi/SKILL.md"]
   end
 
@@ -774,6 +782,21 @@ module AsobiSite
     def effects? = effects
     # Does the picture get a player on the pages (anything but a still)?
     def live? = moving || reacts || effects
+
+    # A Canvas reel's background is [r, g, b, a] (numbers only); a SVG reel's
+    # is a CSS colour.
+    def background
+      value = reel["background"]
+      value.is_a?(Array) ? "rgba(#{value[0..2].join(",")},#{value[3]})" : value.to_s
+    end
+
+    # The picture at 0 seconds, as a whole <svg> on its background.
+    def still(first_attributes = 'xmlns="http://www.w3.org/2000/svg"', last_attributes = "")
+      x, y, w, h = reel["view"]
+      %(<svg #{first_attributes} viewBox="#{[x, y, w, h].join(" ")}" preserveAspectRatio="xMidYMid meet" ) +
+        %(stroke-linejoin="round" stroke-linecap="round"#{last_attributes}>) +
+        %(<rect x="#{x}" y="#{y}" width="#{w}" height="#{h}" fill="#{ERB::Util.html_escape(background)}"/>#{first}</svg>)
+    end
 
     # The result of a run that answered +reel+, while Asobi::Sketch.shown
     # (+shown+) still holds what the sketch showed.
@@ -1192,7 +1215,7 @@ module AsobiSite
 
   # Reads and checks site/data/*.yml (or a fixture directory).
   class Content
-    attr_reader :words, :guide, :examples, :community, :home, :errors
+    attr_reader :words, :guide, :examples, :community, :home, :articles, :errors
 
     FILES = %w[words guide examples home].freeze
     # Ids a community piece may not take: other anchors of the examples page.
@@ -1224,6 +1247,7 @@ module AsobiSite
       @examples = check_examples(raw["examples"])
       @community = check_community(read("community", optional: true))
       @home = check_home(raw["home"])
+      @articles = Article.all(File.join(dir, "learn"))
       check_links
       raise BuildError, "The site data has mistakes:\n" + @errors.map { "  - #{_1}" }.join("\n") unless @errors.empty?
     end
@@ -1791,6 +1815,7 @@ module AsobiSite
       write_reels
       LANGUAGES.each_key do |lang|
         PAGES.each_key { |page| write_page(page, lang) }
+        @content.articles.each { |article| write_view(ArticleView.new(self, article, lang)) }
         write_work_pages(lang)
         write_share_pages(lang)
       end
@@ -1800,6 +1825,10 @@ module AsobiSite
           "#{all.count(&:effects?)} with screen effects; reels #{all.sum { Asobi::Reel.json(_1.reel).bytesize } / 1000} kB)"
       @out
     end
+
+    # Every page that is in the menu's sense a page: it is in the sitemap and
+    # has a Markdown twin (the pages of single pieces do not: write_work_pages).
+    def pages = PAGES.keys + @content.articles.map(&:page)
 
     # Every piece of code on the site, with where it comes from.
     def collect
@@ -1826,6 +1855,11 @@ module AsobiSite
         list << Snippet.new(code: display_code(ex["try"]["code"]), file: "examples.yml", entry: "#{ex["id"]}, try", label: ex["id"])
       end
       list << Snippet.new(code: AsobiSite.drums[:art], file: "examples/reactions/drums.rb", entry: "the Sonic Pi page", label: "sonic_pi")
+      c.articles.each do |article|
+        article.programs.each_with_index do |code, i|
+          list << Snippet.new(code:, file: "learn/#{article.slug}", entry: "program #{i + 1}", label: "learn_#{article.slug}")
+        end
+      end
       # (Pieces people sent are not here: their code never runs in the
       # build. Their pictures come from their data files: add_community.)
       home&.fetch("steps")&.each_with_index do |st, i|
@@ -1965,9 +1999,14 @@ module AsobiSite
       assets = File.join(@out, "assets")
       Dir.glob(File.join(ASSETS, "*")).reject { part?(_1) }.each { FileUtils.cp(_1, assets) }
       FileUtils.cp(SONG, File.join(@out, SONG_SRC))
-      cards = (@content.examples.map { _1["id"] } + ["sonic_pi"]).map { File.join(CARDS, "#{_1}.png") }.select { File.file?(_1) }
+      cards = (@content.examples.map { _1["id"] } + ["sonic_pi"] + @content.articles.map { "learn-#{_1.slug}" }).map { File.join(CARDS, "#{_1}.png") }.select { File.file?(_1) }
       FileUtils.mkdir_p(File.join(@out, "cards"))
       FileUtils.cp(cards, File.join(@out, "cards"))
+      @content.articles.each do |article| # not under assets/: its one folder holds the parts
+        folder = File.join(@out, "pictures", article.slug)
+        FileUtils.mkdir_p(folder)
+        FileUtils.cp(article.pictures, folder)
+      end
       Decor.write(assets)
       write_parts
       write_stage_page
@@ -2105,23 +2144,27 @@ module AsobiSite
         js = "asobiReel(#{JSON.generate(r.key)}, #{Asobi::Reel.script_json(r.reel)});\n"
         File.write(File.join(@out, "reels", "#{r.key}.js"), js)
       end
+      # The tutorials have many pictures each: their pages load the stills as
+      # files, when they come near the screen (PageView#picture, file: true).
+      @content.articles.flat_map(&:programs).uniq.each do |code|
+        r = result_for(code)
+        File.write(File.join(@out, "reels", "#{r.key}.svg"), r.still)
+      end
     end
 
-    def write_page(page, lang)
-      file = page_file(page, lang)
+    def write_page(page, lang) = write_view((page == SONIC_PI ? SonicPiView : PageView).new(self, page, lang))
+
+    def write_view(view)
+      file = page_file(view.page, view.lang)
       FileUtils.mkdir_p(File.dirname(file))
-      File.write(file, (page == SONIC_PI ? SonicPiView : PageView).new(self, page, lang).render)
+      File.write(file, view.render)
     end
 
     # A page for each piece of the gallery (WorkView). They are in the sitemap,
     # but have no Markdown twin: examples.md has all of their text and code, and
     # _headers needs a rule for every twin (Cloudflare reads 100 at most).
     def write_work_pages(lang)
-      @content.examples.each do |work|
-        file = page_file(AsobiSite.work_page(work["id"]), lang)
-        FileUtils.mkdir_p(File.dirname(file))
-        File.write(file, WorkView.new(self, work, lang).render)
-      end
+      @content.examples.each { |work| write_view(WorkView.new(self, work, lang)) }
     end
 
     # The address of the picture that a link to the page of piece +id+ shows;
@@ -2146,8 +2189,8 @@ module AsobiSite
     def page_file(page, lang) = File.join(*[@out, ("ja" if lang == :ja), "#{page}.html"].compact)
 
     def write_search_files
-      pages = PAGES.keys + @content.examples.map { AsobiSite.work_page(_1["id"]) }
-      entries = LANGUAGES.keys.product(pages).map do |lang, page|
+      works = @content.examples.map { AsobiSite.work_page(_1["id"]) }
+      entries = LANGUAGES.keys.product(pages + works).map do |lang, page|
         alternates = LANGUAGES.keys.map do |alt|
           %(    <xhtml:link rel="alternate" hreflang="#{alt}" href="#{AsobiSite.h(AsobiSite.page_url(page, alt))}"/>)
         end
@@ -2179,6 +2222,11 @@ module AsobiSite
       LANGUAGES.each_key do |lang|
         PAGES.each_key do |page|
           File.write(File.join(@out, AsobiSite.markdown_path(page, lang)), build_page_markdown(page, lang))
+        end
+        @content.articles.each do |article|
+          text = article.markdown(lang, picture_url: "#{SITE_URL}/pictures/#{article.slug}") { |page| AsobiSite.page_url(page, lang) }
+          File.write(File.join(@out, AsobiSite.markdown_path(article.page, lang)),
+                     "<!-- Canonical: #{AsobiSite.page_url(article.page, lang)} -->\n\n#{text}")
         end
       end
     end
@@ -2318,7 +2366,7 @@ module AsobiSite
       # quota. And /stars is a function of its own (functions/stars.js).
       File.write(File.join(@out, "_routes.json"), JSON.generate(
         "version" => 1,
-        "include" => LANGUAGES.keys.product(PAGES.keys).map { |lang, page| AsobiSite.page_path(page, lang) } + ["/stars"],
+        "include" => LANGUAGES.keys.product(pages).map { |lang, page| AsobiSite.page_path(page, lang) } + ["/stars"],
         "exclude" => []
       ) + "\n")
 
@@ -2333,7 +2381,7 @@ module AsobiSite
       # stay disjoint (test/site_test.rb checks every file). Markdown gets one
       # exact rule per real file, not /*.md: headers also go on 404 responses,
       # and a wildcard would label the HTML 404 page of /nope.md as Markdown.
-      markdown_rules = AsobiSite.markdown_paths.map do |path|
+      markdown_rules = AsobiSite.markdown_paths(pages).map do |path|
         "#{path}\n  Content-Type: text/markdown; charset=utf-8\n  Access-Control-Allow-Origin: *"
       end.join("\n")
       File.write(File.join(@out, "_headers"), <<~HEADERS)
@@ -2448,6 +2496,9 @@ module AsobiSite
       articles = (home ? home["articles"] : []).map do |a|
         "\n- Article (#{a["lang"] == :ja ? "Japanese" : "English"}, #{a["site"]}): #{a["name"]} — #{a["url"]}"
       end.join
+      tutorials = @content.articles.map do |a|
+        "\n- [#{a.title(:en)}](#{SITE_URL}/#{a.page}) · [Markdown](#{SITE_URL}/#{a.page}.md): #{a.description(:en)}"
+      end.join
       lead = home && home["lead"] ? home["lead"][:en].delete("`") : "Turn Ruby numbers, arrays, and your own classes into pictures and looping animations with to_art."
       <<~MD
         # asobi
@@ -2499,7 +2550,7 @@ module AsobiSite
         - [Getting Started (#{@content.guide.size} chapters)](#{SITE_URL}/guide) · [Markdown](#{SITE_URL}/guide.md): Step-by-step tutorial
         - [Reference (#{@content.words.size} words)](#{SITE_URL}/reference) · [Markdown](#{SITE_URL}/reference.md): Complete API vocabulary with live Canvas examples
         - [Examples (#{@content.examples.size} pieces)](#{SITE_URL}/examples) · [Markdown](#{SITE_URL}/examples.md): Finished sketches, each also on a page of its own
-        - [#{AsobiSite.sonic_pi_words["title"][:en]}](#{SITE_URL}/#{SONIC_PI}) · [Markdown](#{SITE_URL}/#{SONIC_PI}.md): A picture that moves with Sonic Pi, with both programs to copy
+        - [#{AsobiSite.sonic_pi_words["title"][:en]}](#{SITE_URL}/#{SONIC_PI}) · [Markdown](#{SITE_URL}/#{SONIC_PI}.md): A picture that moves with Sonic Pi, with both programs to copy#{tutorials}
         - [Browser Playground (ruby.wasm)](#{SITE_URL}/playground) · [Markdown](#{SITE_URL}/playground.md): Zero-install live Ruby editor
         - 日本語: [トップ](#{SITE_URL}/ja/) · [はじめかた](#{SITE_URL}/ja/guide.md) · [リファレンス](#{SITE_URL}/ja/reference.md) · [見本集](#{SITE_URL}/ja/examples.md) · [#{AsobiSite.sonic_pi_words["title"][:ja]}](#{SITE_URL}/ja/#{SONIC_PI}.md) · [遊び場](#{SITE_URL}/ja/playground.md)
 
@@ -3152,6 +3203,14 @@ module AsobiSite
       h(text).gsub(%r{\[([^\]]+)\]\((https:[^)\s]+|[\w./-]+)\)}) { %(<a href="#{$2}">#{$1}</a>) }
     end
 
+    # The tutorials to choose from, but this page: [page, name, description, the program of its picture].
+    def tutorials
+      sonic = AsobiSite.sonic_pi_words
+      list = content.articles.map { [_1.page, _1.name(@lang), _1.description(@lang), _1.top] }
+      list << [SONIC_PI, plain_text(t(sonic["title"])).sub(/\A(?:Tutorial: |チュートリアル：)/, ""), t(sonic["description"]), AsobiSite.drums[:art]]
+      list.reject { |page, *| page == @page }
+    end
+
     def sketches = AsobiSite.sketches
     def more_examples_text = links(AsobiSite.more_examples(@lang, sonic_pi_url: href(SONIC_PI)))
     def made_text = links(AsobiSite.made_text(@lang))
@@ -3173,18 +3232,19 @@ module AsobiSite
     # mounts the player on it while it is in view, which draws the reel on
     # a canvas over the SVG (the stage on the home page plays its own:
     # live: false). A page with screen effects loads screen.js (layout).
+    # With file: true (a tutorial's program) the still picture is a file next
+    # to its reel instead.
     #
     # A light background reads as a sheet of paper pinned on the dark stage
     # ("paper"); a dark one as a screen ("screen").
-    def picture(code, label, css: "", live: true, readout: true)
+    def picture(code, label, css: "", live: true, readout: true, file: false)
       r = result_for(code)
-      reel = r.reel
-      x, y, w, hgt = reel["view"]
+      _, _, w, hgt = r.reel["view"]
       ratio = (w.to_f / [hgt.to_f, 1e-9].max).clamp(0.6, 2.4).round(3)
-      bg = css_color(reel["background"])
-      svg = %(<svg class="pic-still" viewBox="#{[x, y, w, hgt].join(" ")}" preserveAspectRatio="xMidYMid meet" ) +
-            %(stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" focusable="false">) +
-            %(<rect x="#{x}" y="#{y}" width="#{w}" height="#{hgt}" fill="#{h(bg)}"/>#{r.first}</svg>)
+      bg = r.background
+      still = if file then %(<img class="pic-still" src="#{root}reels/#{r.key}.svg" alt="" loading="lazy">)
+              else r.still('class="pic-still"', ' aria-hidden="true" focusable="false"')
+              end
       player = ""
       if live && r.live?
         player = %( data-reel="#{r.key}")
@@ -3192,18 +3252,12 @@ module AsobiSite
         @screen ||= r.effects?
       end
       kind = AsobiSite.light?(bg) ? "paper" : "screen"
-      pic = %(<div class="pic" role="img" aria-label="#{h(ui(:picture_of, label))}" style="background:#{h(bg)};--r:#{ratio}"#{player}>#{svg}</div>)
+      pic = %(<div class="pic" role="img" aria-label="#{h(ui(:picture_of, label))}" style="background:#{h(bg)};--r:#{ratio}"#{player}>#{still}</div>)
       %(<div class="shot #{kind} #{css}" style="--r:#{ratio}">#{pic}#{readout ? readout_for(r) : ""}</div>)
     end
 
     # Does this page show a picture with screen effects (so it loads screen.js)?
     def screen? = @screen || false
-
-    # A Canvas reel's background is [r, g, b, a] (numbers only); a SVG
-    # reel's is a CSS colour.
-    def css_color(value)
-      value.is_a?(Array) ? "rgba(#{value[0..2].join(",")},#{value[3]})" : value.to_s
-    end
 
     # The truth about what is playing, in the margin, like a sketch's own
     # HUD: "▶ 2.4s · every 4s" for a motion (its time in the loop, which
@@ -3244,9 +3298,10 @@ module AsobiSite
     end
 
     # The code line by line, so a long line goes on further in than it starts.
-    def code_lines(code)
+    # The lines in +new+ are marked.
+    def code_lines(code, new: [])
       code.lines.map do |line|
-        %(<span class="ln" style="--in:#{line[/\A */].size}">#{AsobiSite.highlight(line, word_list)}</span>)
+        %(<span class="ln#{" new" if new.include?(line) && !line.strip.empty?}" style="--in:#{line[/\A */].size}">#{AsobiSite.highlight(line, word_list)}</span>)
       end.join
     end
 
@@ -3271,9 +3326,8 @@ module AsobiSite
     def stage_data
       stage_pieces.map do |piece|
         r = result_for(piece["code"])
-        reel = r.reel
         @screen ||= r.effects? # the stage's player draws them (screen.js)
-        { "id" => piece["id"], "key" => r.key, "file" => "#{piece["id"]}.rb", "background" => css_color(reel["background"]), "title" => t(piece["title"]),
+        { "id" => piece["id"], "key" => r.key, "file" => "#{piece["id"]}.rb", "background" => r.background, "title" => t(piece["title"]),
           "play" => play_href(piece["code"]), "code" => piece["code"] }
       end
     end
@@ -3450,6 +3504,114 @@ module AsobiSite
       { "@type" => "TechArticle", "headline" => title, "description" => meta_description, "url" => canonical, "inLanguage" => @lang.to_s,
         "image" => og_image, "proficiencyLevel" => "Beginner", "dependencies" => "Ruby >= 3.2, Sonic Pi",
         "about" => { "@id" => "#{SITE_URL}/#software" }, "author" => AUTHOR }
+    end
+  end
+
+  # A tutorial (site/data/learn/SLUG), from its Markdown. The picture of every
+  # program is live, right here on the page.
+  class ArticleView < PageView
+    attr_reader :article
+
+    def initialize(builder, article, lang)
+      super(builder, article.page, lang)
+      @article = article
+    end
+
+    def render = partial("layout", body: partial("article"))
+    def nav_page = "guide"
+    def page_class = "page-learn"
+    def og_type = "article"
+    def og_image = @builder.card_url("learn-#{article.slug}") || super
+    def og_image_alt = heading
+    def heading = article.title(@lang)
+    def title = format(ui(:sp_title), heading)
+    def meta_description = article.description(@lang)
+    def trail(canonical) = [[ui(:guide), AsobiSite.page_url("guide", @lang)], [heading, canonical]]
+
+    def page_schema(canonical)
+      { "@type" => "TechArticle", "headline" => title, "description" => meta_description, "url" => canonical, "inLanguage" => @lang.to_s,
+        "image" => og_image, "proficiencyLevel" => "Beginner", "dependencies" => "Ruby >= 3.2",
+        "about" => { "@id" => "#{SITE_URL}/#software" }, "author" => AUTHOR }
+    end
+
+    # The first paragraph, which goes above the picture at the top; and the rest.
+    def lead = article.blocks(@lang).first
+    def rest = article.blocks(@lang).drop(1)
+
+    def blocks(list)
+      before = nil # the program above, to mark what is new in this one
+      list.map do |block|
+        html = block.kind == :code ? code_html(block, before) : send(:"#{block.kind}_html", block)
+        before = block.code if block.kind == :code && block.program?
+        html
+      end.join("\n")
+    end
+
+    # "## 3. Mirror it": its number stands apart, and #step-3 leads here in both languages.
+    def heading_html(block)
+      number, text = block.text.match(/\A(\d+)\. (.+)\z/)&.captures
+      tag = "h#{block.level}"
+      return "<#{tag}>#{words(block.text)}</#{tag}>" unless number
+
+      %(<#{tag} id="step-#{number}"><span class="n">#{number}</span> #{words(text)}</#{tag}>)
+    end
+
+    def text_html(block)
+      %(<p#{' class="try"' if block.text.match?(/\A\*\*(?:Try it|変えてみる)/)}>#{words(block.text)}</p>)
+    end
+
+    def list_html(block)
+      tag = block.ordered ? "ol" : "ul"
+      "<#{tag}>#{block.items.map { |text, more| "<li>#{words(text)}#{blocks(more)}</li>" }.join("\n")}</#{tag}>"
+    end
+
+    def table_html(block)
+      head, *body = block.rows
+      row = ->(cells, tag) { "<tr>#{cells.map { "<#{tag}>#{words(_1)}</#{tag}>" }.join}</tr>" }
+      %(<div class="wide"><table><thead>#{row[head, "th"]}</thead><tbody>#{body.map { row[_1, "td"] }.join("\n")}</tbody></table></div>)
+    end
+
+    def code_html(block, before)
+      return %(<pre class="code"><code>#{h(block.code)}</code></pre>) unless block.lang == "ruby"
+
+      old = before && block.program? ? before.lines : block.code.lines
+      html = %(<pre class="code"><code>#{code_lines(block.code, new: block.code.lines - old)}</code></pre>)
+      html += %(\n<a class="to-play" href="#{h(play_href(block.code))}">#{ui(:open_in_playground)}</a>) if block.opens?
+      html
+    end
+
+    def picture_html(block)
+      caption = block.caption ? "<figcaption>#{words(block.caption)}</figcaption>" : ""
+      return "<figure>#{picture(block.code, block.text, readout: false, file: true)}#{caption}</figure>" if block.code
+
+      width, height = article.size(block.file)
+      %(<figure><img src="#{root}pictures/#{article.slug}/#{h(block.file)}" alt="#{h(block.text)}" width="#{width}" height="#{height}" loading="lazy">#{caption}</figure>)
+    end
+
+    # `code`, **strong**, *em* and [links](page#anchor) as HTML.
+    def words(text)
+      html = +""
+      while (m = text.match(Article::INLINE))
+        code, strong, em, label, to = m.captures
+        html << h(m.pre_match)
+        html << if code then "<code>#{h(code)}</code>"
+                elsif strong then "<strong>#{words(strong)}</strong>"
+                elsif em then "<em>#{words(em)}</em>"
+                else %(<a href="#{h(address(to))}">#{words(label)}</a>)
+                end
+        text = m.post_match
+      end
+      html << h(text)
+    end
+
+    def address(to)
+      return to if to.start_with?("https://")
+
+      page, fragment = to.split("#", 2)
+      work = page.start_with?("examples/") && content.examples.any? { AsobiSite.work_page(_1["id"]) == page }
+      raise BuildError, "#{article.page}: a link goes to #{to}, which is not a page" unless work || @builder.pages.include?(page)
+
+      href(page, fragment)
     end
   end
 

@@ -2,8 +2,9 @@
 
 # Draws the picture that a link to a piece of the gallery shows on social media
 # and in search: site/cards/<id>.png, 1200 x 630, the piece alone with asobi's
-# logo at the bottom right. The Sonic Pi page has one too, sonic_pi.png, and with
-# it a picture of its live view, site/assets/sonic-pi-live.png. Cloudflare builds the site without Chrome, so the
+# logo at the bottom right. The tutorials have one too, learn-<name>.png, and so
+# does the Sonic Pi page, sonic_pi.png, and with it a picture of its live view,
+# site/assets/sonic-pi-live.png. Cloudflare builds the site without Chrome, so the
 # pictures are drawn here, on a Mac, and committed.
 #
 #   rake site:cards           the pieces whose picture is missing or older than their code
@@ -27,6 +28,7 @@ Dir.mktmpdir("asobi-cards") do |dir|
   builder.build
   drawn = File.file?(LIST) ? JSON.parse(File.read(LIST)) : {}
   codes = builder.content.examples.to_h { [_1["id"], AsobiSite.display_code(_1["code"])] }
+  builder.content.articles.each { |article| codes["learn-#{article.slug}"] = article.top }
   pieces = codes.merge("sonic_pi" => AsobiSite.drums[:art]).map do |id, code|
     result = builder.result_for(code)
     r, g, b = result.reel["background"]

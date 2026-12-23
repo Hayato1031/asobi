@@ -178,7 +178,7 @@ main { display: block; }
 /* ---- pictures: paper and screens ------------------------------------------ */
 .shot { position: relative; width: min(100%, calc(var(--pic-h, 340px) * var(--r, 1))); margin: 0; }
 .pic { position: relative; width: 100%; aspect-ratio: var(--r, 1); overflow: hidden; }
-.pic > svg.pic-still { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.pic > .pic-still { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
 .pic > .pic-live { position: absolute; inset: 0; }
 .shot.screen .pic { border-radius: 6px; box-shadow: 0 0 0 1px var(--rule-2); }
 .shot.paper .pic {
@@ -781,6 +781,59 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
   .sp-play { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .sp-pic .shot, .sp-pic .shot .pic { height: 100%; }
   .pads { grid-template-columns: minmax(0, 1fr); border: 0; }
+}
+/* ---- the tutorials (article.html.erb, from site/data/learn) -------------------------------
+   One column. A program, what it draws, and then the words about it. The lines that are new since
+   the program before have a bar. */
+.learn { max-width: calc(760px + 2 * var(--gutter)); }
+.learn h1 { font-size: clamp(30px, 5.4vw, 46px); letter-spacing: -0.03em; margin: var(--s2) 0 var(--s4); }
+.learn h1 span { display: inline-block; }
+.learn h2 { font-size: clamp(25px, 3.8vw, 32px); margin: var(--s8) 0 var(--s4); scroll-margin-top: 84px; }
+.learn h2 .n { margin-right: .3em; font-family: var(--mono); font-weight: 500; color: var(--signal); }
+.learn h3 { font-size: 21px; margin: var(--s7) 0 var(--s3); }
+.learn :is(ul, ol) { margin: 0 0 var(--s4); padding-left: 1.3em; }
+.learn li { margin: 0 0 var(--s2); }
+.learn li :is(ul, ol) { margin: var(--s2) 0; }
+.learn li::marker { color: var(--ink-3); }
+.learn pre.code { margin: var(--s5) 0; padding: var(--s4); font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.learn pre.code code { display: block; }
+.learn .ln.new { margin: 0 calc(-1 * var(--s4)); padding-right: var(--s4); padding-left: calc((var(--in) + var(--more)) * 1ch + var(--s4)); background: rgba(137, 217, 255, .1); box-shadow: inset 3px 0 0 var(--t-w); }
+.learn pre.code:has(+ .to-play) { margin-bottom: 0; }
+.learn .to-play { display: flex; width: fit-content; margin: 0 0 var(--s4); padding: var(--s3) 0 var(--s2); }
+.learn figure { container-type: inline-size; margin: var(--s5) 0; }
+.learn figure .shot { margin: 0; width: 100%; }
+.learn figure .shot .pic { width: 100%; height: min(calc(100cqw / var(--r)), 460px); aspect-ratio: auto; }
+.learn figure > img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.learn figure > img[src$=".svg"] { width: min(100%, 420px); margin: 0 auto; }
+.learn figcaption { margin-top: var(--s2); font-size: 14px; color: var(--ink-2); }
+.learn .try { margin: var(--s5) 0 0; padding: var(--s3) var(--s4); background: var(--stage-2); border-left: 3px solid var(--signal); border-radius: 0 6px 6px 0; }
+.learn .wide { overflow-x: auto; margin: var(--s4) 0 var(--s5); }
+.learn table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.learn :is(th, td) { padding: 10px var(--s4) 10px 0; border-top: 1px solid var(--rule); text-align: left; vertical-align: top; font-weight: 400; }
+.learn table code { white-space: nowrap; }
+.learn thead th { padding-top: 0; border: 0; font-size: 13px; color: var(--ink-3); white-space: nowrap; }
+.learn-top { margin: var(--s5) 0 var(--s5); overflow: hidden; border: 1px solid var(--rule-2); border-radius: 12px; }
+.learn-top .shot { margin: 0; }
+.learn-top .shot .pic { height: clamp(260px, calc(100svh - 440px), 460px); aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+.learn-more { max-width: calc(760px + 2 * var(--gutter)); margin-top: var(--s8); }
+.learn-more h2 { padding-top: var(--s6); border-top: 1px solid var(--rule); font-size: 24px; margin: 0 0 var(--s5); }
+/* a list of them: here, and in the guide */
+.tutorials { display: grid; gap: var(--s4); max-width: 760px; }
+.tutorials a { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--s5); align-items: center; text-decoration: none; }
+.tutorials .shot { margin: 0; width: 100%; }
+.tutorials .shot::before, .tutorials .shot::after { content: none; }
+.tutorials .shot .pic { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+.tutorials b { display: block; margin-bottom: 2px; line-height: 1.45; }
+.tutorials a:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.tutorials span span { display: block; font-size: 14.5px; line-height: 1.65; color: var(--ink-2); }
+@media (max-width: 640px) {
+  .learn h2 { margin-top: var(--s7); }
+  .learn pre.code { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); border-width: 1px 0; border-radius: 0; font-size: 12.5px; }
+  .learn .ln.new { margin-inline: calc(-1 * var(--gutter)); padding-right: var(--gutter); padding-left: calc((var(--in) + var(--more)) * 1ch + var(--gutter)); }
+  .learn-top { margin-inline: calc(-1 * var(--gutter)); border-width: 1px 0; border-radius: 0; }
+  .learn-top .shot .pic { height: min(72vw, 44svh); }
+  .tutorials a { grid-template-columns: 112px minmax(0, 1fr); gap: var(--s4); align-items: start; }
+  .tutorials span span { font-size: 13.5px; }
 }
 /* The sketches that are only on GitHub: a link at the top, and here after the last piece. */
 .all-examples { margin: var(--s3) 0 0; }
