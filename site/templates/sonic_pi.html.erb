@@ -1,8 +1,7 @@
 <%- code = AsobiSite.drums -%>
 <div class="work-page sp">
 <section class="sp-top" aria-labelledby="sp-title">
-  <p class="label"><%= h(t(words["label"])) %> · <span class="n">Sonic Pi</span></p>
-  <h1 id="sp-title"><%= h(t(words["heading"])) %></h1>
+  <h1 id="sp-title"><%= h(t(words["title"])) %></h1>
   <p class="sp-lead"><%= prose(words["lead"]) %></p>
   <div class="sp-play">
     <div class="sp-pic"><%= picture(code[:art], t(words["picture"]), readout: false) %></div>

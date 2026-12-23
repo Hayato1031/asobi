@@ -723,8 +723,8 @@ class SiteTest < Minitest::Test
   end
 
   def test_the_sonic_pi_page_says_its_name_and_shows_its_own_picture
-    { "" => "Sonic Pi Visuals over OSC - Ruby Creative Coding | asobi",
-      "ja/" => "Sonic Pi の音で絵を動かす（OSC） - Ruby クリエイティブコーディング | asobi" }.each do |lang, title|
+    { "" => "Tutorial: Using Sonic Pi - Ruby Creative Coding | asobi",
+      "ja/" => "チュートリアル：Sonic Pi 連携 - Ruby クリエイティブコーディング | asobi" }.each do |lang, title|
       page = read("#{lang}integrations/sonic-pi.html")
       assert_includes page, "<title>#{title}</title>"
       assert_includes page, %(<meta property="og:image" content="https://asobi.myura.me/cards/sonic_pi.png">)

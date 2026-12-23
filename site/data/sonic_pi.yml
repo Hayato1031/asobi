@@ -3,13 +3,11 @@
 # the Sonic Pi code. `code` is code; [text](address) is a link, to https:... or to a page of this
 # site ("guide#controls").
 
-title: { en: "Sonic Pi Visuals over OSC", ja: "Sonic Pi の音で絵を動かす（OSC）" }
+title: { en: "Tutorial: Using Sonic Pi", ja: "チュートリアル：Sonic Pi 連携" }
 description:
   en: "Live visuals for Sonic Pi in Ruby: write one OSC line next to each sound, and a picture moves in time. Try the beat in your browser, then run it yourself."
   ja: "Sonic Pi の音に合わせて動くビジュアルを、Ruby で作ります。音のとなりに OSC を1行ずつ書くだけです。ブラウザでビートを試してから、短い2つのコードをそのまま手元で動かせます。"
 
-label: { en: "Connect", ja: "つなぐ" }
-heading: { en: "Visuals that move with Sonic Pi", ja: "Sonic Pi の音で、絵を動かす" }
 lead:
   en: "asobi draws in Ruby, and Sonic Pi signals it over OSC. Write `osc \"/kick\"` next to the sound, and the flower opens on every kick."
   ja: "Ruby で絵を描く asobi に、Sonic Pi から OSC（ソフトどうしの合図）を送ります。音のとなりに `osc \"/kick\"` と書くと、キックのたびに花が開きます。"

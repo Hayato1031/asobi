@@ -2498,9 +2498,9 @@ module AsobiSite
         - [Getting Started (#{@content.guide.size} chapters)](#{SITE_URL}/guide) · [Markdown](#{SITE_URL}/guide.md): Step-by-step tutorial
         - [Reference (#{@content.words.size} words)](#{SITE_URL}/reference) · [Markdown](#{SITE_URL}/reference.md): Complete API vocabulary with live Canvas examples
         - [Examples (#{@content.examples.size} pieces)](#{SITE_URL}/examples) · [Markdown](#{SITE_URL}/examples.md): Finished sketches, each also on a page of its own
-        - [Sonic Pi visuals over OSC](#{SITE_URL}/#{SONIC_PI}) · [Markdown](#{SITE_URL}/#{SONIC_PI}.md): A picture that moves with Sonic Pi, with both programs to copy
+        - [#{AsobiSite.sonic_pi_words["title"][:en]}](#{SITE_URL}/#{SONIC_PI}) · [Markdown](#{SITE_URL}/#{SONIC_PI}.md): A picture that moves with Sonic Pi, with both programs to copy
         - [Browser Playground (ruby.wasm)](#{SITE_URL}/playground) · [Markdown](#{SITE_URL}/playground.md): Zero-install live Ruby editor
-        - 日本語: [トップ](#{SITE_URL}/ja/) · [はじめかた](#{SITE_URL}/ja/guide.md) · [リファレンス](#{SITE_URL}/ja/reference.md) · [見本集](#{SITE_URL}/ja/examples.md) · [Sonic Pi の音で絵を動かす](#{SITE_URL}/ja/#{SONIC_PI}.md) · [遊び場](#{SITE_URL}/ja/playground.md)
+        - 日本語: [トップ](#{SITE_URL}/ja/) · [はじめかた](#{SITE_URL}/ja/guide.md) · [リファレンス](#{SITE_URL}/ja/reference.md) · [見本集](#{SITE_URL}/ja/examples.md) · [#{AsobiSite.sonic_pi_words["title"][:ja]}](#{SITE_URL}/ja/#{SONIC_PI}.md) · [遊び場](#{SITE_URL}/ja/playground.md)
 
         ## Vocabulary Index (#{@content.words.size} words in #{GROUPS.size} groups)
 
@@ -2677,7 +2677,7 @@ module AsobiSite
       words = AsobiSite.sonic_pi_words
       say = ->(text) { markdown_words(text, lang) }
       connect, own, help = words.values_at("connect", "own", "help")
-      lines = ["# #{say[words["heading"]]}", "", say[words["lead"]], "", say[words["note"]], ""]
+      lines = ["# #{say[words["title"]]}", "", say[words["lead"]], "", say[words["note"]], ""]
       words["drums"].each { |drum| lines << "- `osc \"#{drum["address"]}\"`: #{say[drum["does"]]}" }
       lines.push("", "## #{say[words["ready"]]}", "", *markdown_install_lines(lang, heading_level: 3, only: "sonic_pi"))
       lines.push("## #{say[connect["title"]]}", "", *markdown_steps(connect["steps"], lang))
@@ -3430,7 +3430,7 @@ module AsobiSite
     def page_class = "page-sonic-pi"
     def og_type = "article"
     def og_image = @builder.card_url("sonic_pi") || super
-    def og_image_alt = plain_text(t(words["heading"]))
+    def og_image_alt = plain_text(t(words["title"]))
     def title = format(ui(:sp_title), t(words["title"]))
     def meta_description = t(words["description"])
     def trail(canonical) = [[ui(:guide), AsobiSite.page_url("guide", @lang)], [plain_text(t(words["title"])), canonical]]
