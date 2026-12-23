@@ -7,7 +7,7 @@
 #   see:     what the screen shows when it went well
 #   note:    smaller, for the ones who wonder
 # only: sonic_pi is a step for the Sonic Pi page alone.
-# trouble: what the screen says when it went wrong, and what to do.
+# trouble: what the screen says when it went wrong, and what to do. only: works here, too.
 
 lead:
   en: "Choose your computer, and follow the steps from the top."
@@ -24,7 +24,7 @@ systems:
           ja: "⌘ とスペースキーを同時に押し、「ターミナル」と打って return を押します。この先のコマンドは、開いたウィンドウに貼って return を押します。"
       - id: check
         title: { en: "See if you have Ruby", ja: "Ruby があるか見る" }
-        text: { en: "This shows which Ruby you have now.", ja: "いま入っている Ruby の番号が出ます。" }
+        text: { en: "This shows which Ruby you have now.", ja: "いま入っている Ruby のバージョンが出ます。" }
         command: ruby -v
         after:
           en: "If it says `ruby 3.2` or higher, skip to “Install asobi”. If it is lower, go on to the next step."
@@ -84,8 +84,13 @@ systems:
           ja: "Mac の古い Ruby が動いています。ターミナルを開き直して、もう一度試します。同じなら、「Ruby を入れる」の3行を貼り直します。`sudo` は付けません。"
       - says: "command not found: asobi"
         fix:
-          en: "Open the terminal again. If it says the same, paste the three lines of “Install Ruby” again. Do the same for `command not found: brew`."
-          ja: "ターミナルを開き直します。同じなら、「Ruby を入れる」の3行を貼り直します。`command not found: brew` のときも同じです。"
+          en: "Open the terminal again. If it says the same, paste the three lines of “Install Ruby” again."
+          ja: "ターミナルを開き直します。同じなら、「Ruby を入れる」の3行を貼り直します。"
+      - says: "command not found: brew"
+        only: sonic_pi
+        fix:
+          en: "If you skipped Homebrew, download Sonic Pi from [its own site](https://sonic-pi.net/). If you installed it, paste the three lines of “Install Ruby” again, and open the terminal again."
+          ja: "Homebrew を入れずに進んだなら、Sonic Pi は[公式サイト](https://sonic-pi.net/)からダウンロードします。入れたのに出るなら、「Ruby を入れる」の3行を貼り直して、ターミナルを開き直します。"
       - says: "cannot load such file -- asobi"
         fix:
           en: "asobi isn't in the Ruby that is running. Type `gem install asobi` again."
@@ -101,7 +106,7 @@ systems:
           ja: "スタートボタンを押し、「PowerShell」と打って Enter を押します。この先のコマンドは、開いたウィンドウに貼って（右クリックで貼れます）Enter を押します。"
       - id: check
         title: { en: "See if you have Ruby", ja: "Ruby があるか見る" }
-        text: { en: "This shows which Ruby you have now.", ja: "いま入っている Ruby の番号が出ます。" }
+        text: { en: "This shows which Ruby you have now.", ja: "いま入っている Ruby のバージョンが出ます。" }
         command: ruby -v
         after:
           en: "If it says `ruby 3.2` or higher, skip to “Install asobi”. If it is lower, or you see an error in red, go on to the next step."
@@ -158,7 +163,7 @@ systems:
           ja: "Ubuntu なら、Ctrl と Alt と T を同時に押します。この先のコマンドは、開いたウィンドウに貼って（Ctrl+Shift+V）Enter を押します。"
       - id: check
         title: { en: "See if you have Ruby", ja: "Ruby があるか見る" }
-        text: { en: "This shows which Ruby you have now.", ja: "いま入っている Ruby の番号が出ます。" }
+        text: { en: "This shows which Ruby you have now.", ja: "いま入っている Ruby のバージョンが出ます。" }
         command: ruby -v
         after:
           en: "If it says `ruby 3.2` or higher, skip to “Install asobi”. If it is lower, or you see an error, go on to the next step."
@@ -182,8 +187,8 @@ systems:
         only: sonic_pi
         title: { en: "Install Sonic Pi", ja: "Sonic Pi を入れる" }
         text:
-          en: "Sonic Pi is a free program for making music with code. If you have it already, skip this. Download the AppImage from [its own site](https://sonic-pi.net/), and paste this in the folder where it is."
-          ja: "コードで音楽を演奏する、無料のソフトです。もう入っていれば、飛ばします。[公式サイト](https://sonic-pi.net/)から AppImage をダウンロードして、そのフォルダでこれを貼ります。"
+          en: "Sonic Pi is a free program for making music with code. If you have it already, skip this. Download the AppImage from [its own site](https://sonic-pi.net/), open a terminal in the folder where it is, and paste this."
+          ja: "コードで音楽を演奏する、無料のソフトです。もう入っていれば、飛ばします。[公式サイト](https://sonic-pi.net/)から AppImage をダウンロードして、そのフォルダでターミナルを開いて、これを貼ります。"
         command: |
           chmod +x Sonic-Pi-*.AppImage
           ./Sonic-Pi-*.AppImage
@@ -192,7 +197,7 @@ systems:
       - says: "asobi requires Ruby version >= 3.2"
         fix:
           en: "Your Linux has an older Ruby. Install a newer one by following [Ruby's website](https://www.ruby-lang.org/en/documentation/installation/)."
-          ja: "その Linux の Ruby が古い版です。[Ruby の公式の案内](https://www.ruby-lang.org/ja/documentation/installation/)から、新しい Ruby を入れます。"
+          ja: "その Linux の Ruby は、バージョンが古いです。[Ruby の公式の案内](https://www.ruby-lang.org/ja/documentation/installation/)から、新しい Ruby を入れます。"
       - says: "cannot load such file -- asobi"
         fix:
           en: "asobi isn't in the Ruby that is running. Do “Install asobi” again."

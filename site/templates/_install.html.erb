@@ -11,7 +11,7 @@
   <section data-system="<%= system["id"] %>" aria-labelledby="<%= id %>-name">
     <h<%= level %> class="install-name" id="<%= id %>-name"><%= h(system["name"]) %></h<%= level %>>
 <%= partial("_steps", steps: AsobiSite.install_steps(system, only), id:, level: level + 1, file: "install") %>
-<%= partial("_trouble", list: system["trouble"], file: "install") %>
+<%= partial("_trouble", list: AsobiSite.install_trouble(system, only), file: "install") %>
   </section>
 <%- end -%>
 </div>

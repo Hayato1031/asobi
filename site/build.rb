@@ -591,8 +591,9 @@ module AsobiSite
   def install_words = @install_words ||= check_install(read_words(INSTALL_WORDS))
 
   # The steps of +system+ (an entry of install_words) for a page: the ones for every page, and
-  # the ones that are for +only+ this page.
+  # the ones that are for +only+ this page. Its trouble, too.
   def install_steps(system, only) = system["steps"].select { [nil, only].include?(_1["only"]) }
+  def install_trouble(system, only) = system["trouble"].select { [nil, only].include?(_1["only"]) }
 
   # A file of words, every { "en" =>, "ja" => } in it as { en:, ja: }.
   def read_words(file)
@@ -648,7 +649,7 @@ module AsobiSite
   end
 
   def check_trouble(list, at)
-    list.each.with_index(1) { |trouble, i| check_words(trouble, "#{at}, trouble #{i}", { "says" => :either, "fix" => :words }) }
+    list.each.with_index(1) { |trouble, i| check_words(trouble, "#{at}, trouble #{i}", { "says" => :either, "fix" => :words }, { "only" => :page }) }
   end
 
   # The words of site/data/install.yml (read_words), when every entry has what it needs and nothing else.
@@ -2667,7 +2668,7 @@ module AsobiSite
       lines = [markdown_words(words["lead"], lang), ""]
       words["systems"].each do |system|
         lines.push("#{"#" * heading_level} #{system["name"]}", "", *markdown_steps(AsobiSite.install_steps(system, only), lang))
-        lines.concat(markdown_trouble(system["trouble"], lang))
+        lines.concat(markdown_trouble(AsobiSite.install_trouble(system, only), lang))
       end
       lines
     end
@@ -2679,7 +2680,7 @@ module AsobiSite
       connect, own, help = words.values_at("connect", "own", "help")
       lines = ["# #{say[words["title"]]}", "", say[words["lead"]], "", say[words["note"]], ""]
       words["drums"].each { |drum| lines << "- `osc \"#{drum["address"]}\"`: #{say[drum["does"]]}" }
-      lines.push("", "## #{say[words["ready"]]}", "", *markdown_install_lines(lang, heading_level: 3, only: "sonic_pi"))
+      lines.push("", "## #{say[words["ready"]]}", "", say[words["skip"]], "", *markdown_install_lines(lang, heading_level: 3, only: "sonic_pi"))
       lines.push("## #{say[connect["title"]]}", "", *markdown_steps(connect["steps"], lang))
       lines.push("## #{say[own["title"]]}", "", say[own["text"]].sub(UI.fetch(lang)[:sp_same_colour], UI.fetch(lang)[:sp_same_name]), "")
       own["lines"].each { |line| lines << "- #{say[line["where"]]}#{lang == :ja ? "：" : ": "}`#{line["code"]}`" }

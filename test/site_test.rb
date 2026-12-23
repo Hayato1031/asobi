@@ -792,8 +792,9 @@ class SiteTest < Minitest::Test
           assert_equal (1..steps.size).map(&:to_s), text.scan(/^(\d+)\. \*\*/).flatten
           system["trouble"].each do |trouble|
             says = trouble["says"].is_a?(Hash) ? trouble["says"][lang.empty? ? "en" : "ja"] : trouble["says"]
-            assert_includes part, "<dt><code>#{ERB::Util.h(says)}</code></dt>"
-            assert_includes md, "- `#{says}`"
+            here = kinds.include?(trouble["only"])
+            assert_equal here, part.include?("<dt><code>#{ERB::Util.h(says)}</code></dt>"), "#{lang}#{name}: #{says}"
+            assert_equal here, text.include?("- `#{says}`"), "#{lang}#{name}.md: #{says}"
           end
         end
       end
@@ -876,6 +877,7 @@ class SiteTest < Minitest::Test
       shown = page[%r{<code id="connect-run">(.*?)</code>}m, 1].gsub(/<[^>]+>/, "")
       assert_equal "cd ~/Desktop\nruby drums.rb", shown
       assert_includes page, %(data-copy="connect-run")
+      assert_match(/<h2 id="ready-title">[^<]+<\/h2>\s*<p>[^<]*<a href="[^"]*integrations\/sonic-pi#connect">/, page, "a way past the steps")
       assert_includes read("#{lang}integrations/sonic-pi.md"), "```sh\n#{shown}\n```"
       refute_includes page, "asobi drums.rb"
     end
