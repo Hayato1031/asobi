@@ -16,6 +16,16 @@ task :site do
 end
 
 namespace :site do
+  desc "Draw the pictures that links to the gallery's pieces show, site/cards/<id>.png, for the pieces whose picture is missing or older than their code (ALL=1: every piece; needs node and Chrome)"
+  task :cards do
+    ruby "-Ilib", "tools/cards.rb", *(ENV["ALL"] ? ["--all"] : [])
+  end
+
+  desc "Check since: in site/data/examples.yml: run every piece of the gallery with each released asobi (needs the version tags)"
+  task :since do
+    ruby "tools/since.rb"
+  end
+
   desc "Build the website for opening _site/index.html straight from the disk (links keep .html)"
   task :local do
     ruby "-Ilib", "site/build.rb", "--out", "_site", "--file-links"

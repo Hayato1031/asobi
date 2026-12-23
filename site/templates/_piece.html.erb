@@ -4,7 +4,7 @@
         <div class="overlay" id="<%= h(piece["id"]) %>-code"><%= subtitles(code) %></div>
       </div>
       <div class="piece-head">
-        <<%= heading %> id="<%= h(piece["id"]) %>-title"><%= inline(t(piece["title"])) %></<%= heading %>>
+        <<%= heading %> id="<%= h(piece["id"]) %>-title"><% if page %><a href="<%= h(href(page)) %>"><%= inline(t(piece["title"])) %></a><% else %><%= inline(t(piece["title"])) %><% end %></<%= heading %>>
         <span class="label"><%= label %></span>
       </div>
 <%- if piece["text"] -%>

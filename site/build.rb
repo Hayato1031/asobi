@@ -131,6 +131,9 @@ module AsobiSite
   # Must match required_ruby_version in asobi.gemspec (a test checks it).
   SOFTWARE_REQUIREMENTS = "Ruby >= 3.2"
   OG_IMAGE_URL = "#{SITE_URL}/assets/og-image.png"
+  # The picture a link to a piece's own page shows (rake site:cards draws them,
+  # tools/cards.rb): site/cards/<id>.png, on the site as cards/<id>.png.
+  CARDS = File.join(SITE, "cards")
   MARKER = ".asobi-site" # marks a directory this builder may wipe and rewrite
   # The one song the site ships (as assets/beat.wav): play "beat.wav" in an
   # example on the pages and in the playground plays this file. Its src in a
@@ -232,6 +235,9 @@ module AsobiSite
       contact_form: "Contact form",
       sponsor_invitation: "Enjoy playing with asobi? ", sponsor_link: "Sponsor its development",
       edit_sketch: "Edit this sketch",
+      work_title: 'Example "%s" - Ruby Creative Coding | asobi',
+      work_since: "asobi %s or newer", try_label: "Change this first", try_open: "Open this version", near_title: "Made in a similar way",
+      work_description: "%s %d lines of Ruby. Change them in your browser, with nothing to install.",
       press_label: "Featured in", press_more: "Also featured in",
       groups: { "shapes" => "Shapes", "combine" => "Combine", "change" => "Change", "color" => "Colour",
                 "effect" => "Effects", "arrange" => "Arrange", "to_art" => "Object to Art", "motion" => "Motion",
@@ -359,6 +365,9 @@ module AsobiSite
       contact_form: "お問い合わせフォーム",
       sponsor_invitation: "asobi で遊ぶのが楽しかったら、", sponsor_link: "開発を応援する",
       edit_sketch: "この作品を編集",
+      work_title: 'Example "%s" - Ruby クリエイティブコーディング | asobi',
+      work_since: "asobi %s から", try_label: "まず、ここを変える", try_open: "変えた絵を開く", near_title: "似た作り方の作品",
+      work_description: "%sRuby %d行。インストールなしで、ブラウザですぐ書き換えて遊べます。",
       press_label: "紹介されたところ", press_more: "ほかの紹介",
       groups: { "shapes" => "形", "combine" => "合わせる", "change" => "変える", "color" => "色",
                 "effect" => "効果", "arrange" => "並べる", "to_art" => "Object to Art（オブジェクトを絵に）", "motion" => "動き",
@@ -505,6 +514,9 @@ module AsobiSite
   def page_url(page, lang)
     "#{SITE_URL}#{page_path(page, lang)}"
   end
+
+  # The page of one piece of the gallery: "examples/kaleidoscope-lace".
+  def work_page(id) = "examples/#{id.tr("_", "-")}"
 
   # The clean path of a page ("/", "/guide", "/ja/", "/ja/guide").
   def page_path(page, lang)
@@ -1262,11 +1274,39 @@ module AsobiSite
         unless e["id"].to_s.match?(ID)
           @errors << "#{here}: id should be lowercase letters, digits and underscores, got #{AsobiSite.glimpse(e["id"].to_s)}"
         end
+        source = code(e["code"], here)
         { "id" => e["id"].to_s, "title" => text(e["title"], "#{here}, title"),
-          "text" => text(e["text"], "#{here}, text", required: false), "code" => code(e["code"], here) }
+          "text" => text(e["text"], "#{here}, text", required: false), "code" => source,
+          "since" => since(e["since"], here), "near" => Array(e["near"]).map(&:to_s), "try" => change(e["try"], source, "#{here}, try") }
       end
       unique(list, "id", "examples")
+      ids = list.map { _1["id"] }
+      list.each do |e|
+        wrong = e["near"].reject { ids.include?(_1) && _1 != e["id"] }
+        @errors << "#{rel("examples")}: #{e["id"]}: near should name other pieces, got #{wrong.join(", ")}" unless wrong.empty?
+      end
       list
+    end
+
+    # A version as "0.3" (quoted: 0.10 as a number is 0.1).
+    def since(value, here)
+      return if value.nil?
+      return value if value.is_a?(String) && value.match?(/\A\d+\.\d+\z/)
+
+      @errors << "#{here}: since should be a version like \"0.3\" (with the quotes), got #{AsobiSite.glimpse(value)}"
+      nil
+    end
+
+    # The one thing to change first in a piece: {from:, to:, title:}, with the
+    # changed code. Its from has to be in the code exactly once.
+    def change(value, source, here)
+      return if value.nil? || source.nil?
+      return unless require_keys(value, %w[from to title], here)
+
+      from, to = value.values_at("from", "to").map(&:to_s)
+      found = from.empty? ? 0 : source.scan(from).size
+      @errors << "#{here}: #{AsobiSite.glimpse(from)} is in the code #{found} times; it should be there once" unless found == 1
+      { "from" => from, "to" => to, "title" => text(value["title"], "#{here}, title"), "code" => source.sub(from) { to } }
     end
 
     # "Made with asobi" (community.yml): pieces people sent, written by
@@ -1629,6 +1669,7 @@ module AsobiSite
       write_reels
       LANGUAGES.each_key do |lang|
         PAGES.each_key { |page| write_page(page, lang) }
+        write_work_pages(lang)
         write_share_pages(lang)
       end
       write_search_files
@@ -1658,6 +1699,9 @@ module AsobiSite
       end
       c.examples.each do |ex|
         list << Snippet.new(code: display_code(ex["code"]), file: "examples.yml", entry: ex["id"], label: ex["id"])
+        next unless ex["try"]
+
+        list << Snippet.new(code: display_code(ex["try"]["code"]), file: "examples.yml", entry: "#{ex["id"]}, try", label: ex["id"])
       end
       # (Pieces people sent are not here: their code never runs in the
       # build. Their pictures come from their data files: add_community.)
@@ -1798,6 +1842,9 @@ module AsobiSite
       assets = File.join(@out, "assets")
       Dir.glob(File.join(ASSETS, "*")).reject { part?(_1) }.each { FileUtils.cp(_1, assets) }
       FileUtils.cp(SONG, File.join(@out, SONG_SRC))
+      cards = @content.examples.map { File.join(CARDS, "#{_1["id"]}.png") }.select { File.file?(_1) }
+      FileUtils.mkdir_p(File.join(@out, "cards"))
+      FileUtils.cp(cards, File.join(@out, "cards"))
       Decor.write(assets)
       write_parts
       write_stage_page
@@ -1941,6 +1988,24 @@ module AsobiSite
       File.write(page_file(page, lang), PageView.new(self, page, lang).render)
     end
 
+    # A page for each piece of the gallery (WorkView). They are in the sitemap,
+    # but have no Markdown twin: examples.md has all of their text and code, and
+    # _headers needs a rule for every twin (Cloudflare reads 100 at most).
+    def write_work_pages(lang)
+      @content.examples.each do |work|
+        file = page_file(AsobiSite.work_page(work["id"]), lang)
+        FileUtils.mkdir_p(File.dirname(file))
+        File.write(file, WorkView.new(self, work, lang).render)
+      end
+    end
+
+    # The address of the picture a link to +work+ shows; nil when it was not
+    # drawn yet (rake site:cards), and the page has the site's own.
+    def card_url(work)
+      name = "#{work["id"]}.png"
+      "#{SITE_URL}/cards/#{name}" if File.file?(File.join(CARDS, name))
+    end
+
     # What a shared link opens, and where its Remix goes. They are not among
     # PAGES, so the sitemap, the llms files and the Markdown twins never see
     # them.
@@ -1956,7 +2021,8 @@ module AsobiSite
     def page_file(page, lang) = File.join(*[@out, ("ja" if lang == :ja), "#{page}.html"].compact)
 
     def write_search_files
-      entries = LANGUAGES.keys.product(PAGES.keys).map do |lang, page|
+      pages = PAGES.keys + @content.examples.map { AsobiSite.work_page(_1["id"]) }
+      entries = LANGUAGES.keys.product(pages).map do |lang, page|
         alternates = LANGUAGES.keys.map do |alt|
           %(    <xhtml:link rel="alternate" hreflang="#{alt}" href="#{AsobiSite.h(AsobiSite.page_url(page, alt))}"/>)
         end
@@ -2308,7 +2374,7 @@ module AsobiSite
         - [Home (English)](#{SITE_URL}/) · [Markdown](#{SITE_URL}/index.md): Overview, Object ⇄ Art loop, live stage, FAQ
         - [Getting Started (#{@content.guide.size} chapters)](#{SITE_URL}/guide) · [Markdown](#{SITE_URL}/guide.md): Step-by-step tutorial
         - [Reference (#{@content.words.size} words)](#{SITE_URL}/reference) · [Markdown](#{SITE_URL}/reference.md): Complete API vocabulary with live Canvas examples
-        - [Examples (#{@content.examples.size} pieces)](#{SITE_URL}/examples) · [Markdown](#{SITE_URL}/examples.md): Finished sketches
+        - [Examples (#{@content.examples.size} pieces)](#{SITE_URL}/examples) · [Markdown](#{SITE_URL}/examples.md): Finished sketches, each also on a page of its own
         - [Browser Playground (ruby.wasm)](#{SITE_URL}/playground) · [Markdown](#{SITE_URL}/playground.md): Zero-install live Ruby editor
         - 日本語: [トップ](#{SITE_URL}/ja/) · [はじめかた](#{SITE_URL}/ja/guide.md) · [リファレンス](#{SITE_URL}/ja/reference.md) · [見本集](#{SITE_URL}/ja/examples.md) · [遊び場](#{SITE_URL}/ja/playground.md)
 
@@ -2502,6 +2568,8 @@ module AsobiSite
         lines << "#{sub} #{ex["title"][lang]} (`#{ex["id"]}.rb`)"
         lines << ex["text"][lang] if ex["text"]
         lines << ""
+        lines << AsobiSite.page_url(AsobiSite.work_page(ex["id"]), lang)
+        lines << ""
         lines << "```ruby"
         lines << AsobiSite.display_code(ex["code"]).rstrip
         lines << "```"
@@ -2591,8 +2659,24 @@ module AsobiSite
 
     def t(map) = map && map.fetch(@lang)
 
+    # From this page up to the folder of its language's home page.
+    def up = ""
+
     # Relative path from this page to the site root.
-    def root = @lang == :en ? "" : "../"
+    def root = @lang == :en ? up : "#{up}../"
+
+    # The page of the menu this one belongs to.
+    def nav_page = @page
+
+    # Its name in the class of <body>: "page-guide".
+    def page_class = "page-#{@page}"
+
+    # Its text as Markdown.
+    def markdown_href = "#{@page}.md"
+
+    # The picture a link to this page shows, and what it is.
+    def og_image = OG_IMAGE_URL
+    def og_image_alt = "asobi — Object to Art. Art to Object."
 
     # The address of one of the site's own CSS or JS files, from this page:
     # "../assets/0123456789ab/site.css" (see Builder#write_parts).
@@ -2602,13 +2686,14 @@ module AsobiSite
     # home page) unless the build is for opening the files from the disk.
     def href(page, fragment = nil)
       target = if @builder.file_links? then "#{page}.html"
-               else page == "index" ? "./" : page
+               elsif page != "index" then page
+               else up.empty? ? "./" : ""
                end
-      "#{target}#{fragment ? "##{fragment}" : ""}"
+      "#{up}#{target}#{fragment ? "##{fragment}" : ""}"
     end
 
     def other_language_href
-      folder = @lang == :en ? "ja/" : "../"
+      folder = @lang == :en ? "#{up}ja/" : "#{up}../"
       return "#{folder}#{"index.html" if @builder.file_links?}" if @page == "index"
 
       "#{folder}#{@page}#{".html" if @builder.file_links?}"
@@ -2985,8 +3070,9 @@ module AsobiSite
     # its title (+heading+), +label+ (HTML: an official piece's number and
     # file, or who made a piece someone sent), its text, and the Code and
     # playground buttons.
-    def gallery_piece(piece, label, heading: "h2")
-      partial("_piece", piece:, code: AsobiSite.display_code(piece["code"]), label:, heading:)
+    # +page+: the piece's own page, which its title links to.
+    def gallery_piece(piece, label, heading: "h2", page: nil)
+      partial("_piece", piece:, code: AsobiSite.display_code(piece["code"]), label:, heading:, page:)
     end
 
     # "by Name ↗" under a piece someone sent: the name links to their page
@@ -3053,6 +3139,77 @@ module AsobiSite
     end
 
     def script_json(data) = Asobi::Reel.script_json(data)
+  end
+
+  # The page of one piece of the gallery, examples/<id>: its picture, its code,
+  # the one thing to change first, and pieces made in a similar way.
+  class WorkView < PageView
+    LEAD = { en: 120, ja: 70 }.freeze # characters of its text in the description for search
+
+    attr_reader :work
+
+    def initialize(builder, work, lang)
+      super(builder, AsobiSite.work_page(work["id"]), lang)
+      @work = work
+    end
+
+    def render = partial("layout", body: partial("work"))
+
+    # It is in a folder of its own, examples/.
+    def up = "../"
+    def nav_page = "examples"
+    def page_class = "page-work"
+    def markdown_href = "#{up}examples.md"
+    def og_type = "article"
+    def og_image = @builder.card_url(work) || super
+    def og_image_alt = @builder.card_url(work) ? name : super
+    def name = plain_text(t(work["title"]))
+    def title = format(ui(:work_title), name)
+    def number = content.examples.index(work) + 1
+    def code = AsobiSite.display_code(work["code"])
+    def near = work["near"].map { example_by_id(_1) }
+
+    # Is its picture much wider than high? Then its frame is, too.
+    def wide?
+      _, _, w, h = result_for(code).reel["view"]
+      w > h * 1.5
+    end
+
+    def meta_description
+      format(ui(:work_description), lead, work["code"].lines.count { !_1.strip.empty? }).strip
+    end
+
+    # The first sentences of its text, as many as fit.
+    def lead
+      sentences = plain_text(t(work["text"])).split(/(?<=[.。])\s*/)
+      sentences.drop(1).reduce(sentences.first.to_s) do |said, more|
+        longer = "#{said}#{" " if @lang == :en}#{more}"
+        longer.size > LEAD.fetch(@lang) ? (break said) : longer
+      end
+    end
+
+    # The code line by line, so a long line goes on further in than it starts.
+    def code_lines(code)
+      code.lines.map do |line|
+        %(<span class="ln" style="--in:#{line[/\A */].size}">#{AsobiSite.highlight(line, word_list)}</span>)
+      end.join
+    end
+
+    def breadcrumb_schema(home_url, canonical)
+      steps = [[ui(:index), home_url], [ui(:examples), AsobiSite.page_url("examples", @lang)], [name, canonical]]
+      { "@type" => "BreadcrumbList",
+        "itemListElement" => steps.each_with_index.map { |(name, item), i| { "@type" => "ListItem", "position" => i + 1, "name" => name, "item" => item } } }
+    end
+
+    def page_schema(canonical)
+      { "@type" => "WebPage", "name" => title, "description" => meta_description, "url" => canonical, "inLanguage" => @lang.to_s,
+        "primaryImageOfPage" => { "@type" => "ImageObject", "url" => og_image },
+        "mainEntity" => {
+          "@type" => "SoftwareSourceCode", "name" => name, "text" => code, "programmingLanguage" => "Ruby", "image" => og_image,
+          "codeRepository" => GITHUB_URL, "license" => "https://opensource.org/licenses/MIT", "author" => AUTHOR,
+          "isPartOf" => { "@id" => "#{SITE_URL}/#software" }
+        } }
+    end
   end
 
   def self.main(argv)

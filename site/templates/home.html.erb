@@ -199,7 +199,7 @@
   </div>
   <div class="glimpse">
 <%- gallery_glimpse.each do |ex| code = AsobiSite.display_code(ex["code"]) -%>
-    <a class="card" href="<%= h(href("examples", ex["id"])) %>">
+    <a class="card" href="<%= h(href(AsobiSite.work_page(ex["id"]))) %>">
       <%= picture(code, t(ex["title"])) %>
       <h3><%= h(t(ex["title"])) %></h3>
     </a>

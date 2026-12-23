@@ -7,7 +7,7 @@
   </header>
   <div class="gallery">
 <%- content.examples.each_with_index do |ex, i| -%>
-    <%= gallery_piece(ex, %(<span class="n">#{format("%02d", i + 1)}</span> · #{h(ex["id"])}.rb)) -%>
+    <%= gallery_piece(ex, %(<span class="n">#{format("%02d", i + 1)}</span> · #{h(ex["id"])}.rb), page: AsobiSite.work_page(ex["id"])) -%>
 <%- end -%>
   </div>
   <section class="more-examples" id="more-examples" aria-labelledby="more-examples-title">

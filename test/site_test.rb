@@ -17,6 +17,7 @@ require "asobi/live"
 class SiteTest < Minitest::Test
   FIXTURES = File.expand_path("site/fixtures", __dir__)
   PAGES = %w[index guide reference examples playground].freeze
+  WORK_PAGES = %w[examples/flower examples/words].freeze # a page for each piece of the fixtures
 
   # One build of the fixtures, shared by the read-only tests.
   def self.built
@@ -103,7 +104,7 @@ class SiteTest < Minitest::Test
   def test_sitemap_lists_the_canonical_pages_of_both_languages
     sitemap_urls = read("sitemap.xml").scan(%r{<loc>(.*?)</loc>}).flatten
     canonical_urls = []
-    PAGES.each do |page|
+    (PAGES + WORK_PAGES).each do |page|
       %w[en ja].each do |lang|
         directory = lang == "en" ? "" : "ja/"
         url = "https://asobi.myura.me/#{directory}#{page unless page == "index"}"
@@ -237,7 +238,8 @@ class SiteTest < Minitest::Test
         path = path.split("?", 2).first.to_s # the site's own CSS and JS carry ?v=<version>
         target = path.empty? ? file : File.expand_path(path, File.dirname(file))
         # Clean links: "./", "ja/" and "../" are a folder's index.html, "playground" is playground.html.
-        target = File.join(target, "index.html") if File.directory?(target)
+        # /examples is examples.html, though there is a folder examples/ too.
+        target = File.join(target, "index.html") if File.directory?(target) && !File.file?("#{target}.html")
         target += ".html" if !File.file?(target) && File.extname(target).empty? && File.file?("#{target}.html")
         assert File.file?(target), "#{file.delete_prefix(@out)} links to #{url}, which does not exist"
         if fragment && !fragment.start_with?("code=") && target.end_with?(".html")
@@ -568,6 +570,109 @@ class SiteTest < Minitest::Test
     assert codes.all? { _1.start_with?(%(require "asobi"\n)) }
     # and the playground can find the picture made at build time
     codes.each { assert File.file?(File.join(@out, "reels", "#{AsobiSite.code_key(_1)}.js")) }
+  end
+
+  # ---- a page for each piece of the gallery (WorkView) ---------------------------
+
+  def test_a_piece_has_a_page_with_its_picture_its_code_and_a_change_to_try
+    { "" => ["Flower", "Edit this sketch", "asobi 0.1 or newer", "More petals", "Made in a similar way", "Words &amp; &lt;symbols&gt;"],
+      "ja/" => ["花", "この作品を編集", "asobi 0.1 から", "花びらを増やす", "似た作り方の作品", "文字と記号"] }.each do |lang, (name, edit, since, change, similar, other)|
+      page = read("#{lang}examples/flower.html")
+      assert_includes page, "<h1>#{name}</h1>"
+      [edit, since, change, similar, other].each { assert_includes page, _1, lang }
+      assert_includes page, %(<a href="../examples/words">)
+      links = page.scan(/href="[^"]*playground#code=([A-Za-z0-9_-]+)"/).flatten.map { AsobiSite.decode_code(_1) }
+      assert_equal 2, links.size, "the piece, and the piece changed"
+      assert_includes links.first, "petal.repeat(8)"
+      assert_includes links.last, "petal.repeat(24)"
+      links.each { assert File.file?(File.join(@out, "reels", "#{AsobiSite.code_key(_1)}.js")), "drawn by the build" }
+      code = page[%r{<div class="work-code">.*?</pre>}m].gsub(/<[^>]+>/, "")
+      assert_equal links.first.strip, CGI.unescapeHTML(code).strip, "all of the code, as it is"
+      assert_match(%r{<a href="[^"]*examples" aria-current="page">}, page, "the menu says where this is")
+    end
+    plain = read("examples/words.html")
+    refute_includes plain, "work-try", "nothing to try, no section"
+    refute_includes plain, "work-near"
+  end
+
+  def test_the_gallery_and_the_home_page_lead_to_the_pieces_own_pages
+    ["", "ja/"].each do |lang|
+      gallery = read("#{lang}examples.html")
+      assert_match(%r{<h2[^>]*><a href="examples/flower">}, gallery)
+      assert_includes gallery, 'id="flower"', "links to /examples#flower still work"
+      assert_includes read("#{lang}index.html"), %(<a class="card" href="examples/flower">)
+      assert_includes read("#{lang}examples.md"), "https://asobi.myura.me/#{lang}examples/flower\n"
+    end
+  end
+
+  def test_a_link_to_a_piece_says_its_name_and_shows_its_own_picture
+    { "" => ["Flower", "Ruby Creative Coding"], "ja/" => ["花", "Ruby クリエイティブコーディング"] }.each do |lang, (name, what)|
+      page = read("#{lang}examples/flower.html")
+      title = %(Example &quot;#{name}&quot; - #{what} | asobi) # what: said as on the home page
+      assert_match(/<title>[^<]*#{what}[^<]*<\/title>/, read("#{lang}index.html"))
+      card = "https://asobi.myura.me/cards/flower.png"
+      assert_includes page, "<title>#{title}</title>"
+      assert_includes page, %(<meta property="og:title" content="#{title}">)
+      assert_includes page, %(<meta property="og:image" content="#{card}">)
+      assert_includes page, %(<meta name="twitter:image" content="#{card}">)
+      assert_includes page, %(<meta property="og:image:alt" content="#{name}">)
+      graph = JSON.parse(page[%r{<script type="application/ld\+json">(.*?)</script>}m, 1]).fetch("@graph")
+      about = graph.find { _1["@type"] == "WebPage" }
+      assert_equal card, about.dig("primaryImageOfPage", "url")
+      assert_includes about.dig("mainEntity", "text"), "petal.repeat(8)"
+      steps = graph.find { _1["@type"] == "BreadcrumbList" }["itemListElement"].map { _1["item"] }
+      assert_equal %w[examples examples/flower].map { "https://asobi.myura.me/#{lang}#{_1}" }, steps.last(2)
+    end
+    assert File.file?(File.join(@out, "cards", "flower.png"))
+    # no picture drawn for it: the site's own
+    assert_includes read("examples/words.html"), %(<meta property="og:image" content="https://asobi.myura.me/assets/og-image.png">)
+  end
+
+  def gallery = AsobiSite::Content.new(File.expand_path("../site/data", __dir__)).examples
+
+  # cards.json says which code each picture was drawn from (tools/cards.rb).
+  def test_every_piece_has_a_picture_for_links_drawn_from_its_code_as_it_is_now
+    drawn = JSON.parse(File.read(File.join(AsobiSite::CARDS, "cards.json")))
+    now = gallery.to_h { [_1["id"], Digest::SHA256.hexdigest(AsobiSite.display_code(_1["code"]))] }
+    old = now.reject { |id, sha| drawn[id] == sha }.keys
+    assert_empty old, "pictures to draw again: run rake site:cards"
+    assert_equal now.keys.sort, Dir.glob(File.join(AsobiSite::CARDS, "*.png")).map { File.basename(_1, ".png") }.sort
+    now.each_key do |id|
+      head = File.binread(File.join(AsobiSite::CARDS, "#{id}.png"), 24)
+      assert_equal [1200, 630], head.unpack("x16N2"), id
+    end
+  end
+
+  def test_every_piece_of_the_gallery_says_what_its_page_needs
+    pieces = gallery
+    pieces.each do |piece|
+      assert piece["since"], "#{piece["id"]}: since"
+      assert piece["text"], "#{piece["id"]}: text"
+      assert_equal 3, piece["near"].uniq.size, "#{piece["id"]}: near"
+      assert piece["try"], "#{piece["id"]}: try"
+    end
+    named = pieces.flat_map { _1["near"] }
+    assert_empty pieces.map { _1["id"] } - named, "every piece is near another one, so there is a way to it"
+    %i[en ja].each do |lang|
+      titles = pieces.map { _1["title"][lang] }
+      assert_equal titles.uniq, titles, "two pages with one title"
+    end
+  end
+
+  def test_a_wrong_change_neighbour_or_version_fails_the_build
+    message = build_error do |data|
+      edit(File.join(data, "examples.yml")) do
+        _1.sub("from: repeat(8)", "from: repeat(9)").sub("near: [words]", "near: [flower, wrods]").sub('since: "0.1"', "since: 0.1")
+      end
+    end
+    assert_includes message, "repeat(9)"
+    assert_includes message, "is in the code 0 times; it should be there once"
+    assert_includes message, "flower: near should name other pieces, got flower, wrods"
+    assert_includes message, %(since should be a version like "0.3" (with the quotes))
+
+    message = build_error { |data| edit(File.join(data, "examples.yml")) { _1.sub("to: repeat(24)", "to: repeet(24)") } }
+    assert_includes message, "examples.yml, flower, try"
+    assert_includes message, "repeet"
   end
 
   # ---- "Made with asobi": pieces people sent (community.yml) --------------------
@@ -2001,7 +2106,7 @@ class SiteTest < Minitest::Test
       edit(File.join(data, "words.yml")) { _1.sub("show ring.colored(:teal)", "show ring.colored(:tael)") }
       edit(File.join(data, "examples.yml")) { _1.sub("show flower.spin(every: 8)", "show flowr.spin(every: 8)") }
     end
-    assert_includes message, "2 example(s) do not run"
+    assert_includes message, "3 example(s) do not run" # the ring, the flower, and the flower with its change to try
     assert_includes message, "words.yml, ring, example 1"
     assert_includes message, "show ring.colored(:tael)"
     assert_includes message, "tael"
