@@ -1614,11 +1614,44 @@ class LiveTest < Minitest::Test
     @server = Asobi::Live::Server.new(port: 0, osc_port: 0, out: @said, **options)
   end
 
-  def send_osc(bytes, port = @server.osc.port)
-    udp = UDPSocket.new
-    udp.send(bytes, 0, "127.0.0.1", port)
+  def send_osc(bytes, port = @server.osc.port, host: "127.0.0.1")
+    udp = UDPSocket.new(host.include?(":") ? Socket::AF_INET6 : Socket::AF_INET)
+    udp.send(bytes, 0, host, port)
   ensure
     udp&.close
+  end
+
+  # A UDP socket that holds this port (0: any free one). Fails when it is
+  # taken, so it also tells that a port is free.
+  def udp_on(host, port = 0)
+    udp = UDPSocket.new(host.include?(":") ? Socket::AF_INET6 : Socket::AF_INET)
+    udp.bind(host, port)
+    udp
+  rescue StandardError
+    udp&.close
+    raise
+  end
+
+  # For the tests that send over IPv6: some machines have no ::1.
+  def needs_ipv6
+    udp_on("::1").close
+  rescue SocketError, SystemCallError
+    skip "this machine has no ::1"
+  end
+
+  # Where an OSCIn listens, IPv4 first.
+  def osc_hosts(osc) = osc.instance_variable_get(:@sockets).map { _1.local_address.ip_address }
+
+  # An OSCIn that fails with this error where it would open ::1.
+  def osc_without_ipv6(error)
+    Class.new(Asobi::Live::OSCIn) do
+      define_method(:bound) do |family, host, port|
+        raise error if host == "::1"
+
+        super(family, host, port)
+      end
+      private :bound
+    end
   end
 
   # A raw socket on /events that tells the events apart: next_event answers
@@ -1669,7 +1702,7 @@ class LiveTest < Minitest::Test
     assert_equal ["osc", { "a" => "/kick", "v" => 3.0 }], tab.next_event
     assert_equal ["osc", { "a" => "/bass", "v" => 1.0 }], tab.next_event
     assert_equal "127.0.0.1", @server.osc.host
-    assert_equal [%(asobi: listening for OSC at 127.0.0.1:#{port} (/bass /kick). From Sonic Pi:  use_osc "localhost", #{port})],
+    assert_equal [%(asobi: listening for OSC at 127.0.0.1:#{port} (/bass /kick). From Sonic Pi:  use_osc "127.0.0.1", #{port})],
                  @said.string.lines.map(&:chomp)
   end
 
@@ -1807,7 +1840,7 @@ class LiveTest < Minitest::Test
       @server.push(Asobi::Reel.of(Asobi.circle(radius: 2)))
       send_osc(osc_message("/snare"))
       Timeout.timeout(5) { sleep 0.01 until @said.string.lines.size == 3 }
-      assert_equal [%(asobi: OSC を 127.0.0.1:#{port} で待っています（/bass /kick）。Sonic Pi なら use_osc "localhost", #{port}),
+      assert_equal [%(asobi: OSC を 127.0.0.1:#{port} で待っています（/bass /kick）。Sonic Pi なら use_osc "127.0.0.1", #{port}),
                     "asobi: /Bass が届きましたが、このスケッチは使っていません（使っているのは /bass /kick）",
                     "asobi: /snare が届きましたが、いまのスケッチは OSC を使っていません"],
                    @said.string.lines.map(&:chomp)
@@ -1882,6 +1915,95 @@ class LiveTest < Minitest::Test
     found.each { assert_match(/\A(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/, _1) }
     where = found.empty? ? "port #{port} of this computer (its address was not found" : "#{found.first}:#{port}"
     assert_includes @said.string, "asobi: listening for OSC from other devices too (/bass). Send it to #{where}"
+  end
+
+  # "localhost" is ::1 to some senders (Sonic Pi 5.1 on macOS), and they
+  # try nothing else.
+  def test_osc_sent_to_the_ipv6_loopback_arrives_too
+    needs_ipv6
+    osc_server
+    @server.push(osc_reel("/bass"))
+    assert_equal "127.0.0.1", @server.osc.host
+    assert_equal ["127.0.0.1", "::1"], osc_hosts(@server.osc)
+    tab = named_events
+    2.times { tab.next_event }
+    send_osc(osc_message("/bass", "f", f32(0.25)), host: "::1")
+    assert_equal ["osc", { "a" => "/bass", "v" => 0.25 }], tab.next_event
+    send_osc(osc_message("/bass", "f", f32(0.75)))
+    assert_equal ["osc", { "a" => "/bass", "v" => 0.75 }], tab.next_event
+    send_osc(bundle(ntp(Time.now.to_f + 0.2), osc_message("/bass", "f", f32(0.5))), host: "::1")
+    assert_equal ["osc", { "a" => "/bass", "v" => 0.5 }], tab.next_event, "a timed one too"
+  end
+
+  # --osc-lan opens IPv4 to the network, never IPv6 ("::").
+  def test_osc_lan_keeps_ipv6_to_this_computer
+    needs_ipv6
+    got = Queue.new
+    osc = Asobi::Live::OSCIn.new(port: 0, lan: true) { got << _1.address }
+    assert_equal ["0.0.0.0", "::1"], osc_hosts(osc)
+    ["::1", "127.0.0.1"].each do |host|
+      send_osc(osc_message("/from#{host.delete(":")}"), osc.port, host:)
+      assert_equal "/from#{host.delete(":")}", Timeout.timeout(5) { got.pop }
+    end
+  ensure
+    osc&.stop
+  end
+
+  def test_a_taken_ipv6_port_leaves_osc_on_ipv4
+    needs_ipv6
+    holder = udp_on("::1")
+    got = Queue.new
+    osc = Asobi::Live::OSCIn.new(port: holder.addr[1]) { got << _1.address }
+    assert_equal holder.addr[1], osc.port
+    assert_equal ["127.0.0.1"], osc_hosts(osc)
+    send_osc(osc_message("/kick"), osc.port)
+    assert_equal "/kick", Timeout.timeout(5) { got.pop }
+    osc.stop
+    assert osc.stopped?
+    udp_on("127.0.0.1", osc.port).close # free again
+  ensure
+    osc&.stop
+    holder&.close
+  end
+
+  def test_osc_without_ipv6_on_the_machine
+    [Errno::EAFNOSUPPORT, Errno::EADDRNOTAVAIL, SocketError].each do |error|
+      got = Queue.new
+      osc = osc_without_ipv6(error).new(port: 0) { got << _1.address }
+      assert_equal ["127.0.0.1"], osc_hosts(osc), error.name
+      send_osc(osc_message("/kick"), osc.port)
+      assert_equal "/kick", Timeout.timeout(5) { got.pop }, error.name
+      osc.stop
+      udp_on("127.0.0.1", osc.port).close # free again
+    ensure
+      osc&.stop
+    end
+  end
+
+  def test_osc_that_cannot_start_leaves_no_port_open
+    holder = udp_on("127.0.0.1")
+    port = holder.addr[1]
+    assert_raises(Errno::EADDRINUSE) { Asobi::Live::OSCIn.new(port:) { flunk "never opened" } }
+    holder.close
+
+    # something else goes wrong once IPv4 is open
+    assert_raises(ThreadError) { osc_without_ipv6(ThreadError).new(port:) { flunk "never opened" } }
+    udp_on("127.0.0.1", port).close # free again
+  ensure
+    holder&.close
+  end
+
+  def test_both_osc_ports_are_free_after_stop
+    needs_ipv6
+    osc = Asobi::Live::OSCIn.new(port: 0) { flunk "nothing is sent" }
+    assert_equal 2, osc_hosts(osc).size
+    ["127.0.0.1", "::1"].each { |host| assert_raises(Errno::EADDRINUSE) { udp_on(host, osc.port) } }
+    osc.stop
+    osc.stop # twice is fine
+    ["127.0.0.1", "::1"].each { |host| udp_on(host, osc.port).close }
+    refute osc.instance_variable_get(:@threads).any?(&:alive?), "no thread stays"
+  ensure
+    osc&.stop
   end
 
   def test_osc_lan_says_when_this_computer_has_no_address
@@ -1987,6 +2109,20 @@ class LiveTest < Minitest::Test
     sleep 0.3
     assert_equal 2_000, got.size
     assert_equal 0.0, got.pop.number
+  ensure
+    osc&.stop
+  end
+
+  # Half of them to each address: neither half is over the limit alone.
+  def test_the_limit_of_messages_a_second_is_shared_by_both_addresses
+    needs_ipv6
+    got = Queue.new
+    osc = Asobi::Live::OSCIn.new(port: 0) { got << _1 }
+    packet = bundle(1, *Array.new(250) { osc_message("/m", "i", i32(_1)) })
+    5.times { ["127.0.0.1", "::1"].each { |host| send_osc(packet, osc.port, host:) } }
+    Timeout.timeout(5) { sleep 0.01 until got.size >= 2_000 }
+    sleep 0.3
+    assert_equal 2_000, got.size
   ensure
     osc&.stop
   end

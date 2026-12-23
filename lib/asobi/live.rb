@@ -26,8 +26,8 @@ module Asobi
                ja: "%{file} の実行に %{seconds} 秒以上かかったので止めました。終わらないくり返しがないか、図形の数や every: を見直してください。例：show circle.spin(every: 4)")
   # OSC (DESIGN.md section 17): said once the sketch uses it.
   Say.add(:osc_ready,
-               en: 'asobi: listening for OSC at 127.0.0.1:%{port} (%{used}). From Sonic Pi:  use_osc "localhost", %{port}',
-               ja: 'asobi: OSC を 127.0.0.1:%{port} で待っています（%{used}）。Sonic Pi なら use_osc "localhost", %{port}')
+               en: 'asobi: listening for OSC at 127.0.0.1:%{port} (%{used}). From Sonic Pi:  use_osc "127.0.0.1", %{port}',
+               ja: 'asobi: OSC を 127.0.0.1:%{port} で待っています（%{used}）。Sonic Pi なら use_osc "127.0.0.1", %{port}')
   Say.add(:osc_ready_lan,
                en: "asobi: listening for OSC from other devices too (%{used}). Send it to %{where}",
                ja: "asobi: ほかの機器からの OSC も待っています（%{used}）。送る先は %{where}")
@@ -64,6 +64,7 @@ module Asobi
   #   GET /web/NAME    the page's own modules: only the files in WEB_FILES
   module Live
     HOST = "127.0.0.1"
+    HOST6 = "::1"        # this computer over IPv6: what "localhost" is to some OSC senders
     ANYWHERE = "0.0.0.0" # OSC from other devices too (--osc-lan)
     DEFAULT_PORT = 4567
     DEFAULT_OSC_PORT = 4568 # next to the live view; clear of Sonic Pi (4560), Tidal and Strudel (57120)
@@ -433,11 +434,14 @@ module Asobi
       []
     end
 
-    # Listens for OSC on one UDP port: a thread that receives (OSC.read
-    # reads each packet) and a thread that holds back the messages a bundle
-    # times for later, until their time. Each message goes to the block,
-    # from one of the two threads. At most RATE messages a second and
-    # WAITING held back; the rest are dropped.
+    # Listens for OSC on one UDP port, over IPv4 and over IPv6: a sender
+    # told "localhost" may try ::1 only (Sonic Pi 5.1 on macOS does), and
+    # UDP never says that nobody was there. A thread for each socket
+    # receives (OSC.read reads each packet), and one more holds back the
+    # messages a bundle times for later, until their time. Each message goes
+    # to the block, from one of these threads. At most RATE messages a
+    # second and WAITING held back, both sockets together; the rest are
+    # dropped.
     class OSCIn
       RATE = 2_000
       WAITING = 10_000
@@ -445,17 +449,11 @@ module Asobi
       attr_reader :host, :port
 
       # Raises a SystemCallError (Errno::EADDRINUSE, Errno::EACCES ...)
-      # when the port cannot be had. +port+ 0: any free port.
+      # when the port cannot be had over IPv4. +port+ 0: any free port.
+      # +lan+ opens IPv4 to other devices; IPv6 is this computer only,
+      # always.
       def initialize(port: DEFAULT_OSC_PORT, lan: false, &deliver)
         @host = lan ? ANYWHERE : HOST
-        @socket = UDPSocket.new(Socket::AF_INET)
-        begin
-          @socket.bind(@host, port)
-        rescue StandardError
-          @socket.close
-          raise
-        end
-        @port = @socket.addr[1]
         @deliver = deliver
         @mutex = Mutex.new
         @due = ConditionVariable.new
@@ -463,9 +461,21 @@ module Asobi
         @stopped = false
         @second = nil
         @count = 0
-        @receiver = Thread.new { receive }
-        @timer = Thread.new { hold_back }
-        [@receiver, @timer].each { _1.report_on_exception = false }
+        @sockets = []
+        @threads = []
+        @sockets << bound(Socket::AF_INET, @host, port)
+        @port = @sockets.first.addr[1]
+        begin
+          @sockets << bound(Socket::AF_INET6, HOST6, @port)
+        rescue SocketError, SystemCallError
+          nil # no IPv6 here, or the port is taken there: IPv4 is enough
+        end
+        @sockets.each { |socket| @threads << Thread.new { receive(socket) } }
+        @threads << Thread.new { hold_back }
+        @threads.each { _1.report_on_exception = false }
+      rescue Exception # whatever it was (Ctrl-C too), no socket stays open
+        stop
+        raise
       end
 
       def stop
@@ -475,9 +485,12 @@ module Asobi
           @stopped = true
           @due.signal
         end
-        @socket.close unless @socket.closed?
-        [@receiver, @timer].each { _1.join(1) || _1.kill }
-      rescue IOError, SystemCallError
+        @sockets.each do |socket|
+          socket.close
+        rescue IOError, SystemCallError
+          next # the other one still has to close
+        end
+        @threads.each { _1.join(1) || _1.kill }
         nil
       end
 
@@ -485,10 +498,21 @@ module Asobi
 
       private
 
-      def receive
+      # A UDP socket on this address and port; none stays open when the
+      # port cannot be had.
+      def bound(family, host, port)
+        socket = UDPSocket.new(family)
+        socket.bind(host, port)
+        socket
+      rescue StandardError
+        socket&.close
+        raise
+      end
+
+      def receive(socket)
         buffer = String.new(capacity: OSC::MAX_PACKET) # one buffer for every packet
         loop do
-          @socket.recv(OSC::MAX_PACKET, 0, buffer)
+          socket.recv(OSC::MAX_PACKET, 0, buffer)
           OSC.read(buffer, now: Time.now.to_f).each do |message|
             break unless allowed?
 
@@ -501,14 +525,17 @@ module Asobi
         end
       end
 
-      # Counts one more message in this second: false past RATE.
+      # Counts one more message in this second, from either socket (so
+      # under the lock): false past RATE.
       def allowed?
-        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        if @second.nil? || now - @second >= 1
-          @second = now
-          @count = 0
+        @mutex.synchronize do
+          now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          if @second.nil? || now - @second >= 1
+            @second = now
+            @count = 0
+          end
+          (@count += 1) <= RATE
         end
-        (@count += 1) <= RATE
       end
 
       def wait(message)
