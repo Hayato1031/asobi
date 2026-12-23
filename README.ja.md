@@ -348,7 +348,7 @@ show lace.kaleidoscope(6).colored(from: :cyan, to: :hotpink, around: true).glowi
 
 <p align="center"><img src="docs/readme/media/kaleidoscope.gif" alt="黒い背景で、3本の波の糸が6方向に映し合い、中心のシアンから薄紫、外側のホットピンクへ色の移る細いレースになる。レースは形を変え続け、拍ごとに少しふくらむ。" width="320"></p>
 
-シアンからホットピンクへのグラデーションは Oklab という色空間で混ぜるので、真ん中は灰色ではなく澄んだ薄紫になります。`shift_color` も同じ混ぜ方です。動かしたまま `bpm` や `noise` の中の数、`kaleidoscope` の `6` を書き換えてみてください。新しいレースができるまで、ライブ表示は前のレースを動かし続けます。このスケッチは [examples/kaleidoscope_lace.rb](examples/kaleidoscope_lace.rb) にあり、[サイトの作例ページ](https://asobi.myura.me/ja/examples#kaleidoscope_lace)で動きを見られます。
+シアンからホットピンクへのグラデーションは Oklab という色空間で混ぜるので、真ん中は灰色ではなく澄んだ薄紫になります。`shift_color` も同じ混ぜ方です。動かしたまま `bpm` や `noise` の中の数、`kaleidoscope` の `6` を書き換えてみてください。新しいレースができるまで、ライブ表示は前のレースを動かし続けます。このスケッチは [examples/kaleidoscope_lace.rb](examples/kaleidoscope_lace.rb) にあり、[サイトの作例ページ](https://asobi.myura.me/ja/examples/kaleidoscope-lace)で動きを見られます。
 
 ### クリック、マウス、音に反応する
 
@@ -493,10 +493,10 @@ end
 
 | 花 | ハートの窓 |
 | :---: | :---: |
-| [![金色の中心のまわりを、深紅と紺の花びらが回る。](docs/readme/flower.gif)](https://asobi.myura.me/ja/examples#flower) | [![ハート形の窓の向こうで、赤から金色へ変わるしま模様が回る。](docs/readme/through_a_heart.gif)](https://asobi.myura.me/ja/examples#through_a_heart) |
+| [![金色の中心のまわりを、深紅と紺の花びらが回る。](docs/readme/flower.gif)](https://asobi.myura.me/ja/examples/flower) | [![ハート形の窓の向こうで、赤から金色へ変わるしま模様が回る。](docs/readme/through_a_heart.gif)](https://asobi.myura.me/ja/examples/through-a-heart) |
 | [`in_fan`](examples/flower.rb) | [`clipped_by`](examples/through_a_heart.rb) |
 | **夜空** | **ワームホール** |
-| [![光る満月のそばで、金色の星がまたたく。](docs/readme/night_sky.gif)](https://asobi.myura.me/ja/examples#night_sky) | [![細いネオンの輪がトンネルになってあちこちへ曲がり、その中をシアンとピンクの色の波が流れる。](docs/readme/wormhole.gif)](https://asobi.myura.me/ja/examples#wormhole) |
+| [![光る満月のそばで、金色の星がまたたく。](docs/readme/night_sky.gif)](https://asobi.myura.me/ja/examples/night-sky) | [![細いネオンの輪がトンネルになってあちこちへ曲がり、その中をシアンとピンクの色の波が流れる。](docs/readme/wormhole.gif)](https://asobi.myura.me/ja/examples/wormhole) |
 | [`fade`](examples/night_sky.rb) | [`noise`](examples/wormhole.rb) |
 
 ほかの作例は [examples フォルダ](examples/README.md)と[サイトの作例ページ](https://asobi.myura.me/ja/examples)にあります。

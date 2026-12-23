@@ -1,0 +1,39 @@
+<div class="work-page">
+<article class="work<%= " wide" if wide? %>">
+  <div class="work-pic"><%= picture(code, t(work["title"]), readout: false) %></div>
+  <div class="work-copy">
+    <p class="label"><a href="<%= href("examples", work["id"]) %>"><%= ui(:examples) %></a> · <span class="n"><%= format("%02d", number) %></span></p>
+    <h1><%= inline(t(work["title"])) %></h1>
+    <%= rich(t(work["text"])) %>
+    <p class="work-edit"><a class="btn primary" href="<%= h(play_href(code)) %>"><%= ui(:edit_sketch) %></a></p>
+  </div>
+  <div class="work-code">
+    <pre class="code"><code><%= code_lines(code) %></code></pre>
+    <p class="label"><a href="<%= EXAMPLES_URL.sub("/tree/", "/blob/") %>/<%= h(work["id"]) %>.rb"><%= h(work["id"]) %>.rb</a><%- if work["since"] -%> · <%= ui(:work_since, work["since"]) %><%- end -%></p>
+  </div>
+</article>
+<%- if (change = work["try"]) -%>
+<section class="work-try" aria-labelledby="try-title">
+  <div class="work-try-copy">
+    <p class="label"><%= ui(:try_label) %></p>
+    <h2 id="try-title"><%= h(t(change["title"])) %></h2>
+    <p class="swap"><del><code><%= AsobiSite.highlight(change["from"], word_list) %></code></del> <span aria-hidden="true">→</span> <ins><code><%= AsobiSite.highlight(change["to"], word_list) %></code></ins></p>
+    <a class="to-play" href="<%= h(play_href(AsobiSite.display_code(change["code"]))) %>"><%= ui(:try_open) %></a>
+  </div>
+  <div class="work-try-pic"><%= picture(AsobiSite.display_code(change["code"]), t(change["title"]), readout: false) %></div>
+</section>
+<%- end -%>
+<%- unless near.empty? -%>
+<section class="work-near" aria-labelledby="near-title">
+  <h2 id="near-title"><%= ui(:near_title) %></h2>
+  <div class="work-row">
+<%- near.each do |other| -%>
+    <a href="<%= h(href(AsobiSite.work_page(other["id"]))) %>">
+      <%= picture(AsobiSite.display_code(other["code"]), t(other["title"]), live: false, readout: false) %>
+      <b><%= h(t(other["title"])) %></b>
+    </a>
+<%- end -%>
+  </div>
+</section>
+<%- end -%>
+</div>

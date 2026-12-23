@@ -1,6 +1,12 @@
 - id: flower
   title: { en: "Flower", ja: "花" }
   text: { en: "Petals in a fan.", ja: "扇に並べた花びら。" }
+  since: "0.1"
+  near: [words]
+  try:
+    from: repeat(8)
+    to: repeat(24)
+    title: { en: "More petals", ja: "花びらを増やす" }
   code: |
     flower = petal.repeat(8).in_fan.colored(:crimson, :navy)
     show flower.spin(every: 8)

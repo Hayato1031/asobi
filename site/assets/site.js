@@ -286,7 +286,7 @@
             lang: lang,
             page: page,
             url: location.href,
-            markdownUrl: new URL(page + ".md", location.href).href,
+            markdownUrl: document.querySelector('link[rel="alternate"][type="text/markdown"]').href,
             llmsTxtUrl: new URL(root + "llms.txt", location.href).href,
             examplesCount: examples.length,
             examples: examples

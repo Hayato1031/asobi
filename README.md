@@ -348,7 +348,7 @@ show lace.kaleidoscope(6).colored(from: :cyan, to: :hotpink, around: true).glowi
 
 <p align="center"><img src="docs/readme/media/kaleidoscope.gif" alt="On black, three wavy threads mirrored six ways make hairline lace, cyan at the centre through light violet to hot pink at the edge. The lace keeps changing shape and swells a little on every beat." width="320"></p>
 
-The gradient from cyan to hot pink is mixed in the Oklab colour space, so its middle is a clear light violet, not grey; `shift_color` mixes the same way. Change `bpm`, a number inside `noise` or the `6` of `kaleidoscope` while it plays: the live view keeps the old lace moving until the new one is ready. This is [examples/kaleidoscope_lace.rb](examples/kaleidoscope_lace.rb), and it moves on the [examples page](https://asobi.myura.me/examples#kaleidoscope_lace).
+The gradient from cyan to hot pink is mixed in the Oklab colour space, so its middle is a clear light violet, not grey; `shift_color` mixes the same way. Change `bpm`, a number inside `noise` or the `6` of `kaleidoscope` while it plays: the live view keeps the old lace moving until the new one is ready. This is [examples/kaleidoscope_lace.rb](examples/kaleidoscope_lace.rb), and it moves on the [examples page](https://asobi.myura.me/examples/kaleidoscope-lace).
 
 ### React to clicks, the pointer and sound
 
@@ -493,10 +493,10 @@ The examples on the website can be edited right in the browser. Select an animat
 
 | Flower | Through a heart |
 | :---: | :---: |
-| [![Crimson and navy petals turn around a gold centre.](docs/readme/flower.gif)](https://asobi.myura.me/examples#flower) | [![Red and gold stripes rotate behind a heart-shaped window.](docs/readme/through_a_heart.gif)](https://asobi.myura.me/examples#through_a_heart) |
+| [![Crimson and navy petals turn around a gold centre.](docs/readme/flower.gif)](https://asobi.myura.me/examples/flower) | [![Red and gold stripes rotate behind a heart-shaped window.](docs/readme/through_a_heart.gif)](https://asobi.myura.me/examples/through-a-heart) |
 | [`in_fan`](examples/flower.rb) | [`clipped_by`](examples/through_a_heart.rb) |
 | **Night sky** | **Wormhole** |
-| [![Gold stars twinkle beside a glowing full moon.](docs/readme/night_sky.gif)](https://asobi.myura.me/examples#night_sky) | [![Thin neon rings make a tunnel that bends this way and that, while waves of cyan and pink run through them.](docs/readme/wormhole.gif)](https://asobi.myura.me/examples#wormhole) |
+| [![Gold stars twinkle beside a glowing full moon.](docs/readme/night_sky.gif)](https://asobi.myura.me/examples/night-sky) | [![Thin neon rings make a tunnel that bends this way and that, while waves of cyan and pink run through them.](docs/readme/wormhole.gif)](https://asobi.myura.me/examples/wormhole) |
 | [`fade`](examples/night_sky.rb) | [`noise`](examples/wormhole.rb) |
 
 Find more in the [examples folder](examples/README.md) and on the [examples page](https://asobi.myura.me/examples).

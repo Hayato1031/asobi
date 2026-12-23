@@ -1,8 +1,22 @@
-# The gallery. Each piece is also examples/<id>.rb.
+# The gallery. Each piece is also examples/<id>.rb, and has a page of its own:
+# /examples/<id, with - for _> (WorkView in site/build.rb). For that page:
+#
+#   since  the first version of asobi it runs on (rake site:since checks them)
+#   near   three pieces made in a similar way
+#   try    the one thing to change first: from is in the code exactly once; the
+#          build runs the changed code and shows its picture
+#
+# A new piece, or changed code, needs its picture for links: rake site:cards.
 
 - id: flower
   title: { en: "Flower", ja: "花" }
   text: { en: "A petal, copied and fanned out. Two colours take turns.", ja: "花びらを増やして、扇のように回します。2色が交互に出ます。" }
+  since: "0.1"
+  near: [neon_flower, knob_flower, through_a_heart]
+  try:
+    from: "repeat(8)"
+    to: "repeat(24)"
+    title: { en: "Twenty-four petals", ja: "花びらを24枚に増やす" }
   code: |
     flower = petal(40, 16).repeat(8).in_fan.colored(:crimson, :navy)
     bloom = flower + circle(5).colored(:gold)
@@ -11,6 +25,12 @@
 - id: night_sky
   title: { en: "Night sky", ja: "夜空" }
   text: { en: "Stars are scattered at random, glow, and twinkle one after another. A glowing full moon hangs in the corner. Each run is different.", ja: "星をばらまいて光らせ、1つずつ順にまたたかせます。光る満月も浮かびます。実行するたびに違う空になります。" }
+  since: "0.1"
+  near: [aurora, paper_cutouts, planets]
+  try:
+    from: "repeat(40)"
+    to: "repeat(200)"
+    title: { en: "Two hundred stars", ja: "星を200個に増やす" }
   code: |
     stars = star(radius: 4).repeat(40).change_each { |s, t| s.scale(0.6 + t) }
     sky = stars.colored(:gold).scattered(over: [320, 180]).glowing.fade(every: 3, to: 0.4).one_by_one
@@ -19,6 +39,12 @@
 - id: dot_wave
   title: { en: "Wave of dots", ja: "ドットの波" }
   text: { en: "One bounce, started a little later for each dot.", ja: "ひと弾みを、ドットごとに少しずつ遅らせて始めます。" }
+  since: "0.1"
+  near: [hearts, ring_pulse, typography]
+  try:
+    from: "height: 30"
+    to: "height: 120"
+    title: { en: "Bounce four times higher", ja: "4倍の高さまで弾ませる" }
   code: |
     dots = circle(6).repeat(16).in_row(gap: 6).colored(:teal)
     show dots.bounce(height: 30, every: 2).one_by_one
@@ -26,6 +52,12 @@
 - id: ring_pulse
   title: { en: "Ring of dots", ja: "ドットの輪" }
   text: { en: "Each dot pulses around its own centre, so the ring keeps its shape.", ja: "ドットはそれぞれの中心で脈打つので、輪の形は崩れません。" }
+  since: "0.1"
+  near: [rings, chimes, dot_wave]
+  try:
+    from: "to: 2"
+    to: "to: 5"
+    title: { en: "Swell to five times the size", ja: "5倍の大きさまで膨らませる" }
   code: |
     dots = circle(4).repeat(24).in_ring(60).colored(:crimson, :orange)
     show dots.pulse(every: 2, to: 2).one_by_one
@@ -33,6 +65,12 @@
 - id: rings
   title: { en: "Concentric rings", ja: "同心円" }
   text: { en: "One ring, copied and shrunk a little more each time.", ja: "輪を1つ作って、少しずつ小さくしながら増やします。" }
+  since: "0.1"
+  near: [ring_pulse, wormhole, twist]
+  try:
+    from: "ring(80, 4)"
+    to: "heart(150).outlined(:navy, width: 4)"
+    title: { en: "Hearts, not rings", ja: "輪をハートに変える" }
   code: |
     rings = ring(80, 4).repeat(10).change_each { |r, t| r.scale(1 - t * 0.9) }
     show rings.colored(:navy, :skyblue).pulse(every: 2, to: 1.1).one_by_one
@@ -40,6 +78,12 @@
 - id: sequence
   title: { en: "A number sequence", ja: "数列を絵にする" }
   text: { en: "The Fibonacci numbers, asked to be stars. The numbers become the sizes.", ja: "フィボナッチ数を、星として絵にします。数字が大きさになります。" }
+  since: "0.1"
+  near: [typography, planets, spiral]
+  try:
+    from: "[1, 1, 2, 3, 5, 8, 13, 21]"
+    to: "[3, 1, 4, 1, 5, 9, 2, 6]"
+    title: { en: "Draw the digits of pi", ja: "円周率を絵にする" }
   code: |
     fib = [1, 1, 2, 3, 5, 8, 13, 21]
     show fib.to_art(as: star).colored(:gold, :orange), on: :black
@@ -47,6 +91,12 @@
 - id: typography
   title: { en: "Letters", ja: "文字" }
   text: { en: "A word split into letters. Each letter is bigger than the last.", ja: "言葉を1文字ずつに分けて、後ろへいくほど大きくします。" }
+  since: "0.1"
+  near: [sequence, tiles, hearts]
+  try:
+    from: '"asobi"'
+    to: '"hello!"'
+    title: { en: "Write your own word", ja: "好きな言葉に変える" }
   code: |
     letters = "asobi".chars.to_art.change_each { |c, t| c.scale(1 + t * 2) }
     show letters.in_row(gap: 4).colored(:crimson, :navy)
@@ -54,6 +104,12 @@
 - id: tiles
   title: { en: "Tiles", ja: "タイル" }
   text: { en: "A grid of squares. Each one is turned and shrunk a little more.", ja: "正方形の格子。1つごとに少しずつ回して、小さくします。" }
+  since: "0.1"
+  near: [twist, spiral, typography]
+  try:
+    from: "square(18)"
+    to: "petal(26, 12)"
+    title: { en: "Petals, not squares", ja: "正方形を花びらに変える" }
   code: |
     tiles = square(18).repeat(36).change_each { |s, t| s.rotate(t * 90).scale(1 - t * 0.5) }
     show tiles.in_grid(6, gap: 4).colored(:tomato, :navy)
@@ -61,6 +117,12 @@
 - id: hearts
   title: { en: "Bouncing hearts", ja: "弾むハート" }
   text: { en: "Colour and bounce, both one by one.", ja: "色の移り変わりも、弾みも、1つずつずらします。" }
+  since: "0.1"
+  near: [dot_wave, through_a_heart, ring_pulse]
+  try:
+    from: "repeat(5)"
+    to: "repeat(12)"
+    title: { en: "Twelve hearts in a wave", ja: "ハートを12個に増やす" }
   code: |
     hearts = heart(20).repeat(5).in_row(gap: 6)
     show hearts.shift_color(:crimson, :orchid).one_by_one.bounce(height: 24).one_by_one
@@ -68,6 +130,12 @@
 - id: planets
   title: { en: "Solar system", ja: "太陽系" }
   text: { en: "Your own class, Planet, only has to say what it looks like.", ja: "自作の Planet クラスは、自分がどんな絵かを答えるだけです。" }
+  since: "0.1"
+  near: [sequence, night_sky, crt_radar]
+  try:
+    from: "Planet.new(4, 54, :orchid, 12)]"
+    to: "Planet.new(4, 54, :orchid, 12), Planet.new(9, 78, :khaki, 20)]"
+    title: { en: "Add a planet", ja: "惑星を1つ増やす" }
   code: |
     class Planet
       def initialize(size, distance, color, year)
@@ -87,6 +155,12 @@
 - id: spiral
   title: { en: "Sunflower spiral", ja: "ひまわりの渦" }
   text: { en: "300 seeds at the golden angle, growing and changing colour as they go out.", ja: "黄金角で並べた300粒の種。外へ行くほど大きく、色が変わります。" }
+  since: "0.1"
+  near: [tiles, rings, night_sky]
+  try:
+    from: "20 + t * 40"
+    to: "t * 360"
+    title: { en: "Every colour of the rainbow", ja: "虹色にする" }
   code: |
     seeds = circle(3).repeat(300).change_each { |d, t| d.scale(0.4 + t).colored(hsl(20 + t * 40)) }
     show seeds.in_spiral(5)
@@ -94,6 +168,12 @@
 - id: neon_flower
   title: { en: "Neon flower", ja: "ネオンの花" }
   text: { en: "Two bright colours on black. Glow, screen blending and a film grain make it shine.", ja: "黒い背景に明るい2色。光、スクリーン合成、粒を足すと、輝いて見えます。" }
+  since: "0.1"
+  near: [flower, crt_radar, knob_flower]
+  try:
+    from: "trail(4)"
+    to: "trail(24)"
+    title: { en: "Leave a longer trail", ja: "残像を長くする" }
   code: |
     petals = petal(50, 18).repeat(8).in_fan.colored(:deeppink, :cyan)
     spinning = petals.spin(every: 4)
@@ -102,6 +182,12 @@
 - id: kaleidoscope_lace
   title: { en: "Kaleidoscope lace", ja: "万華鏡のレース" }
   text: { en: "Three wavy threads wander with noise in one slice, and the kaleidoscope's mirrors turn them into lace that pulses at 128 bpm and loops every two bars without a seam.", ja: "1切れの中で波の糸3本が noise でさまよい、万華鏡の鏡がそれをレースに変えます。128 bpm で脈打ち、2小節ごとに継ぎ目なくループします。" }
+  since: "0.3"
+  near: [wormhole, aurora, knob_flower]
+  try:
+    from: "kaleidoscope(6)"
+    to: "kaleidoscope(12)"
+    title: { en: "Twelve pairs of mirrors", ja: "鏡を12組に増やす" }
   code: |
     bpm 128
     lace = wave.repeat(3).animate(beats: 8) do |threads, t|
@@ -116,6 +202,12 @@
 - id: wormhole
   title: { en: "Wormhole", ja: "ワームホール" }
   text: { en: "Sixteen thin rings bend into a tunnel with noise, and waves of colour run through them in beats of 120 bpm. Cyan to hot pink passes light violet, never grey.", ja: "細い輪16本が noise で曲がってトンネルになり、120 bpm の拍に合わせて色の波が流れます。シアンからホットピンクへは、灰色ではなく薄紫を通ります。" }
+  since: "0.3"
+  near: [kaleidoscope_lace, rings, twist]
+  try:
+    from: "repeat(16)"
+    to: "repeat(48)"
+    title: { en: "Forty-eight rings", ja: "輪を48本に増やす" }
   code: |
     bpm 120
     tunnel = ring.repeat(16).animate(beats: 8) do |all, t|
@@ -130,6 +222,12 @@
 - id: aurora
   title: { en: "Aurora", ja: "オーロラ" }
   text: { en: "Three wavy lines, blurred, with screen blending, drifting slowly.", ja: "波の線を3本、ぼかしてスクリーン合成し、ゆっくり漂わせます。" }
+  since: "0.1"
+  near: [night_sky, kaleidoscope_lace, paper_cutouts]
+  try:
+    from: "wave(240, 30, 2)"
+    to: "wave(240, 30, 6)"
+    title: { en: "Six waves, not two", ja: "波を6つに増やす" }
   code: |
     ribbon = wave(240, 30, 2).outlined(:springgreen, width: 14)
     bands = ribbon.repeat(3).change_each { |w, t, i| w.move(down: i * 14).colored(hsl(150 + i * 50)) }
@@ -138,6 +236,12 @@
 - id: paper_cutouts
   title: { en: "Paper cut-outs", ja: "切り絵" }
   text: { en: "Flat shapes, each with a soft shadow, on a light page: they look like paper lying on paper.", ja: "平らな形に、やわらかい影を付けて、明るい背景に置きます。紙の上に紙を重ねたように見えます。" }
+  since: "0.1"
+  near: [through_a_heart, aurora, night_sky]
+  try:
+    from: "on: :oldlace"
+    to: "on: :midnightblue"
+    title: { en: "Turn day into night", ja: "昼を夜に変える" }
   code: |
     sun = circle(22).colored(:gold).move(up: 20, right: 40)
     far = ellipse(240, 80).colored(:lightseagreen).move(down: 45, left: 30)
@@ -147,6 +251,12 @@
 - id: through_a_heart
   title: { en: "Through a heart", ja: "ハートの窓" }
   text: { en: "Gradient stripes spin behind a heart-shaped window.", ja: "グラデーションのしま模様が、ハート形の窓の向こうで回ります。" }
+  since: "0.1"
+  near: [hearts, paper_cutouts, neon_flower]
+  try:
+    from: "heart(70)"
+    to: "star(radius: 60)"
+    title: { en: "Look through a star", ja: "窓を星の形に変える" }
   code: |
     stripes = rect(10, 90).repeat(12).in_row(gap: 4).colored(from: :crimson, to: :gold, angle: 90)
     show stripes.spin(every: 6).clipped_by(heart(70)), on: :navy
@@ -154,6 +264,12 @@
 - id: chimes
   title: { en: "Chimes", ja: "音の輪" }
   text: { en: "Eight notes in a ring, and a bell in the middle. Click them to play a tune: in any order, they sound good together.", ja: "輪になった8つの音と、真ん中のベル。クリックして曲を弾いてみてください。どの順に鳴らしても、きれいに響きます。" }
+  since: "0.2"
+  near: [crown, twist, knob_flower]
+  try:
+    from: "in_ring(58)"
+    to: "in_row(gap: 8).move(up: 40)"
+    title: { en: "Line them up like a xylophone", ja: "木琴のように横に並べる" }
   code: |
     notes = %i[c4 d4 e4 g4 a4 c5 d5 e5]
     chimes = notes.each_with_index.map do |note, i|
@@ -167,6 +283,12 @@
 - id: knob_flower
   title: { en: "Knob flower", ja: "つまみの花" }
   text: { en: "Thirty-six thin petals, with a smaller mirror image inside. Drag the two knobs at the bottom right: twist turns each petal on its own middle, and open pushes the petals out.", ja: "細い花びら36枚と、内側に小さな鏡写し。右下の2つのつまみを動かしてみましょう。twist で花びらが1枚ずつその場で回り、open で外へ開きます。" }
+  since: "0.4"
+  near: [chimes, crown, neon_flower]
+  try:
+    from: "repeat(36)"
+    to: "repeat(12)"
+    title: { en: "Only twelve petals", ja: "花びらを12枚に減らす" }
   code: |
     twist = by(:slider, :twist)
     open = by(:slider, :open)
@@ -182,6 +304,12 @@
 - id: crt_radar
   title: { en: "CRT radar", ja: "ブラウン管のレーダー" }
   text: { en: "A radar on an old CRT screen. The beam goes round every 4 seconds and lights each target as it passes. Press g and the screen breaks up; press g again and it clears.", ja: "古いブラウン管に映るレーダー。光の線が4秒で1周し、通りかかった点を光らせます。g を押すと画面が乱れ、もう一度 g を押すと元に戻ります。" }
+  since: "0.4"
+  near: [planets, neon_flower, twist]
+  try:
+    from: "count: 24"
+    to: "count: 90"
+    title: { en: "A longer sweep of light", ja: "光の尾を長くする" }
   code: |
     rings = [25, 50, 75, 100, 125].map { |radius| ring(radius, 0.35) }.reduce(:+)
     spoke = line(125).rotate(90).move(up: 62.5)
@@ -200,6 +328,12 @@
 - id: crown
   title: { en: "A crown of light", ja: "光の冠" }
   text: { en: "The song split into 36 bands, a ring for each, with the low notes in the middle. Silent, the rings lie flat as a disc; the kick lifts the middle into a dome, and the hi-hat lifts the rim. `reduce(:+)` stacks the rings, as `+` stacks two. All 36 in one go nest too deep for the playground, so it stacks six at a time, then the stacks. Click the picture for sound.", ja: "曲を36の帯に分けて、帯ごとに輪を1つ置きます。低い音が真ん中です。音がないと輪は平らな円盤ですが、キックで真ん中がドームのように、ハイハットでふちが浮き上がります。`reduce(:+)` は、`+` で2つの絵を重ねるように、輪を重ねます。36個を一度に重ねると遊び場には深すぎるので、6つずつ重ねてから、その束を重ねます。絵をクリックすると音が出ます。" }
+  since: "0.4"
+  near: [twist, chimes, knob_flower]
+  try:
+    from: "from: :hotpink, to: :cyan"
+    to: "from: :gold, to: :crimson"
+    title: { en: "Colours of fire", ja: "炎の色に変える" }
   code: |
     play "beat.wav"
     rings = by(:music, bands: 36).each_with_index.map do |band, i|
@@ -213,6 +347,12 @@
 - id: twist
   title: { en: "Twist", ja: "ねじれ" }
   text: { en: "Thirty-six squares, each turned a little more than the last. On every kick of the song they spin once round, the small ones finishing first, and the screen glitches. The colours go round cyan, magenta and gold. `reduce(:+)` stacks the squares, as `+` stacks two. All 36 in one go nest too deep for the playground, so it stacks six at a time, then the stacks. Click the picture for sound.", ja: "36個の正方形を、1つごとに少しずつ回して重ねます。曲のキックのたびに1回転し、小さい正方形ほど早く回り終わります。画面も乱れます。色はシアン、マゼンタ、金と移ります。`reduce(:+)` は、`+` で2つの絵を重ねるように、正方形を重ねます。36個を一度に重ねると遊び場には深すぎるので、6つずつ重ねてから、その束を重ねます。絵をクリックすると音が出ます。" }
+  since: "0.4"
+  near: [crown, tiles, crt_radar]
+  try:
+    from: "i * 4"
+    to: "i * 10"
+    title: { en: "Twist it harder", ja: "もっと強くねじる" }
   code: |
     play "beat.wav"
     squares = (1..36).map do |i|
