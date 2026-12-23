@@ -557,9 +557,9 @@ module AsobiSite
 
   # What is only on GitHub, and the invitation to tell how asobi was used, as
   # Markdown (the pages turn the links into HTML: PageView#links).
-  def more_examples(lang)
+  def more_examples(lang, sonic_pi_url: page_url(SONIC_PI, lang))
     format(UI.fetch(lang)[:more_examples], **sketches.slice(:showcase, :reactions),
-           sonic_pi_url: page_url(SONIC_PI, lang), showcase_url: "#{EXAMPLES_URL}/showcase", reactions_url: "#{EXAMPLES_URL}/reactions")
+           sonic_pi_url:, showcase_url: "#{EXAMPLES_URL}/showcase", reactions_url: "#{EXAMPLES_URL}/reactions")
   end
 
   def made_text(lang) = format(UI.fetch(lang)[:made], contact: CONTACT_URLS.fetch(lang))
@@ -2566,7 +2566,7 @@ module AsobiSite
       words["drums"].each { |drum| lines << "- `osc \"#{drum["address"]}\"`: #{say[drum["does"]]}" }
       lines.push("", "## #{say[words["steps_title"]]}", "", "### 1. #{say[install["title"]]}", "", say[install["text"]], "")
       lines.concat(block[install["command"], "sh"])
-      lines.push("### 2. #{say[art["title"]]}", "").concat(block[AsobiSite.drums[:art], "ruby"]).concat(block[art["command"], "sh"])
+      lines.push("### 2. #{say[art["title"]]}", "").concat(block[AsobiSite.drums[:art], "ruby"]).push(say[art["where"]], "").concat(block[art["command"], "sh"])
       lines.push(say[art["text"]], "", "### 3. #{say[sound["title"]]}", "").concat(block[AsobiSite.drums[:sound], "ruby"])
       lines.push(say[sound["text"]], "", say[words["same"]].sub(UI.fetch(lang)[:sp_same_colour], UI.fetch(lang)[:sp_same_name]), "")
       lines.push("### 4. #{say[arrange["title"]]}", "", say[arrange["text"]], "", "#{say[arrange["figure"]]}#{lang == :ja ? "。" : "."}", "")
@@ -3007,11 +3007,11 @@ module AsobiSite
 
     # The site's own sentences with [text](address) in them (AsobiSite.made_text).
     def links(text)
-      h(text).gsub(/\[([^\]]+)\]\((https:[^)\s]+)\)/) { %(<a href="#{$2}">#{$1}</a>) }
+      h(text).gsub(%r{\[([^\]]+)\]\((https:[^)\s]+|[\w./-]+)\)}) { %(<a href="#{$2}">#{$1}</a>) }
     end
 
     def sketches = AsobiSite.sketches
-    def more_examples_text = links(AsobiSite.more_examples(@lang))
+    def more_examples_text = links(AsobiSite.more_examples(@lang, sonic_pi_url: href(SONIC_PI)))
     def made_text = links(AsobiSite.made_text(@lang))
 
     # `circle`, `circle(radius: 12)`, `.repeat` and `a.on(b)` style mentions.

@@ -6,13 +6,13 @@
 title: { en: "Sonic Pi Visuals over OSC", ja: "Sonic Pi の音で絵を動かす（OSC）" }
 description:
   en: "Live visuals for your Sonic Pi code: one line of OSC beside each sound, and a picture in Ruby moves on it. Try the beat in your browser, then copy the two short programs."
-  ja: "Sonic Pi の音に合わせて動く絵を、Ruby で作ります。音のとなりに OSC を1行足すだけ。ブラウザでビートを試してから、短い2つのコードをそのまま手元で動かせます。"
+  ja: "Sonic Pi の音に合わせて動く絵を、Ruby で作ります。音のとなりに OSC を1行ずつ書くと、絵がいっしょに動きます。ブラウザでビートを試してから、短い2つのコードをそのまま手元で動かせます。"
 
 label: { en: "Connect", ja: "つなぐ" }
 heading: { en: "Pictures that play to Sonic Pi", ja: "Sonic Pi の音で、絵を動かす" }
 lead:
-  en: "Add one line, `osc \"/kick\"`, beside the sound. On every kick, the picture opens."
-  ja: "音のとなりに `osc \"/kick\"` と1行足すだけ。キックが鳴るたびに、絵が開きます。"
+  en: "Write `osc \"/kick\"` beside the sound. On every kick, the picture opens."
+  ja: "音のとなりに `osc \"/kick\"` と書くと、キックが鳴るたびに、絵が開きます。"
 picture: { en: "a lace flower with three drums", ja: "3つのドラムで動くレースの花" }
 drums:
   - address: /kick
@@ -26,33 +26,37 @@ stop: { en: "Stop", ja: "止める" }
 note:
   en: "On this page, the buttons stand in for Sonic Pi. To play it with the real one, run the two programs below on your computer."
   ja: "このページでは、ボタンが Sonic Pi の代わりです。本物の音で動かすには、下の2つのコードを手元で動かします。"
+no_script: { en: "The buttons need JavaScript.", ja: "ボタンを使うには JavaScript が必要です。" }
 
 steps_title: { en: "Run it on your computer", ja: "手元で動かす" }
 install:
   title: { en: "Install the two", ja: "2つを入れる" }
   text:
-    en: "[Sonic Pi](https://sonic-pi.net/) is a free program for playing music with code. asobi needs Ruby 3.2 or newer, and nothing else."
-    ja: "[Sonic Pi](https://sonic-pi.net/) は、コードで音楽を演奏する無料のソフトです。asobi に必要なのは Ruby 3.2 以上だけです。"
+    en: "[Sonic Pi](https://sonic-pi.net/) is a free program for playing music with code. asobi needs [Ruby 3.2 or newer](https://www.ruby-lang.org/en/documentation/installation/), and nothing else: `ruby -v` in a terminal says which one you have (the one that comes with a Mac is too old). Then type this in the terminal:"
+    ja: "[Sonic Pi](https://sonic-pi.net/) は、コードで音楽を演奏する無料のソフトです。asobi に必要なのは [Ruby 3.2 以上](https://www.ruby-lang.org/ja/documentation/installation/) だけです。ターミナルで `ruby -v` と打つと、いまの版が分かります（Mac に最初から入っている Ruby は古くて使えません）。そろったら、ターミナルで："
   command: gem install asobi
 art:
   title: { en: "The picture: save it as `drums.rb` and run it", ja: "絵：`drums.rb` に保存して、動かす" }
+  where:
+    en: "In the terminal, go to the folder where you saved it (`cd` and the folder's name), and type:"
+    ja: "ターミナルで、保存したフォルダに移って（`cd フォルダ名`）、こう打ちます："
   command: asobi drums.rb
   text:
     en: "The picture opens in your browser and waits for the first drum."
     ja: "ブラウザに絵が出て、最初の音を待ちます。"
 sound:
-  title: { en: "The sound: paste it into Sonic Pi and press Run", ja: "音：Sonic Pi に貼って、Run" }
+  title: { en: "The sound: paste it into Sonic Pi and press Run", ja: "音：Sonic Pi に貼って、Run（実行）" }
   text:
     en: "When the kick plays and the middle opens with it, you are connected."
     ja: "キックが鳴って、いっしょに中心が開いたら成功です。"
 same:
-  en: "Names in the same colour are joined. You can choose your own, as long as they start with `/` and are the same on both sides."
-  ja: "同じ色の名前どうしがつながります。`/` で始めて両方で同じにすれば、名前は自分で決められます。"
+  en: "Names in the same colour are joined. You can choose your own, as long as they start with `/` and are the same on both sides. In your own music, write the `use_osc` line once, and an `osc` line beside each sound."
+  ja: "同じ色の名前どうしがつながります。`/` で始めて両方で同じにすれば、名前は自分で決められます。自分の曲で使うときは、`use_osc` の行を1回と、音のとなりに `osc` の行を書きます。"
 arrange:
   title: { en: "Put the windows side by side, and play", ja: "窓を並べて、演奏する" }
   text:
-    en: "In VS Code, open `drums.rb` and run it in the terminal under it. Then change `:gold` to `:cyan` and save: the sound goes on, and only the picture changes."
-    ja: "VS Code なら、`drums.rb` を開いて、その下のターミナルで動かします。`:gold` を `:cyan` に変えて保存してみてください。音は止まらず、絵だけが入れ替わります。"
+    en: "In VS Code, open the folder with `drums.rb`, and run it in the terminal under the code. Then change `:gold` to `:cyan` and save: the sound goes on, and only the picture changes."
+    ja: "VS Code なら、`drums.rb` のあるフォルダを開いて、コードの下のターミナルで動かします。`:gold` を `:cyan` に変えて保存してみてください。音は止まらず、絵だけが入れ替わります。"
   editor: { en: "Editor", ja: "エディタ" }
   browser: { en: "Browser", ja: "ブラウザ" }
   figure:

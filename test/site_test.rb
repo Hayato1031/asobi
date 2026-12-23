@@ -696,6 +696,30 @@ class SiteTest < Minitest::Test
     assert_equal beat.map(&:sort), played.map(&:sort)
   end
 
+  # With a pretend page, clock and sound (test/web/sonic-pi-check.js), in milliseconds.
+  def test_the_pads_and_the_beat_are_seen_when_they_are_heard
+    out, err, status = capture3_utf8(node, File.expand_path("web/sonic-pi-check.js", __dir__), part("sonic-pi.js"))
+    assert status.success?, err
+    got = JSON.parse(out)
+    assert_equal [["heard", "/kick", 100], ["seen", "/kick", 100]], got["first"], "the first press waits for the sound to start"
+    %w[mouse finger key releasedElsewhere keyAfterThat fingerAfterThat].each { assert_equal 1, got[_1], "#{_1}: one press, one hit" }
+
+    bar = [[0, "/kick"], [0, "/hat"], [250, "/hat"], [500, "/kick"], [500, "/snare"], [500, "/hat"], [750, "/hat"]]
+    { "runs" => 150, "never" => 450, "none" => 50 }.each do |sound, from|
+      beat = got["beat_#{sound}"]
+      expected = [0, 1000].flat_map { |later| bar.map { |at, drum| [drum, from + later + at] } }
+      assert_equal expected, beat["seen"].first(14), "sound #{sound}"
+      assert_equal (sound == "runs" ? expected : []), beat["heard"].first(14), "sound #{sound}"
+      assert_equal "Stop", beat["label"]
+      assert_equal ["Play", 0], got["stopped_#{sound}"], "sound #{sound}"
+    end
+    assert_equal 0, got["interrupted"]["heard"]
+    assert_operator got["interrupted"]["seen"], :>=, 7, "the picture goes on without the sound"
+    assert_operator got["back"]["heard"], :>=, 7
+    assert_equal 2, got["quick"], "on, off and on again is one beat"
+    assert_equal ["Play", 0], got["hidden"]
+  end
+
   def test_the_sonic_pi_page_says_its_name_and_shows_its_own_picture
     { "" => "Sonic Pi Visuals over OSC - Ruby Creative Coding | asobi",
       "ja/" => "Sonic Pi の音で絵を動かす（OSC） - Ruby クリエイティブコーディング | asobi" }.each do |lang, title|
@@ -710,7 +734,7 @@ class SiteTest < Minitest::Test
     ["", "ja/"].each do |lang|
       assert_match(%r{<a class="btn step-link" href="integrations/sonic-pi">}, read("#{lang}guide.html"))
       assert_includes read("#{lang}guide.md"), "](https://asobi.myura.me/#{lang}integrations/sonic-pi)"
-      assert_includes read("#{lang}examples.html"), %(<a href="https://asobi.myura.me/#{lang}integrations/sonic-pi">Sonic Pi</a>)
+      assert_includes read("#{lang}examples.html"), %(<a href="integrations/sonic-pi">Sonic Pi</a>)
     end
     message = build_error { |data| edit(File.join(data, "guide.yml")) { _1.sub("page: integrations/sonic-pi", "page: nowhere") } }
     assert_includes message, %(link: page: "nowhere" is not a page)

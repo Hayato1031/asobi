@@ -30,10 +30,12 @@
     }, function () { asked = false; });
   }
 
-  // The sound starts with the first press (browsers ask for one). Without
-  // Web Audio the picture still moves.
+  // The sound starts with the first press (browsers ask for one), and that
+  // takes a moment: +then+ is called once it runs, so the first drum is seen
+  // when it is heard. Where no sound comes, the picture moves without it.
   var audio = null, out = null;
-  function wake() {
+  function sounding() { return !!audio && audio.state === "running"; }
+  function wake(then) {
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!audio && AC) {
       audio = new AC();
@@ -42,14 +44,17 @@
       volume.gain.value = 0.5;
       out.connect(volume); volume.connect(audio.destination);
     }
-    if (audio && audio.state !== "running") audio.resume();
+    if (!audio || sounding()) return then();
+    var once = function () { if (then) { var go = then; then = null; go(); } };
+    audio.resume().then(once, once);
+    setTimeout(once, 400);
   }
 
   // One drum in +wait+ seconds: its sound on the audio clock, then the
   // picture and the pad's lamp when that sound comes out of the speaker.
   function hit(address, wait) {
     var late = 0;
-    if (audio) {
+    if (sounding()) {
       AsobiPlayer._internals.synth(audio, out, audio.currentTime + wait, { sound: address.slice(1) });
       late = audio.outputLatency || 0;
     }
@@ -65,22 +70,23 @@
   Object.keys(pads).forEach(function (address) {
     var pressed = false; // a mouse plays when it goes down, a finger or a key with the click
     pads[address].addEventListener("pointerdown", function (e) {
-      if (e.pointerType !== "mouse" || e.button !== 0) return;
-      pressed = true; wake(); hit(address, 0);
+      pressed = e.pointerType === "mouse" && e.button === 0 && !e.ctrlKey;
+      if (pressed) wake(function () { hit(address, 0); });
     });
-    pads[address].addEventListener("click", function () {
-      if (!pressed) { wake(); hit(address, 0); }
+    pads[address].addEventListener("click", function (e) { // detail 0: a key, also after a press that ended off the pad
+      if (!pressed || e.detail === 0) wake(function () { hit(address, 0); });
       pressed = false;
     });
   });
 
   // The beat of the Sonic Pi code: 120 bpm, in half beats, two beats round.
   var HALF = 0.25, BEAT = [["/kick", "/hat"], ["/hat"], ["/kick", "/snare", "/hat"], ["/hat"]];
-  var timer = 0, step = 0, next = 0, due = [], play = button.textContent;
-  function now() { return audio ? audio.currentTime : performance.now() / 1000; }
+  var playing = false, turn = 0, timer = 0, step = 0, next = 0, heard = false, due = [], play = button.textContent;
+  function now() { return sounding() ? audio.currentTime : performance.now() / 1000; }
   // Hits are set a little ahead of their time, so a slow moment is not heard.
   function ahead() {
-    if (next < now()) next = now(); // the page slept, or the sound has only just started
+    if (heard !== sounding() || next < now()) next = now(); // the sound came or went, or the page slept
+    heard = sounding();
     while (next < now() + 0.15) {
       BEAT[step % BEAT.length].forEach(function (address) { due.push(hit(address, next - now())); });
       due = due.slice(-12);
@@ -88,17 +94,21 @@
     }
   }
   function set(on) {
-    clearInterval(timer); timer = 0;
+    var mine = ++turn; // a start that waits for the sound ends with the next press
+    playing = on;
+    clearInterval(timer);
     due.forEach(clearTimeout); due = [];
     button.classList.toggle("playing", on);
     button.textContent = on ? button.getAttribute("data-stop") : play;
     if (!on) return;
-    wake();
-    step = 0; next = now() + 0.05;
-    timer = setInterval(ahead, 40);
-    ahead();
+    wake(function () {
+      if (mine !== turn) return;
+      step = 0; heard = sounding(); next = now() + 0.05;
+      timer = setInterval(ahead, 40);
+      ahead();
+    });
   }
-  button.addEventListener("click", function () { set(!timer); });
-  document.addEventListener("visibilitychange", function () { if (document.hidden && timer) set(false); });
-  window.addEventListener("pagehide", function () { if (timer) set(false); });
+  button.addEventListener("click", function () { set(!playing); });
+  document.addEventListener("visibilitychange", function () { if (document.hidden && playing) set(false); });
+  window.addEventListener("pagehide", function () { if (playing) set(false); });
 })();

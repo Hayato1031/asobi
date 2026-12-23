@@ -625,6 +625,8 @@ asobi version
 - 日英1ページずつ(`/integrations/sonic-pi`、`/ja/integrations/sonic-pi`)。`SonicPiView`(site/build.rb)と `sonic_pi.html.erb`、文は `site/data/sonic_pi.yml`。サイトマップにも Markdown の写しにも入れる。
 - 2つのコードの元は `examples/reactions/drums.rb` 1つ。スケッチがそのまま絵のコードで、頭のコメントに Sonic Pi のコードが入っている。ページは2つに分けて並べ、同じ名前(`/kick`・`/snare`・`/hat`)に同じ色を付ける。
 - ページでは OSC を受けられないので、ボタンが Sonic Pi の代わりをする(`site/assets/sonic-pi.js`)。`player.osc` に、ライブ表示が受けたときと同じ知らせを渡す。だから手元と同じ絵が同じように動く。音は asobi のドラムの音。「ビートを流す」は Sonic Pi のコードと同じ拍(テストが比べる)。自分からは鳴らさない。動きを減らす設定のときは、押すまで絵を動かさない。
+- 最初の1回は、音が出始めるのを待ってから絵も動かす(ブラウザは押されてから音の準備をするので、待たないと絵だけ先に動く)。0.4 秒待っても音が出なければ、音なしで絵を動かす。`test/web/sonic-pi-check.js` が、偽の時計と音で確かめる。
+- 手順は、Ruby もターミナルも初めての人が最初のキックまで行けるように書く(Mac に入っている Ruby は 2.6 で足りないこと、保存したフォルダに移ること)。
 - リンクを貼ったときの絵と、窓の並べ方の図に入れるライブ表示の絵(`site/assets/sonic-pi-live.png`)は、`rake site:cards` が描く。
 - 書いてある数と文言は、本物の Sonic Pi 5.1.0 と asobi 0.4.1 で確かめたもの(第17節の「直したこと」)。
 - 道:はじめかたの OSC の所、見本集の「GitHub に、あと◯作」、README。メニューとトップには足さない。

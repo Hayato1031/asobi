@@ -12,6 +12,7 @@
 <%- end -%>
     </div>
     <p class="sp-play"><button type="button" class="btn primary" data-beat data-stop="<%= h(t(words["stop"])) %>"><%= h(t(words["play"])) %></button></p>
+    <noscript><p class="note"><%= h(t(words["no_script"])) %></p></noscript>
     <p class="note"><%= prose(words["note"]) %></p>
   </div>
 </section>
@@ -28,6 +29,7 @@
       <div>
         <div class="sp-head"><h3><%= prose(words["art"]["title"]) %></h3><%= copy_button("art-code") %></div>
         <pre class="code"><code id="art-code"><%= joined(code_lines(code[:art])) %></code></pre>
+        <p class="sp-where"><%= prose(words["art"]["where"]) %></p>
         <pre class="code one"><code><%= h(words["art"]["command"]) %></code></pre>
         <p><%= prose(words["art"]["text"]) %></p>
       </div>
