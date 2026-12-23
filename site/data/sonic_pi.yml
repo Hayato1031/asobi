@@ -5,14 +5,14 @@
 
 title: { en: "Sonic Pi Visuals over OSC", ja: "Sonic Pi の音で絵を動かす（OSC）" }
 description:
-  en: "Live visuals for your Sonic Pi code: one line of OSC beside each sound, and a picture in Ruby moves on it. Try the beat in your browser, then copy the two short programs."
-  ja: "Sonic Pi の音に合わせて動く絵を、Ruby で作ります。音のとなりに OSC を1行ずつ書くと、絵がいっしょに動きます。ブラウザでビートを試してから、短い2つのコードをそのまま手元で動かせます。"
+  en: "Live visuals for Sonic Pi in Ruby: write one OSC line next to each sound, and a picture moves in time. Try the beat in your browser, then run it yourself."
+  ja: "Sonic Pi の音に合わせて動くビジュアルを、Ruby で作ります。音のとなりに OSC を1行ずつ書くだけです。ブラウザでビートを試してから、短い2つのコードをそのまま手元で動かせます。"
 
 label: { en: "Connect", ja: "つなぐ" }
-heading: { en: "Pictures that play to Sonic Pi", ja: "Sonic Pi の音で、絵を動かす" }
+heading: { en: "Visuals that move with Sonic Pi", ja: "Sonic Pi の音で、絵を動かす" }
 lead:
-  en: "Write `osc \"/kick\"` beside the sound. On every kick, the picture opens."
-  ja: "音のとなりに `osc \"/kick\"` と書くと、キックが鳴るたびに、絵が開きます。"
+  en: "asobi draws in Ruby, and hears Sonic Pi over OSC. Write `osc \"/kick\"` next to the sound, and the flower opens on every kick."
+  ja: "Ruby で絵を描く asobi に、Sonic Pi から OSC で合図を送ります。音のとなりに `osc \"/kick\"` と書くと、キックのたびに花が開きます。"
 picture: { en: "a lace flower with three drums", ja: "3つのドラムで動くレースの花" }
 drums:
   - address: /kick
@@ -24,49 +24,62 @@ drums:
 play: { en: "Play the beat", ja: "ビートを流す" }
 stop: { en: "Stop", ja: "止める" }
 note:
-  en: "On this page, the buttons stand in for Sonic Pi. To play it with the real one, run the two programs below on your computer."
-  ja: "このページでは、ボタンが Sonic Pi の代わりです。本物の音で動かすには、下の2つのコードを手元で動かします。"
+  en: "On this page, the buttons stand in for Sonic Pi. To use the real Sonic Pi, run the two short programs below on your computer."
+  ja: "このページでは、ボタンが Sonic Pi の代わりです。本物の Sonic Pi で動かすには、下の2つのコードを手元で動かします。"
 no_script: { en: "The buttons need JavaScript.", ja: "ボタンを使うには JavaScript が必要です。" }
 
 steps_title: { en: "Run it on your computer", ja: "手元で動かす" }
 install:
-  title: { en: "Install the two", ja: "2つを入れる" }
-  text:
-    en: "[Sonic Pi](https://sonic-pi.net/) is a free program for playing music with code. asobi needs [Ruby 3.2 or newer](https://www.ruby-lang.org/en/documentation/installation/), and nothing else: `ruby -v` in a terminal says which one you have (the one that comes with a Mac is too old). Then type this in the terminal:"
-    ja: "[Sonic Pi](https://sonic-pi.net/) は、コードで音楽を演奏する無料のソフトです。asobi に必要なのは [Ruby 3.2 以上](https://www.ruby-lang.org/ja/documentation/installation/) だけです。ターミナルで `ruby -v` と打つと、いまの版が分かります（Mac に最初から入っている Ruby は古くて使えません）。そろったら、ターミナルで："
+  title: { en: "Install Sonic Pi and asobi", ja: "Sonic Pi と asobi を入れる" }
+  items:
+    - en: "Install [Sonic Pi](https://sonic-pi.net/), a free program for making music with code."
+      ja: "[Sonic Pi](https://sonic-pi.net/) を入れます。コードで音楽を演奏する、無料のソフトです。"
+    - en: "Get [Ruby 3.2 or newer](https://www.ruby-lang.org/en/documentation/installation/). Type `ruby -v` in a terminal (PowerShell on Windows) to see your version. The Ruby that comes with a Mac is too old, and the one inside Sonic Pi is only for Sonic Pi. After installing Ruby, open a new terminal."
+      ja: "[Ruby 3.2 以上](https://www.ruby-lang.org/ja/documentation/installation/) を用意します。ターミナル（Windows なら PowerShell）で `ruby -v` と打つと、いまのバージョンが出ます。Mac に最初から入っている Ruby は古くて使えず、Sonic Pi の中の Ruby は Sonic Pi 専用です。入れたら、ターミナルを開き直します。"
+    - en: "In the terminal, install asobi. It needs nothing else:"
+      ja: "ターミナルでこう打って、asobi を入れます。ほかに要るものはありません："
   command: gem install asobi
 art:
   title: { en: "The picture: save it as `drums.rb` and run it", ja: "絵：`drums.rb` に保存して、動かす" }
+  first:
+    en: "Copy this, and save it as `drums.rb` in an editor such as VS Code. You don't need to understand it yet."
+    ja: "コードをコピーして、VS Code などのエディタで `drums.rb` という名前で保存します。中身は、まだ分からなくて大丈夫です。"
   where:
-    en: "In the terminal, go to the folder where you saved it (`cd` and the folder's name), and type:"
-    ja: "ターミナルで、保存したフォルダに移って（`cd フォルダ名`）、こう打ちます："
+    en: "In the terminal, go to the folder where you saved it (`cd Desktop` if it is on the desktop), and type:"
+    ja: "ターミナルで、保存したフォルダに移って（デスクトップなら `cd Desktop`）、こう打ちます："
   command: asobi drums.rb
   text:
-    en: "The picture opens in your browser and waits for the first drum."
-    ja: "ブラウザに絵が出て、最初の音を待ちます。"
+    en: "The picture opens in your browser and waits for the first beat. Keep the terminal open: `Ctrl-C` there stops asobi."
+    ja: "ブラウザに絵が出て、最初の音を待ちます。ターミナルは開いたままにします（終わるときは `Ctrl-C`）。"
 sound:
   title: { en: "The sound: paste it into Sonic Pi and press Run", ja: "音：Sonic Pi に貼って、Run（実行）" }
+  first:
+    en: "Open Sonic Pi, and keep the browser in view. Paste this where the code goes, and press Run. Stop ends it."
+    ja: "Sonic Pi を開いて、ブラウザの絵も見えるように置きます。コードを書く欄に貼って、Run（実行）を押します。止めるのは Stop（停止）です。"
   text:
     en: "When the kick plays and the middle opens with it, you are connected."
     ja: "キックが鳴って、いっしょに中心が開いたら成功です。"
 same:
-  en: "Names in the same colour are joined. You can choose your own, as long as they start with `/` and are the same on both sides. In your own music, write the `use_osc` line once, and an `osc` line beside each sound."
-  ja: "同じ色の名前どうしがつながります。`/` で始めて両方で同じにすれば、名前は自分で決められます。自分の曲で使うときは、`use_osc` の行を1回と、音のとなりに `osc` の行を書きます。"
+  en: "Names in the same colour connect. You can choose your own: start with `/`, use plain letters and numbers, and write the same name on both sides. In your own music, write `use_osc` once at the top, and an `osc` line next to each sound. If the music is already playing, press Stop, then Run."
+  ja: "同じ色の名前どうしがつながります。名前は、`/` で始まる半角の英数字なら自由に決められます（両方で同じにします）。自分の曲で使うときは、先頭に `use_osc` の行を1回、音のとなりに `osc` の行を書きます。曲がもう流れているなら、一度 Stop してから Run します。"
 arrange:
-  title: { en: "Put the windows side by side, and play", ja: "窓を並べて、演奏する" }
+  title: { en: "Put the windows side by side, and play", ja: "ウィンドウを並べて、演奏する" }
   text:
-    en: "In VS Code, open the folder with `drums.rb`, and run it in the terminal under the code. Then change `:gold` to `:cyan` and save: the sound goes on, and only the picture changes."
-    ja: "VS Code なら、`drums.rb` のあるフォルダを開いて、コードの下のターミナルで動かします。`:gold` を `:cyan` に変えて保存してみてください。音は止まらず、絵だけが入れ替わります。"
+    en: "In `drums.rb`, change `:gold` to `:cyan` and save: the music keeps playing, and only the picture changes. Next, try the number in `pulse(to: 2)`. There are more shapes and screen effects in [Getting started](guide)."
+    ja: "`drums.rb` の `:gold` を `:cyan` に変えて、保存してみてください。音は止まらず、絵だけが入れ替わります。次は、`pulse(to: 2)` の数も変えてみてください。ほかの図形や画面の効果は、[はじめかた](guide)にあります。"
   editor: { en: "Editor", ja: "エディタ" }
   browser: { en: "Browser", ja: "ブラウザ" }
   figure:
-    en: "The editor with drums.rb and its terminal at the top left, Sonic Pi under it, and the browser with the picture on the right"
-    ja: "左上に drums.rb とターミナルのエディタ、その下に Sonic Pi、右に絵の出たブラウザ"
+    en: "The editor (drums.rb and a terminal) at the top left, Sonic Pi under it, and the browser with the picture on the right"
+    ja: "左上にエディタ（drums.rb とターミナル）、その下に Sonic Pi、右に絵の出たブラウザ"
+  tip:
+    en: "VS Code can show a terminal under the code, as here. First stop asobi in the old terminal with `Ctrl-C`: if two run at once, the second one can't hear Sonic Pi."
+    ja: "VS Code なら、この図のように、コードの下にターミナルを出せます。先に、前のターミナルの asobi を `Ctrl-C` で止めます。2つ同時に動かすと、あとから動かしたほうに、合図が届きません。"
 
 numbers:
   title: { en: "Send numbers, too", ja: "数も送れます" }
   text:
-    en: "Beside a hit, a picture can follow how strong a sound is, or how high."
+    en: "A picture can also follow a number, such as how loud a sound is, or how high a note is."
     ja: "鳴った合図だけでなく、音の強さや高さも絵に渡せます。"
   rows:
     - sound: 'osc "/kick"'
@@ -74,40 +87,45 @@ numbers:
       means: { en: "A hit: 1 when it plays, back to 0 in half a second", ja: "合図。鳴ると 1 になり、半秒で 0 に戻る" }
     - sound: 'osc "/bass", 0.8'
       art: 'by(:osc, "/bass")'
-      means: { en: "A strength from 0 to 1, kept until the next one", ja: "0 から 1 の強さ。次が届くまでそのまま" }
+      means: { en: "A value from 0 to 1, held until the next one comes", ja: "0 から 1 の強さ。次が届くまでそのまま" }
     - sound: 'osc "/note", 64'
       art: 'by(:osc, "/note", in: 0..127)'
-      means: { en: "A note number: 0 to 127 becomes 0 to 1", ja: "音の高さ。0 から 127 を、0 から 1 にする" }
+      means: { en: "A note, by its number (the 64 in `play 64`): 0 to 127 becomes 0 to 1", ja: "音の高さの番号（`play 64` の 64）。0 から 127 を、0 から 1 にする" }
+  use:
+    en: "Use them as `drums.rb` uses `kick`: write `bass = by(:osc, \"/bass\")`, then `lace.pulse(to: 2).by(bass)`."
+    ja: "使い方は、`drums.rb` の `kick` と同じです。`bass = by(:osc, \"/bass\")` と書いて、`lace.pulse(to: 2).by(bass)` のように渡します。"
   more:
-    en: "[sonic_pi.rb](https://github.com/Hayato1031/asobi/blob/main/examples/reactions/sonic_pi.rb) uses all three. TouchOSC, TidalCycles and others can send, too: see [Getting started](guide#controls)."
+    en: "[sonic_pi.rb](https://github.com/Hayato1031/asobi/blob/main/examples/reactions/sonic_pi.rb) uses all three. TouchOSC, TidalCycles and others can send OSC, too: see [Getting started](guide#controls)."
     ja: "3つとも使った作例が [sonic_pi.rb](https://github.com/Hayato1031/asobi/blob/main/examples/reactions/sonic_pi.rb) です。TouchOSC や TidalCycles からも送れます（[はじめかた](guide#controls)）。"
 
 help:
   title: { en: "If it doesn't move, press L", ja: "動かないときは、L キー" }
   text:
-    en: "Press `L` in the browser: it lists the names the picture listens to. ● lights when a signal arrives."
-    ja: "ブラウザで `L` を押すと、絵が待っている名前が並びます。信号が届くと ● が灯ります。"
+    en: "Click the picture in the browser, then press `L`. It lists the names the picture listens to, and ● lights up when a signal arrives."
+    ja: "ブラウザの絵を一度クリックしてから、`L` を押します。絵が待っている名前が並び、信号が届くと ● が灯ります。"
   cases:
-    - title: { en: "None of them lights", ja: "どれも灯らない" }
-      text: { en: "The signal does not arrive.", ja: "信号が届いていません。" }
+    - title: { en: "Nothing lights up", ja: "どれも灯らない" }
+      text: { en: "No signal is arriving.", ja: "信号が届いていません。" }
       tries:
-        - en: "Does Sonic Pi have `use_osc \"127.0.0.1\", 4568`? With `\"localhost\"`, nothing arrives from Sonic Pi 5.1 in asobi 0.4.1 or older on some computers."
-          ja: "Sonic Pi 側は `use_osc \"127.0.0.1\", 4568` ですか。`\"localhost\"` だと、Sonic Pi 5.1 から asobi 0.4.1 以前に届かないことがあります。"
-        - en: "Is the number the same as in the terminal, where asobi says `listening for OSC at 127.0.0.1:4568`?"
-          ja: "番号は、ターミナルに出た「OSC を 127.0.0.1:4568 で待っています」と同じですか。"
-        - en: "Does Sonic Pi's log show lines like `OSC -> 127.0.0.1, 4568, /kick`?"
-          ja: "Sonic Pi のログに、`OSC -> 127.0.0.1, 4568, /kick` のような行が出ていますか。"
-    - title: { en: "One of them doesn't light", ja: "1つだけ灯らない" }
-      text: { en: "The names differ.", ja: "名前が違っています。" }
+        - en: "Is it the page that `asobi drums.rb` opened? This page, the playground and saved HTML files can't hear Sonic Pi."
+          ja: "見ているのは、`asobi drums.rb` で開いたページですか。このページや遊び場、保存した HTML には届きません。"
+        - en: "Does Sonic Pi have `use_osc \"127.0.0.1\", 4568`? With `\"localhost\"`, signals from Sonic Pi 5.1 may not arrive. (The terminal of asobi 0.4.1 says `\"localhost\"`, but write `\"127.0.0.1\"`.)"
+          ja: "Sonic Pi 側は `use_osc \"127.0.0.1\", 4568` ですか。`\"localhost\"` だと、Sonic Pi 5.1 から届かないことがあります（asobi 0.4.1 のターミナルには `\"localhost\"` と出ますが、`\"127.0.0.1\"` と書きます）。"
+        - en: "Did you press Stop, then Run, after changing `use_osc`? A loop that is already playing keeps the old one."
+          ja: "`use_osc` を直したあと、Stop してから Run しましたか。流れているループは、前の送り先のままです。"
+        - en: "Does the terminal say `listening for OSC at 127.0.0.1:4568`? If it says `couldn't listen for OSC`, another asobi may still be open: stop it with `Ctrl-C`, and start again."
+          ja: "ターミナルに「OSC を 127.0.0.1:4568 で待っています」と出ていますか。「OSC を待てませんでした」なら、別の asobi が開いたままかもしれません。`Ctrl-C` で止めて、動かし直します。"
+        - en: "Does Sonic Pi's log show lines like `OSC -> 127.0.0.1, 4568, /kick`? If not, it isn't running, or it stopped with an error."
+          ja: "Sonic Pi のログに、`OSC -> 127.0.0.1, 4568, /kick` のような行が出ていますか。出ていなければ、Run していないか、エラーで止まっています。"
+    - title: { en: "One of them doesn't light up", ja: "1つだけ灯らない" }
+      text: { en: "The names don't match.", ja: "名前が違っています。" }
       tries:
         - en: "They must be the same, letter for letter: `/Kick` is not `/kick`."
           ja: "1文字も違わず同じにします。`/Kick` と `/kick` は別の名前です。"
-        - en: "The terminal names what arrived and isn't used: `/Kick arrived, but this sketch doesn't use it`."
+        - en: "When a name arrives that the picture doesn't use, the terminal says so: `/Kick arrived, but this sketch doesn't use it`."
           ja: "使っていない名前が届くと、ターミナルに「/Kick が届きましたが、このスケッチは使っていません」と出ます。"
-    - title: { en: "It moves, but not with the sound", ja: "動くけれど、音とずれる" }
+    - title: { en: "It moves, but out of sync", ja: "動くけれど、音とずれる" }
       text: { en: "The picture is about 0.02 seconds behind the signal, measured on a Mac.", ja: "信号が絵に出るまでは、Mac で測って 0.02 秒ほどです。" }
       tries:
-        - en: "Wireless speakers and headphones play late. Use a cable, or let Sonic Pi play earlier: `set_audio_latency! -200` is 0.2 seconds."
-          ja: "無線のスピーカーやイヤホンは、音のほうが遅れます。線でつなぐか、Sonic Pi で音を早めます。`set_audio_latency! -200` で 0.2 秒です。"
-        - en: "Does the sound crackle? Turn off Enable Audio Inputs in Sonic Pi's settings."
-          ja: "音が割れるときは、Sonic Pi の設定で「オーディオ入力を有効にする」を切ってみてください。"
+        - en: "Wireless speakers and headphones play late. Use a cable, or write `set_audio_latency! -200` in Sonic Pi to play the sound 0.2 seconds earlier. Find the number that fits yours. It stays until you close Sonic Pi, or write `0`."
+          ja: "無線のスピーカーやイヤホンは、音のほうが遅れます。線でつなぐか、Sonic Pi に `set_audio_latency! -200` と書いて、音を 0.2 秒早めます。数は機器に合わせます。Sonic Pi を閉じるか、`0` と書くまで残ります。"

@@ -2423,7 +2423,7 @@ module AsobiSite
         - [Getting Started (#{@content.guide.size} chapters)](#{SITE_URL}/guide) · [Markdown](#{SITE_URL}/guide.md): Step-by-step tutorial
         - [Reference (#{@content.words.size} words)](#{SITE_URL}/reference) · [Markdown](#{SITE_URL}/reference.md): Complete API vocabulary with live Canvas examples
         - [Examples (#{@content.examples.size} pieces)](#{SITE_URL}/examples) · [Markdown](#{SITE_URL}/examples.md): Finished sketches, each also on a page of its own
-        - [Sonic Pi visuals over OSC](#{SITE_URL}/#{SONIC_PI}) · [Markdown](#{SITE_URL}/#{SONIC_PI}.md): A picture that moves to Sonic Pi, with both programs to copy
+        - [Sonic Pi visuals over OSC](#{SITE_URL}/#{SONIC_PI}) · [Markdown](#{SITE_URL}/#{SONIC_PI}.md): A picture that moves with Sonic Pi, with both programs to copy
         - [Browser Playground (ruby.wasm)](#{SITE_URL}/playground) · [Markdown](#{SITE_URL}/playground.md): Zero-install live Ruby editor
         - 日本語: [トップ](#{SITE_URL}/ja/) · [はじめかた](#{SITE_URL}/ja/guide.md) · [リファレンス](#{SITE_URL}/ja/reference.md) · [見本集](#{SITE_URL}/ja/examples.md) · [Sonic Pi の音で絵を動かす](#{SITE_URL}/ja/#{SONIC_PI}.md) · [遊び場](#{SITE_URL}/ja/playground.md)
 
@@ -2564,15 +2564,15 @@ module AsobiSite
       install, art, sound, arrange, numbers, help = words.values_at("install", "art", "sound", "arrange", "numbers", "help")
       lines = ["# #{say[words["heading"]]}", "", say[words["lead"]], "", say[words["note"]], ""]
       words["drums"].each { |drum| lines << "- `osc \"#{drum["address"]}\"`: #{say[drum["does"]]}" }
-      lines.push("", "## #{say[words["steps_title"]]}", "", "### 1. #{say[install["title"]]}", "", say[install["text"]], "")
+      lines.push("", "## #{say[words["steps_title"]]}", "", "### 1. #{say[install["title"]]}", "", *install["items"].map { "- #{say[_1]}" }, "")
       lines.concat(block[install["command"], "sh"])
-      lines.push("### 2. #{say[art["title"]]}", "").concat(block[AsobiSite.drums[:art], "ruby"]).push(say[art["where"]], "").concat(block[art["command"], "sh"])
-      lines.push(say[art["text"]], "", "### 3. #{say[sound["title"]]}", "").concat(block[AsobiSite.drums[:sound], "ruby"])
+      lines.push("### 2. #{say[art["title"]]}", "", say[art["first"]], "").concat(block[AsobiSite.drums[:art], "ruby"]).push(say[art["where"]], "").concat(block[art["command"], "sh"])
+      lines.push(say[art["text"]], "", "### 3. #{say[sound["title"]]}", "", say[sound["first"]], "").concat(block[AsobiSite.drums[:sound], "ruby"])
       lines.push(say[sound["text"]], "", say[words["same"]].sub(UI.fetch(lang)[:sp_same_colour], UI.fetch(lang)[:sp_same_name]), "")
-      lines.push("### 4. #{say[arrange["title"]]}", "", say[arrange["text"]], "", "#{say[arrange["figure"]]}#{lang == :ja ? "。" : "."}", "")
+      lines.push("### 4. #{say[arrange["title"]]}", "", say[arrange["text"]], "", "#{say[arrange["figure"]]}#{lang == :ja ? "。" : "."}", "", say[arrange["tip"]], "")
       lines.push("## #{say[numbers["title"]]}", "", say[numbers["text"]], "", "| Sonic Pi | asobi | #{UI.fetch(lang)[:sp_means]} |", "| --- | --- | --- |")
       numbers["rows"].each { |row| lines << "| `#{row["sound"]}` | `#{row["art"]}` | #{say[row["means"]]} |" }
-      lines.push("", say[numbers["more"]], "", "## #{say[help["title"]]}", "", say[help["text"]], "")
+      lines.push("", say[numbers["use"]], "", say[numbers["more"]], "", "## #{say[help["title"]]}", "", say[help["text"]], "")
       help["cases"].each do |trouble|
         lines.push("### #{say[trouble["title"]]}", "", say[trouble["text"]], "", *trouble["tries"].map { "- #{say[_1]}" }, "")
       end
@@ -3281,7 +3281,7 @@ module AsobiSite
     end
   end
 
-  # The page integrations/sonic-pi: a picture that plays to Sonic Pi, tried
+  # The page integrations/sonic-pi: a picture that moves with Sonic Pi, tried
   # here with three pads (site/assets/sonic-pi.js), then the two programs.
   class SonicPiView < PageView
     def words = AsobiSite.sonic_pi_words

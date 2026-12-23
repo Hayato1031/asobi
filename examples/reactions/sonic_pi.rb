@@ -1,6 +1,6 @@
 require "asobi"
 
-# A lace flower that plays to Sonic Pi, over OSC. Run it with `asobi examples/reactions/sonic_pi.rb`,
+# A lace flower that moves with Sonic Pi, over OSC. Run it with `asobi examples/reactions/sonic_pi.rb`,
 # then paste this into Sonic Pi (asobi listens on port 4568). Nothing else to set up.
 #
 #   use_bpm 120

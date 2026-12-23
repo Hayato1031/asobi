@@ -754,6 +754,8 @@ class SiteTest < Minitest::Test
     { en:, ja: }.each do |lang, words|
       Asobi.language = lang
       assert_includes words, said.(:osc_ready, lang, port: 4568, used: "/kick")[/listening for OSC at 127\.0\.0\.1:4568|OSC を 127\.0\.0\.1:4568 で待っています/]
+      busy = said.(:osc_busy, lang, port: 4568, other: 4569)
+      assert_includes words, busy[/couldn't listen for OSC|OSC を待てませんでした/]
       assert_includes words, said.(:osc_unused, lang, address: "/Kick", used: "/kick")[/\/Kick arrived, but this sketch doesn't use it|\/Kick が届きましたが、このスケッチは使っていません/]
     end
   ensure

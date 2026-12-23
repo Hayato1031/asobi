@@ -22,12 +22,17 @@
   <ol class="sp-steps">
     <li>
       <h3><%= prose(words["install"]["title"]) %></h3>
-      <p><%= prose(words["install"]["text"]) %></p>
+      <ul class="sp-list">
+<%- words["install"]["items"].each do |item| -%>
+        <li><%= prose(item) %></li>
+<%- end -%>
+      </ul>
       <pre class="code one"><code><%= h(words["install"]["command"]) %></code></pre>
     </li>
     <li class="sp-pair">
       <div>
         <div class="sp-head"><h3><%= prose(words["art"]["title"]) %></h3><%= copy_button("art-code") %></div>
+        <p><%= prose(words["art"]["first"]) %></p>
         <pre class="code"><code id="art-code"><%= joined(code_lines(code[:art])) %></code></pre>
         <p class="sp-where"><%= prose(words["art"]["where"]) %></p>
         <pre class="code one"><code><%= h(words["art"]["command"]) %></code></pre>
@@ -35,6 +40,7 @@
       </div>
       <div>
         <div class="sp-head"><h3><%= prose(words["sound"]["title"]) %></h3><%= copy_button("sound-code") %></div>
+        <p><%= prose(words["sound"]["first"]) %></p>
         <pre class="code"><code id="sound-code"><%= joined(code_lines(code[:sound])) %></code></pre>
         <p><%= prose(words["sound"]["text"]) %></p>
       </div>
@@ -48,6 +54,7 @@
         <div class="win so"><b>Sonic Pi</b><div class="mini"><%= joined(code_lines(code[:sound])) %></div></div>
         <div class="win br"><b><%= h(t(words["arrange"]["browser"])) %></b><img src="<%= root %>assets/sonic-pi-live.png" alt="" width="780" height="600" loading="lazy"></div>
       </div>
+      <p class="sp-tip"><%= prose(words["arrange"]["tip"]) %></p>
     </li>
   </ol>
 </section>
@@ -59,10 +66,11 @@
     <thead><tr><th scope="col">Sonic Pi</th><th scope="col">asobi</th><th scope="col"><%= h(ui(:sp_means)) %></th></tr></thead>
     <tbody>
 <%- words["numbers"]["rows"].each do |row| -%>
-      <tr><td><code><%= AsobiSite.highlight(row["sound"], word_list) %></code></td><td><code><%= AsobiSite.highlight(row["art"], word_list) %></code></td><td><%= h(t(row["means"])) %></td></tr>
+      <tr><td><code><%= AsobiSite.highlight(row["sound"], word_list) %></code></td><td><code><%= AsobiSite.highlight(row["art"], word_list) %></code></td><td><%= prose(row["means"]) %></td></tr>
 <%- end -%>
     </tbody>
   </table>
+  <p class="sp-lead"><%= prose(words["numbers"]["use"]) %></p>
   <p class="sp-lead"><%= prose(words["numbers"]["more"]) %></p>
 </section>
 
