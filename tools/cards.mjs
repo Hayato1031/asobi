@@ -6,6 +6,8 @@
 // Each piece is drawn by the site's own player, stopped a third of the way
 // into its loop, with its sliders in the middle and, when it listens to a
 // song, a loud moment of one. The logo goes on top, at the bottom right.
+// A piece with `hits` (OSC addresses) is drawn while those keep arriving; with
+// `meter` it is the live view's own look instead, with the L meter and no logo.
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -13,17 +15,17 @@ import { launch, partsOf } from "../test/web/chrome-lib.mjs";
 
 const { site, out, flower, pieces } = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const parts = partsOf(site);
-const W = 1200, H = 630, AT = 0.3;
+const AT = 0.3;
 const TYPES = { ".js": "text/javascript", ".html": "text/html; charset=utf-8" };
 
 // The page one card is drawn on: the picture without the player's own notes, and the logo.
-function page({ key, light, background }) {
+function page({ key, light, background, size: [w, h], meter }) {
   const ink = light ? "#15151a" : "#ffffff", paper = background.join(",");
   return `<!doctype html><meta charset="utf-8"><style>
 html, body { margin: 0; }
-#card { position: relative; width: ${W}px; height: ${H}px; overflow: hidden; background: rgb(${paper}); }
+#card { position: relative; width: ${w}px; height: ${h}px; overflow: hidden; background: rgb(${paper}); }
 #picture { position: absolute; inset: 0; }
-.asobi-listen, .asobi-note, .asobi-corner { display: none !important; }
+${meter ? "#logo, .asobi-listen" : ".asobi-listen, .asobi-note, .asobi-corner"} { display: none !important; }
 #logo { position: absolute; right: 0; bottom: 0; padding: 70px 40px 32px 90px; display: flex; align-items: center; gap: 13px; color: ${ink};
   font: 800 50px/1 system-ui, -apple-system, sans-serif; letter-spacing: -0.045em;
   background: radial-gradient(ellipse 100% 100% at 100% 100%, rgba(${paper},.94) 0%, rgba(${paper},.86) 48%, rgba(${paper},0) 100%); }
@@ -37,9 +39,15 @@ ${["check", "paint", "player", "screen"].map((name) => `<script src="/${parts}/$
 
 // Runs in the page. The player follows a lead (as the stage window does), so
 // the clock, the sliders and the song are what this says they are.
-function draw(at) {
-  const player = AsobiPlayer.mount(document.getElementById("picture"), { controls: false, knobs: false, keys: false, language: "en" });
+function draw(at, hits, meter) {
+  const player = AsobiPlayer.mount(document.getElementById("picture"), { controls: false, knobs: false, keys: meter, language: "en" });
   player.update(window.reel);
+  if (hits) {
+    player.osc({ on: 4568 });
+    setInterval(() => hits.forEach((a) => player.osc({ a })), 20);
+    if (meter) document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", code: "KeyL", bubbles: true }));
+    return true;
+  }
   const values = window.reel.values || {}, id = "card", n = values.bands || 0;
   const bands = Array.from({ length: n }, (_, i) => Math.min(1, 0.25 + 0.75 * Math.abs(Math.sin(i * 0.55 + 1)) * (1 - (i / n) * 0.45)));
   const said = [
@@ -62,16 +70,18 @@ await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
 
 const left = [...pieces], failed = [];
 await Promise.all(Array.from({ length: Math.min(3, left.length) }, async () => {
-  const chrome = await launch({ width: W, height: H });
+  const chrome = await launch({ width: 1200, height: 630 });
   const errors = [];
   chrome.on((m) => { if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); });
   for (let piece; (piece = left.shift());) {
     errors.length = 0;
+    const [width, height] = piece.size;
+    await chrome.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await chrome.goto(`http://127.0.0.1:${server.address().port}/card?${piece.id}`);
-    const ok = await chrome.evaluate(`(${draw})(${AT * (piece.every || 4)})`);
+    const ok = await chrome.evaluate(`(${draw})(${AT * (piece.every || 4)}, ${JSON.stringify(piece.hits || null)}, ${!!piece.meter})`);
     await new Promise((done) => setTimeout(done, 400)); // a few frames: the screen effects come with the second
     const { data } = await chrome.send("Page.captureScreenshot", { format: "png" });
-    fs.writeFileSync(path.join(out, `${piece.id}.png`), Buffer.from(data, "base64"));
+    fs.writeFileSync(path.join(out, piece.file), Buffer.from(data, "base64"));
     if (!ok || errors.length) failed.push(`${piece.id}: ${errors[0] || "the player did not take the moment"}`);
   }
   chrome.close();

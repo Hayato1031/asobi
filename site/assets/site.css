@@ -545,6 +545,7 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 .chapter + .chapter { border-top: 1px solid var(--rule); margin-top: var(--s7); }
 .chapter h2 { font-size: clamp(28px, 3.2vw, 36px); margin: var(--s3) 0 var(--s6); }
 .step { margin-bottom: var(--s6); }
+.step-link { padding: 12px 20px; font-size: 15px; }
 .step-words, .see { font-size: 14px; color: var(--ink-3); display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: baseline; }
 .step-words span, .see span { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 .group { padding-top: var(--s7); scroll-margin-top: 70px; }
@@ -647,6 +648,94 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
   .swap code { font-size: 13px; padding: 6px 9px; }
   .work-row { gap: var(--s3); }
   .work-row b { font-size: 13px; }
+}
+/* ---- the Sonic Pi page (sonic_pi.html.erb) ---------------------------------------------
+   The picture and the three pads that move it on the first screen; then the two programs side
+   by side, where the names that join them have a colour each: --drum. */
+.sp-top { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: var(--s7); align-items: center; }
+.sp .work-pic { grid-row: auto; }
+.sp h1 { font-size: clamp(30px, 3.4vw, 44px); letter-spacing: -0.03em; margin: var(--s2) 0 var(--s3); }
+.sp .work-copy .note { margin: var(--s4) 0 0; font-size: 13.5px; }
+.kick { --drum: #ffc83d; }
+.snare { --drum: #5fd4ff; }
+.hat { --drum: #fff; }
+.pads { display: grid; gap: 10px; margin: var(--s5) 0; }
+.pad {
+  display: grid; grid-template-columns: 14px 9.6em 1fr; align-items: center; gap: 14px; padding: 14px 18px; text-align: left;
+  font: 15px/1.35 var(--sans); color: var(--ink-2); background: var(--stage-2); border: 1px solid var(--rule-2); border-radius: 10px;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.pad:hover { border-color: var(--drum); }
+.pad:active { background: var(--stage-3); }
+.pad code { padding: 0; background: none; font-size: 15px; font-weight: 600; color: var(--drum); white-space: nowrap; }
+.pad i { width: 13px; height: 13px; border: 2px solid var(--drum); border-radius: 50%; }
+.pad.on i { animation: lamp .5s ease-out; }
+@keyframes lamp { from { background: var(--drum); box-shadow: 0 0 14px var(--drum); } }
+.sp-play { margin: 0; }
+.btn.primary.playing::before { width: 11px; height: 12px; border: 0; background: currentColor; }
+.sp-part { margin-top: var(--s9); scroll-margin-top: 70px; }
+.sp-part h2 { font-size: clamp(26px, 3vw, 36px); margin: 0 0 var(--s5); }
+.sp-part h3 { font-size: 19px; line-height: 1.45; margin: 0 0 var(--s2); }
+.sp-part p { color: var(--ink-2); }
+.sp-lead { max-width: 46em; }
+.sp-steps { display: grid; gap: var(--s7); list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.sp-steps > li { position: relative; padding-left: 64px; counter-increment: step; }
+.sp-steps > li::before { content: counter(step); position: absolute; left: 0; top: -6px; font: 700 30px/1.3 var(--mono); color: var(--signal); }
+.sp-steps p { max-width: 46em; margin: 0; }
+.sp pre.code { padding: var(--s4); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sp pre.code.one { width: fit-content; margin: var(--s3) 0; padding: 10px 18px; font-size: 14px; }
+.sp-pair { display: grid; grid-template-columns: minmax(0, 13fr) minmax(0, 8fr); gap: var(--s4) var(--s5); }
+.sp-pair > div { min-width: 0; }
+.sp-pair > div + div { grid-area: 1 / 2 / 3 / 3; }
+.sp-pair pre.code + p { margin-top: var(--s3); }
+.sp-head { display: flex; align-items: start; justify-content: space-between; gap: var(--s3); }
+.sp-head .small { flex: none; }
+.ad { font-weight: 600; color: var(--drum); box-shadow: inset 0 -2px 0 var(--drum); }
+.desk {
+  display: grid; grid-template: 210px 190px / minmax(0, 5fr) minmax(0, 7fr); gap: 10px; max-width: 900px; margin-top: var(--s4); padding: 12px;
+  background: var(--stage-3); border-radius: 12px;
+}
+.win { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; background: var(--stage); border: 1px solid var(--rule-2); border-radius: 8px; }
+.win > b { flex: none; padding: 7px 12px; font: 600 12px/1.3 var(--sans); color: var(--ink-2); background: var(--stage-2); border-bottom: 1px solid var(--rule); }
+.win.br { grid-area: 1 / 2 / 3 / 3; }
+.win img { display: block; width: 100%; flex: 1; min-height: 0; object-fit: cover; object-position: 100% 100%; }
+.mini { flex: 1; min-height: 0; overflow: hidden; padding: 9px 12px; font: 8.5px/1.6 var(--mono); white-space: pre-wrap; color: var(--ink); -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+.term { flex: none; padding: 8px 12px; font: 11px/1.4 var(--mono); color: var(--ink); background: #000; border-top: 1px solid var(--rule-2); }
+.sp-numbers { width: 100%; margin: 0 0 var(--s5); border-collapse: collapse; font-size: 15px; }
+.sp-numbers th { padding: 0 var(--s4) var(--s2) 0; text-align: left; font: 500 12px/1.4 var(--mono); letter-spacing: .06em; color: var(--ink-3); }
+.sp-numbers td { padding: var(--s3) var(--s4) var(--s3) 0; border-top: 1px solid var(--rule); color: var(--ink-2); }
+.sp-numbers code { padding: 0; background: none; font-size: 14px; color: var(--ink); white-space: nowrap; }
+.sp-help { display: grid; grid-template-columns: 160px repeat(3, minmax(0, 1fr)); gap: var(--s5) var(--s6); margin-top: var(--s5); }
+.sp-help p { margin: 0 0 var(--s2); }
+.sp-help ul { margin: 0; padding-left: 1.1em; font-size: 15px; line-height: 1.75; color: var(--ink-2); }
+.sp-help li { margin: 0 0 var(--s2); }
+.meter { align-self: start; padding: var(--s4); background: var(--stage-2); border: 1px solid var(--rule); border-radius: 10px; }
+.sp-help .meter p { margin: 0 0 6px; font: 14px/1.4 var(--mono); color: var(--ink); }
+.sp-help .meter p:first-child { font-size: 12px; color: var(--ink-3); }
+.sp-help .meter p:last-child { margin: 0; }
+@media (max-width: 1100px) {
+  .sp-help { grid-template-columns: 160px minmax(0, 1fr); }
+  .sp-help > :not(.meter) { grid-column: 2; }
+}
+@media (max-width: 860px) {
+  .sp-top, .sp-pair { grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
+  .sp .work-pic .pic { height: min(84vw, 52svh); }
+  .pads { gap: var(--s2); margin: var(--s4) 0; }
+  .pad { padding: 12px 14px; }
+  .sp-part { margin-top: var(--s8); }
+  .sp-steps > li { padding-left: 0; }
+  .sp-steps > li::before { position: static; display: block; margin-bottom: var(--s2); }
+  .desk { grid-template: 190px 130px auto / minmax(0, 1fr); }
+  .win img { height: auto; }
+  .win.br, .sp-pair > div + div { grid-area: auto; }
+  .sp-help { grid-template-columns: minmax(0, 1fr); }
+  .sp-help > :not(.meter) { grid-column: 1; }
+  .meter { justify-self: start; min-width: 160px; }
+}
+@media (max-width: 640px) {
+  .sp-numbers thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .sp-numbers tr { display: grid; gap: 2px; padding: var(--s3) 0; border-top: 1px solid var(--rule); }
+  .sp-numbers td { padding: 0; border: 0; }
 }
 /* The sketches that are only on GitHub: a link at the top, and here after the last piece. */
 .all-examples { margin: var(--s3) 0 0; }

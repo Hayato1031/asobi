@@ -134,6 +134,10 @@ module AsobiSite
   # The picture a link to a piece's own page shows (rake site:cards draws them,
   # tools/cards.rb): site/cards/<id>.png, on the site as cards/<id>.png.
   CARDS = File.join(SITE, "cards")
+  # The two programs of the Sonic Pi page, in one file that also runs as it is
+  # (AsobiSite.drums), and the page's words.
+  DRUMS = File.join(ROOT, "examples", "reactions", "drums.rb")
+  SONIC_PI_WORDS = File.join(SITE, "data", "sonic_pi.yml")
   MARKER = ".asobi-site" # marks a directory this builder may wipe and rewrite
   # The one song the site ships (as assets/beat.wav): play "beat.wav" in an
   # example on the pages and in the playground plays this file. Its src in a
@@ -163,8 +167,9 @@ module AsobiSite
 
   LANGUAGES = { ja: "日本語", en: "English" }.freeze
   GROUPS = %w[shapes combine change color effect arrange to_art motion react show].freeze
+  SONIC_PI = "integrations/sonic-pi"
   PAGES = { "index" => :home, "guide" => :guide, "reference" => :reference,
-            "examples" => :examples, "playground" => :playground }.freeze
+            "examples" => :examples, "playground" => :playground, SONIC_PI => :sonic_pi }.freeze
   NAV = %w[guide reference examples playground].freeze
   RUN_TIMEOUT = 60 # seconds for one example at build time
   # A motion's readout says its loop ("every 4s") up to this many seconds;
@@ -235,6 +240,8 @@ module AsobiSite
       contact_form: "Contact form",
       sponsor_invitation: "Enjoy playing with asobi? ", sponsor_link: "Sponsor its development",
       edit_sketch: "Edit this sketch",
+      sp_title: "%s - Ruby Creative Coding | asobi", sp_means: "What it is",
+      sp_same_colour: "Names in the same colour", sp_same_name: "The same names",
       work_title: 'Example "%s" - Ruby Creative Coding | asobi',
       work_since: "asobi %s or newer", try_label: "Change this first", try_open: "Open this version", near_title: "Made in a similar way",
       work_description: "%s %d lines of Ruby. Change them in your browser, with nothing to install.",
@@ -261,7 +268,7 @@ module AsobiSite
       community_label: "Community", community_title: "Made with asobi",
       more_examples_jump: "%d more on GitHub",
       more_examples_title: "%d more on GitHub",
-      more_examples: "%{showcase} bigger pieces in [showcase](%{showcase_url}), and %{reactions} in [reactions](%{reactions_url}) that answer clicks, keys, sound and Sonic Pi.",
+      more_examples: "%{showcase} bigger pieces in [showcase](%{showcase_url}), and %{reactions} in [reactions](%{reactions_url}) that answer clicks, keys, sound and [Sonic Pi](%{sonic_pi_url}).",
       more_examples_button: "See all %d sketches",
       stars: "stars",
       made_title: "Made something with asobi?",
@@ -365,6 +372,8 @@ module AsobiSite
       contact_form: "お問い合わせフォーム",
       sponsor_invitation: "asobi で遊ぶのが楽しかったら、", sponsor_link: "開発を応援する",
       edit_sketch: "この作品を編集",
+      sp_title: "%s - Ruby クリエイティブコーディング | asobi", sp_means: "意味",
+      sp_same_colour: "同じ色の名前どうし", sp_same_name: "同じ名前どうし",
       work_title: 'Example "%s" - Ruby クリエイティブコーディング | asobi',
       work_since: "asobi %s から", try_label: "まず、ここを変える", try_open: "変えた絵を開く", near_title: "似た作り方の作品",
       work_description: "%sRuby %d行。インストールなしで、ブラウザですぐ書き換えて遊べます。",
@@ -391,7 +400,7 @@ module AsobiSite
       community_label: "Community", community_title: "みんなの作品",
       more_examples_jump: "GitHub にあと%d作",
       more_examples_title: "GitHub に、あと%d作あります",
-      more_examples: "大きな作品の [showcase](%{showcase_url}) が%{showcase}作、クリックやキー、音、Sonic Pi に反応する [reactions](%{reactions_url}) が%{reactions}作です。",
+      more_examples: "大きな作品の [showcase](%{showcase_url}) が%{showcase}作、クリックやキー、音、[Sonic Pi](%{sonic_pi_url}) に反応する [reactions](%{reactions_url}) が%{reactions}作です。",
       more_examples_button: "全%d作を見る",
       stars: "スター",
       made_title: "asobiで何か作ったら、ぜひ見せてください！",
@@ -550,7 +559,7 @@ module AsobiSite
   # Markdown (the pages turn the links into HTML: PageView#links).
   def more_examples(lang)
     format(UI.fetch(lang)[:more_examples], **sketches.slice(:showcase, :reactions),
-           showcase_url: "#{EXAMPLES_URL}/showcase", reactions_url: "#{EXAMPLES_URL}/reactions")
+           sonic_pi_url: page_url(SONIC_PI, lang), showcase_url: "#{EXAMPLES_URL}/showcase", reactions_url: "#{EXAMPLES_URL}/reactions")
   end
 
   def made_text(lang) = format(UI.fetch(lang)[:made], contact: CONTACT_URLS.fetch(lang))
@@ -558,6 +567,35 @@ module AsobiSite
   # Finished pieces (the gallery, the home page, the playground) show the
   # require line, so they can be copied into a file and run as they are.
   def display_code(code) = code.start_with?("require") ? code : "require \"asobi\"\n\n#{code}"
+
+  # The two halves of examples/reactions/drums.rb: the sketch without its
+  # comment, and the Sonic Pi code that the comment holds (set in by three spaces).
+  def drums
+    @drums ||= begin
+      note, art = File.readlines(DRUMS, encoding: "UTF-8").partition { _1.start_with?("#") }
+      sound = note.drop_while { !_1.start_with?("#   ") }.map { _1.delete_prefix("#").delete_prefix("   ") }
+      { art: art.join.gsub(/\n{3,}/, "\n\n"), sound: sound.join }.freeze
+    end
+  end
+
+  # The words of the Sonic Pi page, every { "en" =>, "ja" => } as { en:, ja: }.
+  def sonic_pi_words
+    @sonic_pi_words ||= both_languages(YAML.safe_load(File.read(SONIC_PI_WORDS, encoding: "UTF-8")), "site/data/sonic_pi.yml")
+  rescue Psych::Exception => e
+    raise BuildError, "site/data/sonic_pi.yml: not valid YAML: #{e.message}"
+  end
+
+  def both_languages(value, here)
+    case value
+    when Array then value.each_with_index.map { |item, i| both_languages(item, "#{here}, #{i + 1}") }
+    when Hash
+      return value.to_h { |key, item| [key, both_languages(item, "#{here}, #{key}")] } unless value.key?("en") || value.key?("ja")
+      return { en: value["en"], ja: value["ja"] } if value.size == 2 && value.values.all? { _1.is_a?(String) && !_1.strip.empty? }
+
+      raise BuildError, "#{here}: should have both en: and ja:, each a text"
+    else value
+    end
+  end
 
   # The playground link's fragment: base64url (no padding) of the UTF-8 code.
   def encode_code(code) = [code.to_s.encode(Encoding::UTF_8)].pack("m0").tr("+/", "-_").delete("=")
@@ -1257,12 +1295,20 @@ module AsobiSite
 
           { "text" => text(s["text"], "#{sh}, text"),
             "code" => s["code"].nil? ? nil : code(s["code"], sh),
-            "words" => s["words"].nil? ? [] : Array(s["words"]).map(&:to_s), "where" => sh }
+            "words" => s["words"].nil? ? [] : Array(s["words"]).map(&:to_s), "link" => page_link(s["link"], "#{sh}, link"), "where" => sh }
         end
         { "id" => e["id"].to_s, "title" => text(e["title"], "#{here}, title"), "steps" => steps }
       end
       unique(chapters, "id", "guide")
       chapters
+    end
+
+    # A step's way to another page of the site: { page:, text: }, or none.
+    def page_link(value, here)
+      return if value.nil? || !require_keys(value, %w[page text], here)
+
+      @errors << "#{here}: page: #{AsobiSite.glimpse(value["page"])} is not a page" unless PAGES.key?(value["page"])
+      { "page" => value["page"], "text" => text(value["text"], "#{here}, text") }
     end
 
     def check_examples(raw)
@@ -1703,6 +1749,7 @@ module AsobiSite
 
         list << Snippet.new(code: display_code(ex["try"]["code"]), file: "examples.yml", entry: "#{ex["id"]}, try", label: ex["id"])
       end
+      list << Snippet.new(code: AsobiSite.drums[:art], file: "examples/reactions/drums.rb", entry: "the Sonic Pi page", label: "sonic_pi")
       # (Pieces people sent are not here: their code never runs in the
       # build. Their pictures come from their data files: add_community.)
       home&.fetch("steps")&.each_with_index do |st, i|
@@ -1842,7 +1889,7 @@ module AsobiSite
       assets = File.join(@out, "assets")
       Dir.glob(File.join(ASSETS, "*")).reject { part?(_1) }.each { FileUtils.cp(_1, assets) }
       FileUtils.cp(SONG, File.join(@out, SONG_SRC))
-      cards = @content.examples.map { File.join(CARDS, "#{_1["id"]}.png") }.select { File.file?(_1) }
+      cards = (@content.examples.map { _1["id"] } + ["sonic_pi"]).map { File.join(CARDS, "#{_1}.png") }.select { File.file?(_1) }
       FileUtils.mkdir_p(File.join(@out, "cards"))
       FileUtils.cp(cards, File.join(@out, "cards"))
       Decor.write(assets)
@@ -1985,7 +2032,9 @@ module AsobiSite
     end
 
     def write_page(page, lang)
-      File.write(page_file(page, lang), PageView.new(self, page, lang).render)
+      file = page_file(page, lang)
+      FileUtils.mkdir_p(File.dirname(file))
+      File.write(file, (page == SONIC_PI ? SonicPiView : PageView).new(self, page, lang).render)
     end
 
     # A page for each piece of the gallery (WorkView). They are in the sitemap,
@@ -1999,11 +2048,11 @@ module AsobiSite
       end
     end
 
-    # The address of the picture a link to +work+ shows; nil when it was not
-    # drawn yet (rake site:cards), and the page has the site's own.
-    def card_url(work)
-      name = "#{work["id"]}.png"
-      "#{SITE_URL}/cards/#{name}" if File.file?(File.join(CARDS, name))
+    # The address of the picture that a link to the page of piece +id+ shows;
+    # nil when it was not drawn yet (rake site:cards), and the page has the
+    # site's own.
+    def card_url(id)
+      "#{SITE_URL}/cards/#{id}.png" if File.file?(File.join(CARDS, "#{id}.png"))
     end
 
     # What a shared link opens, and where its Remix goes. They are not among
@@ -2053,8 +2102,7 @@ module AsobiSite
     def write_markdown_pages
       LANGUAGES.each_key do |lang|
         PAGES.each_key do |page|
-          dir = lang == :en ? @out : File.join(@out, "ja")
-          File.write(File.join(dir, "#{page}.md"), build_page_markdown(page, lang))
+          File.write(File.join(@out, AsobiSite.markdown_path(page, lang)), build_page_markdown(page, lang))
         end
       end
     end
@@ -2375,8 +2423,9 @@ module AsobiSite
         - [Getting Started (#{@content.guide.size} chapters)](#{SITE_URL}/guide) · [Markdown](#{SITE_URL}/guide.md): Step-by-step tutorial
         - [Reference (#{@content.words.size} words)](#{SITE_URL}/reference) · [Markdown](#{SITE_URL}/reference.md): Complete API vocabulary with live Canvas examples
         - [Examples (#{@content.examples.size} pieces)](#{SITE_URL}/examples) · [Markdown](#{SITE_URL}/examples.md): Finished sketches, each also on a page of its own
+        - [Sonic Pi visuals over OSC](#{SITE_URL}/#{SONIC_PI}) · [Markdown](#{SITE_URL}/#{SONIC_PI}.md): A picture that moves to Sonic Pi, with both programs to copy
         - [Browser Playground (ruby.wasm)](#{SITE_URL}/playground) · [Markdown](#{SITE_URL}/playground.md): Zero-install live Ruby editor
-        - 日本語: [トップ](#{SITE_URL}/ja/) · [はじめかた](#{SITE_URL}/ja/guide.md) · [リファレンス](#{SITE_URL}/ja/reference.md) · [見本集](#{SITE_URL}/ja/examples.md) · [遊び場](#{SITE_URL}/ja/playground.md)
+        - 日本語: [トップ](#{SITE_URL}/ja/) · [はじめかた](#{SITE_URL}/ja/guide.md) · [リファレンス](#{SITE_URL}/ja/reference.md) · [見本集](#{SITE_URL}/ja/examples.md) · [Sonic Pi の音で絵を動かす](#{SITE_URL}/ja/#{SONIC_PI}.md) · [遊び場](#{SITE_URL}/ja/playground.md)
 
         ## Vocabulary Index (#{@content.words.size} words in #{GROUPS.size} groups)
 
@@ -2500,8 +2549,34 @@ module AsobiSite
         lines << AsobiSite.display_code(@content.home["hero_code"]).rstrip
         lines << "```"
         lines << ""
+      when SONIC_PI
+        lines.concat(markdown_sonic_pi_lines(lang))
       end
       lines.join("\n")
+    end
+
+    # The Sonic Pi page as Markdown. Its links to pages of the site get their
+    # whole address: this text is read away from the site, too.
+    def markdown_sonic_pi_lines(lang)
+      words = AsobiSite.sonic_pi_words
+      say = ->(text) { text[lang].gsub(/\]\((?!https:)([^)#]+)(#[^)]+)?\)/) { "](#{AsobiSite.page_url($1, lang)}#{$2})" } }
+      block = ->(code, kind) { ["```#{kind}", code.rstrip, "```", ""] }
+      install, art, sound, arrange, numbers, help = words.values_at("install", "art", "sound", "arrange", "numbers", "help")
+      lines = ["# #{say[words["heading"]]}", "", say[words["lead"]], "", say[words["note"]], ""]
+      words["drums"].each { |drum| lines << "- `osc \"#{drum["address"]}\"`: #{say[drum["does"]]}" }
+      lines.push("", "## #{say[words["steps_title"]]}", "", "### 1. #{say[install["title"]]}", "", say[install["text"]], "")
+      lines.concat(block[install["command"], "sh"])
+      lines.push("### 2. #{say[art["title"]]}", "").concat(block[AsobiSite.drums[:art], "ruby"]).concat(block[art["command"], "sh"])
+      lines.push(say[art["text"]], "", "### 3. #{say[sound["title"]]}", "").concat(block[AsobiSite.drums[:sound], "ruby"])
+      lines.push(say[sound["text"]], "", say[words["same"]].sub(UI.fetch(lang)[:sp_same_colour], UI.fetch(lang)[:sp_same_name]), "")
+      lines.push("### 4. #{say[arrange["title"]]}", "", say[arrange["text"]], "", "#{say[arrange["figure"]]}#{lang == :ja ? "。" : "."}", "")
+      lines.push("## #{say[numbers["title"]]}", "", say[numbers["text"]], "", "| Sonic Pi | asobi | #{UI.fetch(lang)[:sp_means]} |", "| --- | --- | --- |")
+      numbers["rows"].each { |row| lines << "| `#{row["sound"]}` | `#{row["art"]}` | #{say[row["means"]]} |" }
+      lines.push("", say[numbers["more"]], "", "## #{say[help["title"]]}", "", say[help["text"]], "")
+      help["cases"].each do |trouble|
+        lines.push("### #{say[trouble["title"]]}", "", say[trouble["text"]], "", *trouble["tries"].map { "- #{say[_1]}" }, "")
+      end
+      lines
     end
 
     def markdown_guide_lines(lang, heading_level:, include_banner: true)
@@ -2520,6 +2595,7 @@ module AsobiSite
             lines << st["code"].rstrip
             lines << "```"
           end
+          lines.push("", "[#{st["link"]["text"][lang]}](#{AsobiSite.page_url(st["link"]["page"], lang)})") if st["link"]
           lines << ""
         end
       end
@@ -2660,7 +2736,7 @@ module AsobiSite
     def t(map) = map && map.fetch(@lang)
 
     # From this page up to the folder of its language's home page.
-    def up = ""
+    def up = "../" * @page.count("/")
 
     # Relative path from this page to the site root.
     def root = @lang == :en ? up : "#{up}../"
@@ -2672,7 +2748,7 @@ module AsobiSite
     def page_class = "page-#{@page}"
 
     # Its text as Markdown.
-    def markdown_href = "#{@page}.md"
+    def markdown_href = "#{File.basename(@page)}.md"
 
     # The picture a link to this page shows, and what it is.
     def og_image = OG_IMAGE_URL
@@ -2833,14 +2909,13 @@ module AsobiSite
       }
     end
 
+    # The way here from the home page: [name, address] of every page on it.
+    def trail(canonical) = [[ui(@page.to_sym), canonical]]
+
     def breadcrumb_schema(home_url, canonical)
-      {
-        "@type" => "BreadcrumbList",
-        "itemListElement" => [
-          { "@type" => "ListItem", "position" => 1, "name" => ui(:index), "item" => home_url },
-          { "@type" => "ListItem", "position" => 2, "name" => ui(@page.to_sym), "item" => canonical }
-        ]
-      }
+      steps = [[ui(:index), home_url], *trail(canonical)]
+      { "@type" => "BreadcrumbList",
+        "itemListElement" => steps.each_with_index.map { |(name, item), i| { "@type" => "ListItem", "position" => i + 1, "name" => name, "item" => item } } }
     end
 
     def page_schema(canonical)
@@ -3026,6 +3101,13 @@ module AsobiSite
       %(<pre class="#{css}"><code>#{AsobiSite.highlight(code, word_list, fresh:)}</code></pre>)
     end
 
+    # The code line by line, so a long line goes on further in than it starts.
+    def code_lines(code)
+      code.lines.map do |line|
+        %(<span class="ln" style="--in:#{line[/\A */].size}">#{AsobiSite.highlight(line, word_list)}</span>)
+      end.join
+    end
+
     # Code laid over a picture line by line, like the live view's `c` key.
     def subtitles(code, css: "subs")
       lines = code.chomp.split("\n", -1).map do |line|
@@ -3155,14 +3237,12 @@ module AsobiSite
 
     def render = partial("layout", body: partial("work"))
 
-    # It is in a folder of its own, examples/.
-    def up = "../"
     def nav_page = "examples"
     def page_class = "page-work"
     def markdown_href = "#{up}examples.md"
     def og_type = "article"
-    def og_image = @builder.card_url(work) || super
-    def og_image_alt = @builder.card_url(work) ? name : super
+    def og_image = @builder.card_url(work["id"]) || super
+    def og_image_alt = @builder.card_url(work["id"]) ? name : super
     def name = plain_text(t(work["title"]))
     def title = format(ui(:work_title), name)
     def number = content.examples.index(work) + 1
@@ -3188,18 +3268,7 @@ module AsobiSite
       end
     end
 
-    # The code line by line, so a long line goes on further in than it starts.
-    def code_lines(code)
-      code.lines.map do |line|
-        %(<span class="ln" style="--in:#{line[/\A */].size}">#{AsobiSite.highlight(line, word_list)}</span>)
-      end.join
-    end
-
-    def breadcrumb_schema(home_url, canonical)
-      steps = [[ui(:index), home_url], [ui(:examples), AsobiSite.page_url("examples", @lang)], [name, canonical]]
-      { "@type" => "BreadcrumbList",
-        "itemListElement" => steps.each_with_index.map { |(name, item), i| { "@type" => "ListItem", "position" => i + 1, "name" => name, "item" => item } } }
-    end
+    def trail(canonical) = [[ui(:examples), AsobiSite.page_url("examples", @lang)], [name, canonical]]
 
     def page_schema(canonical)
       { "@type" => "WebPage", "name" => title, "description" => meta_description, "url" => canonical, "inLanguage" => @lang.to_s,
@@ -3209,6 +3278,44 @@ module AsobiSite
           "codeRepository" => GITHUB_URL, "license" => "https://opensource.org/licenses/MIT", "author" => AUTHOR,
           "isPartOf" => { "@id" => "#{SITE_URL}/#software" }
         } }
+    end
+  end
+
+  # The page integrations/sonic-pi: a picture that plays to Sonic Pi, tried
+  # here with three pads (site/assets/sonic-pi.js), then the two programs.
+  class SonicPiView < PageView
+    def words = AsobiSite.sonic_pi_words
+    def nav_page = "guide"
+    def page_class = "page-sonic-pi"
+    def og_type = "article"
+    def og_image = @builder.card_url("sonic_pi") || super
+    def og_image_alt = plain_text(t(words["heading"]))
+    def title = format(ui(:sp_title), t(words["title"]))
+    def meta_description = t(words["description"])
+    def trail(canonical) = [[ui(:guide), AsobiSite.page_url("guide", @lang)], [plain_text(t(words["title"])), canonical]]
+
+    # Its words as HTML: `code`, and [text](https:... or a page of this site).
+    def prose(text)
+      inline(t(text)).gsub(/\[([^\]]+)\]\(([^)\s]+)\)/) do
+        label, to = $1, $2
+        page, fragment = to.split("#", 2)
+        raise BuildError, "site/data/sonic_pi.yml: a link goes to #{to}, which is not a page" unless to.start_with?("https://") || PAGES.key?(page)
+
+        %(<a href="#{to.start_with?("https://") ? to : href(page, fragment)}">#{label}</a>)
+      end
+    end
+
+    # The names of the drums in both programs, each in its own colour.
+    def joined(html) = html.gsub(%r{<span class="t-s">(&quot;/(kick|snare|hat)&quot;)</span>}) { %(<b class="ad #{$2}">#{$1}</b>) }
+
+    def copy_button(id)
+      %(<button type="button" class="small" data-copy="#{id}" data-copied="#{h(ui(:copied_short))}">#{h(ui(:copy))}</button>)
+    end
+
+    def page_schema(canonical)
+      { "@type" => "TechArticle", "headline" => title, "description" => meta_description, "url" => canonical, "inLanguage" => @lang.to_s,
+        "image" => og_image, "proficiencyLevel" => "Beginner", "dependencies" => "Ruby >= 3.2, Sonic Pi",
+        "about" => { "@id" => "#{SITE_URL}/#software" }, "author" => AUTHOR }
     end
   end
 

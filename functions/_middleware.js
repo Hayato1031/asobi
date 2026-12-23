@@ -3,12 +3,12 @@
 // never list text/markdown, so they keep getting the HTML. _routes.json limits
 // this to the page URLs, so no other file passes through here.
 
-const PAGES = ["guide", "reference", "examples", "playground"];
+const PAGES = ["guide", "reference", "examples", "playground", "integrations/sonic-pi"];
 
 // "/" -> "/index.md", "/ja/" -> "/ja/index.md", "/guide" -> "/guide.md";
 // null for anything that is not a page.
 export function markdownPath(pathname) {
-  const match = /^(\/ja)?\/([a-z]*)$/.exec(pathname);
+  const match = /^(\/ja)?\/([a-z/-]*)$/.exec(pathname);
   if (!match) return null;
   const [, lang = "", page] = match;
   if (page === "") return `${lang}/index.md`;

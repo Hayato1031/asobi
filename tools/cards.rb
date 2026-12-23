@@ -2,7 +2,8 @@
 
 # Draws the picture that a link to a piece of the gallery shows on social media
 # and in search: site/cards/<id>.png, 1200 x 630, the piece alone with asobi's
-# logo at the bottom right. Cloudflare builds the site without Chrome, so the
+# logo at the bottom right. The Sonic Pi page has one too, sonic_pi.png, and with
+# it a picture of its live view, site/assets/sonic-pi-live.png. Cloudflare builds the site without Chrome, so the
 # pictures are drawn here, on a Mac, and committed.
 #
 #   rake site:cards           the pieces whose picture is missing or older than their code
@@ -25,14 +26,18 @@ Dir.mktmpdir("asobi-cards") do |dir|
   builder = AsobiSite::Builder.new(out: site, log: StringIO.new)
   builder.build
   drawn = File.file?(LIST) ? JSON.parse(File.read(LIST)) : {}
-  pieces = builder.content.examples.map do |piece|
-    code = AsobiSite.display_code(piece["code"])
+  codes = builder.content.examples.to_h { [_1["id"], AsobiSite.display_code(_1["code"])] }
+  pieces = codes.merge("sonic_pi" => AsobiSite.drums[:art]).map do |id, code|
     result = builder.result_for(code)
     r, g, b = result.reel["background"]
-    { id: piece["id"], sha: Digest::SHA256.hexdigest(code), key: result.key, every: result.every,
+    { id:, sha: Digest::SHA256.hexdigest(code), key: result.key, every: result.every, file: "#{id}.png", size: [1200, 630],
       light: AsobiSite.light?(format("#%02x%02x%02x", r, g, b)), background: [r, g, b] }
   end
-  wanted = pieces.reject { |p| !ARGV.include?("--all") && drawn[p[:id]] == p[:sha] && File.file?(File.join(CARDS, "#{p[:id]}.png")) }
+  # the moment the kick and the hat play; and the same in the live view, with the L meter
+  pieces.last[:hits] = %w[/kick /hat]
+  live = pieces.last.merge(file: "../assets/sonic-pi-live.png", size: [780, 600], meter: true, id: "sonic_pi-live")
+  wanted = pieces.reject { |p| !ARGV.include?("--all") && drawn[p[:id]] == p[:sha] && File.file?(File.join(CARDS, p[:file])) }
+  wanted << live if wanted.include?(pieces.last)
 
   FileUtils.mkdir_p(CARDS)
   unless wanted.empty?
@@ -47,5 +52,5 @@ Dir.mktmpdir("asobi-cards") do |dir|
   old = Dir.glob(File.join(CARDS, "*.png")).reject { ids.include?(File.basename(_1, ".png")) }
   FileUtils.rm_f(old)
   File.write(LIST, JSON.pretty_generate(pieces.to_h { [_1[:id], _1[:sha]] }) + "\n")
-  puts "#{wanted.size} drawn, #{pieces.size - wanted.size} kept, #{old.size} removed (#{CARDS})"
+  puts "#{wanted.size} drawn, #{(pieces - wanted).size} kept, #{old.size} removed (#{CARDS})"
 end

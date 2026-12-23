@@ -18,3 +18,13 @@
       code: |
         show star.spin(every: 2)
       words: [spin]
+
+- id: controls
+  title: { en: "Play it by hand", ja: "手元で操る" }
+  steps:
+    - text:
+        en: "The Sonic Pi page links to this chapter."
+        ja: "Sonic Pi のページは、この章へリンクします。"
+      link:
+        page: integrations/sonic-pi
+        text: { en: "Try it here", ja: "ここで試す" }
