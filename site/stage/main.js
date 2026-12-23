@@ -360,8 +360,14 @@ function wantScreen(r) {
   screenJs = import("../screen.js").then(() => {
     if (flat.player && flat.reel && flat.reel.asobi === "canvas") flat.player.update(flat.reel);
     if (stage3d) stage3d.art.refresh();
-  }, () => { screenJs = null; });
+  }, () => { if (!comesAgain()) screenJs = null; });
 }
+
+// A module of this window's did not come: right after a deploy, or this window
+// has been open since before one and its build's files are gone. Opening the
+// window again (again.js) gets a whole new set; the address says what to show,
+// and the playground sends its picture again. True when it will.
+const comesAgain = () => !!window.asobiAgain?.(import.meta.url);
 
 // A Canvas reel's background as a colour (its numbers, checked: 0..255 and 0..1).
 const colourOf = (r) => `rgba(${r.background.map(Number)})`;
@@ -458,8 +464,10 @@ function ask(q) {
 }
 try {
   checker = new Worker(new URL("./reel-worker.js", import.meta.url), { type: "module" });
+  let came = false;
   checker.onmessage = (e) => {
     const d = e.data || {};
+    came = true;
     if (d.type === "ready") {
       if (!d.listening) hearReelsHere(); // no channel in the worker: hear here, hand over
       hello(); // a Reel sent before the worker listened comes again
@@ -468,6 +476,7 @@ try {
     else { const w = asking.get(d.id); asking.delete(d.id); if (w) w(d); }
   };
   checker.onerror = () => {
+    if (!came && comesAgain()) return;
     checker = null;
     for (const w of asking.values()) w(null);
     asking.clear();
@@ -541,7 +550,10 @@ function writeHash() {
 async function get3d() {
   if (stage3d) return stage3d;
   if (!loading3d) {
-    loading3d = import("./stage3d.js").then(({ Stage3D }) => {
+    loading3d = import("./stage3d.js").catch((err) => {
+      if (comesAgain()) return new Promise(() => {}); // stays black until then
+      throw err;
+    }).then(({ Stage3D }) => {
       const s = new Stage3D(el.world);
       s.setWords(words);
       if (code !== null) s.setCode(code, true);

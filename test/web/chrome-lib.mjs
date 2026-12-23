@@ -31,6 +31,12 @@ export function needChrome() {
   return chrome;
 }
 
+// The folder of a built site's parts (its scripts and styles), from the
+// site's root: "assets/0123456789ab". There is one (site/build.rb).
+export function partsOf(site) {
+  return "assets/" + fs.readdirSync(path.join(site, "assets")).find((name) => /^[0-9a-f]{12}$/.test(name));
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Launches Chrome with a throwaway profile and a DevTools port picked by Chrome

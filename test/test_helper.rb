@@ -23,6 +23,16 @@ module AsobiTestHelper
     [out.force_encoding(Encoding::UTF_8), err.force_encoding(Encoding::UTF_8), status]
   end
 
+  # A file among a built site's parts, its scripts and styles: they are in
+  # assets/VERSION/ (AsobiSite::Builder#write_parts), the only folder there.
+  def part(name, out = @out)
+    folders = Dir.glob(File.join(out, "assets", "*/"))
+    assert_equal 1, folders.size, "one folder of parts"
+    File.join(folders.first, name)
+  end
+
+  def read_part(name, out = @out) = File.read(part(name, out), encoding: "UTF-8")
+
   # Run a block with Asobi::Reel.default_renderer set, then restore it.
   # A test about the SVG reel says :svg, so it stays one whatever the
   # default is (DESIGN.md section 16).

@@ -80,23 +80,27 @@ module AsobiSite
   STAGE = File.join(SITE, "stage")
   PLAYGROUND = File.join(SITE, "playground")
   # The live view's browser files that the site uses too: one copy each, in
-  # lib/asobi/web, written where the site's pages load them (the stage
-  # window's modules import each other by relative paths, so the shared ones
-  # sit beside its own in assets/stage/). Never a second copy under site/.
+  # lib/asobi/web, written among the site's parts (see Builder#write_parts)
+  # where its pages load them (the stage window's modules import each other by
+  # relative paths, so the shared ones sit beside its own in stage/). Never a
+  # second copy under site/.
   WEB = File.join(LIB, "asobi", "web")
   SHARED = {
-    "player.js" => "assets/player.js",
-    "check.js" => "assets/check.js",
-    "paint.js" => "assets/paint.js",
-    "screen.js" => "assets/screen.js",
-    "tint.js" => "assets/tint.js",
-    "code.js" => "assets/stage/code.js",
-    "subtitles.js" => "assets/stage/subtitles.js",
-    "side.js" => "assets/stage/side.js",
-    "flat.js" => "assets/stage/flat.js",
-    "flat.css" => "assets/stage/flat.css",
-    "grain.js" => "assets/stage/grain.js"
+    "player.js" => "player.js",
+    "check.js" => "check.js",
+    "paint.js" => "paint.js",
+    "screen.js" => "screen.js",
+    "tint.js" => "tint.js",
+    "code.js" => "stage/code.js",
+    "subtitles.js" => "stage/subtitles.js",
+    "side.js" => "stage/side.js",
+    "flat.js" => "stage/flat.js",
+    "flat.css" => "stage/flat.css",
+    "grain.js" => "stage/grain.js"
   }.freeze
+  # The one script that is not a part: every page loads it first, under this
+  # fixed name, and it opens the page again when a part does not come.
+  AGAIN = "again.js"
   SITE_URL = "https://asobi.myura.me"
   RUBYGEMS_URL = "https://rubygems.org/gems/asobi"
   GITHUB_URL = "https://github.com/Hayato1031/asobi"
@@ -191,6 +195,7 @@ module AsobiSite
       save_failed: "Could not prepare the file to save.",
       loading_ruby: "Loading Ruby…", ruby_ready: "Ruby is ready", running: "running…",
       ruby_failed: "Ruby could not be loaded. Check the connection and reload the page.",
+      effects_failed: "The screen effects could not be loaded. Reload the page to see them.",
       too_slow: "This sketch took more than %d seconds, so it was stopped. Is there a loop that never ends?",
       crashed: "Ruby stopped working while it ran this sketch, so it was started again. Change the code to try once more.",
       blocked: "This picture has something the playground does not draw, so it was not shown. The playground draws only what asobi's own words make.",
@@ -317,6 +322,7 @@ module AsobiSite
       save_failed: "保存用のファイルを用意できませんでした。",
       loading_ruby: "Ruby を読み込み中…", ruby_ready: "Ruby の準備ができました", running: "実行中…",
       ruby_failed: "Ruby を読み込めませんでした。通信を確かめて、ページを読み込み直してください。",
+      effects_failed: "画面の効果を読み込めませんでした。ページを読み込み直すと見えます。",
       too_slow: "%d 秒以上かかったので止めました。終わらないくり返しがないか確かめてください。",
       crashed: "このスケッチの実行中に Ruby が止まってしまったので、起動し直しました。コードを書き換えると、もう一度動かします。",
       blocked: "この絵には playground が描かないものが入っているので、表示しませんでした。playground が描くのは、asobi の言葉で作った絵だけです。",
@@ -1786,59 +1792,111 @@ module AsobiSite
       File.write(File.join(@out, ".nojekyll"), "")
     end
 
+    # assets/ holds the pictures, the films and the song under fixed names, and
+    # the site's parts in a folder of their own (write_parts).
     def write_assets
-      @asset_versions = {} # a new build, new files: their versions are taken again
-      Dir.glob(File.join(ASSETS, "*")).each { FileUtils.cp(_1, File.join(@out, "assets")) }
-      write_stage
-      write_shared
-      %w[ruby-engine.js ruby-worker.js].each { FileUtils.cp(File.join(PLAYGROUND, _1), File.join(@out, "assets")) }
+      assets = File.join(@out, "assets")
+      Dir.glob(File.join(ASSETS, "*")).reject { part?(_1) }.each { FileUtils.cp(_1, assets) }
       FileUtils.cp(SONG, File.join(@out, SONG_SRC))
-      Decor.write(File.join(@out, "assets"))
+      Decor.write(assets)
+      write_parts
+      write_stage_page
+    end
+
+    # The parts: every script and style of the site, and the files they load
+    # by themselves (Ruby's worker, the stage window's modules, ...). They only
+    # work with each other, so one build's parts live together in one folder,
+    # assets/VERSION/, named after what is in it: changed parts are always at
+    # a new address. After a deploy, Cloudflare's servers do not all have the
+    # new files at the same moment, and browsers keep a script for 4 hours; a
+    # part that is not there yet is a 404 (which nobody keeps), never an older
+    # file under the new address. The parts load each other by relative paths,
+    # so they stay in one build's folder too.
+    def write_parts
+      making = File.join(@out, "assets", "parts")
+      FileUtils.mkdir_p(making)
+      Dir.glob(File.join(ASSETS, "*")).select { part?(_1) }.each { FileUtils.cp(_1, making) }
+      write_stage(making)
+      write_shared(making)
+      %w[ruby-engine.js ruby-worker.js].each { FileUtils.cp(File.join(PLAYGROUND, _1), making) }
       ruby = Bundle.source
-      File.write(File.join(@out, "assets", "asobi.rb"), ruby)
-      File.write(File.join(@out, "assets", "asobi-ruby.js"),
+      File.write(File.join(making, "asobi.rb"), ruby)
+      File.write(File.join(making, "asobi-ruby.js"),
                  "/* asobi #{AsobiSite.version} for ruby.wasm, generated by site/build.rb (source: asobi.rb next to this file) */\n" \
                  "self.ASOBI_RUBY = #{JSON.generate(ruby).gsub("</", "<\\/")};\n")
+      @parts_version = digest_parts(making)
+      File.rename(making, parts_dir)
+    end
+
+    def part?(file) = file.end_with?(".js", ".css") && File.basename(file) != AGAIN
+
+    # The first 12 hex digits of a SHA-256 over every part (its path and its
+    # bytes) and the headers. The headers, because Ruby's worker takes its
+    # policy from its own response, and a cache may keep answering an unchanged
+    # file with the old ones.
+    def digest_parts(dir)
+      digest = Digest::SHA256.new
+      all_pages_headers.each { digest << "#{_1}\n" }
+      Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).sort.each do |rel|
+        file = File.join(dir, rel)
+        digest << "#{rel}\n#{File.size(file)}\n" << File.binread(file) if File.file?(file)
+      end
+      digest.hexdigest[0, 12]
+    end
+
+    # The name of this build's folder of parts (call it after write_parts).
+    def parts_version = @parts_version || raise(BuildError, "the site's parts are not written yet")
+
+    def parts_dir = File.join(@out, "assets", parts_version)
+
+    # A part's path from the site's root: "assets/0123456789ab/site.css".
+    def part(name)
+      raise BuildError, "a page loads #{name}, which is not among the site's parts" unless File.file?(File.join(parts_dir, name))
+
+      "assets/#{parts_version}/#{name}"
     end
 
     # The stage window (a second window that mirrors the playground): its page
     # sits at the site's root (served as /stage), the rest of site/stage/ keeps
-    # its folders under assets/stage/. It is not one of PAGES, so the sitemap,
-    # the llms files and the Markdown twins never see it.
-    def write_stage
-      page = File.join(STAGE, "stage.html")
-      raise BuildError, "#{page} is missing (the playground's stage window button opens it)" unless File.file?(page)
-
-      FileUtils.cp(page, File.join(@out, "stage.html"))
+    # its folders under stage/ among the parts. It is not one of PAGES, so the
+    # sitemap, the llms files and the Markdown twins never see it.
+    def write_stage(parts)
       Dir.glob(File.join(STAGE, "**", "*"), File::FNM_DOTMATCH).each do |file|
         next unless File.file?(file)
 
         rel = file.delete_prefix("#{STAGE}/")
         next if rel == "stage.html"
 
-        dest = File.join(@out, "assets", "stage", rel)
+        dest = File.join(parts, "stage", rel)
         FileUtils.mkdir_p(File.dirname(dest))
         FileUtils.cp(file, dest)
       end
     end
 
+    # stage.html names its scripts and styles as "part:NAME".
+    def write_stage_page
+      page = File.join(STAGE, "stage.html")
+      raise BuildError, "#{page} is missing (the playground's stage window button opens it)" unless File.file?(page)
+
+      File.write(File.join(@out, "stage.html"), File.read(page, encoding: "UTF-8").gsub(/(?<=")part:([^"]+)(?=")/) { part($1) })
+    end
+
     # The live view's files the site shares (SHARED), copied from
     # lib/asobi/web. A file of the same name under site/ would be a second
     # copy that drifts from the first: the build refuses it.
-    def write_shared
+    def write_shared(parts)
       SHARED.each do |name, rel|
         source = File.join(WEB, name)
         raise BuildError, "#{source} is missing (the site uses it as #{rel})" unless File.file?(source)
 
-        stage = rel.start_with?("assets/stage/")
-        twin = stage ? File.join(STAGE, rel.delete_prefix("assets/stage/")) : File.join(ASSETS, rel.delete_prefix("assets/"))
+        twin = rel.start_with?("stage/") ? File.join(STAGE, rel.delete_prefix("stage/")) : File.join(ASSETS, rel)
         if File.exist?(twin)
           raise BuildError, "#{twin.delete_prefix("#{ROOT}/")} is a second copy of lib/asobi/web/#{name}; " \
                             "change lib/asobi/web/#{name} and delete the copy"
         end
 
-        FileUtils.mkdir_p(File.dirname(File.join(@out, rel)))
-        FileUtils.cp(source, File.join(@out, rel))
+        FileUtils.mkdir_p(File.dirname(File.join(parts, rel)))
+        FileUtils.cp(source, File.join(parts, rel))
       end
     end
 
@@ -1867,36 +1925,6 @@ module AsobiSite
         ].join("; ")
         ["Content-Security-Policy: #{csp}", "Strict-Transport-Security: max-age=31536000",
          "Permissions-Policy: camera=(), geolocation=()"].freeze
-      end
-    end
-
-    # Names the worker's address. A worker takes its policy from its own
-    # response, and a cache may keep answering an unchanged file with old
-    # headers; a new address is fetched fresh. So it changes with the headers
-    # and with the worker's three scripts (call it after write_assets).
-    def worker_version
-      @worker_version ||= begin
-        digest = Digest::SHA256.new
-        all_pages_headers.each { digest << "#{_1}\n" }
-        %w[ruby-worker.js ruby-engine.js asobi-ruby.js].each { digest << File.binread(File.join(@out, "assets", _1)) }
-        digest.hexdigest[0, 12]
-      end
-    end
-
-    # The version of one of the site's own files in assets/ (site.css,
-    # playground.js, ...): the first 12 hex digits of the SHA-256 of the file
-    # as the build wrote it, once per build. Pages load it as
-    # assets/NAME?v=VERSION (PageView#asset). The real domain lets a browser
-    # keep JS and CSS for 4 hours while it asks for every page again, so
-    # without it a new page could run with the old scripts after a deploy; a
-    # new version is a new address, fetched at once (call it after
-    # write_assets).
-    def asset_version(name)
-      (@asset_versions ||= {}).fetch(name) do
-        file = File.join(@out, "assets", name)
-        raise BuildError, "a page loads assets/#{name}, which the build did not write" unless File.file?(file)
-
-        @asset_versions[name] = Digest::SHA256.file(file).hexdigest[0, 12]
       end
     end
 
@@ -2566,11 +2594,9 @@ module AsobiSite
     # Relative path from this page to the site root.
     def root = @lang == :en ? "" : "../"
 
-    # The address of one of the site's own CSS or JS files, from this page,
-    # with its content version: "../assets/site.css?v=0123456789ab" (see
-    # Builder#asset_version). A file:// page loads it too (the query is not
-    # part of the file's path).
-    def asset(name) = "#{root}assets/#{name}?v=#{@builder.asset_version(name)}"
+    # The address of one of the site's own CSS or JS files, from this page:
+    # "../assets/0123456789ab/site.css" (see Builder#write_parts).
+    def asset(name) = "#{root}#{@builder.part(name)}"
 
     # A link to a page in this language: clean ("playground", "./" for the
     # home page) unless the build is for opening the files from the disk.
@@ -2987,7 +3013,7 @@ module AsobiSite
     X_POST_URL = "https://x.com/intent/tweet"
 
     def play_config
-      ui_keys = %i[loading_ruby ruby_ready running ruby_failed crashed blocked copied copy_failed
+      ui_keys = %i[loading_ruby ruby_ready running ruby_failed effects_failed crashed blocked copied copy_failed
                    share_text art_code_copied art_code_copy_failed art_code_note reset_confirm
                    save_svg save_html saved_svg saved_html wait_to_save save_failed every still reacts saving_svg
                    song_ready song_kind song_unread song_too_big]
@@ -3020,8 +3046,8 @@ module AsobiSite
         "timeout" => PLAY_TIMEOUT * 1000,
         "finishTimeout" => PLAY_WHOLE_TIMEOUT * 1000,
         "assets" => "#{root}assets/",
+        "parts" => "#{root}assets/#{@builder.parts_version}/",
         "rubyWasm" => RUBY_WASM,
-        "workerVersion" => @builder.worker_version,
         "words" => word_list
       }
     end

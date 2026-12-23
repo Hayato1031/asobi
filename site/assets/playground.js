@@ -272,7 +272,10 @@
   // not drawn again by itself).
   function withScreen(reel) {
     if (window.AsobiScreen) return;
-    AsobiSketch.loadScreen(cfg.assets).then(function () { if (window.AsobiScreen && onScreen === reel) player.update(reel); });
+    AsobiSketch.loadScreen(cfg.parts).then(function () {
+      if (!window.AsobiScreen) status(U.effects_failed, 8000);
+      else if (onScreen === reel) player.update(reel);
+    });
   }
 
   // Sets the picture on screen (of this Reel) as the link says, once.
@@ -1009,7 +1012,7 @@
   var assetTexts = {}; // name -> a promise of the site's own file, as this page has it
   function fetchAsset(name) {
     if (assetTexts[name]) return assetTexts[name];
-    return assetTexts[name] = fetch(cfg.assets + name).then(function (r) {
+    return assetTexts[name] = fetch(cfg.parts + name).then(function (r) {
       if (!r.ok) throw new Error(name + ": " + r.status);
       return r.text();
     }).catch(function (e) { delete assetTexts[name]; throw e; });

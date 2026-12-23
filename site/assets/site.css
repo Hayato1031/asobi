@@ -173,7 +173,7 @@ main { display: block; }
 .foot-note { grid-column: 1 / -1; }
 
 /* ---- the sketchbook grid (grid.svg is drawn by asobi) -------------------- */
-.sheet { background-image: url("grid.svg"); background-size: 32px 32px; background-position: center top; }
+.sheet { background-image: url("../grid.svg"); background-size: 32px 32px; background-position: center top; }
 
 /* ---- pictures: paper and screens ------------------------------------------ */
 .shot { position: relative; width: min(100%, calc(var(--pic-h, 340px) * var(--r, 1))); margin: 0; }
@@ -188,7 +188,7 @@ main { display: block; }
 /* registration marks at two corners of a paper sheet (mark.svg is drawn by asobi) */
 .shot.paper::before, .shot.paper::after {
   content: ""; position: absolute; width: 18px; height: 18px; pointer-events: none;
-  background: url("mark.svg") center / contain no-repeat; opacity: .8;
+  background: url("../mark.svg") center / contain no-repeat; opacity: .8;
 }
 .shot.paper::before { left: -9px; top: -9px; }
 .shot.paper::after { right: -9px; top: calc(100% - var(--ro-h, 30px) - 9px); }
@@ -312,7 +312,7 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
   position: absolute; z-index: 3; top: var(--s5); right: var(--gutter); margin: 0; padding: 5px 8px; border-radius: 3px; background: rgba(8,8,12,.55);
   font: 12px/1 var(--mono); letter-spacing: .05em; color: rgba(255,255,255,.78); font-variant-numeric: tabular-nums;
 }
-.stage .tick { position: absolute; z-index: 1; width: 18px; height: 18px; background: url("mark.svg") center / contain no-repeat; opacity: .55; }
+.stage .tick { position: absolute; z-index: 1; width: 18px; height: 18px; background: url("../mark.svg") center / contain no-repeat; opacity: .55; }
 .stage .tick.a { left: -9px; top: var(--s5); }
 .stage .tick.b { right: var(--s5); bottom: var(--s5); }
 @media (max-width: 900px) {
@@ -414,7 +414,7 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 .band-head h2 { font-size: clamp(32px, 4vw, 44px); }
 .band-head > .label { margin: 0; padding-top: .9em; }
 .band-head > div p { color: var(--ink-2); max-width: 46em; margin: var(--s3) 0 0; }
-.wave-rule { height: 10px; margin: var(--s9) var(--gutter) 0; background: url("wave.svg") left center / auto 10px repeat-x; opacity: .9; }
+.wave-rule { height: 10px; margin: var(--s9) var(--gutter) 0; background: url("../wave.svg") left center / auto 10px repeat-x; opacity: .9; }
 .beliefs { list-style: none; margin: 0; padding: 0; counter-reset: b; }
 .beliefs li {
   display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--s5); align-items: baseline;

@@ -1,9 +1,9 @@
 // Checks the stage window's SVG tools (site/stage/svgframe.js) on real asobi
 // output, and the grain finding (grain.js) and the side view's code palettes
 // (code.js), both from lib/asobi/web, in plain Node, from a built site, where
-// they all sit side by side in assets/stage/:
+// they all sit side by side in assets/VERSION/stage/:
 //
-//   node test/web/stage-check.mjs <_site/assets/stage/svgframe.js> <frames.json>
+//   node test/web/stage-check.mjs <_site/assets/VERSION/stage/svgframe.js> <frames.json>
 //
 // frames.json: { "grain": "<a frame with grain: true>", "plain": "<a frame without>",
 //                "parts": { "frame": "...<!--asobi:p1-->...", "parts": {...} },
@@ -57,6 +57,7 @@
 // and the background at once. Prints a JSON object; exits 2 without Chrome.
 //
 //   node test/web/stage-check.mjs --stage-canvas SITE REELS
+import { partsOf } from "./chrome-lib.mjs";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -845,7 +846,7 @@ async function canvasWorker(site, dir) {
   globalThis.self = globalThis;
   globalThis.postMessage = (m) => out.push(m);
   globalThis.BroadcastChannel = class { constructor(name) { this.name = name; channels.push(this); } postMessage() {} close() {} };
-  const stage = path.join(site, "assets", "stage");
+  const stage = path.join(site, partsOf(site), "stage");
   const T = await import(pathToFileURL(path.join(stage, "reel-tools.js")).href);
   const X = await import(pathToFileURL(path.join(stage, "extent.js")).href);
   await import(pathToFileURL(path.join(stage, "reel-worker.js")).href);
@@ -913,8 +914,8 @@ function siteServer(site, dir) {
 <iframe id="stage" src="/stage?lang=en#flat" width="960" height="540"></iframe>`],
     "lead.html": ["text/html", `<!doctype html><meta charset="utf-8"><title>lead</title><link rel="icon" href="data:,">
 <div id="art" style="width:340px;height:280px"></div>
-<script src="/assets/check.js"></script><script src="/assets/paint.js"></script><script src="/assets/screen.js"></script>
-<script src="/assets/player.js"></script><script src="/__lead/lead.js"></script>`],
+<script src="/${partsOf(site)}/check.js"></script><script src="/${partsOf(site)}/paint.js"></script><script src="/${partsOf(site)}/screen.js"></script>
+<script src="/${partsOf(site)}/player.js"></script><script src="/__lead/lead.js"></script>`],
     "lead.js": ["text/javascript", `// The playground's side of the stage window, as DESIGN.md section 16 has it
 // (and site/assets/playground.js does): its player leads the stage on every
 // hello and here; setup and code on hello; the Reel on its own channel, sent

@@ -45,6 +45,12 @@
     return (Math.floor((every > 0 ? seconds % every : seconds) * 10) / 10).toFixed(1);
   }
 
+  // A reel's name is its code's, and the same code can be drawn differently by
+  // another asobi: so it is asked for with this build's version, the name of
+  // the folder this script is in (see Builder#write_parts in site/build.rb).
+  var here = document.currentScript && document.currentScript.src;
+  var version = /\/assets\/([0-9a-f]{12})\//.exec(here || "");
+
   // reels/<key>.js calls this.
   window.asobiReel = function (key, reel) {
     reels[key] = reel;
@@ -58,7 +64,7 @@
     if (requested[key]) return;
     requested[key] = true;
     var s = document.createElement("script");
-    s.src = root + "reels/" + key + ".js";
+    s.src = root + "reels/" + key + ".js" + (version ? "?v=" + version[1] : "");
     s.async = true;
     s.onerror = function () { requested[key] = false; delete waiting[key]; if (failed) failed(); };
     document.head.appendChild(s);

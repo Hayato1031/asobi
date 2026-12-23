@@ -58,7 +58,7 @@
     waitBox.hidden = true;
     if (reel.screen && !window.AsobiScreen) {
       // Drawn without its effects until screen.js is here, then once more with them.
-      AsobiSketch.loadScreen(cfg.assets).then(function () { if (window.AsobiScreen && onScreen === reel) player.update(reel); });
+      AsobiSketch.loadScreen(cfg.parts).then(function () { if (window.AsobiScreen && onScreen === reel) player.update(reel); });
     }
     done();
   }

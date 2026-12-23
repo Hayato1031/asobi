@@ -94,7 +94,7 @@ where the live view's shared ones (`code.js` and the rest, from `lib/asobi/web`)
 Among other things, parts at rest (`restFrame`) stop where the player's copies stop, and every copy
 of the nested Reels in `frames.json` is drawn:
 
-    node test/web/stage-check.mjs _site/assets/stage/svgframe.js frames.json
+    node test/web/stage-check.mjs _site/assets/VERSION/stage/svgframe.js frames.json
 
 With `--saved` (run by `test/live_test.rb`), it opens a page that `save("x.html")` wrote, from the disk,
 in headless Chrome: the page's sliders show once the mouse moves, and moving one (set, or clicked on
@@ -175,14 +175,22 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   (reacting parts inside reacting parts, made by asobi: `test/site_test.rb` writes it), every one
   of those Reels must pass too.
 
-      node test/web/safe-reel-check.js _site/assets/safe-reel.js _site/reels [nested.json]
+      node test/web/safe-reel-check.js _site/assets/VERSION/safe-reel.js _site/reels [nested.json]
 
 - `ruby-string-check.js` checks how `ruby-engine.js` hands a sketch to Ruby without the js gem
   (which needs `'unsafe-eval'`): `rubyString(text)` is `["<hex>"].pack("H*").force_encoding("UTF-8")`
   with hex digits only between the quotes, for ASCII, Japanese, emoji, quotes, backslashes, `#{}`,
   newlines and an empty string; `test/site_test.rb` also evals each one in Ruby and compares.
 
-      node test/web/ruby-string-check.js _site/assets/ruby-engine.js
+      node test/web/ruby-string-check.js _site/assets/VERSION/ruby-engine.js
+
+- `parts-check.mjs` (run by `test/parts_test.rb`) opens a built site in headless Chrome from a
+  server where some of the site's parts (`assets/VERSION/`) are a 404 for a while, or for good, as
+  they are for some seconds after a deploy: the page opens itself again (`again.js`) until they are
+  there, at most four times; Ruby's worker and `screen.js` are asked for again without that; and a
+  stage window whose modules are gone opens itself again in the same view.
+
+      node test/web/parts-check.mjs _site reel.json
 
 # Playground crash, by hand (real ruby.wasm)
 
