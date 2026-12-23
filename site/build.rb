@@ -235,6 +235,7 @@ module AsobiSite
       contact_form: "Contact form",
       sponsor_invitation: "Enjoy playing with asobi? ", sponsor_link: "Sponsor its development",
       edit_sketch: "Edit this sketch",
+      work_title: 'Example "%s" - Ruby Creative Coding | asobi',
       work_since: "asobi %s or newer", try_label: "Change this first", try_open: "Open this version", near_title: "Made in a similar way",
       work_description: "%s %d lines of Ruby. Change them in your browser, with nothing to install.",
       press_label: "Featured in", press_more: "Also featured in",
@@ -364,6 +365,7 @@ module AsobiSite
       contact_form: "お問い合わせフォーム",
       sponsor_invitation: "asobi で遊ぶのが楽しかったら、", sponsor_link: "開発を応援する",
       edit_sketch: "この作品を編集",
+      work_title: 'Example "%s" - Ruby クリエイティブコーディング | asobi',
       work_since: "asobi %s から", try_label: "まず、ここを変える", try_open: "変えた絵を開く", near_title: "似た作り方の作品",
       work_description: "%sRuby %d行。インストールなしで、ブラウザですぐ書き換えて遊べます。",
       press_label: "紹介されたところ", press_more: "ほかの紹介",
@@ -3142,7 +3144,6 @@ module AsobiSite
   # The page of one piece of the gallery, examples/<id>: its picture, its code,
   # the one thing to change first, and pieces made in a similar way.
   class WorkView < PageView
-    TITLE = '%s - Ruby Gem "Asobi"'
     LEAD = { en: 120, ja: 70 }.freeze # characters of its text in the description for search
 
     attr_reader :work
@@ -3163,7 +3164,7 @@ module AsobiSite
     def og_image = @builder.card_url(work) || super
     def og_image_alt = @builder.card_url(work) ? name : super
     def name = plain_text(t(work["title"]))
-    def title = format(TITLE, name)
+    def title = format(ui(:work_title), name)
     def number = content.examples.index(work) + 1
     def code = AsobiSite.display_code(work["code"])
     def near = work["near"].map { example_by_id(_1) }

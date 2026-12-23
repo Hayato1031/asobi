@@ -606,9 +606,10 @@ class SiteTest < Minitest::Test
   end
 
   def test_a_link_to_a_piece_says_its_name_and_shows_its_own_picture
-    { "" => "Flower", "ja/" => "花" }.each do |lang, name|
+    { "" => ["Flower", "Ruby Creative Coding"], "ja/" => ["花", "Ruby クリエイティブコーディング"] }.each do |lang, (name, what)|
       page = read("#{lang}examples/flower.html")
-      title = %(#{name} - Ruby Gem &quot;Asobi&quot;)
+      title = %(Example &quot;#{name}&quot; - #{what} | asobi) # what: said as on the home page
+      assert_match(/<title>[^<]*#{what}[^<]*<\/title>/, read("#{lang}index.html"))
       card = "https://asobi.myura.me/cards/flower.png"
       assert_includes page, "<title>#{title}</title>"
       assert_includes page, %(<meta property="og:title" content="#{title}">)
