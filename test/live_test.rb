@@ -1447,7 +1447,11 @@ class LiveTest < Minitest::Test
     assert_equal px["size"][0], px["size"][1], "the same size"
     assert px["same"], "paused: the canvases match in pixels"
     assert px["later"], "and 2 s later"
-    px["draws"].each { assert_operator _1, :<=, 1, "paused: nothing is drawn" }
+    # The stage's hello (every 2 s) is answered in three messages (clock, values, react), and the
+    # stage draws the same picture again after them: once, or once each when a slow machine shows a
+    # frame between two of them. Going on, it would draw about 30.
+    assert_operator px["draws"][0], :<=, 3, "paused: the stage draws only at a hello"
+    assert_operator px["draws"][1], :<=, 1, "paused: the live view draws nothing"
     rs = b["resume"]
     rs["from"].each { assert_includes 0..0.5, _1, "the clock goes on from where it stopped" }
     assert_equal [true, true], rs["rising"]

@@ -160,6 +160,8 @@
 # --- 0.4.1: OSC (DESIGN.md section 17) ------------------------------------------
 - item: "words.yml: on_osc, example 1"
   reason: "new in 0.4.1: flash.on_osc(\"/kick\"); 0.3.0 has no on_osc, and the SVG run stops at :svg_values."
+- item: "examples/reactions/drums.rb"
+  reason: "newer than 0.3.0: on_osc(\"/kick\"), \"/snare\" and \"/hat\"; 0.3.0 has no on_osc, and the SVG run stops at :svg_values."
 - item: "examples/reactions/sonic_pi.rb"
   reason: "new in 0.4.1: by(:osc, \"/bass\"), on_osc(\"/kick\") and in: 0..127; 0.3.0 has no top-level by or on_osc, and the SVG run stops at :svg_values."
 - item: "guide.yml: controls, step 7"
