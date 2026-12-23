@@ -1,0 +1,9 @@
+<details class="fold">
+  <summary><%= h(ui(:step_trouble)) %></summary>
+  <dl>
+<%- list.each do |trouble| -%>
+    <dt><code><%= h(trouble["says"].is_a?(Hash) ? t(trouble["says"]) : trouble["says"]) %></code></dt>
+    <dd><%= prose(trouble["fix"], file:, words: false) %></dd>
+<%- end -%>
+  </dl>
+</details>

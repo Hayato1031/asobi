@@ -243,9 +243,9 @@ module AsobiSite
       contact_form: "Contact form",
       sponsor_invitation: "Enjoy playing with asobi? ", sponsor_link: "Sponsor its development",
       edit_sketch: "Edit this sketch",
-      sp_title: "%s - Ruby Creative Coding | asobi", sp_means: "What it is",
-      sp_same_colour: "Names in the same colour", sp_same_name: "The same names",
-      install_on: "Your computer", install_see: "It worked if you see ", install_trouble: "If it doesn't work",
+      sp_title: "%s - Ruby Creative Coding | asobi", sp_means: "Value",
+      sp_same_colour: "Names in the same colour", sp_same_name: "Names that are the same",
+      install_on: "Your computer", step_see: "It worked if you see %s", step_trouble: "If it doesn't work",
       work_title: 'Example "%s" - Ruby Creative Coding | asobi',
       work_since: "asobi %s or newer", try_label: "Change this first", try_open: "Open this version", near_title: "Made in a similar way",
       work_description: "%s %d lines of Ruby. Change them in your browser, with nothing to install.",
@@ -376,9 +376,9 @@ module AsobiSite
       contact_form: "お問い合わせフォーム",
       sponsor_invitation: "asobi で遊ぶのが楽しかったら、", sponsor_link: "開発を応援する",
       edit_sketch: "この作品を編集",
-      sp_title: "%s - Ruby クリエイティブコーディング | asobi", sp_means: "意味",
-      sp_same_colour: "同じ色の名前どうし", sp_same_name: "同じ名前どうし",
-      install_on: "お使いのパソコン", install_see: "こう出たら成功：", install_trouble: "うまくいかないとき",
+      sp_title: "%s - Ruby クリエイティブコーディング | asobi", sp_means: "送るもの",
+      sp_same_colour: "同じ色の名前", sp_same_name: "同じ名前",
+      install_on: "お使いのパソコン", step_see: "%s と出たら成功", step_trouble: "うまくいかないとき",
       work_title: 'Example "%s" - Ruby クリエイティブコーディング | asobi',
       work_since: "asobi %s から", try_label: "まず、ここを変える", try_open: "変えた絵を開く", near_title: "似た作り方の作品",
       work_description: "%sRuby %d行。インストールなしで、ブラウザですぐ書き換えて遊べます。",
@@ -584,7 +584,10 @@ module AsobiSite
   end
 
   # The words of the Sonic Pi page, and the ones of the install steps.
-  def sonic_pi_words = @sonic_pi_words ||= read_words(SONIC_PI_WORDS)
+  def sonic_pi_words
+    @sonic_pi_words ||= read_words(SONIC_PI_WORDS).tap { check_steps(_1.dig("connect", "steps"), "site/data/sonic_pi.yml, connect") }
+  end
+
   def install_words = @install_words ||= check_install(read_words(INSTALL_WORDS))
 
   # The steps of +system+ (an entry of install_words) for a page: the ones for every page, and
@@ -611,36 +614,51 @@ module AsobiSite
     end
   end
 
-  # What the entries of site/data/install.yml may hold: each kind by its name in an error.
-  INSTALL_KINDS = {
+  # What the entries of the steps may hold (site/data/install.yml says what each is for): each kind
+  # by its name in an error.
+  WORD_KINDS = {
     text: ["a text", ->(v) { v.is_a?(String) && !v.strip.empty? }],
     words: ["a text in both languages", ->(v) { v.is_a?(Hash) && v.key?(:en) }],
     either: ["a text, or one in both languages", ->(v) { v.is_a?(Hash) ? v.key?(:en) : v.is_a?(String) }],
     list: ["a list with something in it", ->(v) { v.is_a?(Array) && !v.empty? }],
     id: ["lowercase letters and underscores", ->(v) { v.is_a?(String) && v.match?(/\A[a-z_]+\z/) }],
-    page: ["sonic_pi", ->(v) { v == "sonic_pi" }]
+    page: ["sonic_pi", ->(v) { v == "sonic_pi" }],
+    program: ["art or sound", ->(v) { %w[art sound].include?(v) }]
   }.freeze
+  STEP_NEEDS = { "id" => :id, "title" => :words, "text" => :words }.freeze
+  STEP_MAY = { "command" => :text, "code" => :program, "after" => :words, "see" => :text, "done" => :words, "note" => :words,
+               "trouble" => :list, "only" => :page }.freeze
+
+  # Has +entry+ all that it +needs+, and nothing else than that and what it +may+ have?
+  def check_words(entry, at, needs, may = {})
+    raise BuildError, "#{at}: should be a map of keys, got #{glimpse(entry)}" unless entry.is_a?(Hash)
+    (needs.keys - entry.keys).each { raise BuildError, "#{at}: missing required key \"#{_1}\"" }
+    entry.each do |key, value|
+      name, right = WORD_KINDS[needs[key] || may[key]] || raise(BuildError, "#{at}: unknown key #{glimpse(key)}")
+      raise BuildError, "#{at}, #{key}: should be #{name}, got #{glimpse(value)}" unless right.(value)
+    end
+  end
+
+  def check_steps(steps, at)
+    steps.each.with_index(1) do |step, i|
+      check_words(step, "#{at}, step #{i}", STEP_NEEDS, STEP_MAY)
+      check_trouble(step["trouble"] || [], "#{at}, step #{i}")
+    end
+    raise BuildError, "#{at}, steps: two have the same id" if steps.uniq { _1["id"] } != steps
+  end
+
+  def check_trouble(list, at)
+    list.each.with_index(1) { |trouble, i| check_words(trouble, "#{at}, trouble #{i}", { "says" => :either, "fix" => :words }) }
+  end
 
   # The words of site/data/install.yml (read_words), when every entry has what it needs and nothing else.
   def check_install(words)
     here = "site/data/install.yml"
-    check = lambda do |entry, at, needs, may = {}|
-      raise BuildError, "#{at}: should be a map of keys, got #{glimpse(entry)}" unless entry.is_a?(Hash)
-      (needs.keys - entry.keys).each { raise BuildError, "#{at}: missing required key \"#{_1}\"" }
-      entry.each do |key, value|
-        name, right = INSTALL_KINDS[needs[key] || may[key]] || raise(BuildError, "#{at}: unknown key #{glimpse(key)}")
-        raise BuildError, "#{at}, #{key}: should be #{name}, got #{glimpse(value)}" unless right.(value)
-      end
-    end
-    check.(words, here, { "lead" => :words, "systems" => :list })
+    check_words(words, here, { "lead" => :words, "systems" => :list })
     words["systems"].each_with_index do |system, i|
-      check.(system, "#{here}, system #{i + 1}", { "id" => :id, "name" => :text, "steps" => :list, "trouble" => :list })
-      at = "#{here}, #{system["id"]}"
-      system["steps"].each_with_index do |step, j|
-        check.(step, "#{at}, step #{j + 1}", { "id" => :id, "title" => :words, "text" => :words }, { "command" => :text, "see" => :text, "only" => :page })
-      end
-      system["trouble"].each_with_index { |trouble, j| check.(trouble, "#{at}, trouble #{j + 1}", { "says" => :either, "fix" => :words }) }
-      raise BuildError, "#{at}, steps: two have the same id" if system["steps"].uniq { _1["id"] } != system["steps"]
+      check_words(system, "#{here}, system #{i + 1}", { "id" => :id, "name" => :text, "steps" => :list, "trouble" => :list })
+      check_steps(system["steps"], "#{here}, #{system["id"]}")
+      check_trouble(system["trouble"], "#{here}, #{system["id"]}")
     end
     ids = words["systems"].map { _1["id"] }
     raise BuildError, "#{here}, systems: should be #{INSTALL_SYSTEMS.join(", ")}, got #{ids.join(", ")}" unless ids == INSTALL_SYSTEMS
@@ -2620,26 +2638,36 @@ module AsobiSite
 
     def markdown_code(code, kind) = ["```#{kind}", code.rstrip, "```", ""]
 
-    # How to install, for every system (the HTML: _install.html.erb). The commands are not set in
-    # under their numbers, so they can be copied as they are.
+    # Steps to follow (the HTML: _steps.html.erb). What is to paste is not set in under the numbers,
+    # so it can be copied as it is.
+    def markdown_steps(steps, lang)
+      say = ->(text) { markdown_words(text, lang) }
+      steps.each.with_index(1).flat_map do |step, n|
+        lines = ["#{n}. **#{say[step["title"]]}**#{lang == :ja ? "：" : ": "}#{say[step["text"]]}", ""]
+        lines.concat(markdown_code(step["command"], "sh")) if step["command"]
+        lines.concat(markdown_code(AsobiSite.drums[step["code"].to_sym], "ruby")) if step["code"]
+        done = step["done"] ? say[step["done"]] : step["see"] && format(UI.fetch(lang)[:step_see], "`#{step["see"]}`")
+        [step["after"] && say[step["after"]], done && "✓ #{done}", step["note"] && say[step["note"]]].compact.each { lines.push(_1, "") }
+        lines.concat(markdown_trouble(step["trouble"], lang)) if step["trouble"]
+        lines
+      end
+    end
+
+    def markdown_trouble(list, lang)
+      items = list.map do |trouble|
+        says = trouble["says"].is_a?(Hash) ? trouble["says"][lang] : trouble["says"]
+        "- `#{says}`#{lang == :ja ? "：" : ": "}#{markdown_words(trouble["fix"], lang)}"
+      end
+      ["**#{UI.fetch(lang)[:step_trouble]}**", "", *items, ""]
+    end
+
+    # How to install, for every system (the HTML: _install.html.erb).
     def markdown_install_lines(lang, heading_level:, only: nil)
       words = AsobiSite.install_words
-      say = ->(text) { markdown_words(text, lang) }
-      h = "#" * heading_level
-      lines = [say[words["lead"]], ""]
+      lines = [markdown_words(words["lead"], lang), ""]
       words["systems"].each do |system|
-        lines.push("#{h} #{system["name"]}", "")
-        AsobiSite.install_steps(system, only).each.with_index(1) do |step, n|
-          lines.push("#{n}. **#{say[step["title"]]}**#{lang == :ja ? "：" : ": "}#{say[step["text"]]}", "")
-          lines.concat(markdown_code(step["command"], "sh")) if step["command"]
-          lines.push("#{UI.fetch(lang)[:install_see]}`#{step["see"]}`", "") if step["see"]
-        end
-        lines.push("#{h}# #{UI.fetch(lang)[:install_trouble]} (#{system["name"]})", "")
-        system["trouble"].each do |trouble|
-          says = trouble["says"].is_a?(Hash) ? trouble["says"][lang] : trouble["says"]
-          lines << "- `#{says}`#{lang == :ja ? "：" : ": "}#{say[trouble["fix"]]}"
-        end
-        lines << ""
+        lines.push("#{"#" * heading_level} #{system["name"]}", "", *markdown_steps(AsobiSite.install_steps(system, only), lang))
+        lines.concat(markdown_trouble(system["trouble"], lang))
       end
       lines
     end
@@ -2648,19 +2676,16 @@ module AsobiSite
     def markdown_sonic_pi_lines(lang)
       words = AsobiSite.sonic_pi_words
       say = ->(text) { markdown_words(text, lang) }
-      block = ->(code, kind) { markdown_code(code, kind) }
-      install, art, sound, arrange, numbers, help = words.values_at("install", "art", "sound", "arrange", "numbers", "help")
+      connect, own, help = words.values_at("connect", "own", "help")
       lines = ["# #{say[words["heading"]]}", "", say[words["lead"]], "", say[words["note"]], ""]
       words["drums"].each { |drum| lines << "- `osc \"#{drum["address"]}\"`: #{say[drum["does"]]}" }
-      lines.push("", "## #{say[words["steps_title"]]}", "", "### 1. #{say[install["title"]]}", "")
-      lines.concat(markdown_install_lines(lang, heading_level: 4, only: "sonic_pi"))
-      lines.push("### 2. #{say[art["title"]]}", "", say[art["first"]], "").concat(block[AsobiSite.drums[:art], "ruby"]).push(say[art["where"]], "").concat(block[art["command"], "sh"])
-      lines.push(say[art["text"]], "", "### 3. #{say[sound["title"]]}", "", say[sound["first"]], "").concat(block[AsobiSite.drums[:sound], "ruby"])
-      lines.push(say[sound["text"]], "", say[words["same"]].sub(UI.fetch(lang)[:sp_same_colour], UI.fetch(lang)[:sp_same_name]), "")
-      lines.push("### 4. #{say[arrange["title"]]}", "", say[arrange["text"]], "", "#{say[arrange["figure"]]}#{lang == :ja ? "。" : "."}", "", say[arrange["tip"]], "")
-      lines.push("## #{say[numbers["title"]]}", "", say[numbers["text"]], "", "| Sonic Pi | asobi | #{UI.fetch(lang)[:sp_means]} |", "| --- | --- | --- |")
-      numbers["rows"].each { |row| lines << "| `#{row["sound"]}` | `#{row["art"]}` | #{say[row["means"]]} |" }
-      lines.push("", say[numbers["use"]], "", say[numbers["more"]], "", "## #{say[help["title"]]}", "", say[help["text"]], "")
+      lines.push("", "## #{say[words["ready"]]}", "", *markdown_install_lines(lang, heading_level: 3, only: "sonic_pi"))
+      lines.push("## #{say[connect["title"]]}", "", *markdown_steps(connect["steps"], lang))
+      lines.push("## #{say[own["title"]]}", "", say[own["text"]].sub(UI.fetch(lang)[:sp_same_colour], UI.fetch(lang)[:sp_same_name]), "")
+      own["lines"].each { |line| lines << "- #{say[line["where"]]}#{lang == :ja ? "：" : ": "}`#{line["code"]}`" }
+      lines.push("", say[own["names"]], "", "### #{say[own["numbers"]]}", "", "| #{UI.fetch(lang)[:sp_means]} | Sonic Pi | asobi |", "| --- | --- | --- |")
+      own["rows"].each { |row| lines << "| #{say[row["means"]]} | `#{row["sound"]}` | `#{row["art"]}` |" }
+      lines.push("", say[own["use"]], "", *markdown_code(own["example"], "ruby"), say[own["more"]], "", "## #{say[help["title"]]}", "", say[help["text"]], "")
       help["cases"].each do |trouble|
         lines.push("### #{say[trouble["title"]]}", "", say[trouble["text"]], "", *trouble["tries"].map { "- #{say[_1]}" }, "")
       end
@@ -3409,6 +3434,13 @@ module AsobiSite
     def title = format(ui(:sp_title), t(words["title"]))
     def meta_description = t(words["description"])
     def trail(canonical) = [[ui(:guide), AsobiSite.page_url("guide", @lang)], [plain_text(t(words["title"])), canonical]]
+
+    # One of the two programs of the Sonic Pi page (AsobiSite.drums) to paste, under the name of where it goes.
+    def program_box(name)
+      id = "#{name}-code"
+      %(<div class="cmd program"><p><b>#{name == "art" ? "drums.rb" : "Sonic Pi"}</b>#{copy_button(id)}</p>) +
+        %(<pre><code id="#{id}">#{joined(code_lines(AsobiSite.drums[name.to_sym]))}</code></pre></div>)
+    end
 
     # The names of the drums in both programs, each in its own colour.
     def joined(html) = html.gsub(%r{<span class="t-s">(&quot;/(kick|snare|hat)&quot;)</span>}) { %(<b class="ad #{$2}">#{$1}</b>) }

@@ -1,15 +1,17 @@
 # How to install, from a computer with nothing on it: one set of steps a system. It is shown in the
-# guide's first chapter and in the first step of the Sonic Pi page (site/templates/_install.html.erb),
-# and .github/workflows/install.yml runs the commands on real machines. `code` is code;
-# [text](address) is a link. A step has a title, a text, and may have
+# guide's first chapter and on the Sonic Pi page (site/templates/_install.html.erb), and
+# .github/workflows/install.yml runs the commands on real machines. `code` is code; [text](address)
+# is a link. A step is one thing to do. It has a title and a text, and may have, in this order:
 #   command: what to paste (one copy button, all its lines at once)
+#   after:   what to do with the answer
 #   see:     what the screen shows when it went well
-#   only:    sonic_pi: a step for the Sonic Pi page alone
-# trouble: what the screen says when it went wrong (as it says it), and what to do.
+#   note:    smaller, for the ones who wonder
+# only: sonic_pi is a step for the Sonic Pi page alone.
+# trouble: what the screen says when it went wrong, and what to do.
 
 lead:
-  en: "If you are new to this, follow the steps from the top. If you already have Ruby 3.2 or newer, start from “Install asobi”."
-  ja: "初めての人は、上から順に進めてください。Ruby 3.2 以上がもうある人は、「asobi を入れる」からで大丈夫です。"
+  en: "Choose your computer, and follow the steps from the top."
+  ja: "お使いのパソコンを選んで、上から順に進めます。"
 
 systems:
   - id: mac
@@ -18,61 +20,72 @@ systems:
       - id: terminal
         title: { en: "Open the terminal", ja: "ターミナルを開く" }
         text:
-          en: "Press ⌘ and the space bar together, type `terminal`, and press return. A window opens where you give the Mac orders by typing. Paste each command below there, and press return."
-          ja: "⌘ とスペースキーを同時に押して、「ターミナル」と打ち、return を押します。文字で Mac に頼みごとをするウィンドウが開きます。下のコマンドは、ここに貼って return を押します。"
+          en: "Press ⌘ and the space bar together, type `terminal`, and press return. Paste each command from here on into the window that opens, and press return."
+          ja: "⌘ とスペースキーを同時に押し、「ターミナル」と打って return を押します。この先のコマンドは、開いたウィンドウに貼って return を押します。"
       - id: check
         title: { en: "See if you have Ruby", ja: "Ruby があるか見る" }
-        text:
-          en: "If it says `ruby 3.2` or a higher number, go on to “Install asobi”. A lower one, like `ruby 2.6`, is too old (that one comes with the Mac): go on to the next step."
-          ja: "`ruby 3.2` か、それより大きい数が出たら、「asobi を入れる」へ進みます。`ruby 2.6` のように小さい数なら、古い Ruby です（Mac に最初から入っているものです）。次へ進みます。"
+        text: { en: "This shows which Ruby you have now.", ja: "いま入っている Ruby の番号が出ます。" }
         command: ruby -v
+        after:
+          en: "If it says `ruby 3.2` or higher, skip to “Install asobi”. If it is lower, go on to the next step."
+          ja: "`ruby 3.2` 以上なら、「asobi を入れる」へ。それより小さければ、次へ。"
+        note: { en: "The one that comes with a Mac is `ruby 2.6`, which is too old.", ja: "Mac に最初から入っているのは `ruby 2.6` で、古くて使えません。" }
       - id: homebrew
         title: { en: "Install Homebrew", ja: "Homebrew を入れる" }
         text:
-          en: "[Homebrew](https://brew.sh/) is the usual tool for installing things on a Mac. It asks for your Mac's password: nothing shows while you type, but it is going in. Then press return once more, and wait some minutes. It is for Macs with an Apple chip (M1 and later). On an Intel Mac, choose a way from [Ruby's own page](https://www.ruby-lang.org/en/documentation/installation/)."
-          ja: "[Homebrew](https://brew.sh/ja/) は、Mac にソフトを入れる定番の道具です。Mac のパスワードを聞かれます。打っても何も出ませんが、ちゃんと入っています。そのあと return をもう一度押して、何分か待ちます。Apple のチップ（M1 以降）の Mac 用です。Intel の Mac では、[Ruby の公式の案内](https://www.ruby-lang.org/ja/documentation/installation/)から選びます。"
+          en: "[Homebrew](https://brew.sh/) is a tool for installing things on a Mac. It works on Macs with an Apple chip, such as M1."
+          ja: "[Homebrew](https://brew.sh/ja/) は、Mac にソフトを入れる道具です。M1 など、Apple のチップの Mac 用です。"
         command: /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+        after:
+          en: "Type your Mac password and press return (nothing shows while you type). Then press return once more, and wait a few minutes."
+          ja: "Mac のパスワードを打って、return を押します（打っても画面には出ません）。そのあと、もう一度 return を押して、数分待ちます。"
         see: "Installation successful!"
+        note:
+          en: "Not sure about your chip? See “About This Mac” in the Apple menu. On an Intel Mac, install Ruby by following [Ruby's website](https://www.ruby-lang.org/en/documentation/installation/) instead, and go on from “Install asobi”."
+          ja: "チップは、左上のリンゴのメニューの「この Mac について」で分かります。Intel の Mac では、代わりに [Ruby の公式の案内](https://www.ruby-lang.org/ja/documentation/installation/)で Ruby を入れてから、「asobi を入れる」へ進みます。"
       - id: ruby
         title: { en: "Install Ruby", ja: "Ruby を入れる" }
-        text:
-          en: "Paste all three lines at once. The first two tell the terminal where to find what you install, in place of Homebrew's own “Next steps”. The third one installs Ruby."
-          ja: "3行まとめて貼ります。前の2行は、入れた物の場所をターミナルに教えるものです（Homebrew が最後に出す「Next steps」の代わりです）。3行目が Ruby を入れます。"
+        text: { en: "Paste all three lines at once, and press return.", ja: "3行まとめて貼って、return を押します。" }
         command: |
           echo 'eval "$(/opt/homebrew/bin/brew shellenv zsh)"' >> ~/.zprofile
           echo 'export PATH="$(ruby -e "print Gem.bindir"):$PATH"' >> ~/.zprofile
           /opt/homebrew/bin/brew install ruby
+        after:
+          en: "Wait until a line that ends with `%` comes back at the bottom."
+          ja: "いちばん下に、`%` で終わる行がまた出るまで待ちます。"
+        note:
+          en: "You can skip the “Next steps” that Homebrew showed at the end: these lines do them."
+          ja: "Homebrew が最後に出した「Next steps」は、しなくて大丈夫です。この3行が代わりにやります。"
       - id: again
         title: { en: "Open the terminal again", ja: "ターミナルを開き直す" }
         text:
-          en: "A terminal that was open before doesn't know the new Ruby yet. Quit it (⌘Q), open it again, and see that the number is new."
-          ja: "前から開いているターミナルは、新しい Ruby をまだ知りません。⌘Q で閉じて、もう一度開き、数が新しくなったか見ます。"
+          en: "Quit the terminal with ⌘Q, and open it again. Then check that you have the new Ruby."
+          ja: "⌘Q で閉じて、もう一度開きます。それから、Ruby が新しくなったか見ます。"
         command: ruby -v
         see: "ruby 4…"
       - id: asobi
         title: { en: "Install asobi", ja: "asobi を入れる" }
-        text:
-          en: "It takes a few seconds, and asobi needs nothing else."
-          ja: "数秒で終わります。asobi に、ほかに要るものはありません。"
+        text: { en: "This takes a few seconds.", ja: "数秒で終わります。" }
         command: gem install asobi
         see: "1 gem installed"
       - id: sonic_pi
         only: sonic_pi
         title: { en: "Install Sonic Pi", ja: "Sonic Pi を入れる" }
         text:
-          en: "Sonic Pi is a free program for making music with code. This puts it in your Applications folder. Without Homebrew, get it from [its own site](https://sonic-pi.net/)."
-          ja: "Sonic Pi は、コードで音楽を演奏する無料のソフトです。アプリケーションフォルダに入ります。Homebrew がなければ、[公式サイト](https://sonic-pi.net/)から入れます。"
+          en: "Sonic Pi is a free program for making music with code. If you have it already, skip this."
+          ja: "コードで音楽を演奏する、無料のソフトです。もう入っていれば、飛ばします。"
         command: brew install --cask sonic-pi
         see: "sonic-pi was successfully installed!"
+        note: { en: "No Homebrew? Download it from [its own site](https://sonic-pi.net/).", ja: "Homebrew を入れていなければ、[公式サイト](https://sonic-pi.net/)からダウンロードします。" }
     trouble:
       - says: "You don't have write permissions for the /Library/Ruby/Gems/2.6.0 directory."
         fix:
           en: "The Mac's old Ruby is answering. Quit the terminal, open it again, and try once more. If it says the same, paste the three lines of “Install Ruby” again. Don't add `sudo`."
-          ja: "Mac の古い Ruby が動いています。ターミナルを閉じて開き直し、もう一度試します。同じなら、「Ruby を入れる」の3行をもう一度貼ります。`sudo` は付けません。"
+          ja: "Mac の古い Ruby が動いています。ターミナルを開き直して、もう一度試します。同じなら、「Ruby を入れる」の3行を貼り直します。`sudo` は付けません。"
       - says: "command not found: asobi"
         fix:
-          en: "The same: open the terminal again, or paste the three lines again. `command not found: brew` is the same, too."
-          ja: "これも同じで、ターミナルを開き直すか、3行をもう一度貼ります。`command not found: brew` も同じです。"
+          en: "Open the terminal again. If it says the same, paste the three lines of “Install Ruby” again. Do the same for `command not found: brew`."
+          ja: "ターミナルを開き直します。同じなら、「Ruby を入れる」の3行を貼り直します。`command not found: brew` のときも同じです。"
       - says: "cannot load such file -- asobi"
         fix:
           en: "asobi isn't in the Ruby that is running. Type `gem install asobi` again."
@@ -84,46 +97,48 @@ systems:
       - id: terminal
         title: { en: "Open PowerShell", ja: "PowerShell を開く" }
         text:
-          en: "Press the Start button, type `powershell`, and press Enter. A window opens where you give Windows orders by typing. Paste each command below there (a right-click pastes), and press Enter."
-          ja: "スタートボタンを押して「PowerShell」と打ち、Enter を押します。文字で Windows に頼みごとをするウィンドウが開きます。下のコマンドは、ここに貼って（右クリックで貼れます）Enter を押します。"
+          en: "Press the Start button, type `powershell`, and press Enter. Paste each command from here on into the window that opens (a right-click pastes), and press Enter."
+          ja: "スタートボタンを押し、「PowerShell」と打って Enter を押します。この先のコマンドは、開いたウィンドウに貼って（右クリックで貼れます）Enter を押します。"
       - id: check
         title: { en: "See if you have Ruby", ja: "Ruby があるか見る" }
-        text:
-          en: "If it says `ruby 3.2` or a higher number, go on to “Install asobi”. If the number is lower, or it answers in red that it doesn't know `ruby`, go on to the next step."
-          ja: "`ruby 3.2` か、それより大きい数が出たら、「asobi を入れる」へ進みます。数がもっと小さいか、赤い字で「認識されません」と出たら、次へ進みます。"
+        text: { en: "This shows which Ruby you have now.", ja: "いま入っている Ruby の番号が出ます。" }
         command: ruby -v
+        after:
+          en: "If it says `ruby 3.2` or higher, skip to “Install asobi”. If it is lower, or you see an error in red, go on to the next step."
+          ja: "`ruby 3.2` 以上なら、「asobi を入れる」へ。それより小さいか、赤い字が出たら、次へ。"
       - id: ruby
         title: { en: "Install Ruby", ja: "Ruby を入れる" }
-        text:
-          en: "winget comes with Windows, and gets [RubyInstaller](https://rubyinstaller.org/) for you. If it asks something, type Y and press Enter."
-          ja: "Windows に付いている winget が、[RubyInstaller](https://rubyinstaller.org/) を入れてくれます。何か聞かれたら、Y と打って Enter を押します。"
+        text: { en: "If it asks something, type Y and press Enter.", ja: "何か聞かれたら、Y と打って Enter を押します。" }
         command: winget install RubyInstallerTeam.Ruby.4.0
+        after:
+          en: "Wait until a line that ends with `>` comes back at the bottom."
+          ja: "いちばん下に、`>` で終わる行がまた出るまで待ちます。"
+        note: { en: "winget comes with Windows. It gets [RubyInstaller](https://rubyinstaller.org/), the Ruby for Windows.", ja: "winget は、Windows に最初から入っています。Windows 用の Ruby、[RubyInstaller](https://rubyinstaller.org/) を取ってきます。" }
       - id: again
         title: { en: "Open PowerShell again", ja: "PowerShell を開き直す" }
         text:
-          en: "A window that was open before doesn't know Ruby yet. Close it, open PowerShell again, and see that a number shows."
-          ja: "前から開いているウィンドウは、Ruby をまだ知りません。閉じて、もう一度開き、数が出るか見ます。"
+          en: "Close PowerShell, and open it again. Then check that Ruby is there."
+          ja: "一度閉じて、もう一度開きます。それから、Ruby が入ったか見ます。"
         command: ruby -v
         see: "ruby 4…"
       - id: asobi
         title: { en: "Install asobi", ja: "asobi を入れる" }
-        text:
-          en: "It takes a few seconds, and asobi needs nothing else."
-          ja: "数秒で終わります。asobi に、ほかに要るものはありません。"
+        text: { en: "This takes a few seconds.", ja: "数秒で終わります。" }
         command: gem install asobi
         see: "1 gem installed"
       - id: sonic_pi
         only: sonic_pi
         title: { en: "Install Sonic Pi", ja: "Sonic Pi を入れる" }
         text:
-          en: "Sonic Pi is a free program for making music with code. When Windows asks if it may make changes, choose Yes. You can also get it from [its own site](https://sonic-pi.net/)."
-          ja: "Sonic Pi は、コードで音楽を演奏する無料のソフトです。変更を許可するか聞かれたら「はい」を選びます。[公式サイト](https://sonic-pi.net/)からも入れられます。"
+          en: "Sonic Pi is a free program for making music with code. If you have it already, skip this. When Windows asks if it may make changes, choose Yes."
+          ja: "コードで音楽を演奏する、無料のソフトです。もう入っていれば、飛ばします。変更を許可するか聞かれたら、「はい」を選びます。"
         command: winget install SonicPi.SonicPi
+        note: { en: "You can also download it from [its own site](https://sonic-pi.net/).", ja: "[公式サイト](https://sonic-pi.net/)からもダウンロードできます。" }
     trouble:
       - says: { en: "The term 'ruby' is not recognized", ja: "用語 'ruby' は（…）認識されません" }
         fix:
-          en: "Right after installing Ruby, this window doesn't know it yet. Close PowerShell and open it again."
-          ja: "Ruby を入れた直後のウィンドウは、まだ Ruby の場所を知りません。PowerShell を閉じて、開き直します。"
+          en: "Close PowerShell and open it again. A window that was open before doesn't know the new Ruby yet."
+          ja: "PowerShell を開き直します。前から開いていたウィンドウは、入れたばかりの Ruby をまだ知りません。"
       - says: { en: "The term 'winget' is not recognized", ja: "用語 'winget' は（…）認識されません" }
         fix:
           en: "Get Ruby from [RubyInstaller's page](https://rubyinstaller.org/downloads/) instead: the one in bold, Ruby+Devkit. Leave every choice as it is."
@@ -139,42 +154,46 @@ systems:
       - id: terminal
         title: { en: "Open the terminal", ja: "ターミナルを開く" }
         text:
-          en: "On Ubuntu, press Ctrl, Alt and T together. Paste each command below there (Ctrl+Shift+V), and press Enter."
-          ja: "Ubuntu なら、Ctrl と Alt と T を同時に押します。下のコマンドは、ここに貼って（Ctrl+Shift+V）Enter を押します。"
+          en: "On Ubuntu, press Ctrl, Alt and T together. Paste each command from here on into the window that opens (Ctrl+Shift+V), and press Enter."
+          ja: "Ubuntu なら、Ctrl と Alt と T を同時に押します。この先のコマンドは、開いたウィンドウに貼って（Ctrl+Shift+V）Enter を押します。"
       - id: check
         title: { en: "See if you have Ruby", ja: "Ruby があるか見る" }
-        text:
-          en: "If it says `ruby 3.2` or a higher number, go on to “Install asobi”. If not, do the next step."
-          ja: "`ruby 3.2` か、それより大きい数が出たら、「asobi を入れる」へ進みます。出なければ、次へ進みます。"
+        text: { en: "This shows which Ruby you have now.", ja: "いま入っている Ruby の番号が出ます。" }
         command: ruby -v
+        after:
+          en: "If it says `ruby 3.2` or higher, skip to “Install asobi”. If it is lower, or you see an error, go on to the next step."
+          ja: "`ruby 3.2` 以上なら、「asobi を入れる」へ。それより小さいか、エラーなら、次へ。"
       - id: ruby
         title: { en: "Install Ruby", ja: "Ruby を入れる" }
         text:
-          en: "For Ubuntu 24.04 and Debian 13, or newer. It asks for your password: nothing shows while you type, but it is going in. An older one, or another Linux? Choose a way from [Ruby's own page](https://www.ruby-lang.org/en/documentation/installation/)."
-          ja: "Ubuntu 24.04 以降と、Debian 13 以降の入れ方です。パスワードを聞かれます。打っても何も出ませんが、ちゃんと入っています。もっと古い版や、ほかの Linux では、[Ruby の公式の案内](https://www.ruby-lang.org/ja/documentation/installation/)から選びます。"
+          en: "Type your password and press Enter (nothing shows while you type). When it asks if it may go on, type Y."
+          ja: "パスワードを打って、Enter を押します（打っても画面には出ません）。続けてよいか聞かれたら、Y と打ちます。"
         command: sudo apt update && sudo apt install ruby
+        note:
+          en: "This is for Ubuntu 24.04, Debian 13, and newer ones. On any other Linux, install Ruby by following [Ruby's website](https://www.ruby-lang.org/en/documentation/installation/)."
+          ja: "これは Ubuntu 24.04 以降と Debian 13 以降の入れ方です。ほかの Linux では、[Ruby の公式の案内](https://www.ruby-lang.org/ja/documentation/installation/)から入れます。"
       - id: asobi
         title: { en: "Install asobi", ja: "asobi を入れる" }
-        text:
-          en: "It takes a few seconds, and asobi needs nothing else. If you installed Ruby another way, leave out `sudo`."
-          ja: "数秒で終わります。asobi に、ほかに要るものはありません。別の方法で Ruby を入れたなら、`sudo` は要りません。"
+        text: { en: "This takes a few seconds.", ja: "数秒で終わります。" }
         command: sudo gem install asobi
         see: "1 gem installed"
+        note: { en: "Leave out `sudo` if you got Ruby another way than `apt`.", ja: "`apt` を使わずに Ruby を入れたなら、`sudo` は要りません。" }
       - id: sonic_pi
         only: sonic_pi
         title: { en: "Install Sonic Pi", ja: "Sonic Pi を入れる" }
         text:
-          en: "Sonic Pi is a free program for making music with code. Download the AppImage from [its own site](https://sonic-pi.net/), then type this in the folder where it is. Leave that terminal open, and use a new one for what comes next."
-          ja: "Sonic Pi は、コードで音楽を演奏する無料のソフトです。[公式サイト](https://sonic-pi.net/)から AppImage をダウンロードして、そのフォルダでこう打ちます。このターミナルは開いたままにして、次からは新しいターミナルを使います。"
+          en: "Sonic Pi is a free program for making music with code. If you have it already, skip this. Download the AppImage from [its own site](https://sonic-pi.net/), and paste this in the folder where it is."
+          ja: "コードで音楽を演奏する、無料のソフトです。もう入っていれば、飛ばします。[公式サイト](https://sonic-pi.net/)から AppImage をダウンロードして、そのフォルダでこれを貼ります。"
         command: |
           chmod +x Sonic-Pi-*.AppImage
           ./Sonic-Pi-*.AppImage
+        note: { en: "Leave this terminal open, and use a new one for what comes next.", ja: "このターミナルは開いたままにして、次からは新しいターミナルを使います。" }
     trouble:
       - says: "asobi requires Ruby version >= 3.2"
         fix:
-          en: "Your Linux has an older Ruby. Choose another way from [Ruby's own page](https://www.ruby-lang.org/en/documentation/installation/)."
-          ja: "その Linux の Ruby が古い版です。[Ruby の公式の案内](https://www.ruby-lang.org/ja/documentation/installation/)から、別の入れ方を選びます。"
+          en: "Your Linux has an older Ruby. Install a newer one by following [Ruby's website](https://www.ruby-lang.org/en/documentation/installation/)."
+          ja: "その Linux の Ruby が古い版です。[Ruby の公式の案内](https://www.ruby-lang.org/ja/documentation/installation/)から、新しい Ruby を入れます。"
       - says: "cannot load such file -- asobi"
         fix:
-          en: "asobi isn't in the Ruby that is running. Install it again, the same way as Ruby: with `sudo` after `apt`, without it otherwise."
-          ja: "いま動いている Ruby に、asobi が入っていません。もう一度入れます。`apt` で Ruby を入れたなら `sudo` を付け、そうでなければ付けません。"
+          en: "asobi isn't in the Ruby that is running. Do “Install asobi” again."
+          ja: "いま動いている Ruby に、asobi が入っていません。「asobi を入れる」を、もう一度やります。"

@@ -787,7 +787,7 @@ class SiteTest < Minitest::Test
           assert_equal commands, shown.map { |id, code, _| [id, CGI.unescapeHTML(code.gsub(/<[^>]+>/, ""))] }, "#{lang}#{name}"
           shown.each { |id, _, copied| assert_equal id, copied }
           assert_equal steps.size, part.scan(/<li>/).size
-          text = md[/^#### #{system["name"]}\n(.*?)(?=^\#{2,4} |\z)/m, 1]
+          text = md[/^\#{3,4} #{system["name"]}\n(.*?)(?=^\#{2,4} |\z)/m, 1]
           assert_equal commands.map(&:last), text.scan(/^```sh\n(.*?)\n```$/m).flatten, "#{lang}#{name}.md"
           assert_equal (1..steps.size).map(&:to_s), text.scan(/^(\d+)\. \*\*/).flatten
           system["trouble"].each do |trouble|
@@ -873,12 +873,38 @@ class SiteTest < Minitest::Test
   def test_the_sonic_pi_page_runs_the_sketch_with_ruby
     ["", "ja/"].each do |lang|
       page = read("#{lang}integrations/sonic-pi.html")
-      shown = page[%r{<code id="art-run">(.*?)</code>}m, 1].gsub(/<[^>]+>/, "")
+      shown = page[%r{<code id="connect-run">(.*?)</code>}m, 1].gsub(/<[^>]+>/, "")
       assert_equal "cd ~/Desktop\nruby drums.rb", shown
-      assert_includes page, %(data-copy="art-run")
-      assert_includes page, %(<div class="term">$ ruby drums.rb</div>)
+      assert_includes page, %(data-copy="connect-run")
       assert_includes read("#{lang}integrations/sonic-pi.md"), "```sh\n#{shown}\n```"
       refute_includes page, "asobi drums.rb"
+    end
+  end
+
+  # From saving the code to changing it while it plays: each step has its words in the page and in
+  # the Markdown, and says how it looks when it went well.
+  def test_the_steps_that_connect_say_what_to_do_and_what_comes_of_it
+    steps = AsobiSite.sonic_pi_words["connect"]["steps"]
+    assert_equal %w[save run play change], steps.map { _1["id"] }
+    assert_equal %w[run play change], steps.select { _1["done"] }.map { _1["id"] }
+    plain = ->(html) { CGI.unescapeHTML(html.gsub(/<[^>]+>/, "")) }
+    { "" => :en, "ja/" => :ja }.each do |dir, lang|
+      part = read("#{dir}integrations/sonic-pi.html")[%r{<section class="sp-part" id="connect".*?</section>}m]
+      md = read("#{dir}integrations/sonic-pi.md")
+      assert_equal steps.size, part.scan("<li>").size
+      steps.each do |step|
+        step.values_at("title", "text", "done", "note").compact.each do |words|
+          text = words[lang].gsub(/\[([^\]]+)\]\([^)]+\)/, '\\1').delete("`")
+          assert_includes plain.(part), text
+          assert_includes md.gsub(/\[([^\]]+)\]\([^)]+\)/, '\\1').delete("`"), text
+        end
+        assert_includes md, "✓ #{step["done"][lang]}" if step["done"]
+        (step["trouble"] || []).each { assert_includes part, "<dt><code>#{_1["says"]}</code></dt>" }
+      end
+    end
+    { ["code", "drums"] => %(step 2, code: should be art or sound, got "drums"), ["doen", "x"] => %(step 2: unknown key "doen") }.each do |(key, value), message|
+      broken = steps.map(&:dup).tap { _1[1][key] = value }
+      assert_equal "here, #{message}", assert_raises(AsobiSite::BuildError) { AsobiSite.check_steps(broken, "here") }.message
     end
   end
 

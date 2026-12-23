@@ -9,7 +9,7 @@
 (function () {
   "use strict";
   var site = window.AsobiSite;
-  var pic = document.querySelector(".sp-top .pic[data-reel]"), button = document.querySelector("[data-beat]");
+  var pic = document.querySelector(".sp-pic .pic[data-reel]"), button = document.querySelector("[data-beat]");
   var pads = {}, asked = false;
   if (!site || !pic || !button) return;
   Array.prototype.forEach.call(document.querySelectorAll("[data-osc]"), function (el) { pads[el.getAttribute("data-osc")] = el; });
