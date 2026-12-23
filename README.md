@@ -111,7 +111,7 @@ Every piece below is one Ruby file that runs as it is. Select a picture to read 
 
 ## Run your first sketch
 
-For a local sketch, you'll need **Ruby 3.2 or newer** and a browser. Run these commands in the folder where you'd like to keep your sketch.
+For a local sketch, you'll need **Ruby 3.2 or newer** and a browser. Run these commands in the folder where you'd like to keep your sketch. New to Ruby or the terminal? [Every step from an empty computer](https://asobi.myura.me/guide#install), for Mac, Windows and Linux.
 
 ```sh
 gem install asobi

@@ -5,11 +5,12 @@
   title: { en: "Install and the first minute", ja: "インストールと、最初の1分" }
   steps:
     - text:
-        en: "Install the gem. You need Ruby 3.2 or newer, and nothing else."
-        ja: "gem を入れます。必要なのは Ruby 3.2 以上だけです。ほかには何も要りません。"
+        en: "First, install Ruby and asobi."
+        ja: "まず、Ruby と asobi を入れます。"
+      install: true # the steps are in install.yml
     - text:
-        en: "Type `asobi` in a terminal. The first time, it writes a small sketch called play.rb and opens it in your browser. This is the sketch:"
-        ja: "ターミナルで `asobi` と打ちます。最初のときは、play.rb という小さなスケッチを書いて、ブラウザで開きます。中身はこれです。"
+        en: "Type `asobi` in the terminal. The first time, it writes a small sketch called play.rb and opens it in your browser. The file is in the folder where the terminal is: your home folder, if you have just opened it. This is the sketch:"
+        ja: "ターミナルで `asobi` と打ちます。最初のときは、play.rb という小さなスケッチを書いて、ブラウザで開きます。ファイルができるのは、ターミナルがいまいるフォルダです（開いたばかりなら、ホームフォルダ）。中身はこれです。"
       code: |
         # Change anything and save. The picture follows.
         flower = petal.repeat(8).in_fan.colored(:crimson, :navy)

@@ -111,7 +111,7 @@ show silk.glowing, on: :black, paper: [832, 624]
 
 ## 最初のスケッチを動かす
 
-自分のパソコンで動かすには、**Ruby 3.2 以上**とブラウザを用意します。スケッチを置きたいフォルダで次の2行を実行してください。
+自分のパソコンで動かすには、**Ruby 3.2 以上**とブラウザを用意します。スケッチを置きたいフォルダで次の2行を実行してください。Ruby もターミナルも初めてなら、[何も入っていないところからの手順](https://asobi.myura.me/ja/guide#install)（Mac・Windows・Linux）があります。
 
 ```sh
 gem install asobi

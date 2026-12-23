@@ -301,6 +301,8 @@ class SiteTest < Minitest::Test
         source = source.gsub(/<link rel="(?:alternate|canonical)"[^>]*>/, "")
         source = source.gsub(/<meta\s+(?:property="og:|name="twitter:)[^>]*>/, "")
         source = source.gsub(%r{<script\s+type="application/ld\+json">.*?</script>}m, "")
+        # A command to paste into a terminal is text.
+        source = source.gsub(%r{<div class="cmd"><pre>.*?</pre>}m, "")
         # The playground's Share menu: the places its links open in a new tab.
         source = source.gsub(/"(?:postOnX|submitArt)":"https:[^"]*"/, "")
       end
@@ -760,6 +762,124 @@ class SiteTest < Minitest::Test
     end
   ensure
     Asobi::Messages.instance_variable_set(:@language, before)
+  end
+
+  # ---- how to install (site/data/install.yml), in the guide and on the Sonic Pi page ----
+
+  def install_yaml = YAML.safe_load(File.read(AsobiSite::INSTALL_WORDS, encoding: "UTF-8"))
+
+  # Every command as it is in the YAML, under its own copy button, for each system.
+  def test_the_install_steps_show_every_command_as_it_is
+    { "guide" => [nil], "integrations/sonic-pi" => [nil, "sonic_pi"] }.each do |name, kinds|
+      ["", "ja/"].each do |lang|
+        page = read("#{lang}#{name}.html")
+        md = read("#{lang}#{name}.md")
+        ids = page.scan(/ id="([^"]+)"/).flatten
+        assert_equal ids.uniq, ids, "#{lang}#{name}: ids"
+        assert_empty page.scan(/ data-copy="([^"]+)"/).flatten - ids, "#{lang}#{name}: a copy button without its text"
+        parts = page.scan(%r{<section data-system="(\w+)".*?</section>}m).flatten.zip(page.scan(%r{<section data-system=.*?</section>}m)).to_h
+        assert_equal %w[mac windows linux], parts.keys
+        install_yaml["systems"].each do |system|
+          steps = system["steps"].select { kinds.include?(_1["only"]) }
+          part = parts.fetch(system["id"])
+          commands = steps.filter_map { |step| ["install-#{system["id"]}-#{step["id"]}", step["command"].chomp] if step["command"] }
+          shown = part.scan(%r{<code id="([^"]+)">(.*?)</code></pre><button type="button" class="small" data-copy="([^"]+)"}m)
+          assert_equal commands, shown.map { |id, code, _| [id, CGI.unescapeHTML(code.gsub(/<[^>]+>/, ""))] }, "#{lang}#{name}"
+          shown.each { |id, _, copied| assert_equal id, copied }
+          assert_equal steps.size, part.scan(/<li>/).size
+          text = md[/^#### #{system["name"]}\n(.*?)(?=^\#{2,4} |\z)/m, 1]
+          assert_equal commands.map(&:last), text.scan(/^```sh\n(.*?)\n```$/m).flatten, "#{lang}#{name}.md"
+          assert_equal (1..steps.size).map(&:to_s), text.scan(/^(\d+)\. \*\*/).flatten
+          system["trouble"].each do |trouble|
+            says = trouble["says"].is_a?(Hash) ? trouble["says"][lang.empty? ? "en" : "ja"] : trouble["says"]
+            assert_includes part, "<dt><code>#{ERB::Util.h(says)}</code></dt>"
+            assert_includes md, "- `#{says}`"
+          end
+        end
+      end
+    end
+    assert_includes read("llms-full.txt"), "```sh\nwinget install RubyInstallerTeam.Ruby.4.0\n```"
+    guide = YAML.safe_load(File.read(File.expand_path("../site/data/guide.yml", __dir__), encoding: "UTF-8"))
+    assert guide.first["steps"].first["install"], "the guide starts with how to install"
+  end
+
+  # Without JavaScript, too: radios, and a rule in the CSS for each system. The text has no links to
+  # words of the reference (`ruby`, `sudo` ...).
+  def test_the_install_steps_switch_with_radios
+    page = read("guide.html")
+    css = read_part("site.css")
+    assert_equal %w[mac windows linux], page.scan(/<input type="radio" name="install-on" id="install-(\w+)"/).flatten
+    assert_equal ["mac"], page.scan(/<input [^>]*id="install-(\w+)" checked>/).flatten
+    AsobiSite::INSTALL_SYSTEMS.each do |system|
+      assert_includes page, %(<label for="install-#{system}">)
+      assert_includes css, %(.install:has(#install-#{system}:checked) > section:not([data-system="#{system}"]))
+    end
+    refute_match(/href="reference/, page[%r{<div class="install">.*?</section>\s*</div>}m])
+  end
+
+  # site.js starts with the visitor's own system; a phone, and a choice the browser kept, stay.
+  INSTALL_ON = <<~'JS'
+    const [file, ...cases] = process.argv.slice(1);
+    const js = require("fs").readFileSync(file, "utf8");
+    globalThis.window = globalThis;
+    globalThis.location = { protocol: "https:", hash: "", href: "https://asobi.myura.me/guide" };
+    globalThis.addEventListener = () => {};
+    console.log(JSON.stringify(cases.map((c) => {
+      const [platform, data, userAgent, chosen] = JSON.parse(c);
+      const radios = {};
+      for (const id of ["install-mac", "install-windows", "install-linux"]) radios[id] = { checked: false, defaultChecked: id === "install-mac" };
+      radios[chosen].checked = true;
+      Object.defineProperty(globalThis, "navigator", { value: { platform, userAgent, userAgentData: data ? { platform: data } : undefined }, configurable: true });
+      globalThis.document = {
+        documentElement: { lang: "en", getAttribute: () => null, hasAttribute: () => false }, readyState: "complete",
+        querySelector: (s) => (s === ".install-on :checked" ? radios[chosen] : null), querySelectorAll: () => [],
+        getElementById: (id) => ({ set checked(on) { for (const r in radios) radios[r].checked = on && r === id; } }), addEventListener() {}
+      };
+      (0, eval)(js);
+      return Object.keys(radios).filter((id) => radios[id].checked).join();
+    })));
+  JS
+
+  def test_the_install_steps_start_with_the_visitors_system
+    cases = { ["Win32", "Windows", "", "install-mac"] => "install-windows", ["Win32", nil, "Firefox", "install-mac"] => "install-windows",
+              ["Linux x86_64", nil, "X11; Linux", "install-mac"] => "install-linux", ["Linux armv81", nil, "Linux; Android 15", "install-mac"] => "install-mac",
+              ["iPhone", nil, "iPhone", "install-mac"] => "install-mac", ["MacIntel", "macOS", "Macintosh", "install-mac"] => "install-mac",
+              ["Win32", "Windows", "", "install-linux"] => "install-linux" }
+    out, err, status = capture3_utf8(node, "-e", INSTALL_ON, part("site.js"), *cases.keys.map(&:to_json))
+    assert status.success?, err
+    assert_equal cases.values, JSON.parse(out)
+  end
+
+  # A mistake in the file stops the build, and says where it is.
+  def test_the_install_words_say_what_is_wrong
+    mistakes = {
+      ->(w) { w["systems"][0]["steps"][1]["title"].delete("ja") } => "systems, 1, steps, 2, title: should have both en: and ja:, each a text",
+      ->(w) { w["systems"][1]["steps"][2]["text"] = "Hi" } => %(windows, step 3, text: should be a text in both languages, got "Hi"),
+      ->(w) { w["systems"][2]["steps"][0]["comand"] = "ls" } => %(linux, step 1: unknown key "comand"),
+      ->(w) { w["systems"][0]["trouble"][0].delete("fix") } => %(mac, trouble 1: missing required key "fix"),
+      ->(w) { w["systems"][0]["steps"][5]["only"] = "guide" } => %(mac, step 6, only: should be sonic_pi, got "guide"),
+      ->(w) { w["systems"].pop } => "systems: should be mac, windows, linux, got mac, windows"
+    }
+    mistakes.each do |break_it, message|
+      words = install_yaml.tap(&break_it)
+      error = assert_raises(AsobiSite::BuildError) { AsobiSite.check_install(AsobiSite.both_languages(words, "site/data/install.yml")) }
+      assert_equal "site/data/install.yml, #{message}", error.message
+    end
+    message = build_error { |data| edit(File.join(data, "guide.yml")) { _1.sub("install: true", "install: mac") } }
+    assert_includes message, %(guide.yml, entry 4 (install), step 1: install should be true, got "mac")
+  end
+
+  # The page runs the sketch with ruby, which is on the PATH wherever its gems' commands are.
+  def test_the_sonic_pi_page_runs_the_sketch_with_ruby
+    ["", "ja/"].each do |lang|
+      page = read("#{lang}integrations/sonic-pi.html")
+      shown = page[%r{<code id="art-run">(.*?)</code>}m, 1].gsub(/<[^>]+>/, "")
+      assert_equal "cd ~/Desktop\nruby drums.rb", shown
+      assert_includes page, %(data-copy="art-run")
+      assert_includes page, %(<div class="term">$ ruby drums.rb</div>)
+      assert_includes read("#{lang}integrations/sonic-pi.md"), "```sh\n#{shown}\n```"
+      refute_includes page, "asobi drums.rb"
+    end
   end
 
   def test_every_piece_of_the_gallery_says_what_its_page_needs

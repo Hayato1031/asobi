@@ -138,6 +138,9 @@ module AsobiSite
   # (AsobiSite.drums), and the page's words.
   DRUMS = File.join(ROOT, "examples", "reactions", "drums.rb")
   SONIC_PI_WORDS = File.join(SITE, "data", "sonic_pi.yml")
+  # How to install Ruby and asobi: a part of the guide and of the Sonic Pi page.
+  INSTALL_WORDS = File.join(SITE, "data", "install.yml")
+  INSTALL_SYSTEMS = %w[mac windows linux].freeze # site.css and site.js know these names, too
   MARKER = ".asobi-site" # marks a directory this builder may wipe and rewrite
   # The one song the site ships (as assets/beat.wav): play "beat.wav" in an
   # example on the pages and in the playground plays this file. Its src in a
@@ -242,6 +245,7 @@ module AsobiSite
       edit_sketch: "Edit this sketch",
       sp_title: "%s - Ruby Creative Coding | asobi", sp_means: "What it is",
       sp_same_colour: "Names in the same colour", sp_same_name: "The same names",
+      install_on: "Your computer", install_see: "It worked if you see ", install_trouble: "If it doesn't work",
       work_title: 'Example "%s" - Ruby Creative Coding | asobi',
       work_since: "asobi %s or newer", try_label: "Change this first", try_open: "Open this version", near_title: "Made in a similar way",
       work_description: "%s %d lines of Ruby. Change them in your browser, with nothing to install.",
@@ -374,6 +378,7 @@ module AsobiSite
       edit_sketch: "この作品を編集",
       sp_title: "%s - Ruby クリエイティブコーディング | asobi", sp_means: "意味",
       sp_same_colour: "同じ色の名前どうし", sp_same_name: "同じ名前どうし",
+      install_on: "お使いのパソコン", install_see: "こう出たら成功：", install_trouble: "うまくいかないとき",
       work_title: 'Example "%s" - Ruby クリエイティブコーディング | asobi',
       work_since: "asobi %s から", try_label: "まず、ここを変える", try_open: "変えた絵を開く", near_title: "似た作り方の作品",
       work_description: "%sRuby %d行。インストールなしで、ブラウザですぐ書き換えて遊べます。",
@@ -578,11 +583,20 @@ module AsobiSite
     end
   end
 
-  # The words of the Sonic Pi page, every { "en" =>, "ja" => } as { en:, ja: }.
-  def sonic_pi_words
-    @sonic_pi_words ||= both_languages(YAML.safe_load(File.read(SONIC_PI_WORDS, encoding: "UTF-8")), "site/data/sonic_pi.yml")
+  # The words of the Sonic Pi page, and the ones of the install steps.
+  def sonic_pi_words = @sonic_pi_words ||= read_words(SONIC_PI_WORDS)
+  def install_words = @install_words ||= check_install(read_words(INSTALL_WORDS))
+
+  # The steps of +system+ (an entry of install_words) for a page: the ones for every page, and
+  # the ones that are for +only+ this page.
+  def install_steps(system, only) = system["steps"].select { [nil, only].include?(_1["only"]) }
+
+  # A file of words, every { "en" =>, "ja" => } in it as { en:, ja: }.
+  def read_words(file)
+    here = "site/data/#{File.basename(file)}"
+    both_languages(YAML.safe_load(File.read(file, encoding: "UTF-8")), here)
   rescue Psych::Exception => e
-    raise BuildError, "site/data/sonic_pi.yml: not valid YAML: #{e.message}"
+    raise BuildError, "#{here}: not valid YAML: #{e.message}"
   end
 
   def both_languages(value, here)
@@ -595,6 +609,42 @@ module AsobiSite
       raise BuildError, "#{here}: should have both en: and ja:, each a text"
     else value
     end
+  end
+
+  # What the entries of site/data/install.yml may hold: each kind by its name in an error.
+  INSTALL_KINDS = {
+    text: ["a text", ->(v) { v.is_a?(String) && !v.strip.empty? }],
+    words: ["a text in both languages", ->(v) { v.is_a?(Hash) && v.key?(:en) }],
+    either: ["a text, or one in both languages", ->(v) { v.is_a?(Hash) ? v.key?(:en) : v.is_a?(String) }],
+    list: ["a list with something in it", ->(v) { v.is_a?(Array) && !v.empty? }],
+    id: ["lowercase letters and underscores", ->(v) { v.is_a?(String) && v.match?(/\A[a-z_]+\z/) }],
+    page: ["sonic_pi", ->(v) { v == "sonic_pi" }]
+  }.freeze
+
+  # The words of site/data/install.yml (read_words), when every entry has what it needs and nothing else.
+  def check_install(words)
+    here = "site/data/install.yml"
+    check = lambda do |entry, at, needs, may = {}|
+      raise BuildError, "#{at}: should be a map of keys, got #{glimpse(entry)}" unless entry.is_a?(Hash)
+      (needs.keys - entry.keys).each { raise BuildError, "#{at}: missing required key \"#{_1}\"" }
+      entry.each do |key, value|
+        name, right = INSTALL_KINDS[needs[key] || may[key]] || raise(BuildError, "#{at}: unknown key #{glimpse(key)}")
+        raise BuildError, "#{at}, #{key}: should be #{name}, got #{glimpse(value)}" unless right.(value)
+      end
+    end
+    check.(words, here, { "lead" => :words, "systems" => :list })
+    words["systems"].each_with_index do |system, i|
+      check.(system, "#{here}, system #{i + 1}", { "id" => :id, "name" => :text, "steps" => :list, "trouble" => :list })
+      at = "#{here}, #{system["id"]}"
+      system["steps"].each_with_index do |step, j|
+        check.(step, "#{at}, step #{j + 1}", { "id" => :id, "title" => :words, "text" => :words }, { "command" => :text, "see" => :text, "only" => :page })
+      end
+      system["trouble"].each_with_index { |trouble, j| check.(trouble, "#{at}, trouble #{j + 1}", { "says" => :either, "fix" => :words }) }
+      raise BuildError, "#{at}, steps: two have the same id" if system["steps"].uniq { _1["id"] } != system["steps"]
+    end
+    ids = words["systems"].map { _1["id"] }
+    raise BuildError, "#{here}, systems: should be #{INSTALL_SYSTEMS.join(", ")}, got #{ids.join(", ")}" unless ids == INSTALL_SYSTEMS
+    words
   end
 
   # The playground link's fragment: base64url (no padding) of the UTF-8 code.
@@ -1295,12 +1345,19 @@ module AsobiSite
 
           { "text" => text(s["text"], "#{sh}, text"),
             "code" => s["code"].nil? ? nil : code(s["code"], sh),
-            "words" => s["words"].nil? ? [] : Array(s["words"]).map(&:to_s), "link" => page_link(s["link"], "#{sh}, link"), "where" => sh }
+            "words" => s["words"].nil? ? [] : Array(s["words"]).map(&:to_s), "link" => page_link(s["link"], "#{sh}, link"),
+            "install" => install?(s["install"], sh), "where" => sh }
         end
         { "id" => e["id"].to_s, "title" => text(e["title"], "#{here}, title"), "steps" => steps }
       end
       unique(chapters, "id", "guide")
       chapters
+    end
+
+    # Does the step show how to install (site/data/install.yml)? install: true, or no such key.
+    def install?(value, here)
+      @errors << "#{here}: install should be true, got #{AsobiSite.glimpse(value)}" unless [nil, true].include?(value)
+      value == true
     end
 
     # A step's way to another page of the site: { page:, text: }, or none.
@@ -2555,17 +2612,48 @@ module AsobiSite
       lines.join("\n")
     end
 
-    # The Sonic Pi page as Markdown. Its links to pages of the site get their
-    # whole address: this text is read away from the site, too.
+    # +text+ as Markdown. Its links to pages of the site get their whole
+    # address: this text is read away from the site, too.
+    def markdown_words(text, lang)
+      text[lang].gsub(/\]\((?!https:)([^)#]+)(#[^)]+)?\)/) { "](#{AsobiSite.page_url($1, lang)}#{$2})" }
+    end
+
+    def markdown_code(code, kind) = ["```#{kind}", code.rstrip, "```", ""]
+
+    # How to install, for every system (the HTML: _install.html.erb). The commands are not set in
+    # under their numbers, so they can be copied as they are.
+    def markdown_install_lines(lang, heading_level:, only: nil)
+      words = AsobiSite.install_words
+      say = ->(text) { markdown_words(text, lang) }
+      h = "#" * heading_level
+      lines = [say[words["lead"]], ""]
+      words["systems"].each do |system|
+        lines.push("#{h} #{system["name"]}", "")
+        AsobiSite.install_steps(system, only).each.with_index(1) do |step, n|
+          lines.push("#{n}. **#{say[step["title"]]}**#{lang == :ja ? "：" : ": "}#{say[step["text"]]}", "")
+          lines.concat(markdown_code(step["command"], "sh")) if step["command"]
+          lines.push("#{UI.fetch(lang)[:install_see]}`#{step["see"]}`", "") if step["see"]
+        end
+        lines.push("#{h}# #{UI.fetch(lang)[:install_trouble]} (#{system["name"]})", "")
+        system["trouble"].each do |trouble|
+          says = trouble["says"].is_a?(Hash) ? trouble["says"][lang] : trouble["says"]
+          lines << "- `#{says}`#{lang == :ja ? "：" : ": "}#{say[trouble["fix"]]}"
+        end
+        lines << ""
+      end
+      lines
+    end
+
+    # The Sonic Pi page as Markdown.
     def markdown_sonic_pi_lines(lang)
       words = AsobiSite.sonic_pi_words
-      say = ->(text) { text[lang].gsub(/\]\((?!https:)([^)#]+)(#[^)]+)?\)/) { "](#{AsobiSite.page_url($1, lang)}#{$2})" } }
-      block = ->(code, kind) { ["```#{kind}", code.rstrip, "```", ""] }
+      say = ->(text) { markdown_words(text, lang) }
+      block = ->(code, kind) { markdown_code(code, kind) }
       install, art, sound, arrange, numbers, help = words.values_at("install", "art", "sound", "arrange", "numbers", "help")
       lines = ["# #{say[words["heading"]]}", "", say[words["lead"]], "", say[words["note"]], ""]
       words["drums"].each { |drum| lines << "- `osc \"#{drum["address"]}\"`: #{say[drum["does"]]}" }
-      lines.push("", "## #{say[words["steps_title"]]}", "", "### 1. #{say[install["title"]]}", "", *install["items"].map { "- #{say[_1]}" }, "")
-      lines.concat(block[install["command"], "sh"])
+      lines.push("", "## #{say[words["steps_title"]]}", "", "### 1. #{say[install["title"]]}", "")
+      lines.concat(markdown_install_lines(lang, heading_level: 4, only: "sonic_pi"))
       lines.push("### 2. #{say[art["title"]]}", "", say[art["first"]], "").concat(block[AsobiSite.drums[:art], "ruby"]).push(say[art["where"]], "").concat(block[art["command"], "sh"])
       lines.push(say[art["text"]], "", "### 3. #{say[sound["title"]]}", "", say[sound["first"]], "").concat(block[AsobiSite.drums[:sound], "ruby"])
       lines.push(say[sound["text"]], "", say[words["same"]].sub(UI.fetch(lang)[:sp_same_colour], UI.fetch(lang)[:sp_same_name]), "")
@@ -2589,6 +2677,7 @@ module AsobiSite
         lines << ""
         ch["steps"].each do |st|
           lines << st["text"][lang]
+          lines.push("", *markdown_install_lines(lang, heading_level: heading_level + 2)) if st["install"]
           if st["code"]
             lines << ""
             lines << "```ruby"
@@ -2982,6 +3071,33 @@ module AsobiSite
 
     def play_href(code) = "#{href("playground")}#code=#{AsobiSite.encode_code(code)}"
 
+    # How to install (site/data/install.yml), with a switch between the systems. Its headings start at
+    # h+level+; +only+: the name of the page, for the steps that are only there.
+    def install_part(level:, only: nil) = partial("_install", words: AsobiSite.install_words, level:, only:)
+
+    # A command to paste into a terminal, and its copy button (all its lines at once, without the last line's end).
+    def command_box(id, command)
+      lines = command.chomp.lines.map { %(<span class="ln" style="--in:0">#{h(_1)}</span>) }
+      %(<div class="cmd"><pre><code id="#{id}">#{lines.join}</code></pre>#{copy_button(id)}</div>)
+    end
+
+    # Copies the text of the element +id+ (site.js).
+    def copy_button(id)
+      %(<button type="button" class="small" data-copy="#{id}" data-copied="#{h(ui(:copied_short))}">#{h(ui(:copy))}</button>)
+    end
+
+    # The words of a file in site/data as HTML: `code`, and [text](https:... or a page of this site).
+    # +words+: does a word of the reference in `code` link there?
+    def prose(text, file: "sonic_pi", words: true)
+      inline(t(text), words:).gsub(/\[([^\]]+)\]\(([^)\s]+)\)/) do
+        label, to = $1, $2
+        page, fragment = to.split("#", 2)
+        raise BuildError, "site/data/#{file}.yml: a link goes to #{to}, which is not a page" unless to.start_with?("https://") || PAGES.key?(page)
+
+        %(<a href="#{to.start_with?("https://") ? to : href(page, fragment)}">#{label}</a>)
+      end
+    end
+
     # Text with `code` spans; a backticked reference word becomes a link.
     # Blank lines separate paragraphs.
     def rich(text, tag: "p")
@@ -2992,11 +3108,11 @@ module AsobiSite
       end.join("\n")
     end
 
-    def inline(text)
+    def inline(text, words: true)
       text.split(/(`[^`]+`)/).map do |part|
         if part.start_with?("`") && part.end_with?("`") && part.size > 2
           inner = part[1..-2]
-          word = linked_word(inner)
+          word = linked_word(inner) if words
           code = "<code>#{h(inner)}</code>"
           word ? %(<a href="#{h(word_href(word))}">#{code}</a>) : code
         else
@@ -3294,23 +3410,8 @@ module AsobiSite
     def meta_description = t(words["description"])
     def trail(canonical) = [[ui(:guide), AsobiSite.page_url("guide", @lang)], [plain_text(t(words["title"])), canonical]]
 
-    # Its words as HTML: `code`, and [text](https:... or a page of this site).
-    def prose(text)
-      inline(t(text)).gsub(/\[([^\]]+)\]\(([^)\s]+)\)/) do
-        label, to = $1, $2
-        page, fragment = to.split("#", 2)
-        raise BuildError, "site/data/sonic_pi.yml: a link goes to #{to}, which is not a page" unless to.start_with?("https://") || PAGES.key?(page)
-
-        %(<a href="#{to.start_with?("https://") ? to : href(page, fragment)}">#{label}</a>)
-      end
-    end
-
     # The names of the drums in both programs, each in its own colour.
     def joined(html) = html.gsub(%r{<span class="t-s">(&quot;/(kick|snare|hat)&quot;)</span>}) { %(<b class="ad #{$2}">#{$1}</b>) }
-
-    def copy_button(id)
-      %(<button type="button" class="small" data-copy="#{id}" data-copied="#{h(ui(:copied_short))}">#{h(ui(:copy))}</button>)
-    end
 
     def page_schema(canonical)
       { "@type" => "TechArticle", "headline" => title, "description" => meta_description, "url" => canonical, "inLanguage" => @lang.to_s,

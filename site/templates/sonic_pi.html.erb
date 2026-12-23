@@ -22,12 +22,7 @@
   <ol class="sp-steps">
     <li>
       <h3><%= prose(words["install"]["title"]) %></h3>
-      <ul class="sp-list">
-<%- words["install"]["items"].each do |item| -%>
-        <li><%= prose(item) %></li>
-<%- end -%>
-      </ul>
-      <pre class="code one"><code><%= h(words["install"]["command"]) %></code></pre>
+      <%= install_part(level: 4, only: "sonic_pi") %>
     </li>
     <li class="sp-pair">
       <div>
@@ -35,7 +30,7 @@
         <p><%= prose(words["art"]["first"]) %></p>
         <pre class="code"><code id="art-code"><%= joined(code_lines(code[:art])) %></code></pre>
         <p class="sp-where"><%= prose(words["art"]["where"]) %></p>
-        <pre class="code one"><code><%= h(words["art"]["command"]) %></code></pre>
+        <%= command_box("art-run", words["art"]["command"]) %>
         <p><%= prose(words["art"]["text"]) %></p>
       </div>
       <div>
@@ -50,7 +45,7 @@
       <h3><%= prose(words["arrange"]["title"]) %></h3>
       <p><%= prose(words["arrange"]["text"]) %></p>
       <div class="desk" role="img" aria-label="<%= h(t(words["arrange"]["figure"])) %>">
-        <div class="win ed"><b><%= h(t(words["arrange"]["editor"])) %></b><div class="mini"><%= joined(code_lines(code[:art])) %></div><div class="term">$ <%= h(words["art"]["command"]) %></div></div>
+        <div class="win ed"><b><%= h(t(words["arrange"]["editor"])) %></b><div class="mini"><%= joined(code_lines(code[:art])) %></div><div class="term">$ <%= h(words["art"]["command"].lines(chomp: true).last) %></div></div>
         <div class="win so"><b>Sonic Pi</b><div class="mini"><%= joined(code_lines(code[:sound])) %></div></div>
         <div class="win br"><b><%= h(t(words["arrange"]["browser"])) %></b><img src="<%= root %>assets/sonic-pi-live.png" alt="" width="780" height="600" loading="lazy"></div>
       </div>

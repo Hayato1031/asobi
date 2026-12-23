@@ -30,24 +30,18 @@ no_script: { en: "The buttons need JavaScript.", ja: "ボタンを使うには J
 
 steps_title: { en: "Run it on your computer", ja: "手元で動かす" }
 install:
-  title: { en: "Install Sonic Pi and asobi", ja: "Sonic Pi と asobi を入れる" }
-  items:
-    - en: "Install [Sonic Pi](https://sonic-pi.net/), a free program for making music with code."
-      ja: "[Sonic Pi](https://sonic-pi.net/) を入れます。コードで音楽を演奏する、無料のソフトです。"
-    - en: "Get [Ruby 3.2 or newer](https://www.ruby-lang.org/en/documentation/installation/). Type `ruby -v` in a terminal (PowerShell on Windows) to see your version. The Ruby that comes with a Mac is too old, and the one inside Sonic Pi is only for Sonic Pi. After installing Ruby, open a new terminal."
-      ja: "[Ruby 3.2 以上](https://www.ruby-lang.org/ja/documentation/installation/) を用意します。ターミナル（Windows なら PowerShell）で `ruby -v` と打つと、いまのバージョンが出ます。Mac に最初から入っている Ruby は古くて使えず、Sonic Pi の中の Ruby は Sonic Pi 専用です。入れたら、ターミナルを開き直します。"
-    - en: "In the terminal, install asobi. It needs nothing else:"
-      ja: "ターミナルでこう打って、asobi を入れます。ほかに要るものはありません："
-  command: gem install asobi
+  title: { en: "Install Sonic Pi and asobi", ja: "Sonic Pi と asobi を入れる" } # the steps are in install.yml
 art:
   title: { en: "The picture: save it as `drums.rb` and run it", ja: "絵：`drums.rb` に保存して、動かす" }
   first:
-    en: "Copy this, and save it as `drums.rb` in an editor such as VS Code. You don't need to understand it yet."
-    ja: "コードをコピーして、VS Code などのエディタで `drums.rb` という名前で保存します。中身は、まだ分からなくて大丈夫です。"
+    en: "Copy this, and save it on the desktop as `drums.rb`, in an editor such as [VS Code](https://code.visualstudio.com/), which is free. You don't need to understand it yet."
+    ja: "コードをコピーして、[VS Code](https://code.visualstudio.com/)（無料）などのエディタで、デスクトップに `drums.rb` という名前で保存します。中身は、まだ分からなくて大丈夫です。"
   where:
-    en: "In the terminal, go to the folder where you saved it (`cd Desktop` if it is on the desktop), and type:"
-    ja: "ターミナルで、保存したフォルダに移って（デスクトップなら `cd Desktop`）、こう打ちます："
-  command: asobi drums.rb
+    en: "In the terminal (PowerShell on Windows), go to where you saved it, and run it. If `cd ~/Desktop` doesn't get there, type `cd` and a space, drag the folder onto the terminal window, and press return. If the Mac asks whether the terminal may open the desktop, allow it."
+    ja: "ターミナル（Windows なら PowerShell）で、保存した場所に移って、動かします。`cd ~/Desktop` で移れないときは、`cd` と空白を1つ打ち、フォルダをターミナルのウィンドウにドラッグして、return を押します。ターミナルにデスクトップを開かせてよいか Mac に聞かれたら、許可します。"
+  command: |
+    cd ~/Desktop
+    ruby drums.rb
   text:
     en: "The picture opens in your browser and waits for the first beat. Keep the terminal open: `Ctrl-C` there stops asobi."
     ja: "ブラウザに絵が出て、最初の音を待ちます。ターミナルは開いたままにします（終わるときは `Ctrl-C`）。"
@@ -107,8 +101,8 @@ help:
     - title: { en: "Nothing lights up", ja: "どれも灯らない" }
       text: { en: "No signal is arriving.", ja: "信号が届いていません。" }
       tries:
-        - en: "Is it the page that `asobi drums.rb` opened? This page, the playground and saved HTML files can't hear Sonic Pi."
-          ja: "見ているのは、`asobi drums.rb` で開いたページですか。このページや遊び場、保存した HTML には届きません。"
+        - en: "Is it the page that `ruby drums.rb` opened? This page, the playground and saved HTML files can't hear Sonic Pi."
+          ja: "見ているのは、`ruby drums.rb` で開いたページですか。このページや遊び場、保存した HTML には届きません。"
         - en: "Does Sonic Pi have `use_osc \"127.0.0.1\", 4568`? With `\"localhost\"`, signals from Sonic Pi 5.1 may not arrive. (The terminal of asobi 0.4.1 says `\"localhost\"`, but write `\"127.0.0.1\"`.)"
           ja: "Sonic Pi 側は `use_osc \"127.0.0.1\", 4568` ですか。`\"localhost\"` だと、Sonic Pi 5.1 から届かないことがあります（asobi 0.4.1 のターミナルには `\"localhost\"` と出ますが、`\"127.0.0.1\"` と書きます）。"
         - en: "Did you press Stop, then Run, after changing `use_osc`? A loop that is already playing keeps the old one."

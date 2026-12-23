@@ -22,6 +22,9 @@
 <%- ch["steps"].each do |step| -%>
     <div class="step">
       <%= rich(t(step["text"])) %>
+<%- if step["install"] -%>
+      <%= install_part(level: 3) %>
+<%- end -%>
 <%- if step["code"] -%>
       <%= example(step["code"], t(ch["title"])) %>
 <%- end -%>

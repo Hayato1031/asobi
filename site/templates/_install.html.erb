@@ -1,0 +1,39 @@
+<%- say = ->(text) { prose(text, file: "install", words: false) } -%>
+<div class="install">
+  <p><%= say[words["lead"]] %></p>
+  <fieldset class="install-on">
+    <legend class="visually-hidden"><%= h(ui(:install_on)) %></legend>
+<%- words["systems"].each_with_index do |system, i| -%>
+    <input type="radio" name="install-on" id="install-<%= system["id"] %>"<%= " checked" if i.zero? %>><label for="install-<%= system["id"] %>"><%= h(system["name"]) %></label>
+<%- end -%>
+  </fieldset>
+<%- words["systems"].each do |system| -%>
+<%- id = "install-#{system["id"]}" -%>
+  <section data-system="<%= system["id"] %>" aria-labelledby="<%= id %>-name">
+    <h<%= level %> class="install-name" id="<%= id %>-name"><%= h(system["name"]) %></h<%= level %>>
+    <ol>
+<%- AsobiSite.install_steps(system, only).each do |step| -%>
+      <li>
+        <h<%= level + 1 %>><%= say[step["title"]] %></h<%= level + 1 %>>
+        <p><%= say[step["text"]] %></p>
+<%- if step["command"] -%>
+        <%= command_box("#{id}-#{step["id"]}", step["command"]) %>
+<%- end -%>
+<%- if step["see"] -%>
+        <p class="install-see"><%= h(ui(:install_see)) %><code><%= h(step["see"]) %></code></p>
+<%- end -%>
+      </li>
+<%- end -%>
+    </ol>
+    <details>
+      <summary><%= h(ui(:install_trouble)) %></summary>
+      <dl>
+<%- system["trouble"].each do |trouble| -%>
+        <dt><code><%= h(trouble["says"].is_a?(Hash) ? t(trouble["says"]) : trouble["says"]) %></code></dt>
+        <dd><%= say[trouble["fix"]] %></dd>
+<%- end -%>
+      </dl>
+    </details>
+  </section>
+<%- end -%>
+</div>

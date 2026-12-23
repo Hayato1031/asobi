@@ -636,6 +636,19 @@ asobi version
   - 0.4.1 のターミナルは `use_osc "localhost", 4568` と言う。0.4.2 を出したら、ページの「0.4.1 のターミナルには」の文を見直す。
 - 道:はじめかたの OSC の所、見本集の「GitHub に、あと◯作」、README。メニューとトップには足さない。
 
+### インストールの手順(2026-12-23)
+
+- 本人の指摘:「チュートリアル的なページなのに優しくない。Mac だったらこれ、というところまで」。何も入っていないパソコンから始めて、貼るコマンドと「こう出たら成功」、つまずいたときの画面の言葉と直し方までを書く。
+- 文とコマンドは `site/data/install.yml` の1か所。はじめかたの1章と、Sonic Pi のページの手順1に同じものを出す(Sonic Pi を入れる段は、Sonic Pi のページだけ)。
+- Mac / Windows / Linux の切り替えは、JavaScript がなくても動く(radio と CSS)。JavaScript は、見ている人の機械に合うものを最初に選ぶだけ。
+- 選んだ入れ方と理由:
+  - Mac は Homebrew。`brew install ruby` の Ruby では、gem のコマンド(`asobi`)が PATH の外(`/opt/homebrew/lib/ruby/gems/4.0.0/bin`)に入り、`command not found: asobi` になる。だから `Gem.bindir` を PATH に足す行も一緒に貼ってもらう。版の数を書かないのは、Ruby が上がっても動くように。行は `~/.zprofile` に書く(ターミナルも VS Code もログインシェルを開く)。`brew install` を最後の行に置くのは、brew が何か聞いたときに、貼った次の行が答えになってしまわないように。
+  - Homebrew は Intel の Mac では動かない(2026-12 の install.sh が止める)。Intel の人は Ruby の公式の案内へ。
+  - Windows は winget の `RubyInstallerTeam.Ruby.4.0`(中身は RubyInstaller)。asobi は C の拡張がないので Devkit は要らない。
+  - Linux は apt。Ruby 3.2 以上なのは Ubuntu 24.04 以降と Debian 13 以降。
+- Sonic Pi のページでは `asobi drums.rb` ではなく `ruby drums.rb`。PATH に頼らず、表示も保存での入れ替えも OSC も同じ。
+- 手順は `.github/workflows/install.yml` が、GitHub の Mac・Windows・Linux で最初から通す(`test/install/`)。Homebrew や winget はこちらと関係なく変わるので、月に1回も回す。落ちたら GitHub がメールで知らせる。
+
 ### つなぎ方
 
 - **どのコード例も、その場で動く。** 説明書の中のコード例はすべて、隣に実際の絵(動きなら動いている絵)が出る。

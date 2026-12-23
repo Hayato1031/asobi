@@ -222,6 +222,50 @@ pre.subs code { display: block; }
 .caret { display: inline-block; width: .55em; height: 1.1em; vertical-align: -0.18em; background: var(--signal); margin-left: 1px; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
+/* a command for the terminal, and its copy button (command_box) */
+.cmd {
+  display: flex; align-items: start; gap: var(--s3); margin: var(--s3) 0; padding: 7px 7px 7px var(--s4);
+  background: var(--stage-2); border: 1px solid var(--rule); border-radius: 6px;
+}
+.cmd pre { flex: 1; min-width: 0; margin: 0; padding: 4px 0; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmd .small { flex: none; }
+@media (max-width: 600px) { .cmd { padding-left: var(--s3); } .cmd pre { font-size: 12.5px; line-height: 1.75; } }
+
+/* ---- how to install (_install.html.erb), in the guide and on the Sonic Pi page -------- */
+.install { max-width: 46em; }
+.install p, .install dd { margin: 0; color: var(--ink-2); }
+.install-on {
+  position: relative; display: inline-flex; margin: var(--s4) 0 var(--s5); padding: 2px;
+  border: 1px solid var(--rule-2); border-radius: 999px;
+}
+.install-on input { position: absolute; opacity: 0; }
+.install-on label {
+  display: grid; place-items: center; min-width: 84px; min-height: 36px; padding: 0 var(--s4); border-radius: 999px;
+  font: 600 14px/1 var(--sans); color: var(--ink-2); cursor: pointer;
+}
+.install-on label:hover { background: var(--stage-3); color: var(--ink); }
+.install-on :checked + label { background: var(--ink); color: var(--stage); }
+.install-on :focus-visible + label { outline: 2px solid var(--focus); outline-offset: 3px; }
+/* Only the chosen system shows. (A browser without :has shows all three, each with its name.) */
+.install:has(#install-mac:checked) > section:not([data-system="mac"]),
+.install:has(#install-windows:checked) > section:not([data-system="windows"]),
+.install:has(#install-linux:checked) > section:not([data-system="linux"]) { display: none; }
+.install:has(:checked) .install-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.install ol { display: grid; gap: var(--s5); list-style: none; margin: 0; padding: 0; counter-reset: install; }
+.install li { position: relative; min-width: 0; padding-left: 36px; counter-increment: install; }
+.install li::before {
+  content: counter(install); position: absolute; left: 0; top: 2px; display: grid; place-items: center; width: 22px; height: 22px;
+  font: 500 12px/1 var(--mono); color: var(--ink-2); border: 1px solid var(--rule-2); border-radius: 50%;
+}
+.install li > :is(h4, h5) { margin: 0 0 var(--s1); font-size: 16px; line-height: 1.6; }
+.install .cmd { margin-bottom: 0; }
+.install .install-see { margin-top: var(--s2); font-size: 14px; }
+.install details { margin-top: var(--s5); padding-left: 36px; }
+.install summary { width: fit-content; cursor: pointer; font-weight: 600; font-size: 15px; }
+.install dl { margin: var(--s3) 0 0; }
+.install dt { overflow-wrap: anywhere; }
+.install dd { margin: var(--s1) 0 var(--s4); font-size: 15px; }
+
 /* links and buttons */
 .to-play {
   display: inline-flex; align-items: center; gap: 8px; margin-top: var(--s3);
@@ -683,7 +727,6 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 .sp-steps > li::before { content: counter(step); position: absolute; left: 0; top: -6px; font: 700 30px/1.3 var(--mono); color: var(--signal); }
 .sp-steps p { max-width: 46em; margin: 0; }
 .sp pre.code { padding: var(--s4); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.sp pre.code.one { width: fit-content; margin: var(--s3) 0; padding: 10px 18px; font-size: 14px; }
 .sp-pair { display: grid; grid-template-columns: minmax(0, 13fr) minmax(0, 8fr); gap: var(--s4) var(--s5); }
 .sp-pair > div { min-width: 0; }
 .sp-pair > div + div { grid-area: 1 / 2 / 3 / 3; }
@@ -691,8 +734,6 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 .sp-head { display: flex; align-items: start; justify-content: space-between; gap: var(--s3); }
 .sp-head .small { flex: none; }
 .sp-head + p { margin-bottom: var(--s3); }
-.sp-list { max-width: 46em; margin: 0; padding-left: 1.2em; color: var(--ink-2); }
-.sp-list li + li { margin-top: var(--s2); }
 .sp-steps .sp-tip { margin-top: var(--s4); }
 .sp-lead + .sp-lead { margin-top: var(--s3); }
 .ad { font-weight: 600; color: var(--drum); box-shadow: inset 0 -2px 0 var(--drum); }
