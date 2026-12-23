@@ -141,6 +141,9 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   in slices with `{ id, working: true }` between them; a newer request stops the build (`skipped`);
   a failing engine answers `{ id, fatal }`. With `v` in the address hash the worker asks for its two
   own scripts with `?v=<v>` (not the CDN file); a `v` that is not hex is ignored.
+- `sonic-pi-check.js` (run by `test/site_test.rb`) plays the pads and the beat of the Sonic Pi page
+  (`site/assets/sonic-pi.js`) with a pretend page, clock and sound: when each drum is heard and seen,
+  also where the sound starts late, never starts or goes away.
 - `view-check.mjs` opens the page a shared link leads to (`view.html`) in headless Chrome, with a
   pretend worker (no ruby.wasm, no network): the code and the line that grows while Ruby comes down,
   then the picture and Remix; the changed sketch, its shared link and the way back; an error, a frame

@@ -16,7 +16,7 @@ require "asobi/live"
 # test/site/fixtures (the same schema as site/data).
 class SiteTest < Minitest::Test
   FIXTURES = File.expand_path("site/fixtures", __dir__)
-  PAGES = %w[index guide reference examples playground].freeze
+  PAGES = %w[index guide reference examples playground integrations/sonic-pi].freeze
   WORK_PAGES = %w[examples/flower examples/words].freeze # a page for each piece of the fixtures
 
   # One build of the fixtures, shared by the read-only tests.
@@ -76,7 +76,7 @@ class SiteTest < Minitest::Test
     PAGES.each do |page|
       [%w[en ja], %w[ja en]].each do |current, other|
         file = current == "en" ? "#{page}.html" : "ja/#{page}.html"
-        folder = current == "en" ? "ja/" : "../"
+        folder = "../" * page.count("/") + (current == "en" ? "ja/" : "../")
         destination = page == "index" ? folder : "#{folder}#{page}"
         switch = read(file)[%r{<nav\b[^>]*class="lang"[^>]*>.*?</nav>}m]
         assert switch, "#{file}: missing language switch"
@@ -301,6 +301,8 @@ class SiteTest < Minitest::Test
         source = source.gsub(/<link rel="(?:alternate|canonical)"[^>]*>/, "")
         source = source.gsub(/<meta\s+(?:property="og:|name="twitter:)[^>]*>/, "")
         source = source.gsub(%r{<script\s+type="application/ld\+json">.*?</script>}m, "")
+        # A command to paste into a terminal is text.
+        source = source.gsub(%r{<div class="cmd"><pre>.*?</pre>}m, "")
         # The playground's Share menu: the places its links open in a new tab.
         source = source.gsub(/"(?:postOnX|submitArt)":"https:[^"]*"/, "")
       end
@@ -441,11 +443,11 @@ class SiteTest < Minitest::Test
   def test_pages_load_the_canvas_scripts_in_order_and_screen_js_only_where_needed
     PAGES.flat_map { ["#{_1}.html", "ja/#{_1}.html"] }.each do |rel|
       html = read(rel)
-      at = ->(name) { html.index(%r{<script src="(?:\.\./)?assets/\h{12}/#{Regexp.escape(name)}" defer></script>}) }
+      at = ->(name) { html.index(%r{<script src="(?:\.\./)*assets/\h{12}/#{Regexp.escape(name)}" defer></script>}) }
       assert at.("check.js") && at.("paint.js") && at.("player.js") && at.("site.js"), rel
       assert at.("check.js") < at.("paint.js") && at.("paint.js") < at.("player.js") && at.("player.js") < at.("site.js"), rel
-      if rel.end_with?("reference.html")
-        assert at.("screen.js"), "#{rel}: the crt example needs screen.js"
+      if rel.end_with?("reference.html", "sonic-pi.html")
+        assert at.("screen.js"), "#{rel}: the crt example and the snare's glitch need screen.js"
         assert at.("player.js") < at.("screen.js") && at.("screen.js") < at.("site.js"), rel
       else
         refute_includes html, "screen.js", rel
@@ -634,12 +636,277 @@ class SiteTest < Minitest::Test
   def test_every_piece_has_a_picture_for_links_drawn_from_its_code_as_it_is_now
     drawn = JSON.parse(File.read(File.join(AsobiSite::CARDS, "cards.json")))
     now = gallery.to_h { [_1["id"], Digest::SHA256.hexdigest(AsobiSite.display_code(_1["code"]))] }
+    now["sonic_pi"] = Digest::SHA256.hexdigest(AsobiSite.drums[:art])
     old = now.reject { |id, sha| drawn[id] == sha }.keys
     assert_empty old, "pictures to draw again: run rake site:cards"
     assert_equal now.keys.sort, Dir.glob(File.join(AsobiSite::CARDS, "*.png")).map { File.basename(_1, ".png") }.sort
     now.each_key do |id|
       head = File.binread(File.join(AsobiSite::CARDS, "#{id}.png"), 24)
       assert_equal [1200, 630], head.unpack("x16N2"), id
+    end
+  end
+
+  # ---- the Sonic Pi page ------------------------------------------------------
+
+  # Both programs come from examples/reactions/drums.rb, whole and with nothing else.
+  def test_the_sonic_pi_page_shows_the_two_programs_of_the_example
+    art, sound = AsobiSite.drums.values_at(:art, :sound)
+    assert art.start_with?(%(require "asobi"\n\nkick  = on_osc("/kick")\n)), art
+    refute_includes art, "#   "
+    assert sound.start_with?(%(use_bpm 120\nuse_osc "127.0.0.1", 4568\n\nlive_loop :kick do\n  sample :bd_haus\n)), sound
+    assert_equal 3, sound.scan(/^live_loop .*?^end$/m).size
+    refute_match(/^#/, sound)
+    assert_equal Asobi::Live::DEFAULT_OSC_PORT.to_s, sound[/use_osc "127\.0\.0\.1", (\d+)/, 1]
+    sent = sound.scan(/^  osc "([^"]+)"/).flatten.sort
+    assert_equal sent, art.scan(/on_osc\("([^"]+)"\)/).flatten.sort, "the same names on both sides"
+    ["", "ja/"].each do |lang|
+      page = read("#{lang}integrations/sonic-pi.html")
+      { "art-code" => art, "sound-code" => sound }.each do |id, code|
+        shown = page[%r{<code id="#{id}">(.*?)</code>}m, 1]
+        assert_equal code, CGI.unescapeHTML(shown.gsub(/<[^>]+>/, "")), id
+        assert_includes page, %(data-copy="#{id}")
+        sent.each { assert_includes shown, %(<b class="ad #{_1.delete("/")}">&quot;#{_1}&quot;</b>) }
+      end
+      assert_equal sent, page.scan(/<button type="button" class="pad \w+" data-osc="([^"]+)">/).flatten.sort, "a pad for each"
+      key = AsobiSite.code_key(art)
+      assert_includes page, %(data-reel="#{key}")
+      reel = JSON.parse(read("reels/#{key}.js")[/asobiReel\("\w+", (.*)\);/m, 1])
+      assert_equal sent, reel.dig("values", "osc").sort, "the page's picture listens to the same names"
+      md = read("#{lang}integrations/sonic-pi.md")
+      [art, sound].each { assert_includes md, "```ruby\n#{_1}```" }
+      assert_includes md, "](https://asobi.myura.me/#{lang}guide#controls)", "whole addresses, for reading it elsewhere"
+    end
+  end
+
+  # The page's own beat plays what the Sonic Pi code plays: the same drums in the same half beats.
+  def test_the_pads_beat_is_the_sonic_pi_codes_beat
+    js = read_part("sonic-pi.js")
+    beat = JSON.parse(js[/BEAT = (\[\[.*?\]\])/, 1])
+    half = Float(js[/HALF = ([\d.]+)/, 1])
+    bpm = Float(AsobiSite.drums[:sound][/use_bpm (\d+)/, 1])
+    assert_in_delta 60 / bpm / 2, half, 1e-9
+    played = Array.new(beat.size) { [] }
+    AsobiSite.drums[:sound].scan(/^live_loop .*?^end$/m) do |loop_code|
+      at = 0.0
+      while at < beat.size / 2.0
+        loop_code.each_line do |line|
+          at += Float($1) if line =~ /sleep ([\d.]+)/
+          played[(at * 2).round] << $1 if line =~ /osc "([^"]+)"/ && at < beat.size / 2.0
+        end
+      end
+    end
+    assert_equal beat.map(&:sort), played.map(&:sort)
+  end
+
+  # With a pretend page, clock and sound (test/web/sonic-pi-check.js), in milliseconds.
+  def test_the_pads_and_the_beat_are_seen_when_they_are_heard
+    out, err, status = capture3_utf8(node, File.expand_path("web/sonic-pi-check.js", __dir__), part("sonic-pi.js"))
+    assert status.success?, err
+    got = JSON.parse(out)
+    assert_equal [["heard", "/kick", 100], ["seen", "/kick", 100]], got["first"], "the first press waits for the sound to start"
+    %w[mouse finger key releasedElsewhere keyAfterThat fingerAfterThat].each { assert_equal 1, got[_1], "#{_1}: one press, one hit" }
+
+    bar = [[0, "/kick"], [0, "/hat"], [250, "/hat"], [500, "/kick"], [500, "/snare"], [500, "/hat"], [750, "/hat"]]
+    { "runs" => 150, "never" => 450, "none" => 50 }.each do |sound, from|
+      beat = got["beat_#{sound}"]
+      expected = [0, 1000].flat_map { |later| bar.map { |at, drum| [drum, from + later + at] } }
+      assert_equal expected, beat["seen"].first(14), "sound #{sound}"
+      assert_equal (sound == "runs" ? expected : []), beat["heard"].first(14), "sound #{sound}"
+      assert_equal "Stop", beat["label"]
+      assert_equal ["Play", 0], got["stopped_#{sound}"], "sound #{sound}"
+    end
+    assert_equal 0, got["interrupted"]["heard"]
+    assert_operator got["interrupted"]["seen"], :>=, 7, "the picture goes on without the sound"
+    assert_operator got["back"]["heard"], :>=, 7
+    assert_equal 2, got["quick"], "on, off and on again is one beat"
+    assert_equal ["Play", 0], got["hidden"]
+  end
+
+  def test_the_sonic_pi_page_says_its_name_and_shows_its_own_picture
+    { "" => "Tutorial: asobi × Sonic Pi - Ruby Creative Coding | asobi",
+      "ja/" => "チュートリアル：asobi × Sonic Pi 連携 - Ruby クリエイティブコーディング | asobi" }.each do |lang, title|
+      page = read("#{lang}integrations/sonic-pi.html")
+      assert_includes page, "<title>#{title}</title>"
+      assert_includes page, %(<meta property="og:image" content="https://asobi.myura.me/cards/sonic_pi.png">)
+      assert_match(%r{<a href="[^"]*guide" aria-current="page">}, page, "the menu says where this is")
+      steps = JSON.parse(page[%r{<script type="application/ld\+json">(.*?)</script>}m, 1]).fetch("@graph")
+                  .find { _1["@type"] == "BreadcrumbList" }["itemListElement"].map { _1["item"] }
+      assert_equal ["", "guide", "integrations/sonic-pi"].map { "https://asobi.myura.me/#{lang}#{_1}" }, steps
+    end
+    ["", "ja/"].each do |lang|
+      assert_match(%r{<a class="btn step-link" href="integrations/sonic-pi">}, read("#{lang}guide.html"))
+      assert_includes read("#{lang}guide.md"), "](https://asobi.myura.me/#{lang}integrations/sonic-pi)"
+      assert_includes read("#{lang}examples.html"), %(<a href="integrations/sonic-pi">Sonic Pi</a>)
+    end
+    message = build_error { |data| edit(File.join(data, "guide.yml")) { _1.sub("page: integrations/sonic-pi", "page: nowhere") } }
+    assert_includes message, %(link: page: "nowhere" is not a page)
+    assert File.file?(File.join(@out, "cards", "sonic_pi.png"))
+    assert File.file?(File.join(@out, "assets", "sonic-pi-live.png"))
+    assert_includes read("llms.txt"), "https://asobi.myura.me/integrations/sonic-pi.md"
+  end
+
+  # Every text in both languages, and the terminal's words as asobi says them.
+  def test_the_sonic_pi_pages_words
+    error = assert_raises(AsobiSite::BuildError) { AsobiSite.both_languages({ "a" => [{ "en" => "Hi" }] }, "words") }
+    assert_equal "words, a, 1: should have both en: and ja:, each a text", error.message
+    ja = AsobiSite.sonic_pi_words["help"]["cases"].flat_map { _1["tries"] }.map { _1[:ja] }.join
+    en = AsobiSite.sonic_pi_words["help"]["cases"].flat_map { _1["tries"] }.map { _1[:en] }.join
+    said = ->(key, lang, **with) { Asobi::Say.text(key, **with) }
+    before = Asobi::Messages.instance_variable_get(:@language)
+    { en:, ja: }.each do |lang, words|
+      Asobi.language = lang
+      assert_includes words, said.(:osc_ready, lang, port: 4568, used: "/kick")[/listening for OSC at 127\.0\.0\.1:4568|OSC を 127\.0\.0\.1:4568 で待っています/]
+      busy = said.(:osc_busy, lang, port: 4568, other: 4569)
+      assert_includes words, busy[/couldn't listen for OSC|OSC を待てませんでした/]
+      assert_includes words, said.(:osc_unused, lang, address: "/Kick", used: "/kick")[/\/Kick arrived, but this sketch doesn't use it|\/Kick が届きましたが、このスケッチは使っていません/]
+    end
+  ensure
+    Asobi::Messages.instance_variable_set(:@language, before)
+  end
+
+  # ---- how to install (site/data/install.yml), in the guide and on the Sonic Pi page ----
+
+  def install_yaml = YAML.safe_load(File.read(AsobiSite::INSTALL_WORDS, encoding: "UTF-8"))
+
+  # Every command as it is in the YAML, under its own copy button, for each system.
+  def test_the_install_steps_show_every_command_as_it_is
+    { "guide" => [nil], "integrations/sonic-pi" => [nil, "sonic_pi"] }.each do |name, kinds|
+      ["", "ja/"].each do |lang|
+        page = read("#{lang}#{name}.html")
+        md = read("#{lang}#{name}.md")
+        ids = page.scan(/ id="([^"]+)"/).flatten
+        assert_equal ids.uniq, ids, "#{lang}#{name}: ids"
+        assert_empty page.scan(/ data-copy="([^"]+)"/).flatten - ids, "#{lang}#{name}: a copy button without its text"
+        parts = page.scan(%r{<section data-system="(\w+)".*?</section>}m).flatten.zip(page.scan(%r{<section data-system=.*?</section>}m)).to_h
+        assert_equal %w[mac windows linux], parts.keys
+        install_yaml["systems"].each do |system|
+          steps = system["steps"].select { kinds.include?(_1["only"]) }
+          part = parts.fetch(system["id"])
+          commands = steps.filter_map { |step| ["install-#{system["id"]}-#{step["id"]}", step["command"].chomp] if step["command"] }
+          shown = part.scan(%r{<code id="([^"]+)">(.*?)</code></pre><button type="button" class="small" data-copy="([^"]+)"}m)
+          assert_equal commands, shown.map { |id, code, _| [id, CGI.unescapeHTML(code.gsub(/<[^>]+>/, ""))] }, "#{lang}#{name}"
+          shown.each { |id, _, copied| assert_equal id, copied }
+          assert_equal steps.size, part.scan(/<li>/).size
+          text = md[/^\#{3,4} #{system["name"]}\n(.*?)(?=^\#{2,4} |\z)/m, 1]
+          assert_equal commands.map(&:last), text.scan(/^```sh\n(.*?)\n```$/m).flatten, "#{lang}#{name}.md"
+          assert_equal (1..steps.size).map(&:to_s), text.scan(/^(\d+)\. \*\*/).flatten
+          system["trouble"].each do |trouble|
+            says = trouble["says"].is_a?(Hash) ? trouble["says"][lang.empty? ? "en" : "ja"] : trouble["says"]
+            here = kinds.include?(trouble["only"])
+            assert_equal here, part.include?("<dt><code>#{ERB::Util.h(says)}</code></dt>"), "#{lang}#{name}: #{says}"
+            assert_equal here, text.include?("- `#{says}`"), "#{lang}#{name}.md: #{says}"
+          end
+        end
+      end
+    end
+    assert_includes read("llms-full.txt"), "```sh\nwinget install RubyInstallerTeam.Ruby.4.0\n```"
+    guide = YAML.safe_load(File.read(File.expand_path("../site/data/guide.yml", __dir__), encoding: "UTF-8"))
+    assert guide.first["steps"].first["install"], "the guide starts with how to install"
+  end
+
+  # Without JavaScript, too: radios, and a rule in the CSS for each system. The text has no links to
+  # words of the reference (`ruby`, `sudo` ...).
+  def test_the_install_steps_switch_with_radios
+    page = read("guide.html")
+    css = read_part("site.css")
+    assert_equal %w[mac windows linux], page.scan(/<input type="radio" name="install-on" id="install-(\w+)"/).flatten
+    assert_equal ["mac"], page.scan(/<input [^>]*id="install-(\w+)" checked>/).flatten
+    AsobiSite::INSTALL_SYSTEMS.each do |system|
+      assert_includes page, %(<label for="install-#{system}">)
+      assert_includes css, %(.install:has(#install-#{system}:checked) > section:not([data-system="#{system}"]))
+    end
+    refute_match(/href="reference/, page[%r{<div class="install">.*?</section>\s*</div>}m])
+  end
+
+  # site.js starts with the visitor's own system; a phone, and a choice the browser kept, stay.
+  INSTALL_ON = <<~'JS'
+    const [file, ...cases] = process.argv.slice(1);
+    const js = require("fs").readFileSync(file, "utf8");
+    globalThis.window = globalThis;
+    globalThis.location = { protocol: "https:", hash: "", href: "https://asobi.myura.me/guide" };
+    globalThis.addEventListener = () => {};
+    console.log(JSON.stringify(cases.map((c) => {
+      const [platform, data, userAgent, chosen] = JSON.parse(c);
+      const radios = {};
+      for (const id of ["install-mac", "install-windows", "install-linux"]) radios[id] = { checked: false, defaultChecked: id === "install-mac" };
+      radios[chosen].checked = true;
+      Object.defineProperty(globalThis, "navigator", { value: { platform, userAgent, userAgentData: data ? { platform: data } : undefined }, configurable: true });
+      globalThis.document = {
+        documentElement: { lang: "en", getAttribute: () => null, hasAttribute: () => false }, readyState: "complete",
+        querySelector: (s) => (s === ".install-on :checked" ? radios[chosen] : null), querySelectorAll: () => [],
+        getElementById: (id) => ({ set checked(on) { for (const r in radios) radios[r].checked = on && r === id; } }), addEventListener() {}
+      };
+      (0, eval)(js);
+      return Object.keys(radios).filter((id) => radios[id].checked).join();
+    })));
+  JS
+
+  def test_the_install_steps_start_with_the_visitors_system
+    cases = { ["Win32", "Windows", "", "install-mac"] => "install-windows", ["Win32", nil, "Firefox", "install-mac"] => "install-windows",
+              ["Linux x86_64", nil, "X11; Linux", "install-mac"] => "install-linux", ["Linux armv81", nil, "Linux; Android 15", "install-mac"] => "install-mac",
+              ["iPhone", nil, "iPhone", "install-mac"] => "install-mac", ["MacIntel", "macOS", "Macintosh", "install-mac"] => "install-mac",
+              ["Win32", "Windows", "", "install-linux"] => "install-linux" }
+    out, err, status = capture3_utf8(node, "-e", INSTALL_ON, part("site.js"), *cases.keys.map(&:to_json))
+    assert status.success?, err
+    assert_equal cases.values, JSON.parse(out)
+  end
+
+  # A mistake in the file stops the build, and says where it is.
+  def test_the_install_words_say_what_is_wrong
+    mistakes = {
+      ->(w) { w["systems"][0]["steps"][1]["title"].delete("ja") } => "systems, 1, steps, 2, title: should have both en: and ja:, each a text",
+      ->(w) { w["systems"][1]["steps"][2]["text"] = "Hi" } => %(windows, step 3, text: should be a text in both languages, got "Hi"),
+      ->(w) { w["systems"][2]["steps"][0]["comand"] = "ls" } => %(linux, step 1: unknown key "comand"),
+      ->(w) { w["systems"][0]["trouble"][0].delete("fix") } => %(mac, trouble 1: missing required key "fix"),
+      ->(w) { w["systems"][0]["steps"][5]["only"] = "guide" } => %(mac, step 6, only: should be sonic_pi, got "guide"),
+      ->(w) { w["systems"].pop } => "systems: should be mac, windows, linux, got mac, windows"
+    }
+    mistakes.each do |break_it, message|
+      words = install_yaml.tap(&break_it)
+      error = assert_raises(AsobiSite::BuildError) { AsobiSite.check_install(AsobiSite.both_languages(words, "site/data/install.yml")) }
+      assert_equal "site/data/install.yml, #{message}", error.message
+    end
+    message = build_error { |data| edit(File.join(data, "guide.yml")) { _1.sub("install: true", "install: mac") } }
+    assert_includes message, %(guide.yml, entry 4 (install), step 1: install should be true, got "mac")
+  end
+
+  # The page runs the sketch with ruby, which is on the PATH wherever its gems' commands are.
+  def test_the_sonic_pi_page_runs_the_sketch_with_ruby
+    ["", "ja/"].each do |lang|
+      page = read("#{lang}integrations/sonic-pi.html")
+      shown = page[%r{<code id="connect-run">(.*?)</code>}m, 1].gsub(/<[^>]+>/, "")
+      assert_equal "cd ~/Desktop\nruby drums.rb", shown
+      assert_includes page, %(data-copy="connect-run")
+      assert_match(/<h2 id="ready-title">[^<]+<\/h2>\s*<p>[^<]*<a href="[^"]*integrations\/sonic-pi#connect">/, page, "a way past the steps")
+      assert_includes read("#{lang}integrations/sonic-pi.md"), "```sh\n#{shown}\n```"
+      refute_includes page, "asobi drums.rb"
+    end
+  end
+
+  # From saving the code to changing it while it plays: each step has its words in the page and in
+  # the Markdown, and says how it looks when it went well.
+  def test_the_steps_that_connect_say_what_to_do_and_what_comes_of_it
+    steps = AsobiSite.sonic_pi_words["connect"]["steps"]
+    assert_equal %w[save run play change], steps.map { _1["id"] }
+    assert_equal %w[run play change], steps.select { _1["done"] }.map { _1["id"] }
+    plain = ->(html) { CGI.unescapeHTML(html.gsub(/<[^>]+>/, "")) }
+    { "" => :en, "ja/" => :ja }.each do |dir, lang|
+      part = read("#{dir}integrations/sonic-pi.html")[%r{<section class="sp-part" id="connect".*?</section>}m]
+      md = read("#{dir}integrations/sonic-pi.md")
+      assert_equal steps.size, part.scan("<li>").size
+      steps.each do |step|
+        step.values_at("title", "text", "done", "note").compact.each do |words|
+          text = words[lang].gsub(/\[([^\]]+)\]\([^)]+\)/, '\\1').delete("`")
+          assert_includes plain.(part), text
+          assert_includes md.gsub(/\[([^\]]+)\]\([^)]+\)/, '\\1').delete("`"), text
+        end
+        assert_includes md, "✓ #{step["done"][lang]}" if step["done"]
+        (step["trouble"] || []).each { assert_includes part, "<dt><code>#{_1["says"]}</code></dt>" }
+      end
+    end
+    { ["code", "drums"] => %(step 2, code: should be art or sound, got "drums"), ["doen", "x"] => %(step 2: unknown key "doen") }.each do |(key, value), message|
+      broken = steps.map(&:dup).tap { _1[1][key] = value }
+      assert_equal "here, #{message}", assert_raises(AsobiSite::BuildError) { AsobiSite.check_steps(broken, "here") }.message
     end
   end
 
@@ -1055,9 +1322,11 @@ class SiteTest < Minitest::Test
     assert_match(%r{\Aassets/\h{12}/\z}, folder)
     everywhere = %w[site.css check.js paint.js player.js site.js]
     only = { "index" => %w[home.js films.js], "reference" => %w[screen.js],
-             "playground" => %w[code-url.js tint.js safe-reel.js sketch-engine.js playground.js] }
+             "playground" => %w[code-url.js tint.js safe-reel.js sketch-engine.js playground.js],
+             "integrations/sonic-pi" => %w[screen.js sonic-pi.js] }
     PAGES.each do |page|
-      { "#{page}.html" => "", "ja/#{page}.html" => "../" }.each do |rel, root|
+      up = "../" * page.count("/")
+      { "#{page}.html" => up, "ja/#{page}.html" => "#{up}../" }.each do |rel, root|
         own = read(rel).scan(/\s(?:src|href)="([^"]*\.(?:js|css)(?:[?#][^"]*)?)"/).flatten.reject { _1.start_with?("https://") }
         assert_equal "#{root}assets/again.js", own.shift, "#{rel}: before any part, so that it hears one that does not come"
         assert_equal (everywhere + only.fetch(page, [])).map { "#{root}#{folder}#{_1}" }.sort, own.sort, rel
@@ -2239,7 +2508,7 @@ class SiteTest < Minitest::Test
       %w[en ja].each do |lang|
         dir = lang == "en" ? "" : "ja/"
         html = read("#{dir}#{page}.html")
-        assert_includes html, %(<link rel="alternate" type="text/markdown" href="#{page}.md">)
+        assert_includes html, %(<link rel="alternate" type="text/markdown" href="#{File.basename(page)}.md">)
         assert_includes html, 'rel="api-catalog"'
         assert_includes html, 'rel="agent-skills"'
         assert_includes html, 'rel="service-doc"'
@@ -2509,7 +2778,7 @@ class SiteTest < Minitest::Test
     routes = JSON.parse(read("_routes.json"))
     assert_equal 1, routes["version"]
     assert_equal [], routes["exclude"]
-    expected = %w[/ /guide /reference /examples /playground /ja/ /ja/guide /ja/reference /ja/examples /ja/playground]
+    expected = ["", "ja/"].flat_map { |lang| PAGES.map { |page| "/#{lang}#{page unless page == "index"}" } }
     assert_equal (expected + ["/stars"]).sort, routes["include"].sort # /stars: functions/stars.js
     expected.each do |path|
       html = path.end_with?("/") ? "#{path}index.html" : "#{path}.html"
@@ -2520,8 +2789,8 @@ class SiteTest < Minitest::Test
 
   def page_and_lang(path)
     lang = path.start_with?("/ja/") ? :ja : :en
-    name = File.basename(path)
-    [path.end_with?("/") ? "index" : name, lang]
+    name = path.delete_prefix("/").delete_prefix("ja/")
+    [name.empty? ? "index" : name, lang]
   end
 
   def test_the_middleware_answers_markdown_requests_with_the_markdown_twin
@@ -2549,7 +2818,7 @@ class SiteTest < Minitest::Test
       const chrome = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
       const summary = async (res) => ({ status: res.status, type: res.headers.get("content-type"), vary: res.headers.get("vary"), csp: res.headers.get("content-security-policy"), location: res.headers.get("content-location"), body: await res.text() });
       console.log(JSON.stringify({
-        paths: ["/", "/ja/", "/guide", "/ja/playground", "/assets/site.js", "/nope", "/guide.md"].map((p) => m.markdownPath(p)),
+        paths: ["/", "/ja/", "/guide", "/ja/playground", "/assets/site.js", "/nope", "/guide.md", "/ja/integrations/sonic-pi", "/integrations", "/ja", "/ja/ja/"].map((p) => m.markdownPath(p)),
         routes: JSON.parse(fs.readFileSync(out + "/_routes.json", "utf8")).include.map((p) => m.markdownPath(p)),
         accepts: [chrome, "text/markdown", "text/markdown, text/html, */*", "text/html, text/markdown;q=0.5", "text/markdown;q=0", " Text/Markdown ; charset=utf-8 ", null].map((a) => m.prefersMarkdown(a)),
         markdown: await summary(await m.onRequest(context("GET", "/reference", "text/markdown"))),
@@ -2561,7 +2830,7 @@ class SiteTest < Minitest::Test
     assert status.success?, err
     result = JSON.parse(out.force_encoding(Encoding::UTF_8))
 
-    assert_equal ["/index.md", "/ja/index.md", "/guide.md", "/ja/playground.md", nil, nil, nil], result["paths"]
+    assert_equal ["/index.md", "/ja/index.md", "/guide.md", "/ja/playground.md", nil, nil, nil, "/ja/integrations/sonic-pi.md", nil, nil, nil], result["paths"]
     # The middleware keeps its own list of pages: it must know every page the
     # build routes to it, or a new page would quietly answer HTML only.
     routes = JSON.parse(read("_routes.json"))["include"]

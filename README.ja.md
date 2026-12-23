@@ -111,7 +111,7 @@ show silk.glowing, on: :black, paper: [832, 624]
 
 ## 最初のスケッチを動かす
 
-自分のパソコンで動かすには、**Ruby 3.2 以上**とブラウザを用意します。スケッチを置きたいフォルダで次の2行を実行してください。
+自分のパソコンで動かすには、**Ruby 3.2 以上**とブラウザを用意します。スケッチを置きたいフォルダで次の2行を実行してください。Ruby もターミナルも初めてなら、[何も入っていないところからの手順](https://asobi.myura.me/ja/guide#install)（Mac・Windows・Linux）があります。
 
 ```sh
 gem install asobi
@@ -428,14 +428,15 @@ flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold).pulse(to: 2.5).
 show flower.spin(every: 6), on: :black, glitch: on_osc("/kick")
 ```
 
-Sonic Pi からは、ライブ表示が待っている 4568 番に送ります（ほかの設定は要りません）。
+Sonic Pi からは、ライブ表示が待っている 4568 番に送ります（ほかの設定は要りません）。ブラウザで試せるデモと手順は [Sonic Pi のページ](https://asobi.myura.me/ja/integrations/sonic-pi) にあります。
 
 ```ruby
-use_osc "localhost", 4568
+use_bpm 120
+use_osc "127.0.0.1", 4568
 live_loop :beat do
   osc "/kick"
   osc "/bass", rand
-  sleep 0.5
+  sleep 1
 end
 ```
 

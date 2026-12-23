@@ -1,0 +1,27 @@
+<%- say = ->(text) { prose(text, file:, words: false) } -%>
+<ol class="how">
+<%- steps.each do |step| -%>
+  <li>
+    <h<%= level %>><%= say[step["title"]] %></h<%= level %>>
+    <p><%= say[step["text"]] %></p>
+<%- if step["command"] -%>
+    <%= command_box("#{id}-#{step["id"]}", step["command"]) %>
+<%- end -%>
+<%- if step["code"] -%>
+    <%= program_box(step["code"]) %>
+<%- end -%>
+<%- if step["after"] -%>
+    <p class="after"><%= say[step["after"]] %></p>
+<%- end -%>
+<%- if step["see"] || step["done"] -%>
+    <p class="ok"><%= step["done"] ? say[step["done"]] : ui(:step_see, "<code>#{h(step["see"])}</code>") %></p>
+<%- end -%>
+<%- if step["note"] -%>
+    <p class="aside"><%= say[step["note"]] %></p>
+<%- end -%>
+<%- if step["trouble"] -%>
+    <%= partial("_trouble", list: step["trouble"], file:) %>
+<%- end -%>
+  </li>
+<%- end -%>
+</ol>

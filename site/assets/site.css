@@ -222,6 +222,77 @@ pre.subs code { display: block; }
 .caret { display: inline-block; width: .55em; height: 1.1em; vertical-align: -0.18em; background: var(--signal); margin-left: 1px; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
+/* a command for the terminal, and its copy button (command_box) */
+.cmd {
+  display: flex; align-items: start; gap: var(--s3); margin: var(--s3) 0; padding: 7px 7px 7px var(--s4);
+  background: var(--stage-2); border: 1px solid var(--rule); border-radius: 6px;
+}
+.cmd pre { flex: 1; min-width: 0; margin: 0; padding: 4px 0; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmd .small { flex: none; }
+/* a whole program (program_box): the name of where it goes, and the button, over the code */
+.cmd.program { display: block; padding: 0; }
+.cmd.program > p { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 6px 7px 6px var(--s4); border-bottom: 1px solid var(--rule); font-size: 14px; }
+.cmd.program pre { padding: var(--s3) var(--s4); font-size: 13px; }
+@media (max-width: 600px) { .cmd { padding-left: var(--s3); } .cmd pre { font-size: 12.5px; line-height: 1.75; } }
+
+/* ---- steps to follow (_steps.html.erb): one thing to do each, from top to bottom ---------
+   What to do is in full ink, how it looks when it went well has a green tick, and the rest is
+   smaller. A line joins the numbers. */
+.how { display: grid; gap: var(--s7); list-style: none; margin: 0; padding: 0; counter-reset: how; }
+.how > li { position: relative; min-width: 0; padding-left: 54px; counter-increment: how; }
+.how > li::before {
+  content: counter(how); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 32px; height: 32px;
+  font: 600 15px/1 var(--mono); color: var(--ink); background: var(--stage-3); border-radius: 50%;
+}
+.how > li:not(:last-child)::after { content: ""; position: absolute; left: 15.5px; top: 40px; bottom: calc(8px - var(--s7)); width: 1px; background: var(--rule-2); }
+.how > li > :is(h3, h4, h5) { margin: 0 0 var(--s2); font-size: 21px; line-height: 32px; }
+.how p { margin: 0; }
+.how .cmd { margin: var(--s4) 0 0; }
+.how p.after { margin-top: var(--s4); }
+.how .ok { position: relative; margin-top: var(--s4); padding-left: 26px; color: var(--t-s); }
+.how .ok::before { content: "✓"; position: absolute; left: 2px; font-weight: 700; }
+.how .ok code { color: inherit; }
+.how .aside { margin-top: var(--s3); }
+.how .fold { margin-top: var(--s4); }
+p.aside { font-size: 14.5px; color: var(--ink-2); }
+/* what most people don't need: a line that opens */
+.fold { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.fold + .fold { border-top: 0; }
+.fold summary { padding: var(--s3) 0; cursor: pointer; font-size: 16px; font-weight: 600; }
+.fold summary:hover { color: var(--ink-2); }
+.fold dl { margin: var(--s2) 0 var(--s4); }
+.fold dt { overflow-wrap: anywhere; }
+.fold dd { margin: var(--s1) 0 var(--s4); font-size: 15px; color: var(--ink-2); }
+.fold dd:last-child { margin-bottom: 0; }
+@media (max-width: 600px) {
+  .how > li { padding-left: 0; }
+  .how > li::after { display: none; }
+  .how > li > :is(h3, h4, h5) { padding-left: 44px; }
+  .how > li > :is(h3, h4, h5) + p { margin-top: var(--s3); }
+}
+
+/* ---- how to install (_install.html.erb), in the guide and on the Sonic Pi page -------- */
+.install { max-width: 760px; }
+.install > p { margin: 0; }
+.install-on {
+  position: relative; display: inline-flex; margin: var(--s4) 0 var(--s6); padding: 2px;
+  border: 1px solid var(--rule-2); border-radius: 999px;
+}
+.install-on input { position: absolute; opacity: 0; }
+.install-on label {
+  display: grid; place-items: center; min-width: 92px; min-height: 40px; padding: 0 var(--s4); border-radius: 999px;
+  font: 600 15px/1 var(--sans); color: var(--ink-2); cursor: pointer;
+}
+.install-on label:hover { background: var(--stage-3); color: var(--ink); }
+.install-on :checked + label { background: var(--ink); color: var(--stage); }
+.install-on :focus-visible + label { outline: 2px solid var(--focus); outline-offset: 3px; }
+/* Only the chosen system shows. (A browser without :has shows all three, each with its name.) */
+.install:has(#install-mac:checked) > section:not([data-system="mac"]),
+.install:has(#install-windows:checked) > section:not([data-system="windows"]),
+.install:has(#install-linux:checked) > section:not([data-system="linux"]) { display: none; }
+.install:has(:checked) .install-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.install section > .fold { margin-top: var(--s6); }
+
 /* links and buttons */
 .to-play {
   display: inline-flex; align-items: center; gap: 8px; margin-top: var(--s3);
@@ -545,6 +616,7 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 .chapter + .chapter { border-top: 1px solid var(--rule); margin-top: var(--s7); }
 .chapter h2 { font-size: clamp(28px, 3.2vw, 36px); margin: var(--s3) 0 var(--s6); }
 .step { margin-bottom: var(--s6); }
+.step-link { padding: 12px 20px; font-size: 15px; }
 .step-words, .see { font-size: 14px; color: var(--ink-3); display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: baseline; }
 .step-words span, .see span { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 .group { padding-top: var(--s7); scroll-margin-top: 70px; }
@@ -647,6 +719,68 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
   .swap code { font-size: 13px; padding: 6px 9px; }
   .work-row { gap: var(--s3); }
   .work-row b { font-size: 13px; }
+}
+/* ---- the Sonic Pi page (sonic_pi.html.erb) ---------------------------------------------
+   One column, to read from top to bottom. The picture and the three pads that move it are on the
+   first screen. The names that join the two programs have a colour each: --drum. */
+.sp { max-width: calc(760px + 2 * var(--gutter)); padding-top: var(--s6); }
+.sp h1 { font-size: clamp(30px, 5.4vw, 46px); letter-spacing: -0.03em; margin: var(--s2) 0 var(--s3); }
+.sp-play { margin: var(--s5) 0 var(--s4); overflow: hidden; background: #05060c; border: 1px solid var(--rule-2); border-radius: 12px; }
+.sp-pic .shot { margin: 0; }
+.sp-pic .shot .pic { height: clamp(240px, calc(100svh - 500px), 460px); aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+.kick { --drum: #ffc83d; }
+.snare { --drum: #5fd4ff; }
+.hat { --drum: #fff; }
+.pads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px; background: var(--stage-2); border-top: 1px solid var(--rule); }
+.pad {
+  display: grid; grid-template-columns: 13px minmax(0, 1fr); align-items: center; gap: 4px 10px; padding: 12px 14px; text-align: left;
+  font: 14px/1.4 var(--sans); color: var(--ink-2); background: var(--stage-3); border: 1px solid var(--rule-2); border-radius: 8px;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.pad:hover { border-color: var(--drum); }
+.pad:active { background: var(--stage); }
+.pad code { padding: 0; background: none; font-size: 15px; font-weight: 600; color: var(--drum); white-space: nowrap; }
+.pad span { grid-column: 1 / 3; }
+.pad i { width: 13px; height: 13px; border: 2px solid var(--drum); border-radius: 50%; }
+.pad.on i { animation: lamp .5s ease-out; }
+@keyframes lamp { from { background: var(--drum); box-shadow: 0 0 14px var(--drum); } }
+.pads .btn { grid-column: 1 / -1; justify-content: center; border-radius: 8px; }
+.btn.primary.playing::before { width: 11px; height: 12px; border: 0; background: currentColor; }
+.sp-part { margin-top: var(--s9); scroll-margin-top: 70px; }
+.sp-part h2 { font-size: clamp(30px, 4.6vw, 40px); margin: 0 0 var(--s4); }
+.sp-part > h3 { font-size: 21px; margin: var(--s7) 0 var(--s3); }
+#connect h2 { margin-bottom: var(--s6); }
+.ad { font-weight: 600; color: var(--drum); box-shadow: inset 0 -2px 0 var(--drum); }
+.sp-lines { margin: var(--s5) 0; }
+.sp-lines dt { font-size: 15px; color: var(--ink-2); }
+.sp-lines dd { margin: var(--s1) 0 var(--s4); }
+.sp-lines dd code { display: block; padding: 11px var(--s4); font-size: 14px; background: var(--stage-2); border: 1px solid var(--rule); border-radius: 6px; overflow-wrap: anywhere; }
+.sp-numbers { width: 100%; margin: var(--s4) 0 var(--s5); border-collapse: collapse; }
+.sp-numbers :is(th, td) { padding: var(--s3) var(--s4) var(--s3) 0; border-top: 1px solid var(--rule); text-align: left; font-weight: 400; }
+.sp-numbers thead th { padding-top: 0; border: 0; font: 500 13px/1.4 var(--sans); color: var(--ink-3); }
+.sp pre.code { margin: 0 0 var(--s5); padding: 11px var(--s4); }
+.sp-numbers code { padding: 0; background: none; font-size: 14px; white-space: nowrap; }
+/* the corner of the live view with the names in it, at its own size */
+.sp-meter { display: block; width: min(100%, 420px); height: 230px; margin: 0 0 var(--s6); object-fit: none; object-position: 100% 100%; border: 1px solid var(--rule-2); border-radius: 8px; }
+.sp .fold > p { margin: 0 0 var(--s2); }
+.sp .fold ul { margin: 0 0 var(--s4); padding-left: 1.2em; color: var(--ink-2); }
+.sp .fold li { margin: 0 0 var(--s3); }
+@media (max-width: 640px) {
+  .sp { padding-top: var(--s5); }
+  .sp-play { margin: var(--s4) calc(-1 * var(--gutter)); border-width: 1px 0; border-radius: 0; }
+  .sp-pic .shot .pic { height: min(72vw, 40svh); }
+  .pads { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+  .pad { grid-template-columns: 13px 8.4em minmax(0, 1fr); gap: 12px; }
+  .pad span { grid-column: auto; }
+  .sp-part { margin-top: var(--s8); }
+  .sp-numbers thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .sp-numbers tr { display: grid; gap: 2px; padding: var(--s3) 0; border-top: 1px solid var(--rule); }
+  .sp-numbers :is(th, td) { padding: 0; border: 0; }
+}
+@media (max-height: 500px) and (min-width: 560px) { /* a phone on its side: the picture beside the pads, to see both */
+  .sp-play { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .sp-pic .shot, .sp-pic .shot .pic { height: 100%; }
+  .pads { grid-template-columns: minmax(0, 1fr); border: 0; }
 }
 /* The sketches that are only on GitHub: a link at the top, and here after the last piece. */
 .all-examples { margin: var(--s3) 0 0; }

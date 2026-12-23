@@ -4,6 +4,8 @@
 
 - Fixed: things that hold themselves become a picture instead of stopping with `SystemStackError`. After `row = [6, 9, 12]` and `row << row`, `row.to_art` is three discs and an arrow that goes round and back, in the place where Ruby writes `[...]`. It works for arrays, hashes and your own classes, also when they come back to themselves through others (a parent and its children), and with `as:`, `gap:` and `align:`. The arrow takes colours like any other picture. A list that is only used in two places is drawn in both, as before, and no other picture changes.
 - Fixed: the live view no longer shows "never calls show" for a moment when an editor empties the file before it writes it. A file that has just become empty or gone gets up to a second to come back.
+- Fixed: the live view hears OSC sent to `"localhost"` by Sonic Pi 5.1 on macOS. Sonic Pi sends it to `::1` (IPv6) only, and asobi listened on `127.0.0.1` only, so nothing arrived and nothing said so. asobi now listens on `::1` too, at the same port. Where there is no `::1`, or its port is taken, it goes on with `127.0.0.1`. `--osc-lan` opens nothing new to the network: over IPv6, asobi hears only this computer.
+- Fixed: the Sonic Pi code in the READMEs, the guide, the reference and `examples/reactions/sonic_pi.rb`, and the terminal's note, say `use_osc "127.0.0.1", 4568`, which reaches asobi 0.4.1 too. The code also sets `use_bpm 120` and counts its sleeps in beats: Sonic Pi 5 starts at 120 bpm where it was 60, so the old code ran twice as fast as meant.
 
 ## 0.4.1
 

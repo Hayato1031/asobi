@@ -5,11 +5,12 @@
   title: { en: "Install and the first minute", ja: "インストールと、最初の1分" }
   steps:
     - text:
-        en: "Install the gem. You need Ruby 3.2 or newer, and nothing else."
-        ja: "gem を入れます。必要なのは Ruby 3.2 以上だけです。ほかには何も要りません。"
+        en: "First, install Ruby and asobi."
+        ja: "まず、Ruby と asobi を入れます。"
+      install: true # the steps are in install.yml
     - text:
-        en: "Type `asobi` in a terminal. The first time, it writes a small sketch called play.rb and opens it in your browser. This is the sketch:"
-        ja: "ターミナルで `asobi` と打ちます。最初のときは、play.rb という小さなスケッチを書いて、ブラウザで開きます。中身はこれです。"
+        en: "Type `asobi` in the terminal. The first time, it writes a small sketch called play.rb and opens it in your browser. The file is in the folder where the terminal is: your home folder, if you have just opened it. This is the sketch:"
+        ja: "ターミナルで `asobi` と打ちます。最初のときは、play.rb という小さなスケッチを書いて、ブラウザで開きます。ファイルができるのは、ターミナルがいまいるフォルダです（開いたばかりなら、ホームフォルダ）。中身はこれです。"
       code: |
         # Change anything and save. The picture follows.
         flower = petal.repeat(8).in_fan.colored(:crimson, :navy)
@@ -551,28 +552,33 @@
         en: "Knobs show even with `controls: false`, which hides the record and code buttons: a knob is part of your sketch, like a key it reacts to. The Stage window shows no knobs. It follows the values of your own window, so the picture on the projector moves as you turn a knob."
         ja: "`controls: false` で録画やコードのボタンを隠しても、つまみは出ます。つまみは、反応するキーと同じく、スケッチが自分で書いたものだからです。別ウィンドウには、つまみは出ません。自分のウィンドウの値が届くので、つまみを動かすと、プロジェクターに映した絵もそのまま動きます。"
     - text:
-        en: "OSC is how music programs send messages to each other: Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton (through Max for Live or TouchOSC) can all send it. A message has an address that starts with `/`, like `/kick`, and sometimes a number. The live view (`asobi sketch.rb`) listens for OSC on port 4568, so the picture moves without Ruby running again. In Sonic Pi, write `use_osc \"localhost\", 4568` once, then `osc \"/kick\"` wherever the kick plays. In the sketch, `on_osc(\"/kick\")` right after a motion plays it once for every message. (On this page nothing sends OSC, so the ring rests. Run it with `asobi` to see it move.)"
-        ja: "OSC は、音楽のソフトどうしがメッセージを送り合うしくみです。Sonic Pi、TidalCycles、Strudel、TouchOSC、Ableton(Max for Live か TouchOSC を通して)が送れます。メッセージには `/kick` のように `/` で始まるアドレスがあり、数がつくこともあります。ライブ表示(`asobi sketch.rb`)は 4568 番で OSC を受けるので、Ruby を走らせ直さなくても絵が動きます。Sonic Pi では、`use_osc \"localhost\", 4568` を1回書き、キックが鳴るところに `osc \"/kick\"` と書きます。スケッチでは、動きのすぐ後ろの `on_osc(\"/kick\")` が、メッセージが届くたびに動きを1回再生します。(このページでは何も OSC を送らないので、輪は止まったままです。`asobi` で動かすと動きます。)"
+        en: "OSC is how music programs send messages to each other: Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton (through Max for Live or TouchOSC) can all send it. A message has an address that starts with `/`, like `/kick`, and sometimes a number. The live view (`asobi sketch.rb`) listens for OSC on port 4568, so the picture moves without Ruby running again. In Sonic Pi, write `use_osc \"127.0.0.1\", 4568` once, then `osc \"/kick\"` wherever the kick plays. In the sketch, `on_osc(\"/kick\")` right after a motion plays it once for every message. (On this page nothing sends OSC, so the ring rests. Run it with `asobi` to see it move.)"
+        ja: "OSC は、音楽のソフトどうしがメッセージを送り合うしくみです。Sonic Pi、TidalCycles、Strudel、TouchOSC、Ableton(Max for Live か TouchOSC を通して)が送れます。メッセージには `/kick` のように `/` で始まるアドレスがあり、数がつくこともあります。ライブ表示(`asobi sketch.rb`)は 4568 番で OSC を受けるので、Ruby を走らせ直さなくても絵が動きます。Sonic Pi では、`use_osc \"127.0.0.1\", 4568` を1回書き、キックが鳴るところに `osc \"/kick\"` と書きます。スケッチでは、動きのすぐ後ろの `on_osc(\"/kick\")` が、メッセージが届くたびに動きを1回再生します。(このページでは何も OSC を送らないので、輪は止まったままです。`asobi` で動かすと動きます。)"
       code: |
         # In Sonic Pi:
-        #   use_osc "localhost", 4568
+        #   use_bpm 120
+        #   use_osc "127.0.0.1", 4568
         #   live_loop :kick do
         #     osc "/kick"
-        #     sleep 0.5
+        #     sleep 1
         #   end
         halo = ring(radius: 70, thickness: 4).colored(:deeppink)
         show halo.flash.on_osc("/kick"), on: :black
       words: [on_osc]
+      link:
+        page: integrations/sonic-pi
+        text: { en: "Tutorial: asobi × Sonic Pi", ja: "チュートリアル：asobi × Sonic Pi 連携" }
     - text:
         en: "A message with a number can steer a value. `by(:osc, \"/bass\")` is the first number sent to `/bass`, from 0 to 1, and 0 until one comes. For another range, add `in:`: `by(:osc, \"/note\", in: 0..127)` turns a MIDI note number into 0 to 1. Give the value to a motion with `by`, or to a screen effect. Here the bass swells the flower, and the note sets how much of the CRT screen shows. The address must be the same as the sender's, letter for letter, and one picture listens to up to 16 addresses."
         ja: "数のついたメッセージは、値を動かせます。`by(:osc, \"/bass\")` は、`/bass` に届いた最初の数で、0 から 1。届くまでは 0 です。ほかの範囲の数は `in:` を足します。`by(:osc, \"/note\", in: 0..127)` は、MIDI のノート番号を 0 から 1 にします。値は、動きの後ろの `by` や画面効果に渡せます。ここでは、バスで花がふくらみ、ノートでブラウン管の効きが変わります。アドレスは、送り手のものと1文字も違わずに書きます。1つの絵で聞けるアドレスは16個までです。"
       code: |
         # In Sonic Pi:
-        #   use_osc "localhost", 4568
+        #   use_bpm 120
+        #   use_osc "127.0.0.1", 4568
         #   live_loop :bass do
         #     osc "/bass", rand
         #     osc "/note", scale(:c3, :minor_pentatonic).choose
-        #     sleep 0.25
+        #     sleep 0.5
         #   end
         level = by(:osc, "/bass")
         note = by(:osc, "/note", in: 0..127)
@@ -580,14 +586,14 @@
         show flower.spin(every: 6), on: :black, crt: note
       words: [by]
     - text:
-        en: "The other tools send OSC to a host and a port you choose, so point them at `127.0.0.1` (or `localhost`) port 4568, and use the same addresses as the sketch. TouchOSC: set the host and the port in its connection settings, and give each control an address like `/bass`. TidalCycles and Strudel: their usual target is SuperDirt on port 57120, which asobi does not listen to, so add a target for port 4568 as their own documents describe. Ableton: it sends no OSC by itself, so use Max for Live or TouchOSC to send it. asobi reads the first number of a message, and not the named values after it."
-        ja: "ほかの道具も、送る先のホストとポートを決めて OSC を送ります。送り先を `127.0.0.1`(か `localhost`)の 4568 番にして、アドレスはスケッチと同じものにします。TouchOSC は、接続の設定でホストとポートを決め、つまみやボタンごとに `/bass` のようなアドレスを付けます。TidalCycles と Strudel は、ふだんの送り先が 57120 番の SuperDirt で、asobi はそこを聞いていません。それぞれの説明書にしたがって、4568 番への送り先を足してください。Ableton は、それだけでは OSC を送らないので、Max for Live か TouchOSC を使います。asobi が読むのは、メッセージの最初の数だけです。そのあとの名前つきの値は読みません。"
+        en: "The other tools send OSC to a host and a port you choose, so point them at `127.0.0.1` port 4568, and use the same addresses as the sketch. TouchOSC: set the host and the port in its connection settings, and give each control an address like `/bass`. TidalCycles and Strudel: their usual target is SuperDirt on port 57120, which asobi does not listen to, so add a target for port 4568 as their own documents describe. Ableton: it sends no OSC by itself, so use Max for Live or TouchOSC to send it. asobi reads the first number of a message, and not the named values after it."
+        ja: "ほかの道具も、送る先のホストとポートを決めて OSC を送ります。送り先を `127.0.0.1` の 4568 番にして、アドレスはスケッチと同じものにします。TouchOSC は、接続の設定でホストとポートを決め、つまみやボタンごとに `/bass` のようなアドレスを付けます。TidalCycles と Strudel は、ふだんの送り先が 57120 番の SuperDirt で、asobi はそこを聞いていません。それぞれの説明書にしたがって、4568 番への送り先を足してください。Ableton は、それだけでは OSC を送らないので、Max for Live か TouchOSC を使います。asobi が読むのは、メッセージの最初の数だけです。そのあとの名前つきの値は読みません。"
     - text:
         en: "`asobi sketch.rb --osc 9000` listens on port 9000 instead, and the sender must use the same number. If the port is taken, the picture plays on and the terminal says so. To play from a phone or a tablet on the same network, for example with TouchOSC, add `--osc-lan`: asobi then listens to other devices too, and the terminal tells you the address to send to. Because anyone on the network can send to it, use `--osc-lan` only on a network you trust."
         ja: "`asobi sketch.rb --osc 9000` なら 9000 番で受けます。送る側も同じ番号にしてください。番号がふさがっているときは、絵はそのまま動き、ターミナルがそう知らせます。同じネットワークのスマホやタブレットから、たとえば TouchOSC で操るときは、`--osc-lan` を付けます。ほかの機器からの OSC も受けるようになり、送る先の住所がターミナルに出ます。ネットワークにいる誰でも送れてしまうので、`--osc-lan` は、信頼できるネットワークでだけ使ってください。"
     - text:
-        en: "If nothing moves, press `L` in the live view: it lists each address the picture listens to, with the last number that came, and a lamp that lights when a message arrives. If an address never lights, check the port and the spelling. When a message arrives that the sketch does not use, the terminal says so, with the addresses it does use, like `/Bass arrived, but this sketch doesn't use it (it uses /bass /kick)`. The playground and a saved `.html` page take no OSC, so there every OSC value stays at 0."
-        ja: "動かないときは、ライブ表示で `L` キーを押します。絵が聞いているアドレスごとに、届いた最後の数と、メッセージが届くと灯るランプが出ます。いつまでも灯らないアドレスは、ポートとつづりを確かめてください。スケッチが使っていないアドレスが届くと、ターミナルが、使っているアドレスといっしょに知らせます。たとえば「/Bass が届きましたが、このスケッチは使っていません（使っているのは /bass /kick）」。遊び場と保存した `.html` のページは OSC を受けないので、そこでは OSC の値はずっと 0 です。"
+        en: "If nothing moves, press `L` in the live view: it lists each address the picture listens to, with the last number that came, and a lamp that lights when a message arrives. If an address never lights, check the port and the spelling. In Sonic Pi, write `\"127.0.0.1\"` and not `\"localhost\"`: with `\"localhost\"`, asobi 0.4.1 and older may receive nothing from Sonic Pi 5.1. When a message arrives that the sketch does not use, the terminal says so, with the addresses it does use, like `/Bass arrived, but this sketch doesn't use it (it uses /bass /kick)`. The playground and a saved `.html` page take no OSC, so there every OSC value stays at 0."
+        ja: "動かないときは、ライブ表示で `L` キーを押します。絵が聞いているアドレスごとに、届いた最後の数と、メッセージが届くと灯るランプが出ます。いつまでも灯らないアドレスは、ポートとつづりを確かめてください。Sonic Pi では、`\"localhost\"` ではなく `\"127.0.0.1\"` と書きます。`\"localhost\"` だと、asobi 0.4.1 までは Sonic Pi 5.1 から何も届かないことがあります。スケッチが使っていないアドレスが届くと、ターミナルが、使っているアドレスといっしょに知らせます。たとえば「/Bass が届きましたが、このスケッチは使っていません（使っているのは /bass /kick）」。遊び場と保存した `.html` のページは OSC を受けないので、そこでは OSC の値はずっと 0 です。"
 
 - id: own_class
   title: { en: "Make your own class a picture", ja: "自分のクラスを絵にする" }

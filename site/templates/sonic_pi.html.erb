@@ -1,0 +1,71 @@
+<%- code = AsobiSite.drums -%>
+<div class="work-page sp">
+<section class="sp-top" aria-labelledby="sp-title">
+  <h1 id="sp-title"><%= h(t(words["title"])) %></h1>
+  <p class="sp-lead"><%= prose(words["lead"]) %></p>
+  <div class="sp-play">
+    <div class="sp-pic"><%= picture(code[:art], t(words["picture"]), readout: false) %></div>
+    <div class="pads">
+<%- words["drums"].each do |drum| -%>
+      <button type="button" class="pad <%= drum["address"].delete("/") %>" data-osc="<%= h(drum["address"]) %>"><i aria-hidden="true"></i><code>osc "<%= h(drum["address"]) %>"</code><span><%= h(t(drum["does"])) %></span></button>
+<%- end -%>
+      <button type="button" class="btn primary" data-beat data-stop="<%= h(t(words["stop"])) %>"><%= h(t(words["play"])) %></button>
+    </div>
+  </div>
+  <noscript><p class="aside"><%= h(t(words["no_script"])) %></p></noscript>
+  <p class="aside"><%= prose(words["note"]) %></p>
+</section>
+
+<section class="sp-part" id="ready" aria-labelledby="ready-title">
+  <h2 id="ready-title"><%= h(t(words["ready"])) %></h2>
+  <p><%= prose(words["skip"], words: false) %></p>
+  <%= install_part(level: 3, only: "sonic_pi") %>
+</section>
+
+<section class="sp-part" id="connect" aria-labelledby="connect-title">
+  <h2 id="connect-title"><%= h(t(words["connect"]["title"])) %></h2>
+<%= partial("_steps", steps: words["connect"]["steps"], id: "connect", level: 3, file: "sonic_pi") %>
+</section>
+
+<section class="sp-part" id="own" aria-labelledby="own-title">
+  <h2 id="own-title"><%= h(t(words["own"]["title"])) %></h2>
+  <p><%= prose(words["own"]["text"]) %></p>
+  <dl class="sp-lines">
+<%- words["own"]["lines"].each do |line| -%>
+    <dt><%= h(t(line["where"])) %></dt>
+    <dd><code><%= joined(AsobiSite.highlight(line["code"], word_list)) %></code></dd>
+<%- end -%>
+  </dl>
+  <p><%= prose(words["own"]["names"]) %></p>
+  <h3><%= h(t(words["own"]["numbers"])) %></h3>
+  <table class="sp-numbers">
+    <thead><tr><th scope="col"><%= h(ui(:sp_means)) %></th><th scope="col">Sonic Pi</th><th scope="col">asobi</th></tr></thead>
+    <tbody>
+<%- words["own"]["rows"].each do |row| -%>
+      <tr><th scope="row"><%= h(t(row["means"])) %></th><td><code><%= AsobiSite.highlight(row["sound"], word_list) %></code></td><td><code><%= AsobiSite.highlight(row["art"], word_list) %></code></td></tr>
+<%- end -%>
+    </tbody>
+  </table>
+  <p><%= prose(words["own"]["use"]) %></p>
+  <pre class="code"><code><%= code_lines(words["own"]["example"]) %></code></pre>
+  <p><%= prose(words["own"]["more"]) %></p>
+</section>
+
+<section class="sp-part" id="help" aria-labelledby="help-title">
+  <h2 id="help-title"><%= h(t(words["help"]["title"])) %></h2>
+  <p><%= prose(words["help"]["text"]) %></p>
+  <img class="sp-meter" src="<%= root %>assets/sonic-pi-live.png" alt="<%= h(t(words["help"]["picture"])) %>" width="780" height="600" loading="lazy">
+<%- words["help"]["cases"].each do |trouble| -%>
+  <details class="fold">
+    <summary><%= h(t(trouble["title"])) %></summary>
+    <p><%= prose(trouble["text"]) %></p>
+    <ul>
+<%- trouble["tries"].each do |try| -%>
+      <li><%= prose(try) %></li>
+<%- end -%>
+    </ul>
+  </details>
+<%- end -%>
+</section>
+</div>
+<script src="<%= asset("sonic-pi.js") %>" defer></script>

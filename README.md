@@ -111,7 +111,7 @@ Every piece below is one Ruby file that runs as it is. Select a picture to read 
 
 ## Run your first sketch
 
-For a local sketch, you'll need **Ruby 3.2 or newer** and a browser. Run these commands in the folder where you'd like to keep your sketch.
+For a local sketch, you'll need **Ruby 3.2 or newer** and a browser. Run these commands in the folder where you'd like to keep your sketch. New to Ruby or the terminal? [Every step from an empty computer](https://asobi.myura.me/guide#install), for Mac, Windows and Linux.
 
 ```sh
 gem install asobi
@@ -428,14 +428,15 @@ flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold).pulse(to: 2.5).
 show flower.spin(every: 6), on: :black, glitch: on_osc("/kick")
 ```
 
-In Sonic Pi, send to port 4568, where the live view listens (no other setup):
+In Sonic Pi, send to port 4568, where the live view listens (no other setup). The [Sonic Pi page](https://asobi.myura.me/integrations/sonic-pi) has a demo to try in the browser and every step:
 
 ```ruby
-use_osc "localhost", 4568
+use_bpm 120
+use_osc "127.0.0.1", 4568
 live_loop :beat do
   osc "/kick"
   osc "/bass", rand
-  sleep 0.5
+  sleep 1
 end
 ```
 

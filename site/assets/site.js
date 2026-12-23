@@ -202,6 +202,17 @@
     });
   }
 
+  // ---- how to install: start with the visitor's own system -----------------------
+  // The switch itself is radios and CSS, and starts at Mac. A phone (Android says
+  // Linux, too) stays there, and so does a choice that the browser kept.
+  function setupInstall() {
+    var chosen = document.querySelector(".install-on :checked");
+    if (!chosen || !chosen.defaultChecked || /android/i.test(navigator.userAgent)) return;
+    var name = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+    var system = /^win/i.test(name) ? "windows" : /^linux/i.test(name) ? "linux" : "";
+    if (system) document.getElementById("install-" + system).checked = true;
+  }
+
   // ---- the menu of a small screen (the button only shows there: site.css) -----
   // Esc, a press outside, following a link and leaving the menu with Tab close it.
   function setupMenu() {
@@ -340,7 +351,7 @@
 
   window.AsobiWebMCP = { register: registerWebMCP };
 
-  function setup() { setupPictures(); setupSpy(); setupButtons(); setupMenu(); setupStars(); setupWebMCP(); }
+  function setup() { setupPictures(); setupSpy(); setupButtons(); setupInstall(); setupMenu(); setupStars(); setupWebMCP(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setup);
   else setup();
 })();

@@ -22,8 +22,14 @@
 <%- ch["steps"].each do |step| -%>
     <div class="step">
       <%= rich(t(step["text"])) %>
+<%- if step["install"] -%>
+      <%= install_part(level: 3) %>
+<%- end -%>
 <%- if step["code"] -%>
       <%= example(step["code"], t(ch["title"])) %>
+<%- end -%>
+<%- if (link = step["link"]) -%>
+      <p><a class="btn step-link" href="<%= h(href(link["page"])) %>"><%= h(t(link["text"])) %> →</a></p>
 <%- end -%>
 <%- unless step["words"].empty? -%>
       <p class="step-words"><span><%= ui(:in_this_step) %></span>

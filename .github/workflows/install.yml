@@ -1,0 +1,44 @@
+# Do the install steps of the website (site/data/install.yml) still work? Follows them from the
+# start on a Mac, on Windows and on Linux, with the released asobi. Once a month too, because
+# Homebrew, winget and Ruby change without us: GitHub mails when a run fails.
+name: install steps
+
+on:
+  push:
+    paths: ["site/data/install.yml", "examples/reactions/drums.rb", "test/install/**", ".github/workflows/install.yml"]
+  schedule:
+    - cron: "17 3 2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: ruby test/install/steps.rb mac "$RUNNER_TEMP/steps"
+      - run: zsh test/install/mac.zsh "$RUNNER_TEMP/steps"
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: ruby test/install/steps.rb windows "$env:RUNNER_TEMP/steps"
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File test/install/windows.ps1 "$env:RUNNER_TEMP/steps"
+
+  linux:
+    name: linux (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "debian:13"]
+    steps:
+      - uses: actions/checkout@v7
+      - run: ruby test/install/steps.rb linux "$RUNNER_TEMP/steps"
+      - run: cp test/install/linux.sh "$RUNNER_TEMP/steps/" && chmod -R a+rX "$RUNNER_TEMP/steps" && docker run --rm -v "$RUNNER_TEMP/steps:/steps" "${{ matrix.image }}" bash /steps/linux.sh /steps

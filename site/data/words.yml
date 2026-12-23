@@ -1679,13 +1679,13 @@
     en: |-
       Write it right after a motion. OSC is how music programs send messages to each other: Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton can send it. `on_osc("/kick")` plays the motion once each time a message comes to the address `/kick`, with a number or without. An address starts with `/` and has only letters, digits, `_`, `-`, `.` and `/`, up to 64 characters, and it must be the same as the one the sender sends to: `/Kick` is not `/kick`.
 
-      The live view (`asobi sketch.rb`) takes OSC on port 4568 of your computer; `asobi --osc 9000` picks another port. From Sonic Pi, write `use_osc "localhost", 4568`, then `osc "/kick"`. The playground and a saved `.html` page take no OSC: there, the motion rests.
+      The live view (`asobi sketch.rb`) takes OSC on port 4568 of your computer; `asobi --osc 9000` picks another port. From Sonic Pi, write `use_osc "127.0.0.1", 4568`, then `osc "/kick"`. The playground and a saved `.html` page take no OSC: there, the motion rests.
 
       Written on its own, not after a motion, `on_osc("/kick")` is a value (see `by`): 1 when a message comes, falling back to 0 in half a second. One picture listens to up to 16 addresses.
     ja: |-
       動きのすぐ後ろに書きます。OSC は、音楽のソフトどうしがメッセージを送り合うしくみです。Sonic Pi、TidalCycles、Strudel、TouchOSC、Ableton などが送れます。`on_osc("/kick")` は、アドレス `/kick` にメッセージが届くたびに(数があってもなくても)動きを1回再生します。アドレスは `/` で始まり、英数字と `_` `-` `.` `/` だけの64字までで、送り手が送る先と同じものを書きます。`/Kick` と `/kick` は別のアドレスです。
 
-      ライブ表示(`asobi sketch.rb`)が、このコンピューターの 4568 番で OSC を受けます。`asobi --osc 9000` で番号を変えられます。Sonic Pi からなら、`use_osc "localhost", 4568` と書いてから `osc "/kick"`。遊び場と保存した `.html` のページは OSC を受けないので、動きは止まったままです。
+      ライブ表示(`asobi sketch.rb`)が、このコンピューターの 4568 番で OSC を受けます。`asobi --osc 9000` で番号を変えられます。Sonic Pi からなら、`use_osc "127.0.0.1", 4568` と書いてから `osc "/kick"`。遊び場と保存した `.html` のページは OSC を受けないので、動きは止まったままです。
 
       動きの後ろではなく単独で書くと、`on_osc("/kick")` は値になります(`by` を見てください)。メッセージが届くと 1 になり、半秒で 0 に戻ります。1つの絵で聞けるアドレスは16個までです。
   examples:
