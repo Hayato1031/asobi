@@ -42,6 +42,22 @@ module Asobi
     end
     Song.singleton_class.prepend(Songs)
 
+    # In the playground, save writes no file: there is nowhere to put one,
+    # and a page needs the player's own files, which are not here. It still
+    # looks over what it was given, so a mistake gets its usual message, and
+    # the sketch goes on to its picture. The person's file comes from the
+    # page's button, "Save SVG" or "Save HTML".
+    module Saves
+      def save(thing, path, paper: nil, **options)
+        SVG.paper_size(paper) if paper
+        options = { song: Reel.sketch_song }.merge(options).except(:title)
+        Reel.steps(thing, **options) unless Reel.reel?(thing) # checks the options; the reel is not made
+        path
+      end
+    end
+    Reel.singleton_class.prepend(Saves)
+    Art::SAVERS[".svg"] = ->(art, _path, **options) { SVG.document(Asobi.art(art), **Screen.for_svg(options)) }
+
     SONG_ID = /\A[0-9a-f]{12}\z/
 
     module_function
