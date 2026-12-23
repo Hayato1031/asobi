@@ -10,6 +10,11 @@ end
 
 task default: :test
 
+desc "Before a push: every test, also under LANG=C, and the golden check, at the same time (SEED=n: as an earlier run)"
+task :check do
+  ruby "tools/check.rb"
+end
+
 desc "Build the website (docs + playground) from site/ into _site/"
 task :site do
   ruby "-Ilib", "site/build.rb", "--out", "_site"

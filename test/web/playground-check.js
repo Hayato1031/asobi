@@ -41,6 +41,43 @@ const path = require("path");
 const vm = require("vm");
 const nodeCrypto = require("crypto");
 
+
+// One clock for the page, its pretend workers and this script (these take the
+// place of Node's own timers in this file). On a busy computer it runs slower
+// instead of jumping ahead, so what is due after 5 ms, and what that starts,
+// always comes before what is due after 50 ms.
+const timers = new Map();
+let clock = 0, lastTimer = 0, beating = false;
+const realTimeout = globalThis.setTimeout;
+function beat() {
+  if (beating) return;
+  beating = true;
+  const from = performance.now();
+  realTimeout(() => {
+    beating = false;
+    const until = clock + Math.min(performance.now() - from, 4);
+    for (;;) {
+      let next = null;
+      for (const t of timers.values()) if (t.due <= until && (!next || t.due < next.due)) next = t;
+      if (!next) break;
+      clock = Math.max(clock, next.due);
+      if (next.every === null) timers.delete(next.id); else next.due = clock + next.every;
+      next.fn(...next.args);
+    }
+    clock = until;
+    if (timers.size) beat();
+  }, 1);
+}
+function setTimer(fn, ms, every, args) {
+  const id = ++lastTimer;
+  timers.set(id, { id, fn, args, every, due: clock + Math.max(Number(ms) || 0, 1) });
+  beat();
+  return id;
+}
+const setTimeout = (fn, ms, ...args) => setTimer(fn, ms, null, args);
+const setInterval = (fn, ms, ...args) => setTimer(fn, ms, Math.max(Number(ms) || 0, 1), args);
+const clearTimeout = (id) => { timers.delete(id); };
+const clearInterval = clearTimeout;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const [playJs, playHtml, mode, reelsFile] = process.argv.slice(2);
 const source = fs.readFileSync(playJs, "utf8");
