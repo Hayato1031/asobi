@@ -225,7 +225,7 @@ module Asobi
             if Zlib.crc32(bytes.byteslice(at + 4, length + 4)) == bytes.unpack1("N", offset: past - 4)
               size ||= ImageFile.pixels(*bytes.unpack("NN", offset: at + 8), name) if length == 13
               drawn ||= kind == "IDAT"
-              copy << bytes.byteslice(at, past - at)
+              copy << (kind == "iCCP" ? icc(bytes.byteslice(at + 8, length)) : bytes.byteslice(at, past - at))
             elsif kind.match?(/\A[A-Z]/) # a picture can't do without; the browser leaves the others out too
               raise ImageFile.broken(name)
             end
@@ -235,6 +235,29 @@ module Asobi
         raise ImageFile.broken(name) unless drawn
 
         [*size, 1, copy << FINISH]
+      end
+
+      # The chunk with the colour profile, written anew from what the file's
+      # holds: a name, how the profile is packed (0, the only way there is)
+      # and the packed profile. "" when it is broken.
+      def icc(data)
+        profile = Profile.copy(unpacked(data.partition("\0\0").last)) or return ""
+
+        data = "ICC\0\0".b << Zlib.deflate(profile)
+        [data.bytesize, "iCCP", data, Zlib.crc32(data, Zlib.crc32("iCCP"))].pack("Na4a*N")
+      end
+
+      # +data+ unpacked; "" when it is broken, or gets longer than any file
+      # asobi reads (a few bytes can stand for gigabytes).
+      def unpacked(data)
+        out = "".b
+        Zlib::Inflate.new.inflate(data) do |piece|
+          out << piece
+          return "" if out.bytesize > LIMIT
+        end
+        out
+      rescue Zlib::Error
+        ""
       end
     end
 
@@ -364,14 +387,12 @@ module Asobi
         end
       end
 
-      # The colour profile put together from its +pieces+, as long as it says
-      # it is (its first four bytes), as segments; "" when it is not whole.
+      # The colour profile put together from its +pieces+ and written anew, as
+      # segments; "" when it is not whole.
       def icc(pieces)
-        whole = pieces.sort.map(&:last).join
-        length = whole.unpack1("N").to_i
-        return "" unless length.between?(128, whole.bytesize) && whole.byteslice(36, 4) == "acsp"
+        profile = Profile.copy(pieces.sort.map(&:last).join) or return ""
 
-        parts = (0...length).step(ICC_PIECE).map { |at| whole.byteslice(at, [ICC_PIECE, length - at].min) }
+        parts = (0...profile.bytesize).step(ICC_PIECE).map { |at| profile.byteslice(at, ICC_PIECE) }
         parts.map.with_index(1) { |part, i| [0xFF, 0xE2, part.bytesize + 16, ICC, i, parts.size, part].pack("CCna*CCa*") }.join
       end
 
@@ -393,6 +414,80 @@ module Asobi
         end
         nil
       end
+    end
+
+    # The colour profile (ICC) a PNG or a JPG may hold: how its colours are
+    # meant. It is a small file of its own: a head of 128 bytes, a list (how
+    # many entries; the name, place and length of each), and the entries. The
+    # profile of a screen says which screen it is, too, with its name and its
+    # serial number, and screenshots carry it along. So this one is also put
+    # together anew, from the entries colours are made with.
+    module Profile
+      # White, black and the colours; curves; tables. And cprt, whose profile
+      # it is: its makers ask for that line to stay.
+      KEPT = %w[
+        cprt wtpt bkpt chad cicp rXYZ gXYZ bXYZ rTRC gTRC bTRC kTRC gamt
+        A2B0 A2B1 A2B2 A2B3 B2A0 B2A1 B2A2 B2A3 D2B0 D2B1 D2B2 D2B3 B2D0 B2D1 B2D2 B2D3
+      ].freeze
+      # What these are, which each of them starts with: words; numbers;
+      # curves; tables.
+      TYPES = ["text", "mluc", "XYZ ", "sf32", "cicp", "curv", "para", "mft1", "mft2", "mAB ", "mBA ", "mpet"].freeze
+      # What stays of the head: the version, what the profile is for, the mark
+      # of every profile, and how to use it. Not who made it, when, and for
+      # which machine; a day has to stand there, so it is always the same one.
+      HEAD = [8...24, 36...40, 64...80].freeze
+      DAY = [2000, 1, 1, 0, 0, 0].pack("n6").freeze
+      # A profile has to have a name (desc), so the copy has one of its own.
+      # Since version 4 names are written another way.
+      NAME = "desc\0\0\0\0\0\0\0\x06asobi\0".b.ljust(96, "\0").freeze
+      NAME_4 = "mluc\0\0\0\0\0\0\0\1\0\0\0\x0CenUS\0\0\0\x0A\0\0\0\x1C\0a\0s\0o\0b\0i".b.freeze
+
+      module_function
+
+      # The copy of the profile +bytes+; nil when it is broken.
+      def copy(bytes)
+        entries = entries(bytes) or return nil
+
+        name = bytes.getbyte(8) < 4 ? NAME : NAME_4
+        start = 132 + 12 * (entries.size + 1)
+        list = [entries.size + 1, "desc", start, name.bytesize].pack("Na4NN")
+        body = padded(name)
+        places = {} # where a part stands in the file => and in the copy
+        entries.each do |entry, *place|
+          unless places.key?(place)
+            places[place] = start + body.bytesize
+            body << padded(bytes.byteslice(*place))
+          end
+          list << [entry, places[place], place.last].pack("a4NN")
+        end
+        head = "\0".b * 128
+        HEAD.each { |part| head[part] = bytes.byteslice(part) }
+        head[0, 4] = [start + body.bytesize].pack("N")
+        head[24, 12] = DAY
+        head << list << body
+      end
+
+      # The entries of +bytes+ that stay, as [name, place, length]; nil when
+      # the list can't be true. Two may be the same place (red, green and blue
+      # often have one curve), but one that reaches into another would bring
+      # it along; and so would one that is not where the list says, in a file
+      # that lost some bytes and got others.
+      def entries(bytes)
+        return nil unless bytes.bytesize > 132 && bytes.byteslice(36, 4) == "acsp"
+
+        length, count = bytes.unpack("Nx124N")
+        first = 132 + 12 * count
+        return nil unless count <= 100 && length.between?(first, bytes.bytesize)
+
+        list = Array.new(count) { |i| bytes.unpack("a4NN", offset: 132 + 12 * i) }
+        places = list.map { |_, at, size| [at, at + size] }.uniq.sort
+        return nil unless [[0, first], *places, [length, length]].each_cons(2).all? { |(_, past), (at, _)| past <= at }
+
+        kept = list.select { |name, *| KEPT.include?(name) }.uniq(&:first)
+        kept if kept.all? { |_, at, size| size >= 8 && TYPES.include?(bytes.byteslice(at, 4)) }
+      end
+
+      def padded(part) = part + "\0" * (-part.bytesize % 4)
     end
 
     # Reads an SVG: a drawing written down in tags (XML). The copy is written

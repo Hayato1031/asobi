@@ -40,6 +40,27 @@ class ImageFileTest < Minitest::Test
     File.binwrite(path, bytes)
   end
 
+  # A colour profile as asobi writes it: the colours of sRGB, with a curve of
+  # +curve+ numbers. One that says no more is its own copy. With +records+ it
+  # is one a computer made for its screen, and says so in every place it can.
+  def profile(curve: 1, version: 2, records: false)
+    xyz = ->(*numbers) { "XYZ \0\0\0\0".b + numbers.map { (_1 * 65_536).round }.pack("N*") }
+    curve = "curv\0\0\0\0".b + [curve, *[0x0233] * curve].pack("Nn*")
+    white = [0.9642, 1, 0.8249]
+    name = version == 2 ? ["desc", 0, 6, "asobi", "", 0].pack("a4NNa6a77C") : ["mluc", 0, 1, 12, "enUS", 10, 28, *"asobi".bytes].pack("a4N3a4NNn5")
+    entries = { "desc" => name, "cprt" => "text\0\0\0\0Copyright 1998 The Makers\0".b, "wtpt" => xyz.(*white), "rXYZ" => xyz.(0.4361, 0.2225, 0.0139),
+                "gXYZ" => xyz.(0.3851, 0.7169, 0.0971), "bXYZ" => xyz.(0.1431, 0.0606, 0.7141), "rTRC" => curve, "gTRC" => curve, "bTRC" => curve }
+    screen = %w[mmod dscm vcgt ndin dmnd dmdd calt targ meas abcd].to_h { [_1, "#{_1}\0\0\0\0#{SECRET}"] } if records
+    entries = { **screen.first(4).to_h, **entries, "desc" => screen["dscm"], **screen } if records
+    start = 132 + 12 * entries.size
+    body = "".b
+    places = entries.values.uniq.to_h { |part| [part, start + body.bytesize].tap { body << part << "\0" * (-part.bytesize % 4) } }
+    who = records ? SECRET : ""
+    day = records ? [2026, 12, 24, 18, 30, 0] : [2000, 1, 1, 0, 0, 0]
+    [start + body.bytesize, who, version, "mntrRGB XYZ ", *day, "acsp", who, 0, xyz.(*white).byteslice(8..), who, entries.size].pack("Na4Cx3a12n6a4a24Na12a48N") +
+      entries.map { |entry, part| [entry, places[part], part.bytesize].pack("a4NN") }.join.b + body
+  end
+
   # The bytes Ruby asks the computer for while the block runs.
   def bytes_taken
     GC.start
@@ -65,6 +86,9 @@ class ImageFileTest < Minitest::Test
     "\x89PNG\r\n\x1A\n".b << chunk("IHDR", header) << before.b << chunk("IDAT", Zlib.deflate(rows)) << after.b <<
       chunk("IEND") << tail.b
   end
+
+  # A colour profile as a PNG holds it.
+  def iccp(packed, name = "ICC\0\0") = chunk("iCCP", name.b + packed)
 
   # The kinds of the chunks in a PNG, in order; checks that it is whole.
   def chunks(bytes)
@@ -133,10 +157,7 @@ class ImageFileTest < Minitest::Test
     "Exif\0\0".b + tiff.b + [0].pack(l) + tail.b
   end
 
-  # A colour profile as far as asobi looks: how long it is, and its mark.
-  def profile(length) = "#{[length].pack("N")}#{"\0" * 32}acsp".b.ljust(length, "colour")
-
-  # It in pieces, as a JPG holds it.
+  # A colour profile in pieces, as a JPG holds it.
   def icc(whole, piece = 65_519)
     pieces = whole.scan(/.{1,#{piece}}/mn)
     pieces.map.with_index(1) { |part, i| segment(0xE2, "ICC_PROFILE\0".b + [i, pieces.size].pack("CC") + part) }
@@ -414,7 +435,7 @@ class ImageFileTest < Minitest::Test
   # ---- PNG ----
 
   def test_a_png_keeps_its_pixels_and_colours_and_nothing_else
-    kept = { "PLTE" => "\0" * 6, "tRNS" => "\0" * 2, "cHRM" => "\1" * 32, "gAMA" => "\0\0\xB1\x8F", "iCCP" => "Display P3\0\0profile",
+    kept = { "PLTE" => "\0" * 6, "tRNS" => "\0" * 2, "cHRM" => "\1" * 32, "gAMA" => "\0\0\xB1\x8F", "iCCP" => "ICC\0\0".b + Zlib.deflate(profile),
              "sBIT" => "\x08\x08\x08", "sRGB" => "\0", "cICP" => "\x0C\x0D\0\1", "mDCV" => "\2" * 24, "cLLI" => "\3" * 8 }
     dropped = %w[eXIf tEXt zTXt iTXt tIME acTL fcTL fdAT pHYs bKGD hIST sPLT caBX iDOT gIFx gIFt gIFg vpAg dSIG CgBI abCd]
     before = kept.map { |kind, data| chunk(kind, data) }.zip(dropped.map { chunk(_1, SECRET) }).join
@@ -503,6 +524,56 @@ class ImageFileTest < Minitest::Test
     end
   end
 
+  # ---- the colour profile in a PNG or a JPG ----
+
+  # Every screen has its own, with its name and its serial number, and a
+  # screenshot carries it along.
+  def test_a_colour_profile_says_nothing_about_the_screen
+    [2, 4].each do |version|
+      clean = profile(version:)
+      whole = profile(version:, records: true)
+      assert_equal 12, whole.scan("35.6586N").size
+      assert_equal png(before: iccp(Zlib.deflate(clean))), read(png(before: iccp(Zlib.deflate(whole, 9), "Mei's screen\0\0"))).data, version.to_s
+      assert_equal jpg(before: icc(clean).join), read(jpg(before: icc(whole, 300).join)).data, version.to_s
+    end
+  end
+
+  # Every number in a profile may be a lie. The picture is fine without it.
+  def test_a_colour_profile_that_can_not_be_true_is_left_out
+    whole = profile
+    with = ->(at, number) { whole.dup.tap { _1[at, 4] = [number].pack("N") } }
+    {
+      "nothing" => "", "only a head" => whole.byteslice(0, 132), "a byte too few" => whole.byteslice(0, whole.bytesize - 1),
+      "4 GB" => with.(0, 0xFFFF_FFFF), "shorter than its head" => with.(0, 100), "shorter than its list" => with.(0, 150),
+      "another mark" => with.(36, 0), "4 billion entries" => with.(128, 0xFFFF_FFFF), "101 entries" => with.(128, 101),
+      "an entry more than there are" => with.(128, 10), "an entry past the end" => with.(136, whole.bytesize), "one 4 GB away" => with.(136, 0xFFFF_FFFF),
+      "one of 4 GB" => with.(140, 0xFFFF_FFFF), "one in the head" => with.(136, 0), "one in the list" => with.(136, 140),
+      "one that reaches into the next" => with.(140, 97), "one that begins in the one before" => with.(148, 132 + 12 * 9 + 95),
+      "one with nothing in it" => with.(152, 0), "one that is not where the list says" => whole.dup.tap { |b| b[300, 0] = b.slice!(400, 9) }
+    }.each do |what, lie|
+      taken = bytes_taken do
+        assert_equal png, read(png(before: iccp(Zlib.deflate(lie)))).data, what
+        assert_equal jpg(before: ""), read(jpg(before: icc(lie).join)).data, what
+      end
+      assert_operator taken, :<, 1_000_000, what
+    end
+  end
+
+  def test_a_colour_profile_of_a_png_that_is_packed_wrong_is_left_out
+    packed = Zlib.deflate(profile)
+    zlib = Zlib::Deflate.new
+    zeros = Array.new(2) { zlib.deflate("\0" * 1_000_000, Zlib::FULL_FLUSH) }
+    zlib.finish
+    zlib.close
+    { "nothing" => "", "a name" => "ICC", "an end" => "ICC\0", "no profile" => "ICC\0\0", "packed another way" => "ICC\0\1".b + packed,
+      "cut off" => "ICC\0\0".b + packed.byteslice(0, 100), "another checksum" => "ICC\0\0".b + packed.sub(/.\z/mn) { (_1.ord ^ 1).chr },
+      "4 GB of zeros" => "ICC\0\0".b + zeros.first + zeros.last * 4000 }.each do |what, data|
+      whole = png(before: iccp("", data))
+      taken = bytes_taken { assert_equal png, read(whole).data, what }
+      assert_operator taken, :<, 60_000_000, what
+    end
+  end
+
   # ---- JPG ----
 
   def test_a_jpg_is_its_kind_size_and_copy
@@ -565,7 +636,7 @@ class ImageFileTest < Minitest::Test
                [0xE0, "JFXX\0\x10#{SECRET}"], [0xE0, "AVI1#{SECRET}"], [0xE0, "JFIF\0"], [0xEE, "Adobe"], [0xEE, SECRET], [0xE2, "ICC"],
                [0xED, "Photoshop 3.0\x008BIM\4\4#{SECRET}"], [0xEB, "JP\0\1#{SECRET}"], [0xFE, SECRET], [0xFE, ""], [0xDC, "\0\x07"],
                *(0xE3..0xEF).map { [_1, SECRET] }].map { |marker, data| segment(marker, data) }.join
-    icc = icc(profile(70_000)).join
+    icc = icc(profile(curve: 35_000)).join
     with_thumbnail = segment(0xE0, JFIF.byteslice(0, 12) + "\4\1" + SECRET.byteslice(0, 12))
     colours = segment(0xE0, JFIF) + icc + segment(0xEE, ADOBE)
     [1, 3].each do |scans|
@@ -579,7 +650,7 @@ class ImageFileTest < Minitest::Test
   end
 
   def test_the_colour_profile_of_a_jpg
-    whole = profile(548)
+    whole = profile(curve: 100)
     assert_equal jpg(before: icc(whole).join), read(jpg(before: icc(whole).join)).data
     {
       "in small pieces" => icc(whole, 100).join, "in another order" => icc(whole, 100).reverse.join,
@@ -589,7 +660,7 @@ class ImageFileTest < Minitest::Test
     }.each { |what, before| assert_equal jpg(before: icc(whole).join), read(jpg(before:)).data, what }
     {
       "one that lost a piece" => icc(whole, 100).drop(1).join, "one cut off" => icc(whole.byteslice(0, 500)).join,
-      "one that lost bytes and swallows the next" => icc(whole).join.byteslice(0, 400) + segment(0xE1, exif(1)) * 2,
+      "one that lost bytes and swallows the next" => icc(whole).join.byteslice(0...-150) + segment(0xE1, exif(1)) * 2,
       "no profile at all" => icc("P3 #{SECRET}".ljust(200)).join, "nothing" => segment(0xE2, "ICC_PROFILE\0\1\1"),
       "less than nothing" => segment(0xE2, "ICC_PROFILE\0"), "one that says it is 4 GB" => icc("\xFF\xFF\xFF\xFF".b + whole.byteslice(4..)).join
     }.each { |what, before| assert_equal jpg(before: ""), read(jpg(before:)).data, what }
@@ -1060,7 +1131,7 @@ class ImageFileTest < Minitest::Test
     photo = "<image href=\"data:image/jpeg;base64,#{base64(jpg(before: record))}\"/>"
     {
       "cat.png" => [png(before: gamma), png(before: chunk("tEXt", SECRET) + gamma, after: chunk("eXIf", SECRET), tail: SECRET)],
-      "cat.jpg" => [jpg(scans: 3), jpg(before: record + segment(0xE0, JFIF) + icc(profile(200)).join + record, scans: 3, tail: record)],
+      "cat.jpg" => [jpg(scans: 3), jpg(before: record + segment(0xE0, JFIF) + icc(profile(records: true)).join + record, scans: 3, tail: record)],
       "logo.svg" => [svg(drawing), "<?xml version=\"1.0\"?>#{svg("#{note}#{drawing}#{photo}#{note}")}#{note}"]
     }
   end
