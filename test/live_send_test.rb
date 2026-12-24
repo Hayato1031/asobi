@@ -10,8 +10,9 @@ require "timeout"
 # The live view sends OSC (0.5.0, DESIGN.md section 18, "OSC を送る"): what a
 # window tells it (POST /send), which window decides, and what then arrives
 # over UDP. The windows here are plain sockets that say what the page would;
-# the page itself is in live_page_send_test.rb. What a reel sends is in
-# sending_test.rb, the process that keeps the time in osc_out_test.rb.
+# the last test opens the page itself in Chrome. What a reel sends is in
+# sending_test.rb, the process that keeps the time in osc_out_test.rb, what
+# the player tells its page in site_test.rb (player-check.js).
 #
 # Everything goes to a port of the test's own, never to 4560 (Sonic Pi).
 class LiveSendTest < Minitest::Test
@@ -87,6 +88,9 @@ class LiveSendTest < Minitest::Test
   ensure
     socket&.close
   end
+
+  # What it tells when send +number+ of a reaction happens.
+  def hit(name, number, *values, **more) = tell({ w: name, sends: [[number, *values]], hit: number, **more })
 
   # The clock of a page that is +seconds+ old.
   def clock(seconds = 0.0, stands: false) = [seconds, (Time.now.to_f * 1000).floor, stands]
@@ -247,25 +251,40 @@ class LiveSendTest < Minitest::Test
     server
     show 'show circle(5).pulse.when_clicked.sending("/note", 60, by(:mouse_x), "x", by(:mouse_y))'
     used_window
-    2.times { assert_equal 204, tell({ w: "a", sends: [[0, 0.5, 1]] }) }
+    2.times { assert_equal 204, hit("a", 0, 0.5, 1) }
     2.times { assert_equal message("/note", 60, 0.5, "x", 1.0), hear }
-    assert_equal 204, tell({ w: "a", sends: [[0, 0, 0.25], [0, 0.1, 0.2]] })
+    assert_equal 204, tell({ w: "a", sends: [[0, 0.1, 0.2]] }) # how it stands: nothing happened
+    assert_equal 204, hit("a", 0, 0, 0.25)
     assert_equal message("/note", 60, 0.0, "x", 0.25), hear
-    assert_equal message("/note", 60, 0.1, "x", 0.2), hear
   end
 
   def test_a_send_osc_goes_when_it_changes
     server
     show 'send_osc "/x", by(:mouse_x), "and", by(:mouse_y); show circle(5).pulse.when_clicked.sending("/click")'
     window
-    assert_equal 204, tell({ w: "a", sends: [[1, 0.5, 0.5]] })
+    assert_equal 204, tell({ w: "a", sends: [[0], [1, 0.5, 0.5]] })
     assert_hushed(0.1) # which window decides?
     assert_equal 204, tell({ w: "a", clock: clock })
     assert_equal message("/x", 0.5, "and", 0.5), hear
-    assert_equal 204, tell({ w: "a", used: true, sends: [[1, 0.5, 0.5]] })
-    assert_equal 204, tell({ w: "a", sends: [[0], [1, 0.5, 0.75]] })
-    assert_equal message("/x", 0.5, "and", 0.75), hear, "only what changed, and before the click it came with"
-    assert_equal message("/click"), hear
+    assert_equal 204, tell({ w: "a", used: true, clock: clock, sends: [[0], [1, 0.5, 0.5]] }) # the same
+    assert_equal 204, tell({ w: "a", clock: clock, sends: [[0], [1, 0.5, 0.75]], hit: 0 })
+    assert_equal message("/click"), hear, "its numbers come 30 times a second at most: not with each click"
+    assert_equal 204, tell({ w: "a", clock: clock, sends: [[0], [1, 0.5, 0.75]] })
+    assert_equal message("/x", 0.5, "and", 0.75), hear
+  end
+
+  def test_a_telling_that_was_overtaken_counts_no_more
+    server
+    show 'send_osc "/x", by(:mouse_x); show circle(5).pulse.when_clicked.sending("/click")'
+    window
+    seconds, now, = clock
+    tell({ w: "a", clock: [seconds + 0.04, now + 40, false], sends: [[0], [1, 0.75]] })
+    tell({ w: "a", clock: [seconds, now, false], sends: [[0], [1, 0.5]] })
+    tell({ w: "a", clock: [seconds, now, false], sends: [[0], [1, 0.5]], hit: 0 })
+    assert_equal message("/x", 0.75), hear
+    assert_equal message("/click"), hear, "but what happened, happened"
+    tell({ w: "a", clock: [seconds, now - 5000, false], sends: [[0], [1, 0.5]] }) # the computer's clock was put back
+    assert_equal message("/x", 0.5), hear
   end
 
   def test_the_values_of_the_window_that_decides_go
@@ -294,7 +313,8 @@ class LiveSendTest < Minitest::Test
     show 'send_osc "/x", by(:mouse_y); show circle(6)'
     tell({ w: "a", sends: [[0, 0.5]] })
     assert_equal message("/x", 0.5), hear, "once for the new list, not for the new picture"
-    assert_hushed(0.1)
+    tell({ w: "a", sends: [[0, 0.25]] })
+    assert_equal message("/x", 0.25), hear
   end
 
   # ---- the windows ----
@@ -304,18 +324,12 @@ class LiveSendTest < Minitest::Test
     show NOTE
     a = window("a")
     used_window("b")
-    clicks = ->(*names) { names.each { |name| assert_equal 204, tell({ w: name, sends: [[0]] }) } }
-    decides = lambda do |name|
-      assert_hushed(0.01)
-      clicks.("a", "b", "s")
-      assert_hushed(0.01) # (what others say goes nowhere)
-      assert_equal name, sending.instance_variable_get(:@windows).key(sending.send(:current))
-    end
+    decides = ->(name) { assert_equal name, sending.instance_variable_get(:@windows).key(sending.send(:current)) }
     window("s")
     decides.("b")
     tell({ w: "a", clock: clock(3.0) })
     decides.("a")
-    tell({ w: "b", clock: clock(4.0) }) # only its clock moved
+    tell({ w: "b", used: false, clock: clock(4.0) }) # only its clock moved
     decides.("a")
     tell({ w: "b", used: true })
     decides.("b")
@@ -325,8 +339,7 @@ class LiveSendTest < Minitest::Test
     decides.("a")
     a.close
     Timeout.timeout(10) { sleep 0.05 while sending.instance_variable_get(:@windows).key?("a") }
-    assert_equal 204, tell({ w: "s", sends: [[0]] })
-    assert_equal message("/note", 60), hear
+    decides.("s")
   end
 
   def test_only_the_window_that_decides_is_heard
@@ -334,11 +347,15 @@ class LiveSendTest < Minitest::Test
     show 'show circle(5).pulse.when_clicked.sending("/note", by(:mouse_x))'
     used_window("a")
     used_window("b")
-    tell({ w: "a", sends: [[0, 0.1]] })
-    tell({ w: "b", sends: [[0, 0.2]] })
+    assert_equal 204, hit("a", 0, 0.1)
+    assert_equal 204, hit("b", 0, 0.2)
     assert_equal message("/note", 0.2), hear
-    tell({ w: "a", used: true, sends: [[0, 0.3]] })
-    assert_equal message("/note", 0.3), hear
+    tell({ w: "a", used: true })
+    hit("b", 0, 0.3)
+    hit("a", 0, 0.4)
+    assert_equal message("/note", 0.4), hear
+    hit("b", 0, 0.5, used: true)
+    assert_equal message("/note", 0.5), hear, "the click that brings a window to the front"
   end
 
   def test_a_window_that_connects_again_keeps_its_place
@@ -349,7 +366,7 @@ class LiveSendTest < Minitest::Test
     first.close
     windows = sending.instance_variable_get(:@windows)
     Timeout.timeout(10) { sleep 0.05 until windows["a"].streams == 1 }
-    tell({ w: "a", sends: [[0]] })
+    hit("a", 0)
     assert_equal message("/note", 60), hear
   end
 
@@ -362,8 +379,9 @@ class LiveSendTest < Minitest::Test
     after = event(page).then { _1["event"] ? event(page) : _1 } # ("event: osc" says where to)
     refute_equal before["id"], after["id"]
     tell({ w: "a", clock: clock })
-    assert_equal 204, tell({ w: "a", reel: before["id"], sends: [[0], [7]] })
-    assert_equal 204, tell({ w: "a", reel: after["id"], sends: [[0]] })
+    assert_equal 204, hit("a", 0, reel: before["id"])
+    assert_equal 204, hit("a", 7, 0.5, reel: before["id"])
+    assert_equal 204, hit("a", 0, reel: after["id"])
     assert_equal message("/other"), hear
   end
 
@@ -412,7 +430,7 @@ class LiveSendTest < Minitest::Test
     show NOTE
     used_window
     port = @server.port
-    click = { w: "a", sends: [[0]] }
+    click = { w: "a", sends: [[0]], hit: 0 }
     assert_equal 204, tell(click, { "Origin" => "http://localhost:#{port}", "Host" => "localhost:#{port}" })
     assert_equal message("/note", 60), hear
     refused = {
@@ -441,7 +459,7 @@ class LiveSendTest < Minitest::Test
     server
     show NOTE
     used_window
-    click = JSON.generate({ w: "a", sends: [[0]] })
+    click = JSON.generate({ w: "a", sends: [[0]], hit: 0 })
     assert_equal 413, tell(nil, body: click.ljust(4097))
     assert_equal 413, tell(nil, body: click.ljust(100_000))
     assert_equal 413, tell(nil, { "Content-Length" => 999_999_999 }, body: click)
@@ -470,7 +488,8 @@ class LiveSendTest < Minitest::Test
   def test_what_is_not_like_that_is_refused_and_nothing_is_sent
     server
     show "#{STEPS.sub("0.4", "400")}; send_osc \"/x\", by(:mouse_x)"
-    window
+    used_window
+    assert_equal message("/step", 0), hear
     used = [0.0, (Time.now.to_f * 1000).floor]
     assert_equal 409, tell({ w: "b", clock: clock, sends: [[1, 0.5]] }), "no such window"
     assert_equal 409, tell({ w: "toolong" * 4, clock: clock })
@@ -484,17 +503,20 @@ class LiveSendTest < Minitest::Test
       "no list" => { w: "a", sends: { "1" => 0.5 } }, "not lists" => { w: "a", sends: [1, 0.5] }, "an empty one" => { w: "a", sends: [[]] },
       "no number" => { w: "a", sends: [["1", 0.5]] }, "half a number" => { w: "a", sends: [[1.0, 0.5]] },
       "below 0" => { w: "a", sends: [[-1, 0.5]] }, "past the end" => { w: "a", sends: [[2, 0.5]] },
-      "a loop" => { w: "a", sends: [[0]] }, "no value" => { w: "a", sends: [[1]] }, "two values" => { w: "a", sends: [[1, 0.5, 0.5]] },
+      "a loop's" => { w: "a", sends: [[0, 0.5]] }, "no value" => { w: "a", sends: [[1]] }, "two values" => { w: "a", sends: [[1, 0.5, 0.5]] },
       "over 1" => { w: "a", sends: [[1, 1.5]] }, "under 0" => { w: "a", sends: [[1, -0.1]] }, "a text for a value" => { w: "a", sends: [[1, "1"]] },
       "nothing for a value" => { w: "a", sends: [[1, nil]] }, "one of two" => { w: "a", sends: [[1, 0.5], [1, 2]] },
-      "too many" => { w: "a", sends: [[1, 0.5]] * 65 }, "a wrong one with a clock" => { w: "a", clock: [*used, false], sends: [[1, 7]] }
+      "a wrong one with a clock" => { w: "a", clock: [*used, false], sends: [[1, 7]] },
+      "a hit of a loop" => { w: "a", sends: [[0], [1, 0.5]], hit: 0 }, "a hit of a send_osc" => { w: "a", sends: [[0], [1, 0.5]], hit: 1 },
+      "a hit of nothing" => { w: "a", sends: [[0], [1, 0.5]], hit: 2 }, "a hit below 0" => { w: "a", sends: [[1, 0.5]], hit: -1 },
+      "a hit alone" => { w: "a", hit: 1 }, "a hit in words" => { w: "a", sends: [[1, 0.5]], hit: "1" }, "a hit, true" => { w: "a", hit: true }
     }
     wrong.each { |name, news| assert_equal 400, tell(news), name }
     ["", "{", "{\"w\":\"a\"", "{\"w\":\"a\",\"sends\":[[1,1e999]]}", "{\"w\":\"a\",\"sends\":[[1,NaN]]}", "[" * 1000, "\xFF\xFE",
      "{\"w\":\"a\",\"clock\":[1e999,0,false]}"].each { |body| assert_equal 400, tell(nil, body:), body.inspect[0, 40] }
-    assert_equal 204, tell({ w: "a", clock: clock, sends: [[1, 0.5]] })
-    assert_equal message("/step", 0), hear.then { |first| first == message("/x", 0.5) ? hear : first }
-    assert_hushed(0.2)
+    assert_equal 204, tell({ w: "a", clock: clock(1.0), sends: [[0], [1, 0.5]] })
+    assert_equal message("/x", 0.5), hear, "and nothing of all that"
+    assert_hushed(0.1)
   end
 
   def test_only_post_is_answered_there
@@ -549,7 +571,7 @@ class LiveSendTest < Minitest::Test
     assert_equal message("/x", 0.5), hear, "also what came before it was found"
     assert_includes @said.string, "sending OSC to localhost:#{@ear.addr[1]} (/x)"
     show NOTE
-    tell({ w: "a", sends: [[0]] })
+    hit("a", 0)
     assert_equal message("/note", 60), hear
     assert_equal 1, looked
   end
@@ -564,11 +586,11 @@ class LiveSendTest < Minitest::Test
     assert_equal "asobi: couldn't find ipad.local, so no OSC is sent. The picture plays on. Is it on the same network? Save the " \
                  "file to look again, or write its number, like:  asobi sketch.rb --osc-to 192.168.1.5:9000\n", @said.string
     used_window
-    assert_equal 204, tell({ w: "a", sends: [[0]] }) # goes nowhere
+    assert_equal 204, hit("a", 0) # goes nowhere
     show NOTE
     found << Addrinfo.udp("127.0.0.1", @ear.addr[1])
     Timeout.timeout(5) { sleep 0.01 until @said.string.lines.size == 2 }
-    tell({ w: "a", sends: [[0]] })
+    hit("a", 0)
     assert_equal message("/note", 60), hear
   end
 
@@ -598,5 +620,87 @@ class LiveSendTest < Minitest::Test
     assert_equal :ok, sending.hear({ "w" => "a", "clock" => clock, "sends" => [[1, 0.5]] })
     assert_nil child
     assert_hushed(0.2)
+  end
+
+  # ---- the page itself ----
+
+  PAGE = <<~RUBY
+    send_osc "/level", by(:slider, :level)
+    show circle(60).pulse.when_clicked.sending("/note", by(:mouse_x)) +
+         star(20).move(right: 150).flash.when_pressed("a").sending("/key") +
+         circle(5).repeat(4).in_row.move(down: 100).flash(every: 0.8).one_by_one.sending("/step")
+  RUBY
+
+  # The live view's page in headless Chrome (test/web/send-check.mjs), which
+  # is clicked, pressed, stopped with P and left. Skipped without node or Chrome.
+  def test_the_page_sends_what_happens_in_it
+    server
+    show PAGE
+    open_page do |page|
+      assert_equal [0.0], await("/level")[:numbers]
+      steps = Array.new(12) { await("/step") }
+      assert_operator steps.map { _1[:numbers].first }.each_cons(2).count { (_2 - _1) % 4 == 1 }, :>=, 9, steps.inspect
+      seconds, milliseconds, = page.("eval", "__told[0].clock")
+      late = steps.map { |s| ((s[:at] - milliseconds / 1000.0 + seconds) - s[:numbers].first * 0.2 + 0.4) % 0.8 - 0.4 }
+      assert_in_delta 0, late.sort[6], 0.06, "0 as the page's loop starts, 1 a quarter of it later ..."
+
+      page.("click", 0.5, 0.45)
+      assert_in_delta 0.5, await("/note")[:numbers].first, 0.02, "where the finger is, though nothing moved there"
+      page.("key", "a")
+      assert_equal [], await("/key")[:numbers]
+      page.("eval", 'const s = document.querySelector(".asobi-knobs input"); s.value = 0.5; s.oninput()')
+      assert_equal [0.5], await("/level")[:numbers]
+
+      page.("key", "p")
+      assert_hushed
+      page.("key", "p")
+      await("/step")
+      page.("key", "l")
+      rows = 'document.querySelectorAll(".asobi-meter > *")'
+      Timeout.timeout(20) { sleep 0.05 until page.("eval", "#{rows}.length") == 5 }
+      assert_equal ["OSC → 127.0.0.1:#{@ear.addr[1]}", "/note", "/key", "/step", "/level"], page.("eval", "[...#{rows}].map((r) => r.textContent)")
+      assert_empty page.("errors")
+      page.("go", "about:blank")
+      assert_hushed
+    end
+  end
+
+  # Runs send-check.mjs, which opens the live view; yields what asks it to do
+  # something and gives its answer.
+  def open_page
+    path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
+    node = path.map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+    tool = IO.popen([node, File.expand_path("web/send-check.mjs", __dir__), @server.url], "r+", encoding: "UTF-8")
+    answer = -> { Timeout.timeout(120) { tool.gets } }
+    unless answer.call
+      tool.close
+      skip "Chrome or this node cannot run the page" if $?.exitstatus == 2
+      flunk "the page did not open"
+    end
+    yield ->(*what) { tool.puts(JSON.generate(what)) || JSON.parse(answer.call) }
+  ensure
+    tool&.close unless tool&.closed?
+  end
+
+  # The next message to +address+; those to others are left out.
+  def await(address)
+    Timeout.timeout(20) do
+      loop do
+        bytes = @ear.recv(4096)
+        at = Time.now.to_f
+        next unless bytes.start_with?("#{address}\0")
+
+        return { at:, numbers: numbers_in(bytes) }
+      end
+    end
+  end
+
+  # All the numbers of a message (OSC.read keeps the first).
+  def numbers_in(bytes)
+    padded = ->(from) { from + (bytes.index("\0", from) - from) / 4 * 4 + 4 }
+    types = padded.(0)
+    at = padded.(types) - 4
+    bytes[types + 1..].b[/\A[if]*/].chars.map { |type| bytes.byteslice(at += 4, 4).unpack1(type == "i" ? "l>" : "g") }
   end
 end

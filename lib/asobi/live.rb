@@ -102,7 +102,6 @@ module Asobi
     BATCH = 256      # events written to a tab at once
     TELLING = 4_096  # bytes of JSON in one POST /send, at most
     HEARTBEAT = 15    # seconds between keep-alive comments
-    LOOK = 1.0        # seconds between looks whether a window that sends has gone
     POLL = 0.2        # seconds between looks at the sketch files
     SETTLE = 0.05     # seconds a saved file has to stay as it is before it is read
     HALF_SAVED = 1.0  # seconds a file that has just become empty or gone may take to come back (see settled)
@@ -397,8 +396,8 @@ module Asobi
     # the site's reference does). Read from the library as it is loaded, so a
     # new word shows up by itself: the shape words, every word a picture
     # answers (changing, colouring, arranging, moving, reacting, saving: Art),
-    # the sketch words (show, play, send_osc) and to_art. Nothing internal: helpers are
-    # not public in these modules.
+    # the sketch words (show, play, send_osc) and to_art. Nothing internal:
+    # helpers are not public in these modules.
     def words
       sketch = [ShowWord, PlayWord, SendOscWord].flat_map { _1.private_instance_methods(false) }
       to_art = defined?(CoreExt::ToArt) ? CoreExt::ToArt.public_instance_methods(false) : []
@@ -615,24 +614,24 @@ module Asobi
     # However many windows are open, one decides: the one used last (a stage
     # window only while there is no other). Its page's clock says when the
     # loops start; they are sent by a process of their own (osc_out.rb),
-    # which runs only while the picture has such loops. What its player says
-    # happened, or changed, is sent at once.
+    # which runs only while the picture has such loops. A reaction is sent as
+    # its page says that it happened, a send_osc when it is another number
+    # there than the last one sent.
     #
     # What there is to say goes to the block, as Say has it (a key, its words).
     class OSCOut
       TO = [HOST, 4560].freeze # Sonic Pi, on this computer
       LOOPS = File.join(__dir__, "osc_out.rb")
       NAME = /\A[a-z0-9]{1,32}\z/ # a window's name
-      FIELDS = %w[w stage used clock reel sends bye].freeze # of what a window tells
-      MOST = 64     # messages in one telling
+      FIELDS = %w[w stage used clock reel sends hit bye].freeze # of what a window tells
       DRIFT = 0.005 # seconds: a clock told again within this is as it was
       SAME = 1.0    # seconds between the times of one computer; more: another computer's window
 
-      # +streams+: how many /events it has open. +zero+: when its page's clock
-      # was at 0, by this computer's (nil: it stands). +used+: larger, later;
-      # nil until it has told its clock. +follows+: number => the bytes of
-      # that send_osc, as the window has it.
-      Window = Struct.new(:streams, :stage, :zero, :used, :follows)
+      # +streams+: how many /events it has open. +told+: when it told how it
+      # stands (its Date.now()). +zero+: when its page's clock was at 0, by this
+      # computer's (nil: it stands). +used+: larger, later; nil until it has
+      # told its clock. +follows+: number => the bytes of that send_osc there.
+      Window = Struct.new(:streams, :stage, :told, :zero, :used, :follows)
 
       # +to+: [host, port], or nil for TO. +own+: the port asobi listens on
       # for OSC here, which it never sends to.
@@ -678,7 +677,7 @@ module Asobi
 
       # A window's /events opened, or closed. (Its browser may open it again
       # before the end of the old one shows.)
-      def open(name) = update { (@windows[name] ||= Window.new(0, false, nil, nil, {})).streams += 1 }
+      def open(name) = update { (@windows[name] ||= Window.new(0, false, nil, nil, nil, {})).streams += 1 }
 
       def close(name)
         update do
@@ -687,15 +686,17 @@ module Asobi
         end
       end
 
-      # What a window tells (the JSON of POST /send):
+      # What a window tells (the JSON of POST /send): how it stands, as it
+      # changes and once a second, or a reaction as it happens.
       #
       #   w      its name
       #   stage  is it a stage window?
-      #   used   has it just been opened, looked at again or touched?
+      #   used   is it the one in use (it has the focus)?
       #   clock  [seconds on its page's clock, Date.now() then, does it stand?]
       #   reel   the number of the reel it shows (the SSE id)
-      #   sends  [[number, value ...], ...]: the reactions that happened and
-      #          the send_oscs that changed, each value 0 to 1
+      #   sends  [[number, value ...], ...]: what the reel sends and its values
+      #          (0 to 1) as they are now
+      #   hit    the number of the reaction that happened, one of sends
       #   bye    it closes
       #
       # Answers :ok, :unknown (no such window is open) or :bad (not like
@@ -706,18 +707,15 @@ module Asobi
         answer = :ok
         update do
           window = @windows[news["w"]] or next answer = :unknown
-          sends = [nil, @reel.to_s].include?(news["reel"]) ? news["sends"] || [] : [] # (else of the picture before)
-          sends = sends.map { |number, *values| [number, bytes(number, values) || (next answer = :bad)] }
-          next if answer == :bad
-
+          fresh = [nil, @reel.to_s].include?(news["reel"]) # (else of the picture before)
+          sends = fresh ? bytes_of(news) || (next answer = :bad) : {}
           window.stage ||= news["stage"]
-          clock(window, *news["clock"]) if news["clock"]
           window.used = (@uses += 1) if news["used"] || (news["clock"] && !window.used)
-          window.zero = window.used = nil if news["bye"]
-          changed, happened = sends.partition { |number, _| @sends[number].on == :change }
-          window.follows.update(changed.to_h)
-          follow
-          happened.each { |_, bytes| transmit(bytes) } if window.equal?(current)
+          if (hit = news["hit"]) # (the click that brings its window to the front too)
+            transmit(sends[hit]) if fresh && window.equal?(current)
+          else
+            stand(window, news, sends)
+          end
         end
         answer
       end
@@ -752,20 +750,35 @@ module Asobi
       # The window that decides, or nil.
       def current = @windows.each_value.select(&:used).max_by { [_1.stage ? 0 : 1, _1.used] }
 
-      def clock(window, seconds, milliseconds, stands)
+      # Takes how +window+ stands. (Each telling comes on its own connection,
+      # so one may overtake another: an older one counts no more.)
+      def stand(window, news, sends)
+        if (clock = news["clock"])
+          return if window.told && (window.told - clock[1]).between?(1, SAME * 1000)
+
+          window.told = clock[1]
+          window.zero = zero(*clock).then { |zero| near?(zero, window.zero) ? window.zero : zero }
+        end
+        window.zero = window.used = nil if news["bye"]
+        window.follows.update(sends.select { |number, _| @sends[number].on == :change })
+      end
+
+      # When a page's clock was at 0, by this computer's; nil when it stands.
+      def zero(seconds, milliseconds, stands)
         late = Time.now.to_f - milliseconds / 1000.0
         late = 0 if late.abs > SAME
-        zero = Process.clock_gettime(Process::CLOCK_MONOTONIC) - late - seconds unless stands
-        window.zero = zero unless zero && window.zero && (zero - window.zero).abs <= DRIFT
+        Process.clock_gettime(Process::CLOCK_MONOTONIC) - late - seconds unless stands
       end
+
+      def near?(zero, other) = zero && other && (zero - other).abs <= DRIFT
 
       def readable?(news)
         return false unless news.is_a?(Hash) && (news.keys - FIELDS).empty? && NAME.match?(news["w"].to_s)
         return false unless news.values_at("stage", "used", "bye").all? { [nil, true, false].include?(_1) }
-        return false unless news["reel"].nil? || news["reel"].is_a?(String)
+        return false unless [NilClass, String].include?(news["reel"].class) && [NilClass, Integer].include?(news["hit"].class)
 
         clock, sends = news.values_at("clock", "sends")
-        (clock.nil? || clock?(clock)) && (sends.nil? || (sends.is_a?(Array) && sends.size <= MOST && sends.all? { send?(_1) }))
+        (clock.nil? || clock?(clock)) && (sends.nil? || (sends.is_a?(Array) && sends.all? { send?(_1) }))
       end
 
       def clock?(clock)
@@ -782,13 +795,18 @@ module Asobi
 
       # ---- what is sent ----
 
-      # The bytes of message +number+ with its +values+; nil when a window
-      # cannot ask for it so.
-      def bytes(number, values)
-        sending = @sends[number]
-        return unless sending && sending.on != :loop && sending.values.size == values.size
+      # What a window tells of the picture's sends: number => its bytes with
+      # those values (a loop's are not from there: none). Nil when the picture
+      # has no such send, or no such reaction to have happened.
+      def bytes_of(news)
+        told = (news["sends"] || []).to_h do |number, *values|
+          sending = @sends[number]
+          return unless sending && sending.values.size == values.size
 
-        OSC.write(sending.address, sending.filled(values))
+          [number, (OSC.write(sending.address, sending.filled(values)) unless sending.on == :loop)]
+        end
+        hit = news["hit"]
+        told unless hit && !(told[hit] && @sends[hit].on == :reaction)
       end
 
       # The send_oscs go as the window that decides has them, each when it is
@@ -1273,6 +1291,7 @@ module Asobi
         end
         socket.write "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n" \
                      "Cache-Control: no-store\r\nConnection: keep-alive\r\n\r\nretry: 1000\n\n"
+        watch(client) if window
         pump(client)
       ensure
         @mutex.synchronize { @clients.delete(client) } if client
@@ -1282,20 +1301,12 @@ module Asobi
       # Every item in a queue is a whole event, ready to write ("data: ...",
       # or "event: osc" and its data). What has piled up goes out in one
       # write, so a burst of OSC is not a write (a packet) for each message.
-      # A window that may send is looked at more often: when it has gone, its
-      # loops stop.
       def pump(client)
-        pause = client.window ? LOOK : HEARTBEAT
-        quiet = 0
         loop do
-          item = client.queue.pop(timeout: pause)
+          item = client.queue.pop(timeout: HEARTBEAT)
           return if item == :stop
 
           unless item
-            return if client.window && gone?(client.socket)
-            next if (quiet += pause) < HEARTBEAT
-
-            quiet = 0
             client.socket.write(": keep-alive\n\n")
             next
           end
@@ -1307,14 +1318,16 @@ module Asobi
         end
       end
 
-      # Has the window at the other end closed? (After its request a browser
-      # says nothing more there.)
-      def gone?(socket)
-        socket.recv_nonblock(1, Socket::MSG_PEEK, exception: false).to_s.empty?
-      rescue SystemCallError
-        true
-      rescue IOError
-        false # something came all the same
+      # Ends the stream of a window as soon as it closes, and with it what it
+      # sends; the next write that fails may be a while away. (After its
+      # request a browser says nothing more there: what comes is the end.)
+      def watch(client)
+        Thread.new do
+          client.socket.wait_readable
+          client.queue << :stop
+        rescue IOError, SystemCallError
+          nil # closed here first
+        end
       end
     end
   end

@@ -2421,12 +2421,67 @@ class SiteTest < Minitest::Test
     assert_equal [[1.25, 1, 0.25]], sc["paused"], "paused: a number drawn again at that moment, the glitch as it was"
 
     o["live"].each do |where, l|
-      assert_equal ["/events"], l["sources"], where
+      assert_equal 1, l["sources"].size, where
+      assert_match %r{\A/events\?w=[0-9a-z]{1,32}\z}, l["sources"].first, "#{where}: the window's name, for what it sends"
       assert_equal({ "listeners" => ["osc"], "osc" => 1, "tries" => ["ok"] * 11, "played" => 0, "protoKeys" => ["__proto__"] },
                    l.slice("listeners", "osc", "tries", "played", "protoKeys"),
                    "live.html (#{where}): one listener for osc; not JSON, no player yet, a player that throws: nothing thrown, nothing played")
       assert_equal [{ "on" => 4568 }, { "a" => "/bass", "v" => 0.62 }, { "a" => "/kick" }, { "a" => "/bass", "v" => 0.62, "was" => 1 }, nil,
                     { "__proto__" => { "a" => "/kick" } }], l["calls"], "#{where}: what JSON.parse gives, to player.osc (which checks it)"
+    end
+  end
+
+  # 0.5.0's OSC out (DESIGN.md section 18) on pretend pages: what the player gives
+  # its option send (each frame, and as a reaction starts), the meter's rows, and
+  # live.html's POST /send of it (test/web/player-check.js). What Ruby then sends:
+  # test/live_send_test.rb.
+  def test_player_and_live_html_tell_what_a_picture_sends
+    s = node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__))["sends"]
+
+    pl = s["player"]
+    assert_equal [0, 1], pl.values_at("before", "first"), "from the picture's first frame on"
+    assert_equal({ "rows" => [[0, 0, 0], [1], [2, 0], [3], [4], [5], [6], [7, 0, 0]], "c" => 0.02, "still" => false }, pl["state"],
+                 "all that it sends, with its values as they are; the page's clock")
+    assert_equal [0.04, 0.06], pl["frames"], "each frame"
+    assert_equal [[0, 0.25, 1.0 / 60]], pl["click"], "a click: once, with the pointer where it is, though it had not moved there"
+    assert_equal [[1]], pl["hover"], "once as the pointer comes over it"
+    assert_equal [[2, 0.25]], pl["key"], "a key two of whose reacts send it: once; held down: no more"
+    assert_equal [[[3]], []], pl.values_at("on", "off"), "a switch: as it goes on"
+    assert_equal [[[3]], []], pl["pad"], "a pad too"
+    assert_equal [[[4]], [[5]]], pl.values_at("beat", "heard"), "a beat; a message over OSC, once for its two reacts"
+    assert_equal [[7, 0.25, 0.5], false], [pl["changed"]["rows"].last, pl["changed"]["still"]], "a slider and a number from OSC (in: 0..10)"
+    assert_equal 0, pl["pausedHits"], "paused: keys and OSC start nothing"
+    assert_equal [[7, 1, 1], 1.14, true], [pl["paused"]["rows"].last, *pl["paused"].values_at("c", "still")], "but a slider moves; the clock stands"
+    assert_equal [1.16, false], pl["again"].values_at("c", "still"), "and goes on from there"
+    assert_equal [0, true, 0], pl["quiet"], "a picture that sends nothing, one that does, an SVG reel"
+    assert_equal [0.04, 0.02, 0.04, 0.04, 0.04], s["nowhere"].first(5).map { _1.round(9) }, "no option send (the playground, a saved page): it only plays"
+    assert_equal({ "hits" => 0, "told" => true }, s["follows"], "a stage that follows: how it stands, no reaction of its own")
+
+    m = s["meter"]
+    assert_equal ["OSC goes out from the live view: asobi FILE.rb", "/a", "/b"], m["before"], "where to is not known (or this is no live view); each address once"
+    assert_equal ["OSC → 127.0.0.1:4560", "/a", "/b"], m["after"]
+    assert_equal ["OSC はライブ表示(asobi ファイル.rb)から送ります", "/a", "/b"], m["ja"]
+    assert_equal ["This picture doesn't listen to sound"], m["none"], "a picture that sends nothing: no rows"
+    assert_equal ["mic", "OSC comes in through the live view: asobi FILE.rb", "○ /in", "OSC → 127.0.0.1:4560", "/a", "/b"], m["both"]
+
+    s.slice("live", "stage").each do |name, l|
+      here = { "w" => l["w"], "stage" => name == "stage" }
+      assert_equal [{ "url" => "/send", "method" => "POST", "keepalive" => true, "headers" => { "Content-Type" => "application/json" } }], l["requests"], name
+      assert_equal [{ "at" => 0, **here, "used" => true, "clock" => [1, 1e12, false], "sends" => [[0], [1, 0.5]] }], l["first"], "#{name}: at once"
+      assert_empty l["soon"], "#{name}: then not for 33 ms"
+      assert_equal [{ "at" => 33, **here, "used" => true, "reel" => "3", "clock" => [1.033, 1e12 + 33, false], "sends" => [[0], [1, 0.5]] }], l["reel"],
+                   "#{name}: with the number of the reel it shows"
+      times, values = l["moving"].transpose
+      assert_operator times.each_cons(2).map { |a, b| b - a }.min, :>=, 33, "#{name}: 30 times a second at most"
+      assert_equal values.sort, values
+      assert_operator values.count { _1 < 1 }, :>=, 25, "#{name}: while it moves"
+      assert_equal [1, 1, 1, 1], values.last(4), "#{name}: the last value, however the frames fall"
+      assert(times.last(4).each_cons(2).all? { |a, b| (1000..1017).cover?(b - a) }, "#{name}: then once a second (#{times.last(4)})")
+      hit = { **here, "used" => true, "reel" => "3", "clock" => [4, 1e12 + l["hits"][0]["at"], false], "hit" => 0 }
+      assert_equal([0.1, 0.2].map { { **hit, "sends" => [[0, _1], [1, 1]] } }, l["hits"].map { _1.except("at") }, "#{name}: each reaction, at once")
+      assert_equal [[false, false], [false, true]], l["told"].map { [_1["used"], _1["clock"][2]] }, "#{name}: as it loses the focus, as it stands"
+      assert_equal 1, l["back"], "#{name}: also when the computer's clock was put back"
+      assert_equal %w[3 3], l["kept"], "#{name}: a reel the player did not take is not the one it shows; no answer, no error"
     end
   end
 
