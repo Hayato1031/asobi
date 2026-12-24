@@ -492,12 +492,12 @@ class ImageFileTest < Minitest::Test
       message = nil
       taken = bytes_taken { message = refused(what) { read(bytes, name: "cat.png") } }
       assert_equal "asobi can't read \"cat.png\": it is broken, cut off partway, or not a file asobi may open. " \
-                   "Open it in a photo app and export it again, then use the new file, like image(\"cat.jpg\")", message, what
+                   "Open it in the app it came from, or in a photo app, and export it again. Then use the new file, like image(\"cat.jpg\")", message, what
       assert_operator taken, :<, 1_000_000, what
     end
     in_language(:ja) do
       assert_equal "\"cat.png\" を読めません。こわれているか、途中で切れているか、開く許可がありません。" \
-                   "写真アプリで開いて書き出し直し、新しいファイルを使ってください。例：image(\"cat.jpg\")",
+                   "作ったアプリか写真アプリで開いて書き出し直し、新しいファイルを使ってください。例：image(\"cat.jpg\")",
                    refused { read(start, name: "cat.png") }
     end
   end
@@ -792,7 +792,8 @@ class ImageFileTest < Minitest::Test
           <foreignObject width="5" height="5"><body xmlns="http://www.w3.org/1999/xhtml"><p>#{SECRET}</p><svg/></body></foreignObject>
           <text x="1"><title>#{SECRET}</title>cat<tspan dy="1"> sat</tspan><!-- #{SECRET} --></text>
           <other>#{SECRET}<path d="#{SECRET}"/></other>
-          <image><animate attributeName="xlink:href" values="/Users/mei/1.jpg;/Users/mei/2.jpg"/><set attributeName="x" to="2"/></image>
+          <image><animate attributeName="xlink:href" values="/Users/mei/1.jpg;/Users/mei/2.jpg"/><set attributeName="x" to="2"/>
+            <set attributeName="onclick" to="#{SECRET}"/><set attributeName=" href" to="#{SECRET}"/></image>
         </g>
       </svg>
       <!-- #{SECRET} -->

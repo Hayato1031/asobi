@@ -533,7 +533,7 @@ module Asobi
         parent = @open.last
         prefixes = explain(attributes)
         name = plain(written) if parent.nil? || (parent.name && parent.name != "style")
-        name = nil if !TAGS.include?(name) || attributes["attributeName"].to_s.include?("href") # its values are addresses
+        name = nil unless TAGS.include?(name) && movable?(attributes["attributeName"])
         broken unless (parent || name == "svg") && @open.size < NESTED
         write(name, parent ? kept(attributes) : sized(kept(attributes)), empty) if name
         @css = "".b if name == "style"
@@ -585,6 +585,10 @@ module Asobi
         prefix = PREFIXES[@prefixes[prefix]&.last]
         prefix && prefix + name
       end
+
+      # May a tag of the copy move the attribute +name+ (<animate>, <set>)?
+      # Only one that stays, and no address: it would be another file's.
+      def movable?(name) = name.nil? || (ATTRIBUTES.include?(name) && !name.end_with?("href"))
 
       # What stays of +attributes+.
       def kept(attributes)
@@ -733,7 +737,7 @@ module Asobi
                    "例：<svg viewBox=\"0 0 100 100\" ...>（左、上、幅、高さの順）")
   Messages.add(:image_broken,
                en: "asobi can't read %{file}: it is broken, cut off partway, or not a file asobi may open. " \
-                   "Open it in a photo app and export it again, then use the new file, like image(\"cat.jpg\")",
+                   "Open it in the app it came from, or in a photo app, and export it again. Then use the new file, like image(\"cat.jpg\")",
                ja: "%{file} を読めません。こわれているか、途中で切れているか、開く許可がありません。" \
-                   "写真アプリで開いて書き出し直し、新しいファイルを使ってください。例：image(\"cat.jpg\")")
+                   "作ったアプリか写真アプリで開いて書き出し直し、新しいファイルを使ってください。例：image(\"cat.jpg\")")
 end
