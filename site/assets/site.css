@@ -910,7 +910,46 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 #code::selection { background: rgba(142, 197, 255, .3); -webkit-text-fill-color: transparent; }
 #code:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .hint { color: var(--ink-3); font-size: 12px; margin: 0; padding: var(--s3) var(--gutter); border-top: 1px solid var(--rule); }
-.play-view { position: relative; min-height: 0; }
+/* Undo: an arrow at the code's corner, there once there is something to undo. */
+.undo {
+  position: absolute; right: 14px; top: 14px; display: grid; place-items: center; width: 38px; height: 38px; padding: 0;
+  color: var(--ink); background: var(--stage-3); border: 1px solid var(--rule-2); border-radius: 50%; cursor: pointer;
+}
+.undo:hover { border-color: var(--ink-2); }
+.undo svg, .beside-drop svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.play-view { position: relative; min-height: 0; --beside: clamp(104px, 27%, 230px); }
+/* Keep beside: the button, and where it was, the picture that stays (the left
+   corner: the player's own buttons, sliders and meter are at the right). */
+.keep {
+  position: absolute; left: 16px; bottom: 16px; z-index: 3; display: inline-flex; align-items: center; gap: 8px; padding: 11px 16px 11px 13px;
+  font: 600 13px/1 var(--sans); letter-spacing: .02em; color: #fff; background: rgba(27, 27, 35, .82);
+  border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px; cursor: pointer;
+}
+.keep:hover { background: rgba(58, 58, 70, .95); }
+.keep::before { content: ""; width: 11px; height: 11px; background: linear-gradient(currentColor, currentColor) 50% / 100% 2px no-repeat, linear-gradient(currentColor, currentColor) 50% / 2px 100% no-repeat; }
+.beside {
+  position: absolute; left: 16px; bottom: 16px; z-index: 4; width: var(--beside); max-height: 46%; aspect-ratio: 1;
+  border-radius: 12px; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .5), 0 10px 34px rgba(0, 0, 0, .6);
+}
+.beside .stage-box { overflow: hidden; border-radius: inherit; background: var(--stage-2); }
+.beside .asobi-knobs, .beside .asobi-listen { visibility: hidden; }
+.beside-swap { position: absolute; inset: 0; width: 100%; padding: 0; background: none; border: 0; border-radius: inherit; cursor: pointer; }
+.beside-swap:hover { box-shadow: inset 0 0 0 3px #fff; }
+.beside-drop {
+  position: absolute; right: -10px; top: -10px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  color: #fff; background: #1b1b23; border: 1px solid rgba(255, 255, 255, .3); border-radius: 50%; cursor: pointer;
+}
+.beside-drop::before { content: ""; position: absolute; inset: -8px; } /* a finger's size */
+.beside-drop:hover { background: var(--rule-2); }
+.beside-drop svg { width: 14px; height: 14px; stroke-width: 2.4; }
+.undo[hidden], .keep[hidden], .beside[hidden] { display: none; }
+/* A mistake's message (the player's, along the bottom) keeps clear of both. */
+.play-view #stage .asobi-error { padding-bottom: 66px; }
+.play-view.has-beside #stage .asobi-error { padding-left: calc(var(--beside) + 34px); padding-bottom: 12px; }
+@media (max-width: 1180px) { /* so does the player's "click for sound", in the middle of the bottom */
+  .play-view .asobi-listen { bottom: 64px; }
+  .play-view.has-beside .asobi-listen { bottom: calc(var(--beside) + 26px); }
+}
 .stage-box { position: absolute; inset: 0; background: #fff; }
 .play-words { max-width: calc(var(--wide) + 2 * var(--gutter)); margin: 0 auto; padding: var(--s7) var(--gutter) 0; }
 .play-words .band-head { margin-bottom: var(--s5); }

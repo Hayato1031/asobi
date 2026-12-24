@@ -10,6 +10,8 @@
  * sees it or a file is saved from it (see fromEngine).
  * A song file the person chooses ("Choose song", or dropped on the page)
  * stays in this tab: see "songs chosen on this page" below.
+ * Undo, and the picture kept in the corner to compare with ("Keep beside"),
+ * have a section of their own below: "Undo" and "a picture kept beside".
  */
 (function () {
   "use strict";
@@ -19,6 +21,11 @@
   var editor = document.getElementById("code");
   var stage = document.getElementById("stage");
   var statusEl = document.getElementById("status");
+  var viewEl = document.getElementById("play-view");
+  var undoBtn = document.getElementById("undo");
+  var keepBtn = document.getElementById("keep");
+  var besideEl = document.getElementById("beside");        // the corner a kept picture plays in
+  var besideBox = document.getElementById("beside-stage"); // its player goes in here
   var selftest = /[?&]selftest=1\b/.test(location.search);
 
   // The player asks songSource where a Reel's song plays from (see "songs
@@ -313,6 +320,7 @@
       onScreenCode = typeof code === "string" ? code : null;
       onScreenLook = look(reel);
       updateDownloadButton();
+      keepBtn.hidden = !!kept;
       reelOnShow = reel;
       reelSeq = reelPrefix + "-" + (++reelCount);
       postReel();
@@ -397,6 +405,7 @@
       offered.forEach(function (s) { e.offer(s.name, s.id); });
       status(U.ruby_ready, 2500);
       if (selftest || editor.value !== shownFor) request();
+      drawKept();
     }, function (err) {
       rubyFailed = true;
       status(U.ruby_failed);
@@ -421,6 +430,7 @@
   var stuck = null;     // code that ran too long: not run again until it changes
   var newestRun = 0;    // the number of the newest run
   var onScreenRun = 0;  // the number of the run whose answer is on screen
+  var running = 0;      // how many runs have no answer yet
 
   function request() {
     if (!engine) return;            // runs once Ruby is ready
@@ -441,6 +451,7 @@
   // newer run made it out of date.
   function runAndShow(code) {
     var run = ++newestRun;
+    running++;
     var hint = setTimeout(function () { status(U.running); }, 300);
     function quiet() {
       clearTimeout(hint);
@@ -481,6 +492,8 @@
         pendingBuild = false;
         updateDownloadButton();
       }
+      running--;
+      drawKept();
       return reel;
     });
   }
@@ -515,10 +528,246 @@
   editor.addEventListener("scroll", syncScroll);
   retint();
 
+  // ---- a picture kept beside ------------------------------------------------
+  // "Keep beside" leaves the picture on screen in the corner, small and
+  // moving, while the code goes on to something else. A click on it swaps the
+  // two: the big one is always the one whose code is in the editor. Another
+  // player plays it, at the same moment as the big one. It has no buttons and
+  // makes no sound, but hears what plays on the page; its sliders are there
+  // only for setTo (site.css hides them).
+  // kept: { code, reel, of, set, failed }
+  //   reel: its picture, made from the code +of+. That is another code than
+  //         its own when the two were swapped before its own had a picture (a
+  //         mistake in it, say), and reel is null after a reload. Then Ruby
+  //         makes the picture once there is nothing else to run (drawKept).
+  //   set:  how its sliders and switches are, as in a link; null: at their start
+  var kept = null;
+  var second = null;      // its player, while there is one
+  var secondShows = null; // the Reel that player has
+
+  // Settings as setTo takes them: with every part, also those with nothing in them.
+  function whole(set) {
+    return { s: (set && set.s) || Object.create(null), k: (set && set.k) || [], p: (set && set.p) || [] };
+  }
+  // How the big picture is set by hand now (as in a link), or null: all at its start.
+  function setNow() {
+    if (!linkSet) return AsobiSketch.settings(player, onScreen, leadStage);
+    var out = {};
+    if (Object.keys(linkSet.s).length) out.s = linkSet.s;
+    if (linkSet.k.length) out.k = linkSet.k;
+    if (linkSet.p.length) out.p = linkSet.p;
+    return out.s || out.k || out.p ? out : null;
+  }
+
+  // The kept picture is what its own code makes, all of it.
+  function isOwn(k) { return !!k.reel && !k.reel.error && !k.reel.pending && k.of === k.code; }
+
+  // The corner as +kept+ says.
+  function placeKept() {
+    keepBtn.hidden = !!kept || !onScreen;
+    besideEl.hidden = !kept;
+    viewEl.classList.toggle("has-beside", !!kept);
+    if (!kept) {
+      if (second) { second.destroy(); second = secondShows = null; }
+      return;
+    }
+    if (!second) {
+      second = AsobiPlayer.mount(besideBox, { controls: false, knobs: true, keys: false, code: false, sound: false, language: cfg.lang });
+    }
+    var reel = kept.reel;
+    if (reel && reel !== secondShows) {
+      secondShows = reel;
+      besideEl.style.aspectRatio = reel.view ? reel.view[2] + " / " + reel.view[3] : "";
+      second.update(reel);
+      if (reel.screen && !window.AsobiScreen) {
+        AsobiSketch.loadScreen(cfg.parts).then(function () { if (window.AsobiScreen && secondShows === reel) second.update(reel); });
+      }
+    }
+    if (reel) AsobiSketch.setTo(second, besideBox, reel, whole(kept.set));
+    AsobiSketch.keepTime(player, second, leadStage);
+  }
+
+  // Ruby draws the kept picture where it is not its own code's yet: only when
+  // nothing else runs (the engine drops a run once a newer one is asked for).
+  function drawKept() {
+    var k = kept;
+    if (!k || k.failed || isOwn(k) || running || !engine) return;
+    function drawn(reel) {
+      if (!reel.error) { k.reel = reel; k.of = k.code; }
+      else { k.failed = true; if (!k.reel) k.reel = reel; } // (the picture it had stays)
+      if (kept === k) placeKept();
+    }
+    if (onScreen && onScreenCode === k.code && !onScreen.pending) { drawn(onScreen); return; }
+    engine.run(k.code, cfg.lang, function () {}).then(function (json) {
+      if (json !== null) drawn(fromEngine(json, k.code)); // (null: an edit came first; drawKept runs again after it)
+    }, function (err) {
+      if (err && err.restart) return; // boot() calls drawKept again
+      drawn({ error: err && err.timeout ? U.too_slow : U.crashed, code: k.code });
+      if (err && err.timeout) { engine = null; boot(); } // (after a crash a fresh engine is on its way: lost)
+    });
+  }
+
+  // Puts the picture of +k+ (kept until now) up big: its code is in the editor already.
+  function bringBack(k) {
+    clearTimeout(debounce);
+    onScreenRun = ++newestRun; // an answer still on its way is of the code that has just left
+    linkSet = whole(k.set);
+    shownFor = null;
+    if (k.reel) {
+      show(k.reel, k.of);
+      if (isOwn(k)) shownFor = k.code;
+    }
+    if (shownFor === null) request();
+  }
+
+  keepBtn.addEventListener("click", function () {
+    if (!onScreen || kept) return;
+    var hadFocus = byKeyboard(keepBtn);
+    change(function () { kept = { code: onScreenCode, reel: onScreen, of: onScreenCode, set: setNow() }; });
+    placeKept();
+    if (hadFocus) document.getElementById("beside-swap").focus();
+  });
+  document.getElementById("beside-drop").addEventListener("click", function () {
+    var hadFocus = byKeyboard(this);
+    change(function () { kept = null; });
+    placeKept();
+    if (hadFocus) keepBtn.focus();
+  });
+  document.getElementById("beside-swap").addEventListener("click", function () {
+    var other = kept;
+    change(function () {
+      kept = { code: editor.value, reel: onScreen, of: onScreenCode, set: setNow() };
+      editor.value = other.code;
+    });
+    retint();
+    postCode();
+    bringBack(other);
+    replaceHash(sketchHash());
+    placeKept();
+  });
+  // P stops both. (The big picture's player has heard the key first: it was there before.)
+  document.addEventListener("keydown", function (e) {
+    if (second && String(e.key).toLowerCase() === "p") AsobiSketch.keepTime(player, second, leadStage);
+  });
+  // A button that goes away hands the focus on, but only to someone on the
+  // keyboard: on a phone the editor would bring up its keys.
+  function byKeyboard(button) { return button === document.activeElement && button.matches(":focus-visible"); }
+
+  // The kept picture's code stays with this tab, not in the address: a link
+  // copied from there is the sketch in the editor and nothing else. It comes
+  // back with the code it was beside (a reload, Back, the other language).
+  var KEPT = "asobi-beside";
+  function remember() {
+    try {
+      if (kept) sessionStorage.setItem(KEPT, JSON.stringify({ beside: editor.value, code: kept.code, set: kept.set }));
+      else sessionStorage.removeItem(KEPT);
+    } catch (e) { /* no storage, or it is full: a reload forgets the kept picture */ }
+  }
+  (function recall() {
+    var was = null;
+    try { was = JSON.parse(sessionStorage.getItem(KEPT)); } catch (e) { was = null; }
+    if (!was || was.beside !== editor.value || typeof was.code !== "string") return;
+    kept = { code: was.code, reel: null, of: null, set: CodeURL.settings(CodeURL.withSettings("#", was.set)) };
+    placeKept();
+  })();
+
+  // ---- Undo --------------------------------------------------------------------
+  // The browser's own undo forgets everything once a script writes to the
+  // editor (Start again, a swap), so the playground keeps its steps itself:
+  // the code, where the caret was, and the kept picture. The arrow at the
+  // code's corner (there once there is something to undo), Cmd+Z or Ctrl+Z and
+  // the browser's menu all go through go(). Shift+Cmd+Z, or Ctrl+Y, goes
+  // forward again.
+  // Typing is one step until it rests for 0.7 s or turns into another kind
+  // (writing, deleting); a new line, a paste or a cut is a step of its own.
+  // whole: a step that puts another sketch in (change), so going over it puts
+  // the sliders and switches back too; over typing they stay as they are.
+  var STEPS = 300, REST = 700;
+  var past = [], ahead = [];
+  var here = { code: editor.value, caret: [0, 0], kept: kept, whole: false, set: null };
+  var typedAt = -Infinity, typedAs = "", composing = false;
+
+  function caret() { return [editor.selectionStart, editor.selectionEnd]; }
+  function begin() { past.push(here); if (past.length > STEPS) past.shift(); }
+  function arrive(isWhole) {
+    ahead = [];
+    here = { code: editor.value, caret: caret(), kept: kept, whole: isWhole, set: null };
+    tell();
+  }
+  function tell() {
+    var hadFocus = !past.length && byKeyboard(undoBtn);
+    undoBtn.hidden = !past.length;
+    if (hadFocus) editor.focus();
+    remember();
+  }
+
+  // After the editor's text has changed (e: its input event, if it was typed).
+  function typed(e) {
+    var type = (e && e.inputType) || "", t = performance.now();
+    var as = /Composition|^insertText$/.test(type) ? "write" : /^delete(Content|Word|SoftLine|HardLine)/.test(type) ? "delete" : "";
+    var goesOn = composing || (as !== "" && as === typedAs && t - typedAt < REST);
+    composing = !!(e && e.isComposing);
+    typedAt = t;
+    typedAs = as;
+    if (!goesOn) begin();
+    arrive(false);
+  }
+  // Changes the sketch, or what is kept, in one go: how() does it.
+  function change(how) {
+    here.caret = caret();
+    here.set = setNow();
+    begin();
+    how();
+    typedAt = -Infinity;
+    arrive(true);
+  }
+
+  function go(from, to) {
+    if (!from.length) return;
+    var next = from.pop(), isWhole = (from === past ? here : next).whole, was = kept, top = editor.scrollTop;
+    here.caret = caret();
+    if (isWhole) here.set = setNow();
+    to.push(here);
+    here = next;
+    kept = here.kept;
+    typedAt = -Infinity;
+    var swapped = !!was && !!kept && was !== kept; // (their code can be the same, set another way)
+    if (swapped || here.code !== editor.value) {
+      editor.value = here.code;
+      editor.setSelectionRange(here.caret[0], here.caret[1]);
+      editor.scrollTop = top;
+      retint();
+      postCode();
+      if (isWhole) linkSet = whole(here.set);
+      clearTimeout(debounce);
+      if (swapped) bringBack(was); // its picture is here already
+      else request();
+      replaceHash(sketchHash());
+    }
+    placeKept();
+    tell();
+  }
+
+  undoBtn.addEventListener("click", function () { go(past, ahead); });
+  editor.addEventListener("beforeinput", function (e) {
+    if (!composing) here.caret = caret();
+    if (e.inputType !== "historyUndo" && e.inputType !== "historyRedo") return;
+    e.preventDefault();
+    if (e.inputType === "historyUndo") go(past, ahead); else go(ahead, past);
+  });
+  editor.addEventListener("compositionend", function () { composing = false; });
+  var onMac = /Mac|iPhone|iPad/.test(navigator.platform || "");
+  document.addEventListener("keydown", function (e) {
+    var key = String(e.key).toLowerCase(), y = key === "y" && !onMac;
+    if (!(onMac ? e.metaKey : e.ctrlKey) || e.altKey || e.isComposing || (key !== "z" && !y)) return;
+    e.preventDefault();
+    if (y || e.shiftKey) go(ahead, past); else go(past, ahead);
+  });
+
   // ---- the address keeps the code -----------------------------------------
   // The code, and what is set by hand: the sliders, and the switches that are on.
   function sketchHash() {
-    return CodeURL.withSettings("#code=" + CodeURL.encode(editor.value), linkSet || AsobiSketch.settings(player, onScreen, leadStage));
+    return CodeURL.withSettings("#code=" + CodeURL.encode(editor.value), setNow());
   }
   // The link Share hands out: the page that shows the sketch (view.js).
   function viewLink() { return new URL(cfg.view + sketchHash(), location.href).href; }
@@ -527,7 +776,8 @@
     AsobiSite.setLanguageHash(hash);
   }
 
-  editor.addEventListener("input", function () {
+  editor.addEventListener("input", function (e) {
+    typed(e);
     retint();
     postCode();
     replaceHash(sketchHash());
@@ -549,9 +799,16 @@
   window.addEventListener("hashchange", function () {
     var code = CodeURL.fromHash(location.hash);
     if (code !== null && location.hash !== sketchHash()) {
-      linkSet = CodeURL.settings(location.hash) || { s: Object.create(null), k: [], p: [] };
-      if (code !== editor.value) { editor.value = code; retint(); postCode(); request(); }
-      else if (onScreen) setFromLink(onScreen);
+      var set = whole(CodeURL.settings(location.hash));
+      if (code !== editor.value) {
+        change(function () { editor.value = code; linkSet = set; });
+        retint();
+        postCode();
+        request();
+      } else {
+        linkSet = set;
+        if (onScreen) setFromLink(onScreen);
+      }
     }
     // Jumping to the word list changes the fragment. Keep the edited sketch in the translation link.
     if (code === null && editor.value !== cfg.defaultCode) AsobiSite.setLanguageHash(sketchHash());
@@ -563,6 +820,7 @@
     if (e.key === "Escape") { escaped = true; return; }
     if (e.key === "Tab" && !escaped && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
+      here.caret = caret(); // (no beforeinput comes for this one)
       if (!document.execCommand || !document.execCommand("insertText", false, "  ")) {
         editor.setRangeText("  ", editor.selectionStart, editor.selectionEnd, "end");
         editor.dispatchEvent(new Event("input"));
@@ -702,9 +960,10 @@
 
   // Back to the default sketch. It takes the code away (and the link in the address bar,
   // which holds it), so it asks first, unless the code is the default sketch already.
+  // Undo brings it back, but only until the page is left.
   document.getElementById("reset").addEventListener("click", function () {
     if (editor.value !== cfg.defaultCode && !window.confirm(U.reset_confirm)) return;
-    editor.value = cfg.defaultCode;
+    if (editor.value !== cfg.defaultCode) change(function () { editor.value = cfg.defaultCode; });
     linkSet = null;
     retint();
     postCode();
@@ -885,6 +1144,7 @@
       var name = songs[0].name, code = withSong(editor.value, name);
       if (code !== editor.value) {
         editor.value = code;
+        typed();
         retint();
         postCode();
         replaceHash(sketchHash());

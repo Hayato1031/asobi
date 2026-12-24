@@ -24,11 +24,18 @@
     <div class="editor">
       <pre id="code-tint" aria-hidden="true"><code><%= AsobiSite.highlight(default_play_code, word_list) %></code></pre>
       <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-describedby="editor-hint"><%= h(default_play_code) %></textarea>
+      <button type="button" id="undo" class="undo" title="<%= h(ui(:undo_hint)) %>" aria-label="<%= h(ui(:undo)) %>" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 4 9l4 4"/><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
     </div>
     <p id="editor-hint" class="hint"><%= ui(:editor_hint) %></p>
   </section>
-  <section class="play-view" aria-label="<%= ui(:picture) %>">
+  <section id="play-view" class="play-view" aria-label="<%= ui(:picture) %>">
     <div id="stage" class="stage-box" role="img" aria-label="<%= ui(:picture) %>"></div>
+    <button type="button" id="keep" class="keep" title="<%= h(ui(:keep_hint)) %>" hidden><%= ui(:keep) %></button>
+    <div id="beside" class="beside" hidden>
+      <div id="beside-stage" class="stage-box" aria-hidden="true"></div>
+      <button type="button" id="beside-swap" class="beside-swap" title="<%= h(ui(:beside_swap)) %>" aria-label="<%= h(ui(:beside_swap)) %>"></button>
+      <button type="button" id="beside-drop" class="beside-drop" title="<%= h(ui(:beside_drop)) %>" aria-label="<%= h(ui(:beside_drop)) %>"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
   </section>
 </div>
 <section class="play-words" aria-labelledby="words-title">
