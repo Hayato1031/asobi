@@ -207,27 +207,27 @@ module Asobi
       return if p0 - p1 > 1e-9 && p1 - p2 > 1e-9 && p2 - p3 > 1e-9
 
       # Derivative / 3 is a quadratic  qa t^2 + qb t + qc
-      qa = -p0 + 3 * p1 - 3 * p2 + p3
-      qb = 2 * (p0 - 2 * p1 + p2)
+      qa = -p0 + 3.0 * p1 - 3.0 * p2 + p3
+      qb = 2.0 * (p0 - 2.0 * p1 + p2)
       qc = p1 - p0
       if qa.abs < 1e-12
         cubic_turn(list, -qc / qb, p0, p1, p2, p3) unless qb.abs < 1e-12
       else
-        disc = qb * qb - 4 * qa * qc
-        return if disc.negative?
+        disc = qb * qb - 4.0 * qa * qc
+        return if disc < 0.0
 
         root = Math.sqrt(disc)
-        cubic_turn(list, (-qb + root) / (2 * qa), p0, p1, p2, p3)
-        cubic_turn(list, (-qb - root) / (2 * qa), p0, p1, p2, p3)
+        cubic_turn(list, (-qb + root) / (2.0 * qa), p0, p1, p2, p3)
+        cubic_turn(list, (-qb - root) / (2.0 * qa), p0, p1, p2, p3)
       end
     end
 
     # Where the curve is at +t+, when that lies between its ends.
     def cubic_turn(list, t, p0, p1, p2, p3)
-      return unless t > 0 && t < 1
+      return unless t > 0.0 && t < 1.0
 
-      u = 1 - t
-      list << u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3
+      u = 1.0 - t
+      list << u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3
     end
 
     # A point at +distance+ from the origin, +degrees+ clockwise from straight up.
