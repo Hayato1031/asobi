@@ -1,6 +1,6 @@
 # Canvas Reel v1
 
-A Canvas Reel is a picture written as JSON. It can move, react to clicks, keys and sound, and listen to OSC. asobi's Ruby writes one for every sketch, and asobi's player draws it in the browser. No Ruby runs while it plays.
+A Canvas Reel is a picture written as JSON. It can move, react to clicks, keys and sound, listen to OSC, and send it. asobi's Ruby writes one for every sketch, and asobi's player draws it in the browser. No Ruby runs while it plays.
 
 This page is for people who want to write Reels themselves: a port to another language, an editor, an exporter. It says what the player accepts, what each part means, and which parts you can depend on.
 
@@ -160,6 +160,7 @@ A Reel holds these fields and no others. An unknown field is an error, never ign
 | `error` | yes | `null` | |
 | `frames` | no | table of [frames parts](#frames). Never empty | no frames parts |
 | `values` | no | what the reactions use: [sliders, switches, bands and OSC addresses](#values) | none are used |
+| `sends` | no | the [OSC messages it sends](#sending). 1 to 16. Since 0.5.0 | it sends nothing |
 | `grain` | no | film grain, 0 to 1. asobi's `grain: true` is 0.12 | no grain |
 | `screen` | no | [screen effects](#screen-effects) | none |
 | `controls` | no | `false`: hide the player's buttons for this Reel | the buttons show |
@@ -413,11 +414,11 @@ A frame can use frames parts before its own. When a shared part uses frames part
 
 | `turn` | Required | Optional | What the motion does |
 |---|---|---|---|
-| `click` | | `toggle`, `sound`, `note` | plays once when someone clicks or touches the node |
-| `hover` | | `sound`, `note` | loops while the pointer is over the node |
-| `key` | | `key`, `toggle`, `sound`, `note` | plays once when the key goes down. Without `key`, any key |
-| `beat` | `from` | `sound`, `note` | plays once on each beat of `"mic"` or `"music"` |
-| `osc` | `osc` | `sound`, `note` | plays once for each message to this [OSC](#osc) address. Since 0.4.1 |
+| `click` | | `toggle`, `sound`, `note`, `send` | plays once when someone clicks or touches the node |
+| `hover` | | `sound`, `note`, `send` | loops while the pointer is over the node |
+| `key` | | `key`, `toggle`, `sound`, `note`, `send` | plays once when the key goes down. Without `key`, any key |
+| `beat` | `from` | `sound`, `note`, `send` | plays once on each beat of `"mic"` or `"music"` |
+| `osc` | `osc` | `sound`, `note`, `send` | plays once for each message to this [OSC](#osc) address. Since 0.4.1 |
 | `value` | one source | see [Values](#values) | follows a value from 0 to 1 |
 
 - Before and after it plays, the node rests as it is at time 0.
@@ -425,6 +426,7 @@ A frame can use frames parts before its own. When a shared part uses frames part
 - `key` is one character (`"a"`, `" "`) or a name from `KeyboardEvent.key` (`"Enter"`, `"ArrowUp"`). Capitals do not matter. `"space"` is the space bar.
 - `"toggle": true` is a switch: on with one press, off with the next. On, the motion loops. Off, it finishes its loop and rests. A toggle on `key` needs its `key`, and the key must be in `values.toggles`. `false` is refused, leave it out.
 - `sound` is `"pop"`, `"kick"`, `"snare"`, `"hat"`, `"clap"` or `"bell"`. `note` is a MIDI number from 0 to 127. Use one or the other. Browsers allow sound and the microphone only after a first click or key.
+- `send` is the place of a message in [`sends`](#sending), from 0. The message goes out at the moment the sound would play. Since 0.5.0.
 
 ```json
 {
@@ -452,7 +454,7 @@ Exactly one source:
 - `what` listens to one side of the sound: `"low"`, `"mid"`, `"high"` or `"pitch"`.
 - `band` listens to one of `values.bands` narrow bands, counted from 0, the lowest first.
 
-**Whatever the reactions use must be declared in `values`, and nothing else.** The player makes its sliders from this list.
+**Whatever the reactions use must be declared in `values`, and nothing else.** What [`screen`](#screen-effects) and [`sends`](#sending) use counts too. The player makes its sliders from this list.
 
 | Field of `values` | Value |
 |---|---|
@@ -491,6 +493,27 @@ Since asobi 0.4.1. A Reel says which addresses it listens to, in `values.osc`. A
 ```
 
 A browser cannot receive OSC. asobi's live view (`asobi sketch.rb`) receives it and hands it to the page. If you host the player yourself, your page has to hand it over, today with `player.osc({ a: "/note", v: 64 })`, or without `v` for a message with no number. This call is [not covered](#what-you-can-depend-on) yet.
+
+### Sending
+
+Since asobi 0.5.0. `sends` lists the messages a picture sends, 1 to 16 of them. Each is a list: an address, then 0 to 8 values, each written as the fields of a `value` reaction.
+
+| Message | When it goes out |
+|---|---|
+| a reaction has its place as `send` | each time the reaction happens, with its values as they are at that moment |
+| no reaction does, and it has values | when its values change |
+| no reaction does, and it has no values | at the starts of a loop. asobi's Ruby keeps the times, so the player only shows the address |
+
+```json
+{
+  "scene": ["react", { "turn": "click", "send": 0 },
+    ["word", { "is": "pulse", "every": 0.6, "to": 1.6 }, ["draw", 0, 0], [-32, -32, 64, 64]]],
+  "sends": [["/note", { "turn": "value", "from": "mouse_x" }], ["/cutoff", { "turn": "value", "slider": "cutoff" }]],
+  "values": { "sliders": ["cutoff"] }
+}
+```
+
+A browser cannot send OSC either. In asobi's live view the page tells Ruby the place in `sends` and the values, each from 0 to 1, and Ruby sends the message. The rest is not in the Reel: the numbers and texts that go with it, the sums done with the values, and where it goes. Everywhere else the picture plays as it is and nothing is sent.
 
 ## Screen effects, grain and song
 
@@ -591,6 +614,7 @@ The messages are short and do not say where. When a big Reel is refused, try its
 | `an unknown field in a react` | `{ "scene": ["react", { "turn": "hover", "key": "a" }, ["draw", 0, 0]] }` | that `turn` does not take the field, or `check.js` is older than the field |
 | `bad values` | `{ "scene": ["react", { "turn": "value", "slider": "size" }, ["draw", 0, 0]] }` | declare what the reactions use in `values`, and only that |
 | `bad screen` | `{ "screen": { "crt": { "turn": "click" } } }` | a strength is 0 to 1 or a `value` |
+| `bad sends` | `{ "sends": ["/note"] }` | 1 to 16 lists, each an address and up to 8 `value`s |
 | `bad song` | `{ "song": { "id": "0123456789ab", "src": "https://example.com/a.mp3" } }` | see [Song](#song) |
 | `an error reel` | `{ "error": "oops" }` | `error` is `null` in a picture |
 
@@ -628,6 +652,7 @@ The letter in `bad value (…)`:
 | `r` | a slider's name |
 | `v` | an ease |
 | `/` | an OSC address |
+| `#` | a message: its place in `sends` |
 
 ## What you can depend on
 
@@ -660,5 +685,6 @@ asobi's Ruby writes Reels too, but how it writes them is not covered: which shap
 |---|---|
 | 0.4.0 | the first Canvas Reel |
 | 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
+| 0.5.0 | sending OSC: `sends`, and `send` in a reaction |
 
 The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.

@@ -114,7 +114,7 @@ class ReelSpecTest < Minitest::Test
     assert_equal turns.keys.sort, rows.keys.sort
     rows.except("value").each do |turn, (required, optional)|
       assert_equal turns[turn].select { _2 }.keys, required, turn
-      more = %w[sound note] + (%w[click key].include?(turn) ? %w[toggle] : [])
+      more = %w[sound note send] + (%w[click key].include?(turn) ? %w[toggle] : [])
       assert_equal (turns[turn].reject { _2 }.keys + more).sort, optional.sort, turn
     end
     sources = table("Values", "Source")
