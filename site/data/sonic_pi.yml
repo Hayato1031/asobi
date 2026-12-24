@@ -132,8 +132,8 @@ help:
       tries:
         - en: "Is it the page that `ruby drums.rb` opened? This page and the playground can't hear Sonic Pi."
           ja: "見ているのは、`ruby drums.rb` で開いたページですか。このページや遊び場には届きません。"
-        - en: "Does the Sonic Pi code say `use_osc \"127.0.0.1\", 4568`? The terminal of asobi 0.4.1 says `\"localhost\"`, but write `\"127.0.0.1\"` in Sonic Pi: with `\"localhost\"`, signals may not arrive."
-          ja: "Sonic Pi のコードは `use_osc \"127.0.0.1\", 4568` ですか。asobi 0.4.1 のターミナルに `\"localhost\"` と出ていても、Sonic Pi には `\"127.0.0.1\"` と書きます。`\"localhost\"` では、届かないことがあります。"
+        - en: "Does the Sonic Pi code say `use_osc \"127.0.0.1\", 4568`? With `\"localhost\"`, signals may not reach asobi 0.4.1. `gem update asobi` brings 0.4.2, which hears both."
+          ja: "Sonic Pi のコードは `use_osc \"127.0.0.1\", 4568` ですか。`\"localhost\"` と書くと、asobi 0.4.1 には届かないことがあります。`gem update asobi` で 0.4.2 にすると、どちらでも届きます。"
         - en: "Did you change `use_osc`? Press Stop, then Run."
           ja: "`use_osc` を直したら、Stop してから Run します。"
         - en: "Does the terminal say `listening for OSC at 127.0.0.1:4568`? If it says `couldn't listen for OSC`, `ruby drums.rb` may still be running in another terminal. Stop both with `Ctrl-C`, and start it once."

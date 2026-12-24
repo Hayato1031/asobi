@@ -243,7 +243,7 @@ show weeks.to_art.in_ring(190), on: "#0a0e24"
 
 ## What becomes what
 
-Here is what `to_art` handles out of the box in asobi 0.4.1:
+Here is what `to_art` handles out of the box in asobi 0.4.2:
 
 | Object | Picture |
 |---|---|
@@ -259,7 +259,7 @@ Here is what `to_art` handles out of the box in asobi 0.4.1:
 Good to know:
 
 - `true` and `false`, dates and times, `Set`, and a `Struct` without `to_art` cannot be drawn directly (you get the message from step 5). Convert them first with `to_s` or `to_a`.
-- Endless ranges (`1..`) and self-referencing arrays cannot be drawn in 0.4.1.
+- Endless ranges (`1..`) cannot be drawn. An array that contains itself can: where it comes round again, you get one circular arrow.
 - The only method asobi adds to Ruby's built-in classes that you call on objects is `to_art` (drawing words like `circle` and `path` also become available anywhere, like `puts`). If you want neither added to your environment, use `require "asobi/pure"` and call `Asobi.art(8)` and `Asobi.circle(10)` explicitly.
 
 ## What you made
