@@ -45,6 +45,25 @@ module Asobi
   Say.add(:osc_unused_none,
                en: "asobi: %{address} arrived, but this sketch uses no OSC now",
                ja: "asobi: %{address} が届きましたが、いまのスケッチは OSC を使っていません")
+  # Sending OSC (DESIGN.md section 18): said once the sketch does.
+  Say.add(:osc_sending,
+               en: 'asobi: sending OSC to %{to} (%{used}). In Sonic Pi:  sync "/osc*%{first}"',
+               ja: 'asobi: OSC を %{to} へ送ります（%{used}）。Sonic Pi なら sync "/osc*%{first}"')
+  Say.add(:osc_send_failed,
+               en: "asobi: couldn't start the small program that sends OSC in time with the loops, so the loops send nothing. " \
+                   "The picture plays on. Save the file to try again",
+               ja: "asobi: くり返しに合わせて OSC を送る小さなプログラムを起こせなかったので、くり返しからは何も送りません。" \
+                   "絵はそのまま動きます。ファイルを保存すると、もう一度試します")
+  Say.add(:osc_to_missing,
+               en: "asobi: couldn't find %{host}, so no OSC is sent. The picture plays on. Is it on the same network? " \
+                   "Save the file to look again, or write its number, like:  asobi sketch.rb --osc-to 192.168.1.5:%{port}",
+               ja: "asobi: %{host} が見つからないので、OSC は送りません。絵はそのまま動きます。同じネットワークにつながっていますか。" \
+                   "ファイルを保存するともう一度探します。番号で書くこともできます。例：asobi sketch.rb --osc-to 192.168.1.5:%{port}")
+  Say.add(:osc_to_itself,
+               en: "asobi: this sketch sends OSC to %{to}, but that is where asobi itself listens, so nothing is sent. " \
+                   "Pick another number, like:  asobi sketch.rb --osc-to %{other}",
+               ja: "asobi: このスケッチは OSC を %{to} へ送りますが、そこは asobi 自身が待っているところなので、何も送りません。" \
+                   "別の番号にしてください。例：asobi sketch.rb --osc-to %{other}")
 
   # The live view: a tiny HTTP server (standard library only) that serves the
   # player page and streams Reels to every open browser tab (Server-Sent
@@ -52,13 +71,18 @@ module Asobi
   # /song/ID, in pieces when the browser asks for them (Range), as media
   # players do. Once a sketch uses OSC (values.osc), it listens for OSC
   # over UDP too (OSCIn) and passes on what the picture uses, as "osc"
-  # events on the same stream. This is the only file that uses sockets and
-  # threads.
+  # events on the same stream. When a sketch sends OSC (its reel has sends),
+  # the page tells when, and Ruby sends it (OSCOut). This is the only file
+  # that uses sockets and threads, but for the process that sends the loops
+  # (osc_out.rb).
   #
   #   GET /            the live view (lib/asobi/web/live.html, the player inside)
   #   GET /stage       the same page as a stage window for a projector: no
   #                    buttons, never a sound (the page tells the two apart)
-  #   GET /events      the Reels, as Server-Sent Events (and "osc" events)
+  #   GET /events      the Reels, as Server-Sent Events (and "osc" events);
+  #                    ?w=NAME: the window's name, for what it sends
+  #   POST /send       from the page: its clock, and what there is to send
+  #                    over OSC (JSON; see OSCOut)
   #   GET /song/ID     the song a sketch named in play
   #   GET /words       asobi's words (JSON), for tinting the code
   #   GET /web/NAME    the page's own modules: only the files in WEB_FILES
@@ -76,7 +100,9 @@ module Asobi
     TELL_UNUSED = 32 # unused addresses told about while the sketch uses the same ones (a flood says no more)
     BEHIND = 4_096   # OSC events a tab may be behind; more are not queued for it (a picture always is)
     BATCH = 256      # events written to a tab at once
+    TELLING = 4_096  # bytes of JSON in one POST /send, at most
     HEARTBEAT = 15    # seconds between keep-alive comments
+    LOOK = 1.0        # seconds between looks whether a window that sends has gone
     POLL = 0.2        # seconds between looks at the sketch files
     SETTLE = 0.05     # seconds a saved file has to stay as it is before it is read
     HALF_SAVED = 1.0  # seconds a file that has just become empty or gone may take to come back (see settled)
@@ -110,14 +136,15 @@ module Asobi
     # the sketch may run up to its preview; +finish_timeout+: seconds one
     # slice of the whole Reel may take. +osc_port+: where OSC is listened
     # for once the sketch uses it (0: any free port); +osc_lan+: from other
-    # devices too. What the live view says goes to +out+.
+    # devices too; +osc_to+: where the sketch's own OSC goes, as [host, port]
+    # (nil: Sonic Pi on this computer). What the live view says goes to +out+.
     #
     # No Ruby Reel is kept once it is pushed (here, in watch, or by the
     # helper: see Builder#push_if_active): the server keeps its JSON.
     def run(path, port: DEFAULT_PORT, open: true, initial: nil, out: $stdout,
-            timeout: EVAL_TIMEOUT, finish_timeout: FINISH_TIMEOUT, osc_port: DEFAULT_OSC_PORT, osc_lan: false)
+            timeout: EVAL_TIMEOUT, finish_timeout: FINISH_TIMEOUT, osc_port: DEFAULT_OSC_PORT, osc_lan: false, osc_to: nil)
       path = Sketch.expand_path(path)
-      server = Server.new(port:, osc_port:, osc_lan:, out:)
+      server = Server.new(port:, osc_port:, osc_lan:, osc_to:, out:)
       main_stamp = stamp(path)
       initial ||= evaluate(path, timeout:)
       # Said before the first push, so a line about OSC (said by the
@@ -141,8 +168,8 @@ module Asobi
 
     # Non-blocking, for irb: the server object (push, stop, url). OSC as in run.
     def start(port: DEFAULT_PORT, open: true, announce: false, out: $stdout,
-              osc_port: DEFAULT_OSC_PORT, osc_lan: false)
-      server = Server.new(port:, osc_port:, osc_lan:, out:)
+              osc_port: DEFAULT_OSC_PORT, osc_lan: false, osc_to: nil)
+      server = Server.new(port:, osc_port:, osc_lan:, osc_to:, out:)
       if announce
         out.puts Say.text(:live_ready_irb, url: server.url)
         out.flush
@@ -292,7 +319,9 @@ module Asobi
     # Builds the whole Reel of a motion in small slices (Sketch.finish_some) on
     # a helper thread, stopping cooperatively when a newer save arrives. It
     # gives up only when one slice takes more than +slice_timeout+ seconds
-    # (a loop that never ends?); the whole build has no time limit.
+    # (a loop that never ends?); the whole build has no time limit. The
+    # thread gives way to the others (its priority): Ruby runs one at a time,
+    # and OSC on its way should not wait for the picture.
     class Builder
       def initialize(server, path:, code:, slice: SLICE, slice_timeout: FINISH_TIMEOUT)
         @mutex = Mutex.new
@@ -303,6 +332,7 @@ module Asobi
         @slice = slice
         @slice_timeout = slice_timeout
         @thread = Thread.new { work }
+        @thread.priority = -3
         @thread.report_on_exception = false
       end
 
@@ -424,6 +454,13 @@ module Asobi
       return [] unless list.is_a?(Array)
 
       list.select { _1.is_a?(String) && _1.match?(OSC_ADDRESS) }.uniq.first(OSC_MAX).map(&:-@).freeze
+    end
+
+    # What a reel sends (its "sends": Asobi::Sendings); none when that is
+    # anything else.
+    def sends(reel)
+      list = reel["sends"]
+      list.is_a?(Array) && list.all?(Sending) ? list : []
     end
 
     # This computer's addresses on a home or office network (private IPv4,
@@ -572,12 +609,303 @@ module Asobi
       end
     end
 
+    # Sends what the picture sends (the "sends" of the last good whole reel:
+    # Asobi::Sendings, DESIGN.md section 18) over OSC, to one place.
+    #
+    # However many windows are open, one decides: the one used last (a stage
+    # window only while there is no other). Its page's clock says when the
+    # loops start; they are sent by a process of their own (osc_out.rb),
+    # which runs only while the picture has such loops. What its player says
+    # happened, or changed, is sent at once.
+    #
+    # What there is to say goes to the block, as Say has it (a key, its words).
+    class OSCOut
+      TO = [HOST, 4560].freeze # Sonic Pi, on this computer
+      LOOPS = File.join(__dir__, "osc_out.rb")
+      NAME = /\A[a-z0-9]{1,32}\z/ # a window's name
+      FIELDS = %w[w stage used clock reel sends bye].freeze # of what a window tells
+      MOST = 64     # messages in one telling
+      DRIFT = 0.005 # seconds: a clock told again within this is as it was
+      SAME = 1.0    # seconds between the times of one computer; more: another computer's window
+
+      # +streams+: how many /events it has open. +zero+: when its page's clock
+      # was at 0, by this computer's (nil: it stands). +used+: larger, later;
+      # nil until it has told its clock. +follows+: number => the bytes of
+      # that send_osc, as the window has it.
+      Window = Struct.new(:streams, :stage, :zero, :used, :follows)
+
+      # +to+: [host, port], or nil for TO. +own+: the port asobi listens on
+      # for OSC here, which it never sends to.
+      def initialize(to: nil, own: nil, &say)
+        @host, @port = to || TO
+        @own = own
+        @say = say
+        @mutex = Mutex.new
+        @windows = {}    # name => Window, while its /events is open
+        @uses = 0
+        @sends = []
+        @reel = nil      # the number of the reel they are from
+        @loops = []      # the loops among them, as osc_out.rb reads them
+        @last = {}       # number => the bytes last sent for it (a send_osc)
+        @announced = []  # the addresses told about
+        @address = nil   # where to, once found; false: nowhere (asobi itself)
+        @socket = nil
+        @looking = false # for +host+, in a thread
+        @child = nil     # the loops' process
+        @told = {}       # what it knows
+        @failed = false  # it cannot be had (until the next picture)
+        @stopped = false
+      end
+
+      # Where to, as it was asked for: "ipad.local:9000".
+      def to = "#{@host}:#{@port}"
+
+      # The picture sends +sends+ from now on, in the reel of this number.
+      # The same again (a save that changed something else) goes on as it was.
+      def use(sends, reel)
+        loops = loops_of(sends)
+        update do
+          @reel = reel
+          @failed = false
+          unless sends == @sends
+            @sends = sends
+            @loops = loops
+            [@last, *@windows.each_value.map(&:follows)].each(&:clear)
+          end
+          aim unless sends.empty? || @looking || !@address.nil?
+        end
+      end
+
+      # A window's /events opened, or closed. (Its browser may open it again
+      # before the end of the old one shows.)
+      def open(name) = update { (@windows[name] ||= Window.new(0, false, nil, nil, {})).streams += 1 }
+
+      def close(name)
+        update do
+          window = @windows[name] or next
+          @windows.delete(name) unless (window.streams -= 1).positive?
+        end
+      end
+
+      # What a window tells (the JSON of POST /send):
+      #
+      #   w      its name
+      #   stage  is it a stage window?
+      #   used   has it just been opened, looked at again or touched?
+      #   clock  [seconds on its page's clock, Date.now() then, does it stand?]
+      #   reel   the number of the reel it shows (the SSE id)
+      #   sends  [[number, value ...], ...]: the reactions that happened and
+      #          the send_oscs that changed, each value 0 to 1
+      #   bye    it closes
+      #
+      # Answers :ok, :unknown (no such window is open) or :bad (not like
+      # that: then nothing at all is sent).
+      def hear(news)
+        return :bad unless readable?(news)
+
+        answer = :ok
+        update do
+          window = @windows[news["w"]] or next answer = :unknown
+          sends = [nil, @reel.to_s].include?(news["reel"]) ? news["sends"] || [] : [] # (else of the picture before)
+          sends = sends.map { |number, *values| [number, bytes(number, values) || (next answer = :bad)] }
+          next if answer == :bad
+
+          window.stage ||= news["stage"]
+          clock(window, *news["clock"]) if news["clock"]
+          window.used = (@uses += 1) if news["used"] || (news["clock"] && !window.used)
+          window.zero = window.used = nil if news["bye"]
+          changed, happened = sends.partition { |number, _| @sends[number].on == :change }
+          window.follows.update(changed.to_h)
+          follow
+          happened.each { |_, bytes| transmit(bytes) } if window.equal?(current)
+        end
+        answer
+      end
+
+      def stop
+        @mutex.synchronize do
+          @stopped = true
+          rest
+          @socket&.close
+          @socket = nil
+        end
+        nil
+      end
+
+      private
+
+      # Changes something under the lock; then what follows from it is sent,
+      # the loops' process hears of it, and what there is to say is said.
+      def update
+        said = @mutex.synchronize do
+          next [] if @stopped
+
+          yield
+          follow
+          [*announce, *tell]
+        end
+        said.each { |key, vars| @say.call(key, vars) }
+      end
+
+      # ---- the windows ----
+
+      # The window that decides, or nil.
+      def current = @windows.each_value.select(&:used).max_by { [_1.stage ? 0 : 1, _1.used] }
+
+      def clock(window, seconds, milliseconds, stands)
+        late = Time.now.to_f - milliseconds / 1000.0
+        late = 0 if late.abs > SAME
+        zero = Process.clock_gettime(Process::CLOCK_MONOTONIC) - late - seconds unless stands
+        window.zero = zero unless zero && window.zero && (zero - window.zero).abs <= DRIFT
+      end
+
+      def readable?(news)
+        return false unless news.is_a?(Hash) && (news.keys - FIELDS).empty? && NAME.match?(news["w"].to_s)
+        return false unless news.values_at("stage", "used", "bye").all? { [nil, true, false].include?(_1) }
+        return false unless news["reel"].nil? || news["reel"].is_a?(String)
+
+        clock, sends = news.values_at("clock", "sends")
+        (clock.nil? || clock?(clock)) && (sends.nil? || (sends.is_a?(Array) && sends.size <= MOST && sends.all? { send?(_1) }))
+      end
+
+      def clock?(clock)
+        clock.is_a?(Array) && clock.size == 3 && clock.first(2).all? { _1.is_a?(Numeric) && _1.abs < 1e15 } &&
+          [true, false].include?(clock.last)
+      end
+
+      def send?(list)
+        return false unless list.is_a?(Array)
+
+        number, *values = list
+        number.is_a?(Integer) && number >= 0 && values.all? { _1.is_a?(Numeric) && _1.between?(0, 1) }
+      end
+
+      # ---- what is sent ----
+
+      # The bytes of message +number+ with its +values+; nil when a window
+      # cannot ask for it so.
+      def bytes(number, values)
+        sending = @sends[number]
+        return unless sending && sending.on != :loop && sending.values.size == values.size
+
+        OSC.write(sending.address, sending.filled(values))
+      end
+
+      # The send_oscs go as the window that decides has them, each when it is
+      # another than the last one.
+      def follow
+        return unless @address && (follows = current&.follows)
+
+        follows.each { |number, bytes| transmit(@last[number] = bytes) unless @last[number] == bytes }
+      end
+
+      # Nobody there, no network: the next one may arrive.
+      def transmit(bytes)
+        @socket&.send(bytes, 0, @address)
+      rescue SystemCallError, IOError
+        nil
+      end
+
+      # ---- where to ----
+
+      # Finds the address, once: a number at once, a name (ipad.local) in a
+      # thread, as that may take seconds. Until then nothing is sent.
+      def aim
+        return found(look_up) if @host.match?(/\A[\d.]+\z/)
+
+        @looking = true
+        Thread.new do
+          place = look_up
+          update do
+            @looking = false
+            found(place)
+          end
+        end
+      end
+
+      def look_up
+        %i[INET INET6].lazy.filter_map { |family| Addrinfo.getaddrinfo(@host, @port, family, :DGRAM).first rescue nil }.first
+      end
+
+      def found(place)
+        return @news = [:osc_to_missing, { host: @host, port: @port }] unless place
+
+        if @port == @own && [ANYWHERE, *Socket.ip_address_list.map(&:ip_address)].include?(place.ip_address)
+          @address = false
+          return @news = [:osc_to_itself, { to:, other: @own == 9000 ? 9001 : 9000 }]
+        end
+        @socket = Socket.new(place.pfamily, Socket::SOCK_DGRAM, 0)
+        @address = place
+      end
+
+      # What to say about where it goes, when that is new.
+      def announce
+        news, @news = @news, nil
+        return [news] if news
+
+        used = @sends.map(&:address).uniq
+        return if !@address || used == @announced
+
+        @announced = used
+        [[:osc_sending, { to:, used: used.join(" "), first: used.first }]] unless used.empty?
+      end
+
+      # ---- the loops ----
+
+      # The loops among +sends+, as osc_out.rb reads them.
+      def loops_of(sends)
+        sends.select { _1.on == :loop }.flat_map do |sending|
+          sending.loops.map do |every, starts|
+            [every, starts.map { |at, number| [at, [OSC.write(sending.address, [*sending.args, *number])].pack("m0")] }]
+          end
+        end
+      end
+
+      # Tells the loops' process what it does not know yet. It is started for
+      # the first loops (and once more should it have ended by itself), and
+      # goes with the last.
+      def tell
+        return rest if @loops.empty? || @address == false
+        return if @failed
+
+        news = { "loops" => @loops, "zero" => current&.zero, "to" => @address && [@address.ip_address, @address.ip_port] }
+        begin
+          again = @child
+          @child ||= start
+          fresh = news.reject { |key, value| @told[key] == value }
+          @child.puts(JSON.generate(fresh)) unless fresh.empty?
+          @told = news
+          nil
+        rescue IOError, SystemCallError
+          rest
+          retry if again
+          @failed = true
+          [[:osc_send_failed, {}]]
+        end
+      end
+
+      def start
+        child = IO.popen([{ "RUBYOPT" => nil }, RbConfig.ruby, "--disable-gems", LOOPS], "r+", err: File::NULL)
+        child.timeout = 2
+        child
+      end
+
+      # The loops' process ends as its input closes.
+      def rest
+        child, @child = @child, nil
+        @told = {}
+        Thread.new { child.close rescue nil } if child
+        nil
+      end
+    end
+
     class Server
       attr_reader :port
 
       # +osc_port+, +osc_lan+: where OSC is listened for, once a sketch
-      # uses it. What the server says about OSC goes to +out+.
-      def initialize(port: DEFAULT_PORT, osc_port: DEFAULT_OSC_PORT, osc_lan: false, out: $stdout)
+      # uses it; +osc_to+: where it is sent (see Live.run). What the server
+      # says about OSC goes to +out+.
+      def initialize(port: DEFAULT_PORT, osc_port: DEFAULT_OSC_PORT, osc_lan: false, osc_to: nil, out: $stdout)
         @mutex = Mutex.new
         @clients = []
         @reel = nil
@@ -591,6 +919,9 @@ module Asobi
         @osc_used = [].freeze # the addresses of the last good reel
         @osc_last = {}       # address => its last number (used addresses only)
         @osc_told = Set.new  # unused addresses already told about
+        @sending = OSCOut.new(to: osc_to, own: osc_port) { |key, vars| say(key, vars) }
+        @sent_to = nil       # the event that tells the windows where, once a reel sends
+        @count = 0           # reels pushed: each has its number (the SSE id)
         @listener = listen(port)
         @port = @listener.addr[1]
         @thread = Thread.new { accept_loop }
@@ -605,7 +936,8 @@ module Asobi
 
       # Show this Reel (a Hash) in every open tab, now and for new tabs. The
       # first good reel that uses OSC opens the OSC listener; the last good
-      # reel decides which addresses are passed on.
+      # reel decides which addresses are passed on, and the last good whole
+      # one what is sent (before the tabs show it: they may answer at once).
       def push(reel)
         begin
           json = Reel.json(reel)
@@ -614,13 +946,17 @@ module Asobi
           reel = Reel.error(Messages.text(:live_invalid_reel), code:)
           json = JSON.generate(reel)
         end
-        frame = "data: #{json}\n\n" # framed once here, not once for every tab
+        number = @mutex.synchronize { @count += 1 }
+        frame = "data: #{json}\nid: #{number}\n\n" # framed once here, not once for every tab
+        sends = Live.sends(reel)
+        @sending.use(sends, number) unless reel["error"] || reel["pending"]
         said = @mutex.synchronize do
           @reel = frame
           @clients.each { _1.queue << frame }
           next if reel["error"]
 
           @good = frame
+          to_all(@sent_to = osc_event("to" => @sending.to)) unless sends.empty? || @sent_to
           use_osc(Live.osc_addresses(reel))
         end
         say(*said) if said
@@ -637,6 +973,7 @@ module Asobi
           @clients.each { _1.queue << :stop }
           @osc
         end
+        @sending.stop
         osc&.stop
       rescue IOError, SystemCallError
         nil
@@ -644,7 +981,8 @@ module Asobi
 
       private
 
-      Client = Struct.new(:socket, :queue)
+      # +window+: its name, when it may send (nil: it only looks).
+      Client = Struct.new(:socket, :queue, :window)
 
       def listen(port)
         return TCPServer.new(HOST, port) if port.zero?
@@ -771,7 +1109,8 @@ module Asobi
         case request
         when %r{\AGET / }, %r{\AGET /\?\S* }, %r{\AGET /stage[ ?]}
           respond(socket, "200 OK", "text/html; charset=utf-8", Live.page)
-        when %r{\AGET /events[ ?]} then stream(socket)
+        when %r{\AGET /events[ ?]} then stream(socket, request[/[?&]w=([a-z0-9]{1,32})[& ]/, 1])
+        when %r{\APOST /send } then told(socket, headers)
         when %r{\AGET /song/([0-9a-f]{12})[ ?]} then song(socket, Regexp.last_match(1), headers["range"])
         when %r{\AGET /words[ ?]} then respond(socket, "200 OK", "application/json; charset=utf-8", JSON.generate(Live.words))
         when %r{\AGET (/web/[^ ?]*)[ ?]} then web_file(socket, Regexp.last_match(1))
@@ -795,6 +1134,33 @@ module Asobi
         %w[127.0.0.1 localhost [::1]].include?(name.to_s.downcase)
       end
 
+      # What a window tells of its clock, and of what there is to send
+      # (OSCOut#hear). Only our own page may: a page of another site can send
+      # a POST here as well, but its browser says so (Origin), and never sends
+      # JSON there without asking first.
+      def told(socket, headers)
+        return forbidden(socket) unless %w[127.0.0.1 localhost].any? { headers["origin"] == "http://#{_1}:#{port}" }
+        return refuse(socket, "415 Unsupported Media Type") unless headers["content-type"].to_s.match?(%r{\Aapplication/json(\s*;|\z)}i)
+
+        length = headers["content-length"].to_s
+        return refuse(socket, "400 Bad Request") unless length.match?(/\A\d{1,9}\z/) && !headers.key?("transfer-encoding")
+        return refuse(socket, "413 Content Too Large") if (length = length.to_i) > TELLING
+
+        socket.timeout = 2
+        case @sending.hear(json(socket.read(length), length))
+        when :ok then socket.write "HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        when :unknown then refuse(socket, "409 Conflict")
+        else refuse(socket, "400 Bad Request")
+        end
+      end
+
+      # What a body of +length+ bytes says, or nil.
+      def json(body, length)
+        JSON.parse(body, max_nesting: 4) if body && body.bytesize == length
+      rescue JSON::ParserError, EncodingError
+        nil
+      end
+
       # The request line, and the headers as { "range" => "bytes=0-" }
       # (names in small letters).
       def read_request(socket)
@@ -813,10 +1179,13 @@ module Asobi
 
           name = name.strip.downcase
           # A second Host is a bad request; keep a value no one accepts.
-          headers[name] = name == "host" && headers.key?(name) ? "twice" : value.strip
+          headers[name] = ONCE.include?(name) && headers.key?(name) ? "twice" : value.strip
         end
         [first, headers]
       end
+
+      # The headers that decide who gets in: one of each.
+      ONCE = %w[host origin content-type content-length].freeze
 
       def respond(socket, status, type, body)
         body = body.b
@@ -825,7 +1194,16 @@ module Asobi
         socket.write body
       end
 
-      def forbidden(socket) = respond(socket, "403 Forbidden", "text/plain; charset=utf-8", "forbidden\n")
+      def forbidden(socket) = refuse(socket, "403 Forbidden")
+
+      # Says no. What is still coming from there is taken in (a megabyte of it
+      # at most): closed with that unread, the answer could get lost.
+      def refuse(socket, status)
+        respond(socket, status, "text/plain; charset=utf-8", "#{status[4..].downcase}\n")
+        socket.close_write
+        socket.timeout = 1
+        256.times { socket.readpartial(4096) }
+      end
 
       def not_found(socket) = respond(socket, "404 Not Found", "text/plain; charset=utf-8", "not found\n")
 
@@ -877,14 +1255,16 @@ module Asobi
       # then the whole reel, in that order). When OSC is open, the window
       # hears so after the reel, and then the last number of each address
       # the picture uses ("was": the page sets the value, but nothing hits).
-      def stream(socket)
+      def stream(socket, window = nil)
         socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
-        client = Client.new(socket, Queue.new)
+        client = Client.new(socket, Queue.new, window)
+        @sending.open(window) if window
         @mutex.synchronize do
           return if @stopped
 
           client.queue << @good if @good && @good != @reel
           client.queue << @reel if @reel
+          client.queue << @sent_to if @sent_to
           if @osc
             client.queue << osc_event("on" => @osc.port)
             @osc_last.each { |address, number| client.queue << osc_event("a" => address, "v" => number, "was" => 1) }
@@ -896,17 +1276,26 @@ module Asobi
         pump(client)
       ensure
         @mutex.synchronize { @clients.delete(client) } if client
+        @sending.close(window) if window
       end
 
       # Every item in a queue is a whole event, ready to write ("data: ...",
       # or "event: osc" and its data). What has piled up goes out in one
       # write, so a burst of OSC is not a write (a packet) for each message.
+      # A window that may send is looked at more often: when it has gone, its
+      # loops stop.
       def pump(client)
+        pause = client.window ? LOOK : HEARTBEAT
+        quiet = 0
         loop do
-          item = client.queue.pop(timeout: HEARTBEAT)
+          item = client.queue.pop(timeout: pause)
           return if item == :stop
 
           unless item
+            return if client.window && gone?(client.socket)
+            next if (quiet += pause) < HEARTBEAT
+
+            quiet = 0
             client.socket.write(": keep-alive\n\n")
             next
           end
@@ -916,6 +1305,16 @@ module Asobi
           client.socket.write(*batch) unless batch.empty?
           return if stop
         end
+      end
+
+      # Has the window at the other end closed? (After its request a browser
+      # says nothing more there.)
+      def gone?(socket)
+        socket.recv_nonblock(1, Socket::MSG_PEEK, exception: false).to_s.empty?
+      rescue SystemCallError
+        true
+      rescue IOError
+        false # something came all the same
       end
     end
   end
