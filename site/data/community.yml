@@ -23,6 +23,11 @@
 #     text: { en: "...", ja: "..." }
 #                                Optional, like title, at most 500 characters.
 #                                Their "few words" can go here.
+#     set: {"s":{"size":0.5}}    Optional. How they had set the sliders and
+#                                switches: the form's "Sliders and switches"
+#                                as it is, or the line `rake community:read`
+#                                prints for a link. The piece plays set so,
+#                                and opens so in the playground.
 #     code: |                    Required. The sketch without its require line
 #       show circle              (the site adds it), as in examples.yml.
 #

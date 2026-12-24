@@ -1472,9 +1472,9 @@ class SiteTest < Minitest::Test
   def test_pages_load_the_sites_own_css_and_js_from_their_builds_folder
     folder = part("").delete_prefix("#{@out}/")
     assert_match(%r{\Aassets/\h{12}/\z}, folder)
-    everywhere = %w[site.css check.js paint.js player.js site.js]
-    only = { "index" => %w[home.js films.js], "reference" => %w[screen.js],
-             "playground" => %w[code-url.js tint.js safe-reel.js sketch-engine.js playground.js],
+    everywhere = %w[site.css check.js paint.js player.js code-url.js site.js]
+    only = { "index" => %w[home.js films.js], "reference" => %w[screen.js sketch-engine.js], # (it has a picture with a slider)
+             "playground" => %w[tint.js safe-reel.js sketch-engine.js playground.js],
              "integrations/sonic-pi" => %w[screen.js sonic-pi.js] }
     PAGES.each do |page|
       up = "../" * page.count("/")
@@ -1865,7 +1865,7 @@ class SiteTest < Minitest::Test
   def test_playground_share_menu_is_wired_and_not_clipped
     js = read_part("playground.js")
     assert_includes js, "xLink.href = CodeURL.postOnX(cfg.postOnX, U.share_text, viewLink(), cfg.hashtags);"
-    assert_includes js, "CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX, U.art_code_note)"
+    assert_includes js, "CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX, U.art_code_note, setNow())"
     assert_includes js, "var ART_URL_MAX = 8000;"
     assert_match(/function shareLinks\(\) \{\n    replaceHash\(sketchHash\(\)\);/, js, "the same link as Copy link")
     css = read_part("site.css")
@@ -1892,7 +1892,8 @@ class SiteTest < Minitest::Test
       "x" => { "base" => "https://x.com/intent/tweet", "text" => "asobi で作りました", "tags" => AsobiSite::SHARE_HASHTAGS,
                "link" => "https://asobi.myura.me/ja/playground#code=#{AsobiSite.encode_code(CODES[1])}" },
       "codes" => CODES, "form" => form, "fits" => "a" * room, "over" => "a" * (room + 1), "long" => "show circle\n" * 700,
-      "note" => "# コードをクリップボードにコピーしました。この行を消して貼り付けてください。"
+      "note" => "# コードをクリップボードにコピーしました。この行を消して貼り付けてください。",
+      "set" => { "s" => { "大きさ" => 0.51 }, "k" => ["1"] }, "many" => { "s" => (1..900).to_h { ["slider#{_1}", 0.5] } }
     }
     script = <<~JS
       const api = require(process.argv[1]);
@@ -1901,7 +1902,9 @@ class SiteTest < Minitest::Test
         x: api.postOnX(c.x.base, c.x.text, c.x.link, c.x.tags),
         codes: c.codes.map((code) => api.submitArt(c.form, code, 8000, c.note)),
         fits: api.submitArt(c.form, c.fits, 8000, c.note), over: api.submitArt(c.form, c.over, 8000, c.note),
-        long: api.submitArt(c.form, c.long, 8000, c.note)
+        long: api.submitArt(c.form, c.long, 8000, c.note),
+        set: [c.codes[1], c.long].map((code) => api.submitArt(c.form, code, 8000, c.note, c.set)),
+        many: api.submitArt(c.form, c.codes[1], 8000, c.note, c.many)
       }));
     JS
     out, err, status = capture3_utf8(node, "-e", script, part("code-url.js"), stdin_data: JSON.generate(cases))
@@ -1926,6 +1929,15 @@ class SiteTest < Minitest::Test
     assert_equal({ "url" => noted, "filled" => false }, got["over"])
     assert_equal({ "url" => noted, "filled" => false }, got["long"])
     assert_equal [["template", "submit_art.yml"], ["code", cases["note"]]], URI.decode_www_form(URI(got["long"]["url"]).query)
+    # how it is set, in the form's own field, also when the code is too long
+    form_ids = YAML.safe_load_file(File.expand_path("../.github/ISSUE_TEMPLATE/submit_art.yml", __dir__))["body"].filter_map { _1["id"] }
+    got["set"].zip([CODES[1], cases["note"]], [true, false]).each do |art, code, filled|
+      query = URI.decode_www_form(URI(art["url"]).query)
+      assert_equal [["template", "submit_art.yml"], ["code", code], ["settings", JSON.generate(cases["set"])]], query
+      assert_equal filled, art["filled"]
+      assert_empty query.map(&:first) - ["template"] - form_ids
+    end
+    assert_equal({ "url" => noted, "filled" => false }, got["many"], "never an address GitHub refuses")
   end
 
   def test_playground_plays_songs_chosen_on_the_page

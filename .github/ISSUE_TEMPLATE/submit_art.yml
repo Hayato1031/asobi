@@ -40,6 +40,11 @@ body:
       render: ruby
     validations:
       required: true
+  - type: input
+    id: settings
+    attributes:
+      label: Sliders and switches (optional) / つまみとスイッチ（任意）
+      description: How you set them. Pieces from the playground arrive with this filled in; leave it as it is. / 動かしたつまみとスイッチの状態です。遊び場から送ると最初から入っているので、そのままで大丈夫です。
   - type: textarea
     id: comment
     attributes:

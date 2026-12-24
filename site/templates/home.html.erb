@@ -144,7 +144,7 @@
       <p><%= inline(t(side["text"])) %></p>
       <%= picture(side["code"], t(side["title"])) %>
       <%= code_block(side["code"]) %>
-      <a class="to-play" href="<%= h(play_href(side["code"])) %>"><%= ui(:open_in_playground) %></a>
+      <a class="to-play" <%= opens(side["code"]) %>><%= ui(:open_in_playground) %></a>
     </article>
 <%- end -%>
   </div>
@@ -160,7 +160,7 @@
       </div>
       <%= picture(cv["code"], t(cv["kind"])) %>
       <%= code_block(cv["code"]) %>
-      <a class="to-play" href="<%= h(play_href(cv["code"])) %>"><%= ui(:open_in_playground) %></a>
+      <a class="to-play" <%= opens(cv["code"]) %>><%= ui(:open_in_playground) %></a>
     </article>
 <%- end -%>
   </div>
@@ -184,7 +184,7 @@
       <p><%= inline(t(st["text"])) %></p>
 <%- end -%>
       <%= code_block(st["code"], fresh: [st["word"]]) %>
-      <a class="to-play" href="<%= h(play_href(st["code"])) %>"><%= ui(:open_in_playground) %></a>
+      <a class="to-play" <%= opens(st["code"]) %>><%= ui(:open_in_playground) %></a>
     </li>
 <%- end -%>
   </ol>

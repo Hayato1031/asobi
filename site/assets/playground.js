@@ -880,7 +880,7 @@
   function shareLinks() {
     replaceHash(sketchHash());
     xLink.href = CodeURL.postOnX(cfg.postOnX, U.share_text, viewLink(), cfg.hashtags);
-    var art = CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX, U.art_code_note);
+    var art = CodeURL.submitArt(cfg.submitArt, editor.value, ART_URL_MAX, U.art_code_note, setNow());
     artLink.href = art.url;
     return art;
   }

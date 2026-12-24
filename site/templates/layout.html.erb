@@ -44,6 +44,10 @@
 <%- if screen? -%>
 <script src="<%= asset("screen.js") %>" defer></script>
 <%- end -%>
+<%- if set_by_hand? -%>
+<script src="<%= asset("sketch-engine.js") %>" defer></script>
+<%- end -%>
+<script src="<%= asset("code-url.js") %>" defer></script>
 <script src="<%= asset("site.js") %>" defer></script>
 </head>
 <body class="<%= page_class %><%= " sheet" unless page == "index" %>">
