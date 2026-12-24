@@ -3,6 +3,7 @@
 require "test_helper"
 require "digest"
 require "pathname"
+require "timeout"
 require "tmpdir"
 require "zlib"
 
@@ -157,6 +158,28 @@ class ImageFileTest < Minitest::Test
     assert_equal bytes.bytesize, at + 2, "nothing after the end"
     found
   end
+
+  # ---- an SVG ----
+
+  # The outermost tag as asobi writes it, for a drawing of 10 x 10. An SVG
+  # that says it the same way, with nothing to leave out, is its own copy.
+  SVG = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10" width="10" height="10">'
+
+  def svg(inside = "") = "#{SVG}#{inside}</svg>"
+  def read_svg(text) = read(text, name: "logo.svg")
+  def copy_of(text) = read_svg(text).data.dup.force_encoding("UTF-8")
+
+  # What stays of +inside+, in a drawing.
+  def drawn(inside)
+    copy = copy_of(svg(inside))
+    assert copy.start_with?(SVG), copy[0, 200]
+    copy.delete_prefix(SVG).delete_suffix("</svg>")
+  end
+
+  def base64(bytes) = [bytes].pack("m0")
+
+  # The pictures inside the copy of an SVG, as bytes.
+  def pictures(copy) = copy.scan(/base64,([^"')]*)/).map { |(data)| data.unpack1("m") }
 
   # ---- opening a file ----
 
@@ -668,6 +691,307 @@ class ImageFileTest < Minitest::Test
   def test_a_jpg_cut_anywhere_is_told_so
     whole = jpg(before: segment(0xE1, exif(6)) + segment(0xE0, JFIF), scans: 3, between: segment(0xFE, SECRET))
     whole.bytesize.times { |length| refused(length) { read(whole.byteslice(0, length)) } }
+  end
+
+  # ---- SVG ----
+
+  def test_an_svg_is_its_kind_size_and_copy
+    text = svg(%(<g fill="#cc342d"><path d="M0 0L10 10"/><circle cx="5" cy="5" r="2.5"/></g><text x="1" y="9">猫 &amp; 犬</text>))
+    in_folder("logo.svg" => text, "photo.PNG" => text) do |dir|
+      file = ImageFile.open("logo.svg", from: dir)
+      assert_equal [:svg, 10, 10, 1, "image/svg+xml"], [file.kind, file.width, file.height, file.turn, file.type]
+      assert_equal [Integer, Integer], [file.width.class, file.height.class]
+      assert_equal text.b, file.data, "nothing to leave out here"
+      assert file.data.frozen?
+      assert_equal Encoding::BINARY, file.data.encoding
+      assert_equal "data:image/svg+xml;base64,#{base64(text)}", file.data_uri
+      assert_equal file, ImageFile.open("photo.PNG", from: dir), "what is inside counts"
+    end
+  end
+
+  def test_where_an_svg_says_how_big_it_is
+    {
+      'width="24" height="12"' => [24, 12, "0 0 24 12"], "width=' 24px ' height='12.5PX'" => [24, 12.5, "0 0 24 12.5"],
+      'width="24" height="12" viewBox="0 0 240 1"' => [24, 12, "0 0 240 1"], 'viewBox="-5 -5 10.5 1e2"' => [10.5, 100, "-5 -5 10.5 1e2"],
+      'width="210mm" height="297mm" viewBox="0 0 21 29.7"' => [21, 29.7, "0 0 21 29.7"], 'viewBox="0,0 , 30,40"' => [30, 40, "0,0 , 30,40"],
+      'width="100%" height="100%" viewBox="0 0 3 4"' => [3, 4, "0 0 3 4"], 'width="24" viewBox="0 0 3 4"' => [3, 4, "0 0 3 4"],
+      'width="5" height="6" viewBox="0 0 10"' => [5, 6, "0 0 5 6"], 'width="5" height="6" viewBox="0 0 0 10"' => [5, 6, "0 0 5 6"],
+      'width="0" height="6" viewBox="0 0 3 4"' => [3, 4, "0 0 3 4"], 'width="1e99" height="1" viewBox="0 0 .5 +4.25"' => [0.5, 4.25, "0 0 .5 +4.25"],
+      'width="5" height="6" style="width:100%;stroke-width:2;max-width: 300px; height :1em"' => [5, 6, "0 0 5 6"]
+    }.each do |attributes, (width, height, box)|
+      file = read_svg("<svg #{attributes}/>")
+      assert_equal [width, height], [file.width, file.height], attributes
+      assert_equal [width.class, height.class], [file.width.class, file.height.class], attributes
+      root = file.data[/\A<svg [^>]*>/]
+      assert_equal [width.to_s, height.to_s, box], %w[width height viewBox].map { root[/ #{_1}="([^"]*)"/, 1] }, "#{attributes}: always in numbers"
+      assert_equal 1, root.scan(" width=").size, attributes
+      assert_includes ["", "stroke-width:2;"], root[/ style="([^"]*)"/, 1].to_s.strip, attributes
+    end
+  end
+
+  def test_an_svg_without_a_size
+    ["", 'width="100%" height="100%"', 'width="10mm" height="10mm"', 'width="10"', 'viewBox="0 0 0 0"', 'viewBox="0 0 -1 5"',
+     'viewBox="0 0 10"', 'viewBox="0 0 10 10 10"', 'viewBox="none"', 'width="0" height="0"', 'width="auto" height="5"', 'width="1e99" height="1"',
+     'width="NaN" height="1"', 'width="-5" height="5"', "viewBox=\"0 0 #{"9" * 400} 1\"", "width=\"#{"9" * 400}\" height=\"1\""].each do |attributes|
+      message = refused(attributes) { read_svg("<svg #{attributes}><rect width=\"5\" height=\"5\"/></svg>") }
+      assert_includes message, "\"logo.svg\" doesn't say how big it is", attributes
+      assert_includes message, "<svg viewBox=\"0 0 100 100\" ...>"
+    end
+    in_language(:ja) do
+      message = refused { read_svg("<svg/>") }
+      assert_includes message, "\"logo.svg\" には大きさが書いてありません"
+      assert_includes message, "例：<svg viewBox=\"0 0 100 100\" ...>"
+    end
+  end
+
+  def test_what_may_stand_around_an_svg
+    path = '<path d="M0 0L9 9"/>'
+    root = 'viewBox="0 0 10 10" width="10" height="10"'
+    xmlns = 'xmlns="http://www.w3.org/2000/svg"'
+    [
+      "\uFEFF#{svg(path)}", "\n \t#{svg(path)}\r\n", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n#{svg(path)}", "<!-- <svg> -->#{svg(path)}<!-- -->",
+      "<!DOCTYPE svg>#{svg(path)}", "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\"\n \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">#{svg(path)}",
+      "#{svg(path)}<svg/>#{SECRET}", "<svg #{root}>#{path}</svg>", "<svg #{xmlns} #{root}>#{path}</svg>",
+      "<svg:svg xmlns:svg=\"http://www.w3.org/2000/svg\" #{root}><svg:path d='M0 0L9 9'/></svg:svg>", "<svg:svg #{root}><svg:path d=\"M0 0L9 9\"/></svg:svg>",
+      "<x:svg xmlns:x=\"http://www.w3.org/2000/svg\" xmlns=\"urn:other\" #{root}><path/><x:path d=\"M0 0L9 9\"/></x:svg >",
+      "<svg\n#{root}\n><path\n d\n=\n\"M0 0L9 9\"\n/></svg\n>"
+    ].each { |text| assert_equal svg(path), copy_of(text), text }
+  end
+
+  # As Inkscape saves it, with what other apps add: draw.io its whole diagram
+  # (content), Illustrator the names of layers (data-name).
+  def test_an_svg_keeps_its_drawing_and_nothing_else
+    copy = copy_of(<<~TEXT)
+      <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+      <!-- Created with Inkscape by #{SECRET} -->
+      <?app #{SECRET}?>
+      <svg xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#"
+         xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+         xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+         viewBox="0 0 10 10" width="10" height="10" sodipodi:docname="#{SECRET}.svg" sodipodi:docbase="/Users/mei/Desktop"
+         inkscape:export-filename="/Users/mei/Desktop/#{SECRET}.png" content="&lt;mxfile host=&quot;/Users/mei&quot;&gt;" onload="#{SECRET}">
+        <title>#{SECRET}</title><desc>#{SECRET}</desc>
+        <metadata id="metadata7"><rdf:RDF><cc:Work rdf:about=""><dc:title/><dc:creator>#{SECRET}</dc:creator></cc:Work></rdf:RDF></metadata>
+        <sodipodi:namedview id="base" inkscape:current-layer="#{SECRET}"><inkscape:grid id="grid1"/></sodipodi:namedview>
+        #{SECRET}
+        <script>"#{SECRET}"</script>
+        <style type="text/css">
+          /* #{SECRET} */ @import "file:///Users/mei/a.css"; @import url("/Users/mei/a;b.css");
+          @font-face { font-family: "Mei"; src: url('file:///Users/mei/mei.ttf'), url(/Users/mei/mei.woff ) }
+          path>.a { fill: url(#g); stroke: url( "#g" ) } /* #{SECRET}
+        </style>
+        <g inkscape:label="#{SECRET}" inkscape:groupmode="layer" id="layer1" data-name="#{SECRET}" aria-label="#{SECRET}">
+          <!-- #{SECRET} -->
+          <path style="fill:#cc342d;/* #{SECRET} */stroke:none" d="M0 0L9 9" inkscape:original-d="#{SECRET}" onclick="#{SECRET}"/>
+          <image xlink:href="file:///Users/mei/cat.jpg" sodipodi:absref="/Users/mei/cat.jpg" width="5" height="5"/>
+          <image href="../mei/cat.jpg" x="5"/><use href="/Users/mei/a.svg#b"/><use xlink:href=" #layer2"/>
+          <a xlink:href="https://example.com/mei" xlink:title="#{SECRET}" target="mei"><rect width="1" height="1" fill="url(/Users/mei/a.svg#c) red"/></a>
+          <foreignObject width="5" height="5"><body xmlns="http://www.w3.org/1999/xhtml"><p>#{SECRET}</p><svg/></body></foreignObject>
+          <text x="1"><title>#{SECRET}</title>cat<tspan dy="1"> sat</tspan><!-- #{SECRET} --></text>
+          <other>#{SECRET}<path d="#{SECRET}"/></other>
+          <image><animate attributeName="xlink:href" values="/Users/mei/1.jpg;/Users/mei/2.jpg"/><set attributeName="x" to="2"/></image>
+        </g>
+      </svg>
+      <!-- #{SECRET} -->
+    TEXT
+    ["35.6586", "Users/mei", "example.com"].each { |record| refute_includes copy, record }
+    style = <<~CSS.chomp
+      \s @import &quot;&quot;; @import url();
+          @font-face { font-family: &quot;Mei&quot;; src: url(), url() }
+          path&gt;.a { fill: url(#g); stroke: url( &quot;#g&quot; ) }\s
+    CSS
+    assert_equal svg('<style type="text/css">STYLE</style><g id="layer1">' \
+                     '<path style="fill:#cc342d;stroke:none" d="M0 0L9 9"/><image width="5" height="5"/>' \
+                     '<image x="5"/><use/><use xlink:href="#layer2"/><a><rect width="1" height="1" fill="url() red"/></a>' \
+                     '<text x="1">cat<tspan dy="1"> sat</tspan></text><image><set attributeName="x" to="2"/></image></g>'),
+                 copy.sub(%r{(?<=css">).*(?=</style>)}m, "STYLE")
+    assert_equal style.split, copy[%r{css">(.*)</style>}m, 1].split
+  end
+
+  def test_an_svg_from_an_old_illustrator
+    copy = copy_of(<<~TEXT)
+      <?xml version="1.0" encoding="utf-8"?>
+      <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.0//EN"    "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd" [
+        <!ENTITY ns_extend "http://ns.adobe.com/Extensibility/1.0/">
+        <!ENTITY ns_ai 'http://ns.adobe.com/AdobeIllustrator/10.0/'>
+        <!ENTITY ns_svg "http://www.w3.org/2000/svg"> <!-- <!ENTITY st0 "fill:blue;"> ]> -->
+        <!ENTITY ns_xlink "http://www.w3.org/1999/xlink">
+        <!ENTITY cat "&#29483;&#x1F408;">
+        <!ENTITY st0 "fill:#CC342D;font-family:'Helvetica';">
+        <!ATTLIST svg
+          xmlns:a3 CDATA #IMPLIED
+          a3:scriptImplementation CDATA #IMPLIED>
+      ]>
+      <svg xmlns:x="&ns_extend;" xmlns:i="&ns_ai;" xmlns="&ns_svg;" xmlns:xlink="&ns_xlink;" i:viewOrigin="1 2" viewBox="0 0 10 10" width="10" height="10">
+        <switch>
+          <foreignObject requiredExtensions="&ns_ai;" x="0" y="0" width="1" height="1"><i:pgfRef xlink:href="#adobe_illustrator_pgf"/></foreignObject>
+          <g i:extraneous="self"><path i:knockout="Off" style="&st0;stroke:none" d="M0 0L9 9"/><text>&cat; &lt;3</text></g>
+        </switch>
+        <i:pgf id="adobe_illustrator_pgf">#{SECRET}</i:pgf>
+      </svg>
+    TEXT
+    assert_equal svg("<switch><g><path style=\"fill:#CC342D;font-family:'Helvetica';stroke:none\" d=\"M0 0L9 9\"/><text>猫🐈 &lt;3</text></g></switch>"),
+                 copy
+  end
+
+  def test_letters_and_quotes_in_an_svg
+    {
+      '<text>a &amp; b &#60; &#x3c; &gt; &quot; &apos; &#233;</text>' => '<text>a &amp; b &lt; &lt; &gt; &quot; \' é</text>',
+      '<text>a<![CDATA[<b> & ]]>c</text>' => '<text>a&lt;b&gt; &amp; c</text>', "<path id='say \"hi\"'/>" => '<path id="say &quot;hi&quot;"/>',
+      "<path id=\"it's>\"/>" => '<path id="it\'s&gt;"/>', '<path style="font-family:&quot;A B&quot;"></path>' => '<path style="font-family:&quot;A B&quot;"></path>',
+      '<style>/*<![CDATA[*/ a>b{} /*]]>*/</style>' => '<style> a&gt;b{} </style>', '<style/>' => '<style/>', '<g><!-- - -- ></g> --></g>' => '<g></g>',
+      '<text xml:space="preserve"> a  <a> b </a> </text>' => '<text xml:space="preserve"> a  <a> b </a> </text>', '<text></text>' => '<text></text>',
+      '<style><g>a{}</g>b{}</style>' => '<style>b{}</style>', '<g xmlns:y="urn:x"><y:g y:id="a"/><path y:d="a" id="b"/></g>' => '<g><path id="b"/></g>',
+      '<g xmlns:y="http://www.w3.org/2000/svg"><y:path id="b"/></g><y:path/>' => '<g><path id="b"/></g>',
+      '<g xmlns="urn:x"><g/></g><g/>' => '<g/>', '<g xmlns="urn:x"/><g/>' => '<g/>',
+      '<use xmlns:l="http://www.w3.org/1999/xlink" l:href="#a" href="#b"/>' => '<use xlink:href="#a" href="#b"/>'
+    }.each { |inside, copy| assert_equal copy, drawn(inside), inside }
+  end
+
+  def test_photos_inside_an_svg_have_no_records_either
+    before = segment(0xE1, exif(6)) + segment(0xFE, SECRET)
+    photo = jpg(before:, tail: SECRET)
+    icon = png(before: chunk("tEXt", "Author\0#{SECRET}"), tail: SECRET)
+    lines = base64(photo).scan(/.{1,76}/)
+    [
+      %(<image width="5" height="5" xlink:href="data:image/jpeg;base64,#{base64(photo)}"/>), %(<image href=' data:image/jpg;BASE64 ,#{lines.join("\n")}'/>),
+      %(<image href="data:image/jpeg;base64,#{lines.join("&#10;")}"/>), %(<image href="data:image/png;charset=x;base64,#{base64(photo)}"/>),
+      %(<image href="data:image/jpeg,#{photo.unpack("C*").map { format("%%%02x", _1) }.join}"/>),
+      %(<feImage href="data:image/jpeg;base64,#{base64(photo).gsub("+", "%2B").gsub("/", "%2f").gsub("=", "%3D")}"/>),
+      %(<style>a{fill:url(data:image/jpeg;base64,#{base64(photo)})}</style>), %(<g style="fill:url( &quot;data:image/jpeg;base64,#{base64(photo)}&quot; )"/>),
+      %(<g fill="url('data:image/jpeg;base64,#{base64(photo)}')"/>)
+    ].each do |inside|
+      copy = drawn(inside)
+      assert_includes copy, "data:image/jpeg;base64,", inside[0, 60]
+      copy, = pictures(copy)
+      refute_includes copy, "35.6586", inside[0, 60]
+      # The browser turns a photo in an SVG, so its copy says how, and nothing else.
+      turn = segment(0xE1, "Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0")
+      assert_equal jpg(before: turn), copy, inside[0, 60]
+      assert_equal [6, 7, 13], read(copy).then { [_1.turn, _1.width, _1.height] }
+    end
+    assert_equal %(<image href="data:image/png;base64,#{base64(png)}"/>), drawn(%(<image href="data:image/png;base64,#{base64(icon)}"/>))
+    assert_equal %(<image href="data:image/jpeg;base64,#{base64(jpg)}"/>), drawn(%(<image href="data:;base64,"/><image href="data:image/jpeg;base64,#{base64(jpg)}"/>))
+      .sub("<image/>", "")
+  end
+
+  def test_an_svg_inside_an_svg
+    photo = "<image href=\"data:image/jpeg;base64,#{base64(jpg(after: segment(0xFE, SECRET)))}\"/><!-- #{SECRET} -->"
+    clean = "<image href=\"data:image/jpeg;base64,#{base64(jpg)}\"/>"
+    wrap = ->(text) { svg("<image href=\"data:image/svg+xml;base64,#{base64(text)}\"/>") }
+    assert_equal wrap.(svg(clean)), copy_of(wrap.(svg(photo)))
+    written = svg("<image href='data:image/svg+xml;utf8,#{svg(photo).gsub("%", "%25").gsub("&", "&amp;").gsub("<", "&lt;")}'/>")
+    assert_equal wrap.(svg(clean)), copy_of(written)
+    assert_equal wrap.(wrap.(wrap.(svg(clean)))), copy_of(wrap.(wrap.(wrap.(svg(photo)))))
+    assert_includes refused { read_svg(wrap.(wrap.(wrap.(wrap.(svg))))) }, "asobi can't read \"logo.svg\"", "no end of them"
+  end
+
+  def test_other_pictures_inside_an_svg
+    webp = "RIFF\x24\0\0\0WEBPVP8 \x18\0\0\0".b
+    assert_includes refused { drawn("<image href=\"data:image/webp;base64,#{base64(webp)}\"/>") }, "\"logo.svg\" is another kind (SVG + WebP)"
+    assert_includes refused { drawn("<image href=\"data:image/gif;base64,#{base64("GIF89a")}\"/>") }, "(SVG + GIF)"
+    assert_includes refused { drawn("<image href=\"data:image/jpeg;base64,#{base64(jpg(finish: ""))}\"/>") }, "asobi can't read \"logo.svg\""
+    assert_includes refused { drawn("<image href=\"data:image/png;base64,#{base64(png(width: 9000, height: 9000))}\"/>") }, "too big (9000 × 9000 px)"
+    assert_includes refused { drawn("<image href=\"data:image/png;base64,\"/>") }, "asobi can't read \"logo.svg\""
+    # What is no picture is left out; a font is not a picture, and stays.
+    assert_equal "<image/><image/><use/>", drawn('<image href="data:text/html,mei"/><image href="data:,"/><use href="javascript:mei()"/>')
+    %w[data:font/woff2;base64,d09G data:application/x-font-ttf;charset=utf-8;base64,AAEA data:application/font-woff;base64,d09G].each do |font|
+      css = "@font-face{font-family:M;src:url(#{font}) format('woff')}"
+      assert_equal "<style>#{css}</style>", drawn("<style>#{css}</style>")
+    end
+  end
+
+  def test_an_svg_that_is_not_whole_or_not_an_svg
+    {
+      "not closed" => SVG, "a tag not closed" => svg("<g>"), "closed twice" => svg("</g>"), "crossed" => svg("<g><a></g></a>"), "another end" => "#{SVG}</Svg>",
+      "a web page" => "<!DOCTYPE html>\n<html><body>#{svg}</body></html>", "another language" => "<svg xmlns=\"urn:other\" viewBox=\"0 0 1 1\"/>",
+      "a piece of one" => "<path d=\"M0 0\"/>", "words before it" => "logo #{svg}", "words before its tag" => "<!-- -->logo#{svg}", "nothing" => "<?xml version=\"1.0\"?>",
+      "a value without quotes" => svg("<g id=a/>"), "a name without a value" => svg("<g id/>"), "a value twice" => svg("<g id=\"a\" id=\"b\"/>"),
+      "values that touch" => svg("<g id=\"a\"x=\"b\"/>"), "a < in a value" => svg("<g id=\"<\"/>"), "a < alone" => svg("<text>1 < 2</text>"),
+      "an & alone" => svg("<text>cat & dog</text>"), "nobody's entity" => svg("<text>&nbsp;</text>"), "one in a value" => svg("<g id=\"&cat;\"/>"),
+      "no character" => svg("<text>&#0;</text>"), "half a character" => svg("<text>&#xD83D;</text>"), "past the last one" => svg("<text>&#x110000;</text>"),
+      "a comment without an end" => svg("<!-- "), "a CDATA without one" => svg("<text><![CDATA[a</text>"), "a note without one" => "<?xml #{svg}",
+      "a DOCTYPE inside" => svg("<!DOCTYPE svg>"), "a DOCTYPE without an end" => "<!DOCTYPE svg [ <!ENTITY a \"b\"> #{svg}",
+      "a file as an entity" => "<!DOCTYPE svg [<!ENTITY a SYSTEM \"file:///etc/passwd\">]>#{svg("<text>&a;</text>")}",
+      "tags in an entity" => "<!DOCTYPE svg [<!ENTITY a \"<g/>\">]>#{svg("&a;")}", "a byte XML has not" => svg("<text>\0</text>"), "another one" => svg("<text>\e</text>"),
+      "Shift_JIS" => svg("<text>猫</text>").encode("Shift_JIS"), "UTF-16" => "\uFEFF#{svg}".encode("UTF-16LE"), "a name too long" => svg("<#{"g" * 300}/>"),
+      "too deep" => svg("<g>" * 5000 + "</g>" * 5000)
+    }.each do |what, text|
+      assert_includes refused(what) { read_svg(text) }, "asobi can't read \"logo.svg\"", what
+    end
+    assert_equal "<g>" * 4999 + "</g>" * 4999, drawn("<g>" * 4999 + "</g>" * 4999)
+  end
+
+  # A few words that spell out gigabytes.
+  def test_entities_that_grow
+    grow = ("b".."z").map { |name| "<!ENTITY #{name} \"#{"&#{name.ord.pred.chr};" * 10}\">" }.join
+    [
+      "<!DOCTYPE svg [<!ENTITY a \"#{"x" * 100}\">#{grow}]>#{svg("<text>&z;</text>")}",
+      "<!DOCTYPE svg [<!ENTITY a \"#{"x" * 50_000}\">]>#{svg("<text>#{"&a;" * 20_000}</text>")}",
+      "<!DOCTYPE svg [<!ENTITY a \"#{"x" * 50_000}\">]>#{svg("<g id=\"#{"&a;" * 20_000}\"/>")}",
+      "<!DOCTYPE svg [<!ENTITY a \"&a;\">]>#{svg("<text>&a;</text>")}"
+    ].each do |text|
+      taken = bytes_taken { assert_includes refused { read_svg(text) }, "asobi can't read" }
+      assert_operator taken, :<, 60_000_000, text[0, 40]
+    end
+  end
+
+  def test_an_svg_whose_copy_grows_too_long
+    message = refused { read_svg(svg("<g id='#{"\"" * 2_000_000}'/>")) }
+    assert_includes message, "\"logo.svg\" is too big (11.4 MB)"
+  end
+
+  def test_the_copy_of_a_copy_is_the_same
+    text = svg("<style>a{fill:url( '#b' )}/* */</style><image href=\"data:image/jpeg;base64,#{base64(jpg(before: segment(0xE1, exif(3))))}\"/>")
+    once = read_svg(text).data
+    refute_equal text.b, once
+    assert_equal once, read_svg(once).data
+  end
+
+  # Long odd files take a time and a memory that grow with their length, not
+  # with its square.
+  def test_long_odd_svgs
+    long = ->(piece, size = 200_000) { piece * (size / piece.bytesize) }
+    {
+      "tags" => svg(long.("<g/>")), "open tags" => SVG + long.("<g>"), "ends" => SVG + long.("</g>"), "styles" => svg("#{long.("<style>")}a{}#{long.("</style>")}"),
+      "less" => long.("<"), "less inside" => SVG + long.("<"), "comments" => SVG + long.("<!--"), "notes" => SVG + long.("<?"), "quotes" => svg("<g id='#{long.("\"")}'/>"),
+      "a name" => SVG + "<" + long.("a"), "an attribute" => SVG + "<g " + long.("a"), "spaces" => long.(" "), "spaces in a tag" => SVG + "<g" + long.(" "),
+      "spaces around =" => SVG + "<g a" + long.(" ") + "=" + long.(" "), "attributes" => SVG + "<g" + (0..20_000).map { " a#{_1}=\"\"" }.join,
+      "prefixes" => svg((0..5000).map { "<g xmlns:p#{_1}=\"u\">" }.join), "&" => svg("<text>#{long.("&")}</text>"), "&a" => svg("<text>&#{long.("a")}</text>"),
+      "&lt;" => svg("<text>#{long.("&lt;")}</text>"), "DOCTYPE" => "<!DOCTYPE " + long.("\""), "entities" => "<!DOCTYPE svg [" + long.("<!ENTITY a \""),
+      "spaces in it" => "<!DOCTYPE svg [" + long.(" "), "notes in a style" => svg("<style>#{long.("/*")}</style>"), "url(" => svg("<style>#{long.("url(")}</style>"),
+      "url(\"" => svg("<style>#{long.("url(\"")}'</style>"), "url('" => svg("<style>#{long.("url('")}\"</style>"), "url( " => svg("<style>#{long.("url(     ")}</style>"),
+      "url(#{" " * 9}" => svg("<style>url(#{long.(" ")}</style>"), "url(a " => svg("<style>#{long.("url(a ")}</style>"), "url('') " => svg("<style>#{long.("url('')  ")}</style>"),
+      "@import" => svg("<style>#{long.("@import ")}</style>"), "@import \"" => svg("<style>#{long.("@import \"\n")}'</style>"),
+      "width" => "<svg viewBox=\"0 0 1 1\" style=\"#{long.("width ")}\"/>", "width  " => "<svg viewBox=\"0 0 1 1\" style=\"width#{long.(" ")}\"/>",
+      "viewBox" => "<svg viewBox=\"#{long.("1 ")}\"/>", "viewBox  " => "<svg viewBox=\"1#{long.(" ")}1 1 1\"/>", "data:" => svg("<image href=\"data:image/#{long.(";")},\"/>"),
+      "% in data" => svg("<image href=\"data:image/png,#{long.("%")}\"/>")
+    }.each do |what, text|
+      Timeout.timeout(20, nil, "too slow: #{what}") do
+        taken = bytes_taken do
+          read_svg(text)
+        rescue ArgumentError => e
+          assert_match(/logo\.svg/, e.message, what)
+        end
+        assert_operator taken, :<, 40_000_000, what
+      end
+    end
+  end
+
+  def test_long_values_in_an_svg_take_little_memory
+    long = "a" * 2_000_000
+    ["<path d=\"#{long}\"/>", "<path d='#{long}'/>", "<text>#{long}</text>", "<style>#{long}</style>", "<style>url(#{long})</style>", "<!--#{long}-->",
+     "<image href=\"data:image/jpeg;base64,#{base64(jpg(before: segment(0xFE, "a" * 60_000) * 30))}\"/>", "<g#{" " * 2_000_000}/>"].each do |inside|
+      taken = bytes_taken { drawn(inside) }
+      assert_operator taken, :<, 50_000_000, inside[0, 40] # a pattern that keeps every step would take 92 MB
+    end
+  end
+
+  def test_an_svg_cut_anywhere_is_told_so
+    whole = "\uFEFF<?xml version=\"1.0\"?><!DOCTYPE svg [<!ENTITY a \"猫\">]><!-- --><svg viewBox=\"0 0 1 1\"><style><![CDATA[a{}]]></style>" \
+            "<text id='b'>&a;</text><image href=\"data:image/png;base64,#{base64(png)}\"/></svg >".b
+    assert_equal [1, 1], read_svg(whole).then { [_1.width, _1.height] }
+    whole.bytesize.times { |length| refused(length) { read_svg(whole.byteslice(0, length)) } }
   end
 
   # ---- PNG, cut ----

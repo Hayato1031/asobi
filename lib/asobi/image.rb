@@ -1,14 +1,14 @@
 # frozen_string_literal: true
 
 module Asobi
-  # A picture file a sketch names (image "cat.jpg"): a PNG or a JPG. A plain
-  # value, like a picture (DESIGN.md section 18, 写真とロゴ).
+  # A picture file a sketch names (image "cat.jpg"): a PNG, a JPG or an SVG. A
+  # plain value, like a picture (DESIGN.md section 18, 写真とロゴ).
   #
   #   path    the file, as a full path
   #   id      the first 12 hex characters of the SHA-256 of the file (the
   #           player uses it to know "the same picture as before")
-  #   kind    :png or :jpg: what is inside, whatever the name says
-  #   width, height   its size, the right way up
+  #   kind    :png, :jpg or :svg: what is inside, whatever the name says
+  #   width, height   its size, the right way up (an SVG's may have decimals)
   #   turn    how it has to be turned to be the right way up (EXIF's 1..8;
   #           1: not at all)
   #   data    the copy asobi hands out (frozen, binary)
@@ -18,13 +18,13 @@ module Asobi
   # out what cameras and apps write down about you. A photo says where and
   # when it was taken, and a saved page goes to other people. So data is not
   # the file. It is put together from a list of the parts a picture needs
-  # (KEPT in the readers below), and everything else stays behind, whether
-  # asobi knows it or not.
+  # (KEPT, and TAGS and ATTRIBUTES, in the readers below), and everything
+  # else stays behind, whether asobi knows it or not.
   ImageFile = Data.define(:path, :id, :kind, :width, :height, :turn, :data)
 
   class ImageFile
     # The kinds of file image takes, and their MIME types.
-    KINDS = { ".png" => "image/png", ".jpg" => "image/jpeg", ".jpeg" => "image/jpeg" }.freeze
+    KINDS = { ".png" => "image/png", ".jpg" => "image/jpeg", ".jpeg" => "image/jpeg", ".svg" => "image/svg+xml" }.freeze
     # The biggest file image takes (10 MB), and the most pixels in one.
     LIMIT = 10 * 1024 * 1024
     PIXELS = 50_000_000
@@ -83,6 +83,8 @@ module Asobi
 
         kind, reader = reader_of(bytes, name)
         width, height, turn, data = reader.read(bytes, name)
+        raise too_big(name, megabytes(data.bytesize)) if data.bytesize > LIMIT # an SVG's copy may be longer than the file
+
         require "digest"
         new(path: name, id: Digest::SHA256.hexdigest(bytes)[0, 12], kind:, width:, height:, turn:, data: data.freeze)
       end
@@ -91,8 +93,20 @@ module Asobi
       # id. Never a path taken from anywhere else.
       def find(id) = @mutex.synchronize { @files.each_value.find { _1.id == id } }
 
+      # [kind, the reader for it], by how +bytes+ start. +within+ says where
+      # they stand, when that is not the file itself ("SVG + ").
+      def reader_of(bytes, name, within: "")
+        return [:png, PNG] if bytes.start_with?(PNG::START)
+        return [:jpg, JPG] if bytes.start_with?(JPG::START)
+        return [:svg, SVG] if bytes.match?(SVG::START)
+
+        other = OTHERS.find { |_, start| bytes.match?(start) }
+        raise other ? other_kind(name, within + other.first) : broken(name)
+      end
+
       # The teaching errors the readers raise, about the file +name+.
       def broken(name) = Messages.error(ArgumentError, :image_broken, file: name.inspect)
+      def no_size(name) = Messages.error(ArgumentError, :image_no_size, file: name.inspect)
       def other_kind(name, kind) = Messages.error(ArgumentError, :image_kind, file: name.inspect, kind:)
       def too_big(name, size) = Messages.error(ArgumentError, :image_too_big, file: name.inspect, size:)
 
@@ -119,14 +133,6 @@ module Asobi
         File.expand_path(name, from)
       rescue ArgumentError # "~nobody/cat.png"
         nil
-      end
-
-      def reader_of(bytes, name)
-        return [:png, PNG] if bytes.start_with?(PNG::START)
-        return [:jpg, JPG] if bytes.start_with?(JPG::START)
-
-        other = OTHERS.find { |_, start| bytes.match?(start) }
-        raise other ? other_kind(name, other.first) : broken(name)
       end
 
       def remembered(key)
@@ -302,6 +308,12 @@ module Asobi
         [*size, turn || 1, copy << FINISH]
       end
 
+      # +copy+ with a note of how the camera was held (an EXIF that says
+      # nothing else), for a photo inside an SVG: that one the browser turns.
+      def with_turn(copy, turn)
+        copy.dup.insert(START.bytesize, "\xFF\xE1\0\x22Exif\0\0MM\0*\0\0\0\x08\0\1\1\x12\0\3\0\0\0\1\0".b << turn << "\0\0\0\0\0\0")
+      end
+
       # What the segment whose length stands at +at+ holds; nil when it is cut
       # off, when no JPG has such a segment, or when it is not as long as what
       # it holds (one that says it is longer would bring along what follows).
@@ -354,7 +366,7 @@ module Asobi
         length = whole.unpack1("N").to_i
         return "" unless length.between?(128, whole.bytesize) && whole.byteslice(36, 4) == "acsp"
 
-        parts = whole.byteslice(0, length).scan(/.{1,#{ICC_PIECE}}/mno)
+        parts = (0...length).step(ICC_PIECE).map { |at| whole.byteslice(at, [ICC_PIECE, length - at].min) }
         parts.map.with_index(1) { |part, i| [0xFF, 0xE2, part.bytesize + 16, ICC, i, parts.size, part].pack("CCna*CCa*") }.join
       end
 
@@ -377,6 +389,291 @@ module Asobi
         nil
       end
     end
+
+    # Reads an SVG: a drawing written down in tags (XML). The copy is written
+    # anew, from the tags and attributes a drawing is made of (TAGS and
+    # ATTRIBUTES). The rest stays behind: comments, titles and notes, the
+    # names of other files, pieces of web pages (foreignObject), and what an
+    # app keeps in there for itself, under names of its own
+    # (inkscape:export-filename is a path on your disk). A photo inside it is
+    # read like any other photo.
+    class SVG
+      # A tag, whatever comes before it.
+      START = /\A(?:\xEF\xBB\xBF)?\s*?</n
+      TAGS = %w[
+        svg g defs symbol use switch a style path rect circle ellipse line polyline polygon text tspan textPath image
+        linearGradient radialGradient stop pattern clipPath mask marker animate animateMotion animateTransform set mpath
+        filter feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting feDisplacementMap
+        feDistantLight feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR feGaussianBlur feImage feMerge feMergeNode
+        feMorphology feOffset fePointLight feSpecularLighting feSpotLight feTile feTurbulence
+      ].to_set.freeze
+      ATTRIBUTES = %w[
+        id class style type media href xlink:href lang xml:lang xml:space requiredExtensions requiredFeatures systemLanguage
+        viewBox preserveAspectRatio width height x y x1 y1 x2 y2 dx dy cx cy r rx ry fx fy fr d points pathLength rotate
+        transform transform-origin color opacity display visibility overflow enable-background paint-order vector-effect
+        fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-miterlimit
+        stroke-dasharray stroke-dashoffset offset stop-color stop-opacity gradientUnits gradientTransform spreadMethod
+        patternUnits patternContentUnits patternTransform clip clip-path clip-rule clipPathUnits
+        mask mask-type maskUnits maskContentUnits marker-start marker-mid marker-end markerUnits markerWidth markerHeight
+        refX refY orient image-rendering shape-rendering text-rendering color-rendering
+        font-family font-size font-size-adjust font-stretch font-style font-variant font-weight letter-spacing word-spacing kerning
+        text-anchor text-decoration text-overflow textLength lengthAdjust white-space writing-mode direction unicode-bidi
+        dominant-baseline alignment-baseline baseline-shift startOffset method spacing side path
+        filter filterUnits filterRes primitiveUnits color-interpolation color-interpolation-filters in in2 result mode
+        values tableValues slope intercept amplitude exponent operator k1 k2 k3 k4 order kernelMatrix divisor bias
+        targetX targetY edgeMode kernelUnitLength preserveAlpha flood-color flood-opacity stdDeviation radius scale
+        xChannelSelector yChannelSelector baseFrequency numOctaves seed stitchTiles lighting-color surfaceScale
+        diffuseConstant specularConstant specularExponent azimuth elevation z pointsAtX pointsAtY pointsAtZ limitingConeAngle
+        attributeName attributeType begin dur end min max restart repeatCount repeatDur calcMode keyTimes keySplines keyPoints
+        from to by additive accumulate origin
+      ].to_set.freeze
+      # The namespaces of these names, and the prefix each has in the copy. A
+      # file may give them any other (svg:path).
+      XMLNS = "http://www.w3.org/2000/svg"
+      XLINK = "http://www.w3.org/1999/xlink"
+      XML = "http://www.w3.org/XML/1998/namespace"
+      PREFIXES = { XMLNS => "", XLINK => "xlink:", XML => "xml:" }.freeze
+      # How many tags may be open at once (browsers read no deeper), and how
+      # many SVGs may stand one inside the other.
+      NESTED = 5000
+      DEPTH = 4
+
+      # The patterns below read files of any length, so a repeat without a
+      # limit is always a lazy one (*?) with a clear end. For each step of any
+      # other, Ruby keeps 46 bytes until it is through: 460 MB for 10 MB.
+      NAME = /[A-Za-z_:\x80-\xFF][\w:.\x80-\xFF-]{0,200}/n
+      OPEN = /<(#{NAME})/n
+      CLOSE = %r{</(#{NAME})\s*?>}n
+      ATTRIBUTE = /\s+?(#{NAME})\s*?=\s*?(?:"([^"<]*?)"|'([^'<]*?)')/n
+      # &lt; &#233; &#xE9; and an & that is none of them; and how a file makes
+      # one up.
+      ENTITY = /&(?:#(\d{1,7});|#x(\h{1,6});|(#{NAME});)?/n
+      NEW_ENTITY = /\s*?<!ENTITY\s+?(#{NAME})\s+?(?:"([^"<]*?)"|'([^'<]*?)')\s*?>/n
+      NUMBER = /[+-]?(?:\d{1,20}(?:\.\d{1,50})?|\.\d{1,50})(?:e[+-]?\d{1,2})?/in
+      LENGTH = /\A(#{NUMBER})(?:px)?\z/in
+      VIEW_BOX = /\A#{NUMBER}[\s,]+?#{NUMBER}[\s,]+?(#{NUMBER})[\s,]+?(#{NUMBER})\z/n
+      # What a style may say about its maker: a comment, or where another file
+      # is (@import "…", url(…)).
+      STYLE = %r{/\*.*?(?:\*/|\z)|@import\s*?(?:"[^"]*?"|'[^']*?')|
+                 url\(\s*?(?:"([^"]*?)"|'([^']*?)'|([^\s"')][^"')]*?)(?=["')]|\z))(?:\s*?\))?}imnx
+      # The size in the style of the outermost tag, not stroke-width.
+      SIZE = /(?<![\w-])(?:m(?:in|ax)-)?(?:width|height)\s*?:.*?(?:;|\z)/imn
+      ESCAPES = { "&" => "&amp;", "<" => "&lt;", ">" => "&gt;", "\"" => "&quot;" }.freeze
+      # The characters XML has, by number.
+      CHARACTERS = [9, 10, 13, 32..0xD7FF, 0xE000..0xFFFD, 0x10000..0x10FFFF].freeze
+
+      # An open tag: its name in the file, its name in the copy (nil: it stays
+      # behind with all it holds), the prefixes it explains, and whether text
+      # in it is drawn.
+      Tag = Struct.new(:written, :name, :prefixes, :text)
+      private_constant :Tag
+
+      def self.read(bytes, name, depth = 1) = new(bytes, name, depth).read
+
+      def initialize(bytes, name, depth)
+        require "strscan"
+        @bytes = bytes
+        @file = name
+        @depth = depth
+        @scanner = StringScanner.new(bytes)
+        # A prefix => the namespaces it stood for, the innermost last. Files
+        # forget to explain these four, and a browser would draw nothing.
+        @prefixes = { "" => [XMLNS], "svg" => [XMLNS], "xlink" => [XLINK], "xml" => [XML] }
+        @entities = { "lt" => "<", "gt" => ">", "amp" => "&", "quot" => "\"", "apos" => "'" }
+        @spelled = 0 # bytes that came out of entities
+        @open = []
+        @copy = "".b
+      end
+
+      # [width, height, turn, copy]. What comes after the outermost tag stays
+      # behind.
+      def read
+        broken if @depth > DEPTH || @bytes.match?(/[\0-\x08\x0B\x0C\x0E-\x1F]/n) # XML has no such bytes
+        broken unless @bytes.dup.force_encoding(Encoding::UTF_8).valid_encoding?
+
+        @scanner.skip(/\xEF\xBB\xBF/n)
+        piece until @size && @open.empty?
+        [*@size, 1, @copy]
+      end
+
+      private
+
+      def broken = raise(ImageFile.broken(@file))
+
+      # Reads what comes next: text, a note, or a tag that opens or closes.
+      def piece
+        if (text = @scanner.scan(/[^<]+?(?=<)/n)) then text(decode(text))
+        elsif @scanner.skip(/<!--/n) then @scanner.skip_until(/-->/n) || broken
+        elsif @scanner.skip(/<\?/n) then @scanner.skip_until(/\?>/n) || broken
+        elsif @scanner.skip(/<!\[CDATA\[/n) then text((@scanner.scan_until(/\]\]>/n) || broken).delete_suffix("]]>"))
+        elsif @scanner.skip(CLOSE) then close(@scanner[1])
+        elsif @scanner.skip(OPEN) then open(@scanner[1])
+        elsif @open.empty? && @scanner.skip(/<!DOCTYPE/n) then doctype
+        else broken
+        end
+      end
+
+      def open(written)
+        attributes = {}
+        while @scanner.skip(ATTRIBUTE)
+          broken if attributes.key?(@scanner[1])
+          attributes[@scanner[1]] = decode(@scanner[2] || @scanner[3])
+        end
+        @scanner.skip(%r{\s*?(/)?>}n) || broken
+        empty = @scanner[1]
+
+        parent = @open.last
+        prefixes = explain(attributes)
+        name = plain(written) if parent.nil? || (parent.name && parent.name != "style")
+        name = nil if !TAGS.include?(name) || attributes["attributeName"].to_s.end_with?("href") # its values are addresses
+        broken unless (parent || name == "svg") && @open.size < NESTED
+        write(name, parent ? kept(attributes) : sized(kept(attributes)), empty) if name
+        @css = "".b if name == "style"
+        @open << Tag.new(written, name, prefixes, name && (name == "text" || parent&.text))
+        close(written, empty) if empty
+      end
+
+      def close(written, empty = false)
+        tag = @open.pop
+        broken unless tag && tag.written == written
+
+        tag.prefixes.each { @prefixes[_1].pop }
+        return if empty || tag.name.nil?
+
+        @copy << encode(css(@css)) if tag.name == "style"
+        @copy << "</" << tag.name << ">"
+      end
+
+      # Text is drawn inside <text> only; in a <style> it says how things look.
+      def text(text)
+        tag = @open.last
+        if tag.nil? then broken unless text.strip.empty?
+        elsif tag.name == "style" then @css << text
+        elsif tag.text then @copy << encode(text)
+        end
+      end
+
+      def write(name, attributes, empty)
+        @copy << "<" << name
+        attributes.each { |key, value| @copy << " " << key << "=\"" << encode(value) << "\"" }
+        @copy << (empty ? "/>" : ">")
+      end
+
+      # Takes note of the prefixes +attributes+ explain (xmlns:a="…"), which
+      # hold until the tag closes, and answers them.
+      def explain(attributes)
+        names = attributes.keys.select { _1 == "xmlns" || _1.start_with?("xmlns:") }
+        names.map do |name|
+          prefix = name.delete_prefix("xmlns").delete_prefix(":")
+          (@prefixes[prefix] ||= []) << attributes[name]
+          prefix
+        end
+      end
+
+      # The name of a tag, or of an attribute with a prefix, as the copy
+      # writes it: "path" for svg:path; nil when it is an app's own.
+      def plain(written)
+        prefix, _, name = written.rpartition(":")
+        prefix = PREFIXES[@prefixes[prefix]&.last]
+        prefix && prefix + name
+      end
+
+      # What stays of +attributes+.
+      def kept(attributes)
+        attributes.each_with_object({}) do |(name, value), kept|
+          name = plain(name) if name.include?(":")
+          next unless ATTRIBUTES.include?(name)
+
+          value = name.end_with?("href") ? address(value) : css(value)
+          kept[name] = value if value
+        end
+      end
+
+      # The outermost tag, which says how big the picture is, in +attributes+.
+      # The copy always says it in numbers, or Firefox may not draw it, and
+      # what part of the drawing that is, or it would be cut instead of scaled.
+      def sized(attributes)
+        box = VIEW_BOX.match(attributes["viewBox"].to_s[0, 200].strip) { size(_1[1], _1[2]) }
+        @size = size(*attributes.values_at("width", "height")) || box || raise(ImageFile.no_size(@file))
+        width, height = @size.map(&:to_s)
+        attributes["viewBox"] = "0 0 #{width} #{height}" unless box
+        attributes["style"] &&= attributes["style"].gsub(SIZE, "")
+        { "xmlns" => XMLNS, "xmlns:xlink" => XLINK }.merge(attributes, "width" => width, "height" => height)
+      end
+
+      # +texts+ as numbers, whole where they are; nil when one of them has
+      # another unit (10mm, 100%) or is a size nothing has.
+      def size(*texts)
+        numbers = texts.map { _1.to_s.strip[LENGTH, 1].to_f }
+        return nil unless numbers.all? { _1.between?(0.001, 1e9) }
+
+        numbers.map { _1.to_i == _1 ? _1.to_i : _1 }
+      end
+
+      # +text+, from a style or an attribute, without notes and without the
+      # names of other files.
+      def css(text)
+        return text unless text.match?(%r{url\(|/\*|@import}in)
+
+        text.gsub(STYLE) do |found|
+          named = $1 || $2 || $3
+          next found.start_with?("/") ? "" : "@import \"\"" unless named
+
+          kept = address(named)
+          kept == named ? found : "url(#{kept})"
+        end
+      end
+
+      # What stays of an address: #a, which is in this drawing, and what the
+      # address itself holds (data:…), a font as it is and a picture as a copy
+      # without records. nil for another file: a browser does not open one
+      # from inside a picture, and its name may say whose it is.
+      def address(text)
+        text = text.strip
+        return text if text.start_with?("#") || text.match?(%r{\Adata:(?:font/|application/[\w.-]{0,40}font)}in)
+
+        head, _, body = text.partition(",")
+        return nil unless head.match?(%r{\Adata:image/}in) && head.bytesize < 200
+
+        body = body.gsub(/%(\h\h)/n) { $1.hex.chr } if body.include?("%")
+        body = body.unpack1("m") if head.match?(/;\s*?base64\s*?\z/in)
+        kind, reader = ImageFile.reader_of(body, @file, within: "SVG + ")
+        _, _, turn, copy = kind == :svg ? reader.read(body, @file, @depth + 1) : reader.read(body, @file)
+        copy = JPG.with_turn(copy, turn) if turn > 1
+        "data:#{KINDS.fetch(".#{kind}")};base64,#{[copy].pack("m0")}"
+      end
+
+      def encode(text) = text.gsub(/[&<>"]/n, ESCAPES)
+
+      # +text+ with what its entities stand for: &lt; and &#233;, and the ones
+      # the file made up (doctype).
+      def decode(text)
+        return text unless text.include?("&")
+
+        text.gsub(ENTITY) do
+          code = $1 ? $1.to_i : $2&.hex
+          found = code ? ([code].pack("U").b if CHARACTERS.any? { _1 === code }) : @entities[$3]
+          broken unless found && (@spelled += found.bytesize) <= LIMIT # a few words can spell out gigabytes
+          found
+        end
+      end
+
+      # The rest of <!DOCTYPE …>. Files from old Illustrators make up entities
+      # there, for what they say often: <!ENTITY st0 "fill:#F00;">, and &st0;
+      # from then on.
+      def doctype
+        @scanner.skip_until(/[\[>]/n) || broken
+        return if @scanner[0] == ">"
+
+        until @scanner.skip(/\s*?\]\s*?>/n)
+          if @scanner.skip(NEW_ENTITY)
+            @entities[@scanner[1]] ||= decode(@scanner[2] || @scanner[3])
+          elsif @scanner.skip(/\s*?<!--/n) then @scanner.skip_until(/-->/n) || broken
+          else @scanner.skip(/\s*?<[!?][^>]*?>/n) || broken
+          end
+        end
+      end
+    end
   end
 
   Messages.add(:image_needs_file,
@@ -397,6 +694,11 @@ module Asobi
                    "like 2000 pixels on its long side. (The number in image(\"cat.jpg\", 300) only changes how big it looks.)",
                ja: "%{file} は大きすぎます（いまは %{size}）。image で使えるのは 10 MB・5,000 万画素までです。写真アプリで小さく書き出してください。" \
                    "例：長い辺を 2000 画素にする（image(\"cat.jpg\", 300) の数が変えるのは、見た目の大きさだけです）")
+  Messages.add(:image_no_size,
+               en: "%{file} doesn't say how big it is. Open it in a text editor and add a viewBox to its first tag, " \
+                   "like <svg viewBox=\"0 0 100 100\" ...> (from the left, from the top, width, height)",
+               ja: "%{file} には大きさが書いてありません。テキストエディターで開いて、最初の <svg に viewBox を足してください。" \
+                   "例：<svg viewBox=\"0 0 100 100\" ...>（左、上、幅、高さの順）")
   Messages.add(:image_broken,
                en: "asobi can't read %{file}: it is broken, cut off partway, or not a file asobi may open. " \
                    "Open it in a photo app and export it again, then use the new file, like image(\"cat.jpg\")",
