@@ -6,6 +6,7 @@
 - Fixed: the live view no longer shows "never calls show" for a moment when an editor empties the file before it writes it. A file that has just become empty or gone gets up to a second to come back.
 - Fixed: the live view hears OSC sent to `"localhost"` by Sonic Pi 5.1 on macOS. Sonic Pi sends it to `::1` (IPv6) only, and asobi listened on `127.0.0.1` only, so nothing arrived and nothing said so. asobi now listens on `::1` too, at the same port. Where there is no `::1`, or its port is taken, it goes on with `127.0.0.1`. `--osc-lan` opens nothing new to the network: over IPv6, asobi hears only this computer.
 - Fixed: the Sonic Pi code in the READMEs, the guide, the reference and `examples/reactions/sonic_pi.rb`, and the terminal's note, say `use_osc "127.0.0.1", 4568`, which reaches asobi 0.4.1 too. The code also sets `use_bpm 120` and counts its sleeps in beats: Sonic Pi 5 starts at 120 bpm where it was 60, so the old code ran twice as fast as meant.
+- New document: [docs/canvas-reel-v1.md](docs/canvas-reel-v1.md) describes the JSON asobi gives the browser, for people who write it from another language or tool. While its `v` is 1 the format only grows: a Reel that passes in one release passes in every later one, and means the same.
 
 ## 0.4.1
 

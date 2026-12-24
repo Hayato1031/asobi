@@ -1,0 +1,662 @@
+# Canvas Reel v1
+
+A Canvas Reel is a picture written as JSON. It can move, react to clicks, keys and sound, and listen to OSC. asobi's Ruby writes one for every sketch, and asobi's player draws it in the browser. No Ruby runs while it plays.
+
+This page is for people who want to write Reels themselves: a port to another language, an editor, an exporter. It says what the player accepts, what each part means, and which parts you can depend on.
+
+- [The smallest Reel](#the-smallest-reel)
+- [Play it](#play-it)
+- [A fuller Reel](#a-fuller-reel)
+- [Fields of the Reel](#fields-of-the-reel)
+- [Coordinates](#coordinates)
+- [Tables: colours, shapes and looks](#tables-colours-shapes-and-looks)
+- [Nodes: the scene](#nodes-the-scene)
+- [Time](#time)
+- [Motion](#motion)
+- [Reactions](#reactions)
+- [OSC](#osc)
+- [Screen effects, grain and song](#screen-effects-grain-and-song)
+- [Limits](#limits)
+- [When a Reel is refused](#when-a-reel-is-refused)
+- [What you can depend on](#what-you-can-depend-on)
+- [Changes](#changes)
+
+## The smallest Reel
+
+```json
+{
+  "asobi": "canvas", "v": 1,
+  "view": [-50, -50, 100, 100],
+  "background": [255, 255, 255, 1],
+  "fps": 60,
+  "colors": [[220, 20, 60, 1]],
+  "gradients": [],
+  "looks": [{ "fill": 0 }],
+  "shapes": [["circle", 20]],
+  "fonts": [],
+  "shared": [],
+  "scene": ["draw", 0, 0],
+  "code": null,
+  "error": null
+}
+```
+
+<img src="canvas-reel/smallest.png" alt="A crimson disc in the middle of a white square." width="240">
+
+`["draw", 0, 0]` draws shape 0 with look 0. Look 0 fills with colour 0. Colours, looks and shapes are each written once in a table, and everything else points to them by their place in it, counted from 0.
+
+All 14 fields are required, even when a table is empty.
+
+**The other examples on this page show only the fields that differ.** Put them over the smallest Reel to get a whole one. In JavaScript: `{ ...smallest, ...example }`. asobi's tests run every example on this page this way.
+
+## Play it
+
+Take these files from [`lib/asobi/web/`](../lib/asobi/web) of one asobi release (a tag, such as `v0.4.1`). They are plain scripts with no dependencies, under the [MIT licence](../LICENSE): keep its notice with them.
+
+| File | What it does | Needed |
+|---|---|---|
+| `check.js` | `AsobiCheck.reel(value)` answers a clean copy of a Reel, or throws | yes |
+| `paint.js` | draws a checked Reel on a canvas | yes |
+| `player.js` | the player: the clock, reactions, sound, buttons | yes |
+| `screen.js` | screen effects | only for Reels with `screen` |
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<div id="stage" style="width: 480px; height: 480px"></div>
+<script src="check.js"></script>
+<script src="paint.js"></script>
+<script src="player.js"></script>
+<script>
+  const reel = REEL; // the JSON above
+  const player = AsobiPlayer.mount(document.getElementById("stage"));
+  if (player.update(reel) !== reel) console.log("refused: the reason is in the console");
+</script>
+```
+
+| Call | What it does |
+|---|---|
+| `AsobiPlayer.mount(element, options)` | puts a player in an element that has a width and a height, and answers it |
+| `player.update(reel)` | checks the Reel and shows it. Answers the Reel on screen: your own object when it was accepted, the one before it (or `null`) when it was refused |
+| `player.destroy()` | takes the player out of the page |
+
+`update` never restarts the clock. Give it a new Reel as often as you like and the motion goes on from where it was.
+
+Options of `mount`, all optional:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `controls` | `true` | `false` leaves out the buttons and the sliders |
+| `knobs` | as `controls` | `true` shows the sliders even without the buttons |
+| `keys` | `true` | `false` turns off the player's own keys (`c` `r` `f` `m` `p` `l`). Keys that a Reel reacts to always work |
+| `sound` | `true` | `false`: no sound and no microphone |
+| `code` | `true` | `false` leaves out the button that shows `code` |
+| `language` | `"auto"` | `"en"` or `"ja"`, for the player's own words |
+| `song` | none | a function from the Reel's `song.src` to the URL to play ([Song](#song)) |
+
+To show an error where the picture is, call `update({ error: "what went wrong", code: null })`. The last good picture stays behind it. This is a message to the player and not a Reel, so `AsobiCheck.reel` refuses it.
+
+## A fuller Reel
+
+Sixteen petals are one shape, drawn sixteen times. The two rings turn against each other. A click on the middle makes it swell and plays a sound.
+
+```json
+{
+  "view": [-60, -60, 120, 120],
+  "background": [11, 10, 24, 1],
+  "colors": [[92, 60, 255, 1], [255, 64, 160, 1], [255, 196, 92, 1], [255, 240, 214, 1]],
+  "gradients": [["linear", 0, 0, 0, -46, [0, 1, 2]]],
+  "looks": [{ "fill_gradient": 0 }, { "fill": 3 }],
+  "shapes": [
+    ["path", [0, 0, 0, 2, 15, -12, 13, -36, 0, -46, 2, -13, -36, -15, -12, 0, 0, 4], "nonzero"],
+    ["circle", 6]
+  ],
+  "shared": [
+    ["look", { "alpha": 0.8, "blend": "screen" }, ["draw", 0, 0]],
+    ["group", [
+      ["use", 0],
+      ["place", [0.7071, 0.7071, -0.7071, 0.7071, 0, 0], ["use", 0]],
+      ["place", [0, 1, -1, 0, 0, 0], ["use", 0]],
+      ["place", [-0.7071, 0.7071, -0.7071, -0.7071, 0, 0], ["use", 0]],
+      ["place", [-1, 0, 0, -1, 0, 0], ["use", 0]],
+      ["place", [-0.7071, -0.7071, 0.7071, -0.7071, 0, 0], ["use", 0]],
+      ["place", [0, -1, 1, 0, 0, 0], ["use", 0]],
+      ["place", [0.7071, -0.7071, 0.7071, 0.7071, 0, 0], ["use", 0]]
+    ]]
+  ],
+  "scene": ["group", [
+    ["word", { "is": "spin", "every": 24 }, ["use", 1], [-46, -46, 92, 92]],
+    ["word", { "is": "spin", "every": 16, "clockwise": false },
+      ["place", [0.5543, 0.2296, -0.2296, 0.5543, 0, 0], ["use", 1]], [-28, -28, 56, 56]],
+    ["react", { "turn": "click", "sound": "pop" },
+      ["word", { "is": "pulse", "every": 0.6, "to": 1.6 },
+        ["look", { "effects": [["glow", 2]], "region": [-14, -14, 28, 28] }, ["draw", 1, 1]],
+        [-23, -23, 46, 46]]]
+  ]]
+}
+```
+
+<img src="canvas-reel/flower.png" alt="On near black, two rings of eight see-through petals, pink at the root and gold at the tip, around a glowing cream disc." width="360">
+
+## Fields of the Reel
+
+A Reel holds these fields and no others. An unknown field is an error, never ignored. The order of fields does not matter.
+
+| Field | Required | Value | When left out |
+|---|---|---|---|
+| `asobi` | yes | `"canvas"` | |
+| `v` | yes | `1` | |
+| `view` | yes | `[x, y, width, height]`: the part of the plane to show. Width and height are 0 or more; at 0 nothing is drawn | |
+| `background` | yes | a colour. `[0, 0, 0, 0]` is see-through | |
+| `fps` | yes | `60`. The player does not read it: it draws at the screen's own rate | |
+| `colors` | yes | table of colours | |
+| `gradients` | yes | table of gradients | |
+| `looks` | yes | table of looks | |
+| `shapes` | yes | table of shapes | |
+| `fonts` | yes | table of fonts | |
+| `shared` | yes | table of nodes to draw more than once ([`use`](#nodes-the-scene)) | |
+| `scene` | yes | the node to draw. `["group", []]` draws nothing | |
+| `code` | yes | source code to show over the picture when someone asks for it, or `null` | |
+| `error` | yes | `null` | |
+| `frames` | no | table of [frames parts](#frames). Never empty | no frames parts |
+| `values` | no | what the reactions use: [sliders, switches, bands and OSC addresses](#values) | none are used |
+| `grain` | no | film grain, 0 to 1. asobi's `grain: true` is 0.12 | no grain |
+| `screen` | no | [screen effects](#screen-effects) | none |
+| `controls` | no | `false`: hide the player's buttons for this Reel | the buttons show |
+| `song` | no | [a song](#song) | no song |
+| `pending` | no | `true`: this is a quick first look and the whole Reel is on its way. The player shows a small dot, and does not put a first look over a whole Reel | this Reel is whole |
+
+Numbers are any finite JSON numbers. asobi's Ruby rounds positions and sizes to 3 decimals and leaves times as they are; you do not have to.
+
+## Coordinates
+
+- x grows to the right and **y grows down**, as in SVG and Canvas.
+- Units are your own. The player scales `view` to fit inside its element without stretching it, and centres it, like SVG's `xMidYMid meet`.
+- `background` covers the whole element. Things outside `view` can show where the element is wider or taller than `view`.
+- Angles are in degrees. A positive angle turns clockwise on the screen.
+- A circle and an ellipse have their centre at (0, 0). Put them somewhere else with `move` or `place`.
+
+## Tables: colours, shapes and looks
+
+### Colours
+
+`[r, g, b, a]`: `r`, `g` and `b` are whole numbers from 0 to 255, `a` is from 0 (see-through) to 1. Names such as `"red"` and strings such as `"#ff0000"` are refused.
+
+### Gradients
+
+| Gradient | Meaning |
+|---|---|
+| `["linear", x1, y1, x2, y2, [colour, ...]]` | from (x1, y1) to (x2, y2) |
+| `["radial", cx, cy, r, [colour, ...]]` | from the centre (cx, cy) out to radius r, 0 or more |
+
+- 2 to 16 colours, each a number in `colors`, spread evenly from start to end. Past the ends, the end colours go on.
+- Coordinates are those of the shape that uses the gradient.
+- Between two colours the browser mixes in sRGB. asobi's Ruby adds colours in between, mixed in Oklab, to keep the middle from going grey.
+
+### Shapes
+
+| Shape | Meaning |
+|---|---|
+| `["circle", r]` | a circle around (0, 0) |
+| `["ellipse", rx, ry]` | an ellipse around (0, 0) |
+| `["rect", x, y, width, height]` | (x, y) is the top left corner |
+| `["path", [number, ...], rule]` | any outline. `rule` is `"nonzero"` or `"evenodd"` |
+| `["text", words, size, font, origin, x, y]` | words, in font number `font` |
+
+Radii, widths, heights and sizes are greater than 0.
+
+A path is one flat list. Each command is a number, followed by its own numbers:
+
+| Command | Followed by | Meaning |
+|---|---|---|
+| `0` | `x, y` | move to |
+| `1` | `x, y` | line to |
+| `2` | `x1, y1, x2, y2, x, y` | cubic curve to (x, y) |
+| `3` | `x1, y1, x, y` | quadratic curve to (x, y) |
+| `4` | | close |
+
+Start every path with `0`. This is a triangle:
+
+```json
+{ "shapes": [["path", [0, 0, -20, 1, 18, 12, 1, -18, 12, 4], "nonzero"]] }
+```
+
+A text's `origin` says which point of the words sits at (x, y): `"center"`, `"left"`, `"right"`, `"top"`, `"bottom"`, `"top_left"`, `"top_right"`, `"bottom_left"` or `"bottom_right"`. The `bottom` ones put the baseline at y. The words are one line, from 1 to 10,000 characters.
+
+### Fonts
+
+A font is a list of 1 to 32 names, the first choice first: `["Menlo", "monospace"]`. Write names without quotes. They hold letters, digits, spaces, `_`, `-` and `.`, and nothing else. The player does not load fonts: the page or the computer must have them, so end with a general name such as `"sans-serif"`.
+
+```json
+{
+  "fonts": [["Helvetica Neue", "sans-serif"]],
+  "shapes": [["text", "Hello", 24, 0, "center", 0, 0]]
+}
+```
+
+### Looks
+
+A look says how to paint a shape: a fill, a line or both. The fill is painted first.
+
+| Field | Value |
+|---|---|
+| `fill` | a colour |
+| `fill_gradient` | a gradient |
+| `fill_shift` | `true`: the colour of the nearest [`shift_color`](#motion) above |
+| `stroke` | a colour |
+| `stroke_gradient` | a gradient |
+| `stroke_shift` | `true`, like `fill_shift` |
+| `width` | the line's width, greater than 0. Required with a line, refused without one |
+
+Use at most one `fill…` and one `stroke…`. Line ends and corners are round.
+
+```json
+{ "looks": [{ "fill": 0, "stroke": 1, "width": 3 }], "colors": [[255, 210, 60, 1], [30, 30, 60, 1]] }
+```
+
+## Nodes: the scene
+
+A node is a list that starts with its kind. `scene` is one node, and nodes hold other nodes.
+
+| Node | Meaning |
+|---|---|
+| `["draw", shape, look]` | one shape, with one look |
+| `["group", [node, ...]]` | two or more nodes, the last on top |
+| `["move", x, y, node]` | the node, moved |
+| `["place", [a, b, c, d, e, f], node]` | the node under a transform: x′ = a·x + c·y + e, y′ = b·x + d·y + f, as in Canvas and SVG |
+| `["look", {...}, node]` | the node as one layer: see-through, with effects, or blended (below) |
+| `["use", n]` | part `n` of `shared` |
+| `["word", {...}, node, room]` | the node in [motion](#motion) |
+| `["frames", part, every, delay, room]` | [an animation, frame by frame](#frames) |
+| `["frames", part, every, delay, room, node]` | the same, with a picture for its holes |
+| `["hole"]` | inside a frame only: draws the `frames` node's own node |
+| `["react", {...}, node]` | the motion right below follows [a click, a key, a sound or a value](#reactions) |
+| `["later", seconds, node]` | the node as it was this many seconds ago. Greater than 0. Trails are made of these |
+| `["tiles", [node, ...]]` | two or more nodes whose light is added up in one layer. asobi uses it with `tile` for the slices of a kaleidoscope, so that no seam shows |
+
+A group with one node is refused: write the node itself. `["group", []]` is allowed only as the whole `scene`.
+
+### Shared parts
+
+A shared part can `use` only the parts before it in the table, so a loop cannot be written. A reaction inside a shared part is one reaction: a click on any copy moves them all.
+
+### The `look` node
+
+| Field | Value | When left out |
+|---|---|---|
+| `alpha` | greater than 0, less than 1 | 1 |
+| `sheet` | `[gradient, x, y, width, height]`: paint this rectangle with the gradient, only where the node is. Make it cover the node | the node's own colours |
+| `effects` | 1 to 4 effects, in order | none |
+| `blend` | `"screen"`, `"multiply"`, `"overlay"`, `"lighten"`, `"darken"` or `"difference"` | drawn over what is below |
+| `region` | `[x, y, width, height]`: the space the layer needs. **Required with `sheet` or `effects`, refused without them** | |
+
+They apply in this order: the node, `sheet`, `alpha`, `effects`, `blend`.
+
+| Effect | Meaning |
+|---|---|
+| `["glow", spread]` | the node over a blur of itself |
+| `["glow", spread, colour]` | the same, with the blur in one colour |
+| `["blur", spread]` | the node blurred. `spread` is 0 or more |
+| `["shadow", right, down, spread, colour]` | a blurred copy in one colour, below the node |
+| `["clip", node]` | only what is inside the other node's shape |
+| `["tile", node]` | the same as `clip`, for a slice inside `tiles` |
+
+`spread` is the standard deviation of the blur, as in SVG's `stdDeviation` and CSS's `blur()`. It is measured in the node's own coordinates, so it grows when the node is scaled.
+
+What falls outside `region` may be cut off. Give it the node's own space and about 3 × `spread` more on each side, and for a shadow the offset too.
+
+```json
+{
+  "background": [10, 10, 20, 1],
+  "scene": ["look", { "alpha": 0.9, "effects": [["glow", 4]], "region": [-34, -34, 68, 68] }, ["draw", 0, 0]]
+}
+```
+
+## Time
+
+The page has one clock, in seconds. It starts with the first player on the page and only goes forward (`p` pauses it).
+
+Every motion has its own loop. At clock time `t`, a motion with `every` and `delay` is at
+
+    phase = the fractional part of (t − delay) / every
+
+so `phase` goes from 0 up to 1 and starts again. Motions with different `every` never have to line up, and nothing jumps however long it plays. `["later", s, node]` takes `s` from `t` for everything below it.
+
+### Room
+
+`word` and `frames` end with a `room`, `[x, y, width, height]`: a rectangle that holds the node at every moment of its loop, in the coordinates outside the motion. The player uses it to size layers and to find what a click hits. If it is too small, a moving picture inside a `look` can be cut off and clicks can miss. Too large is only slower.
+
+A circle of radius 6 that sits 20 to the right and spins needs `[-26, -26, 52, 52]`.
+
+## Motion
+
+```json
+{
+  "scene": ["word", { "is": "spin", "every": 4 },
+    ["move", 20, 0, ["draw", 0, 0]], [-40, -40, 80, 80]]
+}
+```
+
+Fields of every word:
+
+| Field | Required | Value | When left out |
+|---|---|---|---|
+| `is` | yes | the word | |
+| `every` | yes | seconds for one loop, greater than 0 | |
+| `delay` | no | seconds, greater than 0 | 0 |
+| `ease` | no | `"smooth"`, `"linear"`, `"snap"` or `"bounce"` | the word's own way, below |
+| `peak` | no | for [a value](#values) only: the time in the loop that the value 1 stands for. Greater than 0, at most `every` | `every` |
+
+The words. `s` is a swell, out and back once a loop: `s = (1 − cos(2π · phase)) / 2`.
+
+| Word | Required | Optional | What it does |
+|---|---|---|---|
+| `spin` | | `clockwise` | turns `360 · phase` degrees around (0, 0). `"clockwise": false` turns the other way; `true` is refused, leave it out |
+| `sway` | `by` | | turns `by · sin(2π · phase)` degrees |
+| `pulse` | `to` | `height` | scales by `1 + (to − 1) · s`. `height` is the same for up and down only; without it both follow `to`. 0 or more |
+| `orbit` | `radius` | | goes round a circle, clockwise from the top. It moves the node and does not turn it. 0 or more |
+| `bounce` | `height` | | jumps up by `height · 4 · phase · (1 − phase)` |
+| `drift` | `dx`, `dy` | | moves by `(dx · s, dy · s)` |
+| `fade` | `to` | `from` | opacity goes from `from` (1 if left out) to `to` and back, with `s`. 0 to 1 |
+| `flash` | `from`, `to` | | opacity jumps to `to` and falls back to `from` as `(1 − phase)²`. At phase 0 it is `from`. 0 to 1 |
+| `shift_color` | `from`, `to` | `more` | changes the colour of every look below it with `fill_shift` or `stroke_shift` |
+
+- `spin`, `sway`, `pulse` turn and scale around (0, 0). To turn around another point, put the word inside a `move` and move the node back.
+- `ease` changes how the way is travelled. `"linear"` is even, `"smooth"` starts and ends slowly, `"snap"` does it all in the first quarter, `"bounce"` lands like a ball. Words that go out and back use it on each half. With an `ease`, `sway` starts at `−by` and goes to `by`.
+- `shift_color` with `from` and `to` (numbers in `colors`) goes out and back. With `"more": [colour, ...]` it goes through all of them in turn and round again. Colours mix in Oklab, the short way round.
+- For people who ask their system for less motion, `flash` is a quarter as strong.
+
+A colour that changes:
+
+```json
+{
+  "colors": [[40, 90, 255, 1], [255, 60, 150, 1]],
+  "looks": [{ "fill_shift": true }],
+  "scene": ["word", { "is": "shift_color", "every": 3, "from": 0, "to": 1 }, ["draw", 0, 0], [-20, -20, 40, 40]]
+}
+```
+
+### Frames
+
+Use frames for a motion that no word can say. `frames` is a table of parts. A part is a list of 1 to 3,600 frames, and a frame is a list of nodes, which can be empty.
+
+`["frames", part, every, delay, room]` plays a part once every `every` seconds: at `phase` it shows frame `floor(phase × number of frames)`. Here `delay` is always written, and can be 0.
+
+```json
+{
+  "frames": [[
+    [["draw", 0, 0]],
+    [["move", 10, 0, ["draw", 0, 0]]],
+    [["move", 20, 0, ["draw", 0, 0]]]
+  ]],
+  "scene": ["frames", 0, 0.5, 0, [-20, -20, 60, 40]]
+}
+```
+
+A `["hole"]` in a frame draws the node given at the end of the `frames` node. The picture is then written once, not in every frame, and its own motion keeps its own loop. Give a node exactly when the frames have holes.
+
+```json
+{
+  "frames": [[
+    [["hole"]],
+    [["move", 0, -15, ["hole"]]]
+  ]],
+  "scene": ["frames", 0, 1, 0, [-20, -35, 40, 55], ["draw", 0, 0]]
+}
+```
+
+A frame can use frames parts before its own. When a shared part uses frames part `k`, frames parts up to `k` can use only the shared parts before that one. Writing each part after the parts it uses is enough.
+
+## Reactions
+
+`["react", {...}, node]` takes the motion right below it off the page's clock. "Right below" is the first `word` or `frames` on each way down, through `group`, `move`, `place`, `look`, `later`, `use` and `tiles`. Motions inside that one stay on the page's clock, so a flower can keep turning while a click makes it swell. A `react` inside another takes care of its own part.
+
+| `turn` | Required | Optional | What the motion does |
+|---|---|---|---|
+| `click` | | `toggle`, `sound`, `note` | plays once when someone clicks or touches the node |
+| `hover` | | `sound`, `note` | loops while the pointer is over the node |
+| `key` | | `key`, `toggle`, `sound`, `note` | plays once when the key goes down. Without `key`, any key |
+| `beat` | `from` | `sound`, `note` | plays once on each beat of `"mic"` or `"music"` |
+| `osc` | `osc` | `sound`, `note` | plays once for each message to this [OSC](#osc) address. Since 0.4.1 |
+| `value` | one source | see [Values](#values) | follows a value from 0 to 1 |
+
+- Before and after it plays, the node rests as it is at time 0.
+- A click hits what is drawn: the fill or the line of the topmost shape, or the box of a text. Being see-through does not matter.
+- `key` is one character (`"a"`, `" "`) or a name from `KeyboardEvent.key` (`"Enter"`, `"ArrowUp"`). Capitals do not matter. `"space"` is the space bar.
+- `"toggle": true` is a switch: on with one press, off with the next. On, the motion loops. Off, it finishes its loop and rests. A toggle on `key` needs its `key`, and the key must be in `values.toggles`. `false` is refused, leave it out.
+- `sound` is `"pop"`, `"kick"`, `"snare"`, `"hat"`, `"clap"` or `"bell"`. `note` is a MIDI number from 0 to 127. Use one or the other. Browsers allow sound and the microphone only after a first click or key.
+
+```json
+{
+  "scene": ["react", { "turn": "click", "sound": "pop" },
+    ["word", { "is": "pulse", "every": 0.6, "to": 1.6 }, ["draw", 0, 0], [-32, -32, 64, 64]]]
+}
+```
+
+### Values
+
+`"turn": "value"` puts the motion at a place in its loop: at value `v`, time `v × peak` (`peak` is `every` if left out). A frames part shows frame `round(v × (number of frames − 1))`.
+
+For a word that goes out and back, such as `pulse`, set `peak` to half of `every`. Then 1 is the far end, not back at the start.
+
+Exactly one source:
+
+| Source | Value | Goes with |
+|---|---|---|
+| `from` | `"mouse_x"` or `"mouse_y"`: the pointer, from the left or top edge of `view` to the other. `"mic"` or `"music"`: how loud it is | for sound, `what` or `band` |
+| `slider` | the slider of this name, from 0. The player draws it | |
+| `key` | 1 when the key goes down, back to 0 in half a second | `toggle`: 0 and 1 in turn, gliding for half a second |
+| `beat` | `"mic"` or `"music"`: 1 on each beat, back to 0 in half a second | |
+| `osc` | the last number sent to this [OSC](#osc) address. Since 0.4.1 | `lo` and `hi`, or `hit` |
+
+- `what` listens to one side of the sound: `"low"`, `"mid"`, `"high"` or `"pitch"`.
+- `band` listens to one of `values.bands` narrow bands, counted from 0, the lowest first.
+
+**Whatever the reactions use must be declared in `values`, and nothing else.** The player makes its sliders from this list.
+
+| Field of `values` | Value |
+|---|---|
+| `sliders` | the names of all sliders in use, in the order to show them. 1 to 16 |
+| `toggles` | the keys of all switches in use. 1 to 16 |
+| `bands` | how many bands the sound is split into, 1 to 64. Exactly when a `band` is in use |
+| `osc` | the OSC addresses in use. 1 to 16. Since 0.4.1 |
+
+A slider's name starts with a letter, then has letters, digits, spaces, `_` and `-`, up to 32 characters. Letters of any language will do.
+
+```json
+{
+  "scene": ["react", { "turn": "value", "slider": "size" },
+    ["word", { "is": "pulse", "every": 1, "peak": 0.5, "to": 2 }, ["draw", 0, 0], [-40, -40, 80, 80]]],
+  "values": { "sliders": ["size"] }
+}
+```
+
+## OSC
+
+Since asobi 0.4.1. A Reel says which addresses it listens to, in `values.osc`. An address starts with `/` and goes on with letters, digits, `_`, `.`, `-` and `/`, up to 64 characters in all. Only the same address matches; there are no patterns.
+
+| Reaction | What it does |
+|---|---|
+| `{ "turn": "osc", "osc": "/kick" }` | plays the motion once for each message |
+| `{ "turn": "value", "osc": "/bass" }` | follows the number sent, held between 0 and 1. It is 0 until one comes |
+| `{ "turn": "value", "osc": "/note", "lo": 0, "hi": 127 }` | turns `lo` to `hi` into 0 to 1. Both or neither, and not the same number. `lo` can be the larger one |
+| `{ "turn": "value", "osc": "/kick", "hit": true }` | 1 at each message, back to 0 in half a second. Not together with `lo` and `hi` |
+
+```json
+{
+  "scene": ["react", { "turn": "value", "osc": "/note", "lo": 0, "hi": 127 },
+    ["word", { "is": "drift", "every": 2, "peak": 1, "dx": 0, "dy": -30 }, ["draw", 0, 0], [-20, -50, 40, 70]]],
+  "values": { "osc": ["/note"] }
+}
+```
+
+A browser cannot receive OSC. asobi's live view (`asobi sketch.rb`) receives it and hands it to the page. If you host the player yourself, your page has to hand it over, today with `player.osc({ a: "/note", v: 64 })`, or without `v` for a message with no number. This call is [not covered](#what-you-can-depend-on) yet.
+
+## Screen effects, grain and song
+
+### Screen effects
+
+`screen` changes the whole picture, background and all. It needs `screen.js` and WebGL; without them the picture is drawn without effects.
+
+| Field | Effect |
+|---|---|
+| `feedback` | the last screen, a little bigger and turned, below the new one |
+| `pixelated` | large square pixels |
+| `glitch` | strips slide sideways and colours tear |
+| `chromatic` | red and blue drift apart towards the edges |
+| `crt` | an old TV: curved glass and scan lines |
+
+Each is a strength from 0 to 1, or the fields of a `value` reaction. They always apply in the order of this table. At least one is needed.
+
+```json
+{
+  "screen": { "crt": 0.5, "glitch": { "turn": "value", "slider": "glitch" } },
+  "values": { "sliders": ["glitch"] }
+}
+```
+
+### Song
+
+`{ "id": ..., "src": ..., "volume": ... }` plays in a loop after the first click or key. `volume` is 0 to 1, and 1 when left out. `"music"` in a reaction means this song and the player's own sounds.
+
+- `id` is 12 characters from `0` to `9` and `a` to `f`. The same `id` in the next Reel lets the song go on without a break.
+- `src` is one of these four and nothing else, because a Reel can come from a stranger:
+  - `assets/` and a file name
+  - `user/` and the `id`
+  - `/song/` and the `id`
+  - a `data:audio/…;base64,…` URI (`mpeg`, `wav`, `mp4`, `aac`, `ogg`, `flac` or `webm`)
+
+To play a song from anywhere else, write one of the first three and let your page choose the URL: `mount(element, { song: (src) => "https://example.com/my.mp3" })`.
+
+```json
+{ "song": { "id": "0123456789ab", "src": "assets/beat.mp3", "volume": 0.8 } }
+```
+
+## Limits
+
+A Reel past any of these is refused. The names are the constants of `AsobiCheck`.
+
+| Limit | At most | Counted as |
+|---|---|---|
+| `MAX_NODES` | 200,000 | nodes drawn in one frame. A shared part counts each time it is used; a frames part counts as its largest frame |
+| `MAX_DEPTH` | 1,000 | nodes inside nodes |
+| `MAX_WORK` | 20,000,000 | numbers of paths and characters of texts drawn in one frame, every copy counted |
+| `MAX_CHARS` | 20,000,000 | about the length of the JSON. The song's `src` is not counted here |
+| `MAX_TEXT` | 10,000 | characters in one text |
+| `MAX_FONT` | 100 | characters in one font name |
+| `MAX_NAMES` | 32 | names in one font |
+| `MAX_FRAMES` | 3,600 | frames in one frames part |
+| `MAX_ALL_FRAMES` | 7,200 | frames in all parts together |
+| `MAX_BANDS` | 64 | bands |
+| `MAX_SONG` | 28,000,000 | characters of `song.src` |
+
+Characters are counted as JavaScript counts them (`"…".length`), so most emoji are 2.
+
+These are safety limits, not a promise of speed. Large see-through layers, blurs and thousands of letters slow a picture down long before 200,000 nodes.
+
+## When a Reel is refused
+
+`AsobiCheck.reel(value)` throws an `AsobiCheckError`. The player shows a short note at the bottom of the picture and writes the error to the console. Nothing is repaired or skipped: a Reel passes whole or not at all.
+
+While you develop, call `AsobiCheck.reel` yourself. `check.js` also loads in Node:
+
+```js
+const { reel } = require("./check.js");
+reel(JSON.parse(text)); // a copy, or an error that says why
+```
+
+The messages are short and do not say where. When a big Reel is refused, try its parts one at a time. In this table, each example goes over the smallest Reel.
+
+| Message (after `Canvas reel: `) | An example | What to do |
+|---|---|---|
+| `no view in the reel` | leave out `view` | write all 14 required fields |
+| `an unknown field in the reel` | `{ "title": "My picture" }` | take the field out, or use a newer `check.js` |
+| `bad v` | `{ "v": 2 }` | `v`, `asobi`, `fps`, `error`, `controls` and `pending` each have one allowed value |
+| `bad list` | `{ "colors": ["red"] }` | a list was expected, of a certain length. Colours are `[r, g, b, a]` |
+| `bad value (a)` | `{ "colors": [[220, 20, 60, 255]] }` | the letter is the kind of value, see below. Here: alpha is 0 to 1 |
+| `bad draw` | `{ "scene": ["draw", 1, 0] }` | the shape or the look is not in its table |
+| `bad node` | `{ "scene": ["rotate", 45, ["draw", 0, 0]] }` | no such node |
+| `bad group` | `{ "scene": ["group", [["draw", 0, 0]]] }` | a group has two or more nodes |
+| `bad look` | `{ "looks": [{ "stroke": 0 }] }` | a line needs a `width`, and a `width` needs a line |
+| `bad look node` | `{ "scene": ["look", { "effects": [["blur", 2]] }, ["draw", 0, 0]] }` | `effects` and `sheet` need a `region` |
+| `a look node is empty` | `{ "scene": ["look", {}, ["draw", 0, 0]] }` | write the node without the `look` |
+| `bad use` | `{ "shared": [["use", 0]] }` | a shared part uses only the parts before it |
+| `bad word` | `{ "scene": ["word", { "is": "wobble", "every": 1 }, ["draw", 0, 0], [-20, -20, 40, 40]] }` | no such word, or `peak` is more than `every` |
+| `no to in a word` | `{ "scene": ["word", { "is": "pulse", "every": 1 }, ["draw", 0, 0], [-20, -20, 40, 40]] }` | give the word its required fields |
+| `a shift look outside shift_color` | `{ "looks": [{ "fill_shift": true }] }` | put the shape inside a `shift_color` |
+| `bad frames` | `{ "frames": [] }` | leave `frames` out when there are none |
+| `bad frames node` | `{ "frames": [[[["hole"]]]], "scene": ["frames", 0, 1, 0, [0, 0, 9, 9]] }` | the part is not in the table, or a node is given without holes, or the other way round |
+| `bad hole` | `{ "scene": ["hole"] }` | holes go inside frames |
+| `bad react` | `{ "scene": ["react", { "turn": "value" }, ["draw", 0, 0]] }` | a value has exactly one source. `sound` and `note`, or `what` and `band`, do not go together |
+| `an unknown field in a react` | `{ "scene": ["react", { "turn": "hover", "key": "a" }, ["draw", 0, 0]] }` | that `turn` does not take the field, or `check.js` is older than the field |
+| `bad values` | `{ "scene": ["react", { "turn": "value", "slider": "size" }, ["draw", 0, 0]] }` | declare what the reactions use in `values`, and only that |
+| `bad screen` | `{ "screen": { "crt": { "turn": "click" } } }` | a strength is 0 to 1 or a `value` |
+| `bad song` | `{ "song": { "id": "0123456789ab", "src": "https://example.com/a.mp3" } }` | see [Song](#song) |
+| `an error reel` | `{ "error": "oops" }` | `error` is `null` in a picture |
+
+The letter in `bad value (…)`:
+
+| Letter | The value should be |
+|---|---|
+| `n` | a finite number |
+| `p` | a number greater than 0 |
+| `z` | a number, 0 or more |
+| `a` | a number from 0 to 1 |
+| `A` | a number between 0 and 1, neither of the two |
+| `b` | a whole number from 0 to 255 (red, green or blue) |
+| `c` | a colour: its place in `colors` |
+| `g` | a gradient: its place in `gradients` |
+| `f` | a font: its place in `fonts` |
+| `O` | a text's origin |
+| `R` | `"nonzero"` or `"evenodd"` |
+| `B` | a blend |
+| `W` | words, 1 to 10,000 characters |
+| `m` | a font's name, without quotes |
+| `Z` | a string or `null` (`code`) |
+| `I` | a song's `id` |
+| `Y` | a song's `src` |
+| `t` | `true`, or the field left out |
+| `x` | `false`, or the field left out (`clockwise`) |
+| `k` | a key |
+| `o` | the name of a sound |
+| `e` | `"mic"` or `"music"` |
+| `u` | `"mouse_x"`, `"mouse_y"`, `"mic"` or `"music"` |
+| `h` | `"low"`, `"mid"`, `"high"` or `"pitch"` |
+| `d` | a band: less than `values.bands` |
+| `q` | a MIDI note, 0 to 127 |
+| `j` | a number of bands, 1 to 64 |
+| `r` | a slider's name |
+| `v` | an ease |
+| `/` | an OSC address |
+
+## What you can depend on
+
+**While `v` is 1, the format only grows.**
+
+Covered:
+
+- A Reel that passes `AsobiCheck.reel` in one asobi release passes in every later release, and means the same.
+- New fields, nodes and names may be added. None is taken away, renamed or given another meaning, and limits only go up. A change that breaks this gets `"v": 2`.
+- In the player, `AsobiPlayer.mount` with the options on this page, `player.update` and `player.destroy`.
+
+There is one exception. If something in a Reel turns out to harm the people who open it, a later release may refuse it. The changelog will say so.
+
+Not covered:
+
+- **A new Reel in an old player.** `v` stays 1 when something is added, so `v` does not tell you whether a player knows a field. An older `check.js` refuses what it does not know. The [changes](#changes) say what came when.
+- The words of the error messages, and the letters.
+- The exact pixels. Drawing gets faster and bugs get fixed, and fonts and blurs differ between browsers.
+- Everything else in the files: the other calls of the player (`osc`, `lead`, `follow`, `hold`, `takes`), all of `AsobiPaint` and `AsobiScreen`, and anything called `_internals`. Projects do use some of these. They work in the release you copied; look again before you update.
+
+So keep `check.js`, `paint.js`, `player.js` and `screen.js` together from one release, and update them together. Write only the fields you need, and your Reels play in more places.
+
+asobi's Ruby writes Reels too, but how it writes them is not covered: which shapes share a table, which motions become frames, how numbers are rounded. The same sketch can give a different Reel in the next release.
+
+## Changes
+
+| Release | What was added |
+|---|---|
+| 0.4.0 | the first Canvas Reel |
+| 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
+
+The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.
