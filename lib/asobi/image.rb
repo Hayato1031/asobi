@@ -151,7 +151,7 @@ module Asobi
 
       # Says where asobi looked, and names a file there that looks like +name+.
       def missing(name, path, from)
-        folder = path.nil? || File.join(from, name) == path ? from : File.dirname(path)
+        folder = path.nil? || File.join(from, name) == path || name.include?("://") ? from : File.dirname(path)
         Messages.error(ArgumentError, :image_missing, file: name.inspect, folder: folder.scrub, hint: hint(name, path))
       end
 

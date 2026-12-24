@@ -328,6 +328,7 @@ class ImageFileTest < Minitest::Test
       end
       { "sub/cat.png" => dir, "none/cat.png" => dir, "sub/../cat.png" => dir, File.join(dir, "sub/cat.png") => File.join(dir, "sub"),
         "../cat.png" => File.dirname(dir), "folder.png" => dir, "~nobody-by-this-name/cat.png" => dir, "cat" => dir,
+        "https://example.com/cat.png" => dir, "file:///cat.png" => dir,
         "#{"long" * 200}.png" => dir }.each do |name, folder|
         assert_includes refused(name) { ImageFile.open(name, from: dir) }, "#{name.inspect} in #{folder}. ", name
       end
