@@ -6,6 +6,7 @@ require "json"
 require "socket"
 require "stringio"
 require "timeout"
+require "tmpdir"
 
 # The live view sends OSC (0.5.0, DESIGN.md section 18, "OSC を送る"): what a
 # window tells it (POST /send), which window decides, and what then arrives
@@ -662,6 +663,22 @@ class LiveSendTest < Minitest::Test
       assert_empty page.("errors")
       page.("go", "about:blank")
       assert_hushed
+
+      # The same picture, saved as a page of its own: it plays, and that is all.
+      Dir.mktmpdir do |dir|
+        file = File.join(dir, "saved.html")
+        reel(PAGE.sub("show circle", "circles = circle").sub(/^send_osc.*\n/, "") + "circles.save(#{file.dump}); show circles")
+        page.("go", "file://#{file}")
+        page.("click", 0.5, 0.45)
+        page.("key", "a")
+        page.("key", "l")
+        Timeout.timeout(20) { sleep 0.05 until page.("eval", "#{rows}.length") == 4 }
+        head, *addresses = page.("eval", "[...#{rows}].map((r) => r.textContent)")
+        assert_includes ["OSC goes out from the live view: asobi FILE.rb", "OSC はライブ表示(asobi ファイル.rb)から送ります"], head # (Chrome's language)
+        assert_equal %w[/note /key /step], addresses
+        assert_equal [[], []], [page.("eval", "__told"), page.("errors")]
+        assert_hushed(0.3)
+      end
     end
   end
 
