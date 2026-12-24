@@ -7,7 +7,8 @@ require "rbconfig"
 
 # Reading OSC packets (DESIGN.md section 17, "受け口"): Asobi::OSC.read.
 # Every packet here is put together with pack, as a sender would
-# (test/osc_packets.rb).
+# (test/osc_packets.rb). And writing the messages asobi sends (section 18):
+# Asobi::OSC.write, against the same packets.
 class OscTest < Minitest::Test
   include OscPackets
 
@@ -385,6 +386,36 @@ class OscTest < Minitest::Test
       read_any += 1 unless found.empty?
     end
     assert_operator read_any, :>, 2_000 # the random packets reach the reading, not only the first byte
+  end
+
+  # ---- writing ----
+
+  def test_a_message_as_it_is_written
+    assert_equal "/step\0\0\0,i\0\0\0\0\0\x03".b, OSC.write("/step", [3])
+    assert_equal "/bang\0\0\0,\0\0\0".b, OSC.write("/bang")
+    assert_equal osc_message("/note", "ifs", i32(60), f32(0.5), str("piano")), OSC.write("/note", [60, 0.5, "piano"])
+    assert_equal osc_message("/say", "ss", str(""), str("ピアノ")), OSC.write("/say", ["", "ピアノ"])
+    assert_equal osc_message("/ends", "iii", i32(-2**31), i32(2**31 - 1), i32(-1)), OSC.write("/ends", [-2**31, 2**31 - 1, -1])
+    assert_equal osc_message("/eight", "ffffffff", *([f32(0.25)] * 8)), OSC.write("/eight", [0.25] * 8)
+  end
+
+  def test_what_is_written_is_padded_bytes_that_read_back
+    (1..40).each do |length|
+      address = "/#{"a" * length}"
+      ["", "x", "xy", "xyz", "wxyz"].each do |word|
+        bytes = OSC.write(address, [word, 0.62])
+        assert_equal Encoding::BINARY, bytes.encoding
+        assert_equal 0, bytes.bytesize % 4
+        assert_equal [[address, 0.62]], pairs(bytes)
+      end
+    end
+  end
+
+  def test_what_is_given_to_write_is_never_changed
+    address = "/note".dup
+    word = "piano".dup
+    OSC.write(address, args = [1, word])
+    assert_equal ["/note", "piano", [1, "piano"]], [address, word, args]
   end
 
   # ---- where it is loaded ----
