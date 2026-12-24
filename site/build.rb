@@ -2430,10 +2430,11 @@ module AsobiSite
       # Functions (functions/_middleware.js) answer Accept: text/markdown on the
       # page URLs only. Listing exactly those keeps every other file (assets,
       # reels, .md, .well-known) on the plain static server, free of Functions
-      # quota. And /stars is a function of its own (functions/stars.js).
+      # quota. And /stars and /steps are functions of their own
+      # (functions/stars.js, functions/steps.js).
       File.write(File.join(@out, "_routes.json"), JSON.generate(
         "version" => 1,
-        "include" => LANGUAGES.keys.product(pages).map { |lang, page| AsobiSite.page_path(page, lang) } + ["/stars"],
+        "include" => LANGUAGES.keys.product(pages).map { |lang, page| AsobiSite.page_path(page, lang) } + ["/stars", "/steps"],
         "exclude" => []
       ) + "\n")
 

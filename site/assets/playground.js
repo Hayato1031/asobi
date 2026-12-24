@@ -15,6 +15,8 @@
  */
 (function () {
   "use strict";
+  // The count of steps (steps.js). Without it, the page works the same.
+  var Steps = window.AsobiSteps || { took: function () {}, shared: function () {}, hands: function () {}, over: function () {} };
   var cfg = JSON.parse(document.getElementById("play-config").textContent);
   var U = cfg.ui;
   var CodeURL = window.AsobiCodeURL;
@@ -367,6 +369,10 @@
   // ---- the first picture, before Ruby is here ---------------------------
   var fromAddress = CodeURL.fromHash(location.hash);
   if (fromAddress !== null) editor.value = fromAddress;
+  // For the count of steps (steps.js): the code this page began with, and
+  // whether a hand has written since.
+  var beganWith = editor.value, byHand = false;
+  function beginWith(code) { beganWith = code; byHand = false; }
   var shownFor = null; // the code whose picture is on screen
   // The default sketch, and every example on the site, was drawn when the
   // site was built: show that picture at once, while Ruby downloads. It is
@@ -464,7 +470,10 @@
     return engine.run(code, cfg.lang, onFirst).then(function (json) {
       if (json === null) return null;
       var reel = fromEngine(json, code);
-      if (showAnswer(run, reel, code) && !reel.error) shownFor = code;
+      if (showAnswer(run, reel, code) && !reel.error) {
+        shownFor = code;
+        if (byHand && code !== beganWith) Steps.took("code");
+      }
       mark(reel);
       return reel;
     }, function (err) {
@@ -777,6 +786,7 @@
   }
 
   editor.addEventListener("input", function (e) {
+    if (e.isTrusted) byHand = true;
     typed(e);
     retint();
     postCode();
@@ -795,6 +805,7 @@
   stage.addEventListener("change", keepSettings);
   stage.addEventListener("pointerup", keepSettings);
   window.addEventListener("keyup", keepSettings);
+  Steps.hands(stage, setNow);
 
   window.addEventListener("hashchange", function () {
     var code = CodeURL.fromHash(location.hash);
@@ -802,6 +813,7 @@
       var set = whole(CodeURL.settings(location.hash));
       if (code !== editor.value) {
         change(function () { editor.value = code; linkSet = set; });
+        beginWith(code);
         retint();
         postCode();
         request();
@@ -853,7 +865,10 @@
   // Copy link (the first item of the Share menu, below)
   document.getElementById("copy").addEventListener("click", function () {
     replaceHash(sketchHash());
-    copyText(viewLink(), function (ok) { status(ok ? U.copied : U.copy_failed, 3000); });
+    copyText(viewLink(), function (ok) {
+      status(ok ? U.copied : U.copy_failed, 3000);
+      if (ok) Steps.shared("copy");
+    });
   });
 
   // ---- the Share menu: Copy link, Post on X, Send to Made with asobi ----------
@@ -942,7 +957,13 @@
   });
   window.addEventListener("resize", function () { if (!shareMenu.hidden) placeMenu(); });
 
-  xLink.addEventListener("click", shareLinks);
+  function toX(e) {
+    if (e.type === "auxclick" && e.button !== 1) return;
+    shareLinks();
+    Steps.shared("x");
+  }
+  xLink.addEventListener("click", toX);
+  xLink.addEventListener("auxclick", toX);
   // A sketch too long for the form's address: the form opens with the note
   // (U.art_code_note) in its Code field and the code goes on the clipboard. The old way first: it is done before the new
   // tab takes the focus, which the Clipboard API wants.
@@ -964,6 +985,7 @@
   document.getElementById("reset").addEventListener("click", function () {
     if (editor.value !== cfg.defaultCode && !window.confirm(U.reset_confirm)) return;
     if (editor.value !== cfg.defaultCode) change(function () { editor.value = cfg.defaultCode; });
+    beginWith(cfg.defaultCode);
     linkSet = null;
     retint();
     postCode();
@@ -1436,6 +1458,7 @@
           var code = String((args && args.code) || "");
           if (!code.trim()) return textResult({ error: "code is required" }, true);
           editor.value = code;
+          beginWith(code);
           retint();
           postCode();
           replaceHash(sketchHash());

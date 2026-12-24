@@ -31,6 +31,11 @@ namespace :site do
     ruby "tools/since.rb"
   end
 
+  desc "How far people get in the playground and with shared sketches, from the totals the site keeps (DAYS=7; asks Cloudflare with wrangler)"
+  task :steps do
+    ruby "tools/steps.rb"
+  end
+
   desc "Build the website for opening _site/index.html straight from the disk (links keep .html)"
   task :local do
     ruby "-Ilib", "site/build.rb", "--out", "_site", "--file-links"

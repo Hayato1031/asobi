@@ -305,6 +305,8 @@ class SiteTest < Minitest::Test
         source = source.gsub(%r{<div class="cmd"><pre>.*?</pre>}m, "")
         # The playground's Share menu: the places its links open in a new tab.
         source = source.gsub(/"(?:postOnX|submitArt)":"https:[^"]*"/, "")
+        # Where steps.js may count: the site itself.
+        source = source.gsub(%( data-site="#{AsobiSite::SITE_URL}"), "")
       end
       source.scan(%r{https?://[^\s"'<>)\\]+})
     end.uniq
@@ -1474,7 +1476,7 @@ class SiteTest < Minitest::Test
     assert_match(%r{\Aassets/\h{12}/\z}, folder)
     everywhere = %w[site.css check.js paint.js player.js code-url.js site.js]
     only = { "index" => %w[home.js films.js], "reference" => %w[screen.js sketch-engine.js], # (it has a picture with a slider)
-             "playground" => %w[tint.js safe-reel.js sketch-engine.js playground.js],
+             "playground" => %w[tint.js safe-reel.js sketch-engine.js steps.js playground.js],
              "integrations/sonic-pi" => %w[screen.js sonic-pi.js] }
     PAGES.each do |page|
       up = "../" * page.count("/")
@@ -2944,7 +2946,7 @@ class SiteTest < Minitest::Test
     assert_equal 1, routes["version"]
     assert_equal [], routes["exclude"]
     expected = ["", "ja/"].flat_map { |lang| PAGES.map { |page| "/#{lang}#{page unless page == "index"}" } }
-    assert_equal (expected + ["/stars"]).sort, routes["include"].sort # /stars: functions/stars.js
+    assert_equal (expected + ["/stars", "/steps"]).sort, routes["include"].sort # functions/stars.js, functions/steps.js
     expected.each do |path|
       html = path.end_with?("/") ? "#{path}index.html" : "#{path}.html"
       assert File.file?(File.join(@out, html)), html
@@ -2999,8 +3001,10 @@ class SiteTest < Minitest::Test
     # The middleware keeps its own list of pages: it must know every page the
     # build routes to it, or a new page would quietly answer HTML only.
     routes = JSON.parse(read("_routes.json"))["include"]
-    assert_nil result["routes"].delete_at(routes.index("/stars")), "/stars is not a page"
-    routes.delete("/stars")
+    %w[/stars /steps].each do |path|
+      assert_nil result["routes"].delete_at(routes.index(path)), "#{path} is not a page"
+      routes.delete(path)
+    end
     assert_equal routes.map { AsobiSite.markdown_path(*page_and_lang(_1)) }, result["routes"]
     assert_equal [false, true, true, false, false, true, false], result["accepts"]
 

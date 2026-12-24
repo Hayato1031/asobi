@@ -11,6 +11,8 @@
  */
 (function () {
   "use strict";
+  // The count of steps (steps.js). Without it, the page works the same.
+  var Steps = window.AsobiSteps || { took: function () {}, shared: function () {}, hands: function () {}, over: function () {} };
   var cfg = JSON.parse(document.getElementById("view-config").textContent);
   var U = cfg.ui;
   var code = AsobiCodeURL.fromHash(location.hash);
@@ -36,7 +38,7 @@
   remix.addEventListener("pointerdown", carry);
   remix.addEventListener("click", carry);
   // Another link opened in this same tab.
-  window.addEventListener("hashchange", function () { location.reload(); });
+  window.addEventListener("hashchange", function () { Steps.over(); location.reload(); });
 
   function done() {
     bar.hidden = true;
@@ -50,6 +52,8 @@
       // No buttons: a sketch's own sliders, keys, clicks and sound work.
       player = AsobiPlayer.mount(stage, { controls: false, knobs: true, keys: true, code: false,
                                          language: cfg.lang, song: AsobiSite.songUrl });
+      Steps.hands(stage, function () { return AsobiSketch.settings(player, onScreen); });
+      Steps.took("view");
     }
     onScreen = reel;
     player.update(reel);
