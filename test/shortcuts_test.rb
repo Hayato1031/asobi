@@ -79,10 +79,10 @@ class ShortcutsTest < Minitest::Test
     tell.each_key { |name| assert_operator got[name]["blind"].map(&:first).max, :>, 0.002, "#{name}: a mistake would show" }
   end
 
-  # 300 letters, each at an angle of its own.
+  # 300 letters and words, each at an angle of its own.
   def letters(color = :navy, &)
     (0...300).map do |i|
-      letter = text("asobi"[i % 5], size: 15).colored(color).rotate(i * 7.3).move(right: i % 20 * 18 - 171, down: i / 20 * 18 - 126)
+      letter = text(%w[a s obi あそび 🎆 É][i % 6], size: 15).colored(color).rotate(i * 7.3).move(right: i % 20 * 18 - 171, down: i / 20 * 18 - 126)
       block_given? ? yield(letter, i) : letter
     end.reduce(:+)
   end
