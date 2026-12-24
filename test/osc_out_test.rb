@@ -45,6 +45,15 @@ class OscOutTest < Minitest::Test
     assert_equal %w[a y x a y a x a], heard(times, 100.01, 102.01) # 0.5, 0.7, 0.75, 1.0, 1.45, 1.5 (both), 2.0
   end
 
+  def test_loops_that_start_together_send_the_same_message_once
+    times = table(row(1.0, [[0.0, "a"]]), row(3.0, [[0.0, "a"], [0.5, "b"]]), row(0.1 * 3, [[0.0, "c"]]), row(0.3, [[0.0, "c"]]))
+    assert_equal %w[a c], times.due(100.0)
+    all = heard(times, 100.01, 106.05)
+    assert_equal ["a"] * 6, all.grep("a") # 1 to 6: at 3 and 6 both start
+    assert_equal ["b"] * 2, all.grep("b")
+    assert_equal ["c"] * 20, all.grep("c") # 0.1 * 3 is not quite 0.3
+  end
+
   def test_starts_written_in_any_order
     times = table(row(1.0, [[0.5, "c"], [0.0, "a"], [0.25, "b"]]))
     assert_equal %w[a b c a], heard(times, 100.0, 101.01)

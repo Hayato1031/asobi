@@ -53,7 +53,9 @@ module Asobi
         @done = nil # the page's seconds everything has gone up to
       end
 
-      # The messages due at +now+, in their order. Each start goes once.
+      # The messages due at +now+, in their order. Each start goes once, and
+      # the same message once at a time (loops of 1 and of 3 seconds that send
+      # it meet every 3 seconds).
       def due(now)
         return [] unless @zero
 
@@ -61,13 +63,13 @@ module Asobi
         found = []
         @rows.each do |row|
           row.go(page - LATE) if row.at < page - LATE
-          while row.at <= page
+          while row.at <= page + TINY
             found << [row.at, found.size, row.messages[row.i]]
             row.step
           end
         end
         @done = page
-        found.sort.map(&:last)
+        found.sort.uniq { |at, _, bytes| [at.round(6), bytes] }.map(&:last)
       end
 
       # When the next one is due (nil: none).
