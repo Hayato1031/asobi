@@ -1819,6 +1819,62 @@
       caption: { en: "The ring jumps on every beat of the song.", ja: "輪が、曲の拍ごとに跳ねます。" }
   see: [by, on_beat, sounding, show]
 
+- word: sending
+  group: react
+  signature: "sending(address, *things)"
+  summary: { en: "Send an OSC message each time a motion starts over, or a reaction plays.", ja: "動きが1周するたび、または反応するたびに、OSC のメッセージを送る。" }
+  details:
+    en: |-
+      `sounding` makes a sound in the browser. `sending` tells a music program, like Sonic Pi, that something happened: it sends an OSC message (see `on_osc`).
+
+      Right after a motion, it sends each time the motion starts over. With `one_by_one`, every picture sends when its own turn comes, with its number at the end: `dots.flash(beats: 4).one_by_one.sending("/step")` sends `/step 0`, `/step 1`, `/step 2` and so on. Right after a reaction word (`when_clicked`, `while_hovered`, `when_pressed`, `on_beat`, `on_osc`), it sends each time the reaction plays.
+
+      The address is written as in `on_osc`. Up to 8 numbers and texts can go with it, like `sending("/note", 60, "piano")`. After a reaction word, a value can go too, as it is at that moment: `sending("/x", by(:mouse_x))`. One picture can send 16 different messages, and its motions up to 1,000 a second in all.
+
+      The live view (`asobi sketch.rb`) does the sending, to Sonic Pi on your computer (port 4560). To send somewhere else, say so in the command: `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another computer. In Sonic Pi, wait for the message with `sync "/osc*/step"`. In the playground and in a saved `.html` page the picture moves the same, and nothing is sent.
+    ja: |-
+      `sounding` はブラウザの中で音を鳴らします。`sending` は、何かが起きたことを Sonic Pi などの音楽のソフトに知らせます。OSC のメッセージを送ります(`on_osc` を見てください)。
+
+      動きのすぐ後ろに書くと、動きが1周するたびに送ります。`one_by_one` があれば、絵が1つずつ、自分の番が来たときに送り、何番目か(0 から)が最後に付きます。`dots.flash(beats: 4).one_by_one.sending("/step")` は、`/step 0`、`/step 1`、`/step 2`…と送ります。反応の言葉(`when_clicked`、`while_hovered`、`when_pressed`、`on_beat`、`on_osc`)のすぐ後ろに書くと、反応するたびに送ります。
+
+      アドレスの書き方は `on_osc` と同じです。数と文字を8個までいっしょに送れます。`sending("/note", 60, "piano")`。反応の後ろなら、そのときの値も送れます。`sending("/x", by(:mouse_x))`。1つの絵で送れるのは16種類まで、くり返す動きからは合わせて1秒に1,000回までです。
+
+      送るのはライブ表示(`asobi sketch.rb`)です。送り先は、このコンピューターの Sonic Pi(4560 番)です。ほかへ送るときはコマンドで書きます。`asobi sketch.rb --osc-to 9000`、ほかのコンピューターへは `--osc-to 192.168.1.5:9000`。Sonic Pi の側では `sync "/osc*/step"` で待ちます。遊び場と保存した `.html` のページでは、絵は同じように動き、何も送りません。
+  examples:
+    - code: |
+        dots = circle(8).colored(:cyan).repeat(8).in_row(gap: 8)
+        show dots.flash(beats: 4).one_by_one.sending("/step"), on: :black
+      caption: { en: "In the live view, the dots send /step 0 to /step 7, one by one.", ja: "ライブ表示では、点が光るたびに /step 0 から /step 7 を順に送ります。" }
+    - code: |
+        show circle(20).colored(:tomato).pulse(every: 0.3, to: 1.5).when_clicked.sending("/note", 60)
+      caption: { en: "In the live view, each click sends /note 60.", ja: "ライブ表示では、クリックするたびに /note 60 を送ります。" }
+  see: [on_osc, send_osc, sounding, one_by_one]
+
+- word: send_osc
+  group: react
+  signature: "send_osc(address, *things)"
+  summary: { en: "Send a value over OSC each time it changes.", ja: "値が変わるたびに、OSC で送る。" }
+  details:
+    en: |-
+      Write it on a line of its own, like `show`. It sends once when the picture shows, and then each time the value (see `by`) changes, up to 30 times a second. The last number always goes. So a knob or the pointer in your picture can turn a knob in a music program.
+
+      At least one of the things it sends is a value. Values go from 0 to 1. Numbers and texts can go with them, 8 things in all: `send_osc "/xy", by(:mouse_x), by(:mouse_y)`.
+
+      A sketch can have many `send_osc` lines, one for each address. Where it sends, and how Sonic Pi waits for it, is as with `sending`: only the live view sends. A value that listens to the microphone or a song needs one click on the picture first.
+    ja: |-
+      `show` と同じように、1行で書きます。絵が出たときに1回、あとは値(`by` を見てください)が変わるたびに、1秒に30回まで送ります。最後の数は必ず送ります。絵の中のつまみやマウスで、音楽のソフトのつまみを動かせます。
+
+      送るもののうち、1つは値にします。値は 0 から 1 です。数と文字もいっしょに、合わせて8個まで送れます。`send_osc "/xy", by(:mouse_x), by(:mouse_y)`。
+
+      `send_osc` の行はいくつでも書けます(1つのアドレスに1行)。送り先と、Sonic Pi での待ち方は `sending` と同じで、送るのはライブ表示だけです。マイクや曲を聞く値は、絵を1回クリックしてから動きます。
+  examples:
+    - code: |
+        size = by(:slider, :size)
+        send_osc "/size", size
+        show circle(20).colored(:teal).pulse(to: 3).by(size)
+      caption: { en: "In the live view, turning the knob sends /size, from 0 to 1.", ja: "ライブ表示では、つまみを動かすと /size に 0 から 1 を送ります。" }
+  see: [by, sending, on_osc]
+
 # ------------------------------------------------------------------ show
 
 - word: show

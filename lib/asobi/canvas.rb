@@ -49,6 +49,7 @@ module Asobi
     MAX_SLIDERS = 16 # the sliders of one picture (values.sliders)
     MAX_TOGGLES = 16 # the keys one picture switches with, toggle: true (values.toggles)
     MAX_OSC = 16 # the OSC addresses one picture listens to (values.osc; DESIGN.md section 17)
+    MAX_SENDS = 16 # the OSC messages one picture sends (sends; DESIGN.md section 18)
     # A reel too long to send is made again with its frames parts at the
     # next of these rates, a frames part at FPS first.
     RATES = [60, 30, 15, 8, 4, 2, 1].freeze
@@ -82,7 +83,8 @@ module Asobi
     # A react's fields, as the reel writes them, in this order (check.js
     # copies them in it): a value's one source is from (with what or band),
     # slider, key, beat or osc (with lo and hi, or hit); toggle and hit are
-    # true. A react of turn "osc" has its osc (and sound or note).
+    # true. A react of turn "osc" has its osc (and sound or note). One that
+    # sends has the number of its message in sends last (Builder#numbered).
     REACT_FIELDS = %i[turn key from slider beat what band osc lo hi hit toggle sound note].freeze
 
     module_function
@@ -101,8 +103,8 @@ module Asobi
     # too big for a browser (MAX_NODES, MAX_DEPTH, MAX_WORK, MAX_CHARS, and
     # MAX_ALL_FRAMES frames parts): those pictures can be drawn with
     # renderer: :svg. So does a picture with more than MAX_SLIDERS sliders,
-    # switching with more than MAX_TOGGLES keys, or listening to more than
-    # MAX_OSC OSC addresses.
+    # switching with more than MAX_TOGGLES keys, listening to more than
+    # MAX_OSC OSC addresses, or sending more than MAX_SENDS messages.
     #
     # The reel declares the sliders, the keys of the switches and the OSC
     # addresses its reacts use, and only those (values.sliders in the order
@@ -110,10 +112,12 @@ module Asobi
     # order the picture first has them), as it declares the bands. +screen+
     # is what Asobi::Screen.read made of the screen effects: the reel's
     # "screen" field, and the sliders, keys and addresses they use go into
-    # values too (Screen.values).
+    # values too (Screen.values). So do those of what the picture sends:
+    # its own sendings, and +sends+ (what send_osc asked for), in the
+    # reel's "sends" field (Asobi::Sending).
     def reel(art, view:, background: "white", grain: nil, code: nil, controls: true, song: nil, preview: false,
-             screen: {})
-      build = Build.new(art, view:, background:, grain:, code:, controls:, song:, preview:, screen:)
+             screen: {}, sends: [])
+      build = Build.new(art, view:, background:, grain:, code:, controls:, song:, preview:, screen:, sends:)
       build.step until build.done?
       build.reel
     end
@@ -253,7 +257,7 @@ module Asobi
     # with the real rooms has.
     class Build
       def initialize(art, view: nil, paper: nil, clock: false, background: "white", grain: nil, code: nil,
-                     controls: true, song: nil, preview: false, screen: {})
+                     controls: true, song: nil, preview: false, screen: {}, sends: [])
         @art = art
         @given_view = view
         @view = view
@@ -266,6 +270,7 @@ module Asobi
         @song = song
         @preview = preview
         @screen = screen
+        @sends = sends
         @guesses = preview ? {}.compare_by_identity : nil # the frames parts whose rooms it guessed (see unguess)
         @rates = RATES.dup
         @share = nil
@@ -346,7 +351,9 @@ module Asobi
                  "background" => Canvas.rgba(@background) || NOWHERE, "fps" => FPS }
         reel.merge!(@builder.tables)
         reel["scene"] = scene
-        values = Screen.values(@screen, @builder.values, @builder.declared_bands)
+        sends = Sending.table(@builder.sends, @art, @sends)
+        reel["sends"] = sends unless sends.empty?
+        values = Screen.values(@screen, @builder.values, @builder.declared_bands, sends)
         reel["values"] = values if values
         reel["grain"] = Canvas.num(@grain) if @grain
         reel["screen"] = Screen.field(@screen) unless @screen.empty?
@@ -433,6 +440,12 @@ module Asobi
       # it was drawn in.
       Framed = Struct.new(:clock, :context)
 
+      # What a react sends (an Asobi::Sending), until it has its number (see
+      # numbered).
+      Sent = Struct.new(:sending) do
+        def to_json(*) = "0"
+      end
+
       # What the estimate knows of the frames of one picture (the parts
       # with one key): how many are measured, their length, and how many
       # are still to make.
@@ -481,6 +494,7 @@ module Asobi
         @sliders = {} # the sliders' names the reacts use, as keys, in the order the picture has them (see finish)
         @toggles = {} # the keys of the switches, likewise
         @osc = {} # the OSC addresses, likewise (DESIGN.md section 17)
+        @sends = [] # what the reacts send (Asobi::Sendings), likewise (DESIGN.md section 18)
         @walk = [] # nodes still to look through for frames parts
         @seen = {}.compare_by_identity
         @queue = [] # frames parts to make, in the order they were met
@@ -550,6 +564,10 @@ module Asobi
         out["osc"] = @osc.keys unless @osc.empty?
         out.empty? ? nil : out
       end
+
+      # What the reacts send, each different message once (once finished):
+      # the first of the reel's sends (Sending.table).
+      attr_reader :sends
 
       # Whether the reel has a frames table.
       def framed? = !@tables.empty?
@@ -701,6 +719,7 @@ module Asobi
           bands = node.fields.fetch(:bands) { node.fields["bands"] }
           @declared[out] = bands if bands
         end
+        fields["send"] = Sent.new(node.fields[:sent]) if node.fields[:sent]
         grown(out, @nodes, @depth, @work)
       end
 
@@ -784,6 +803,7 @@ module Asobi
         @sliders = {}
         @toggles = {}
         @osc = {}
+        @sends = []
         nodes, depth, work, = visit(scene)
         within_limits(nodes, depth, work)
         raise Messages.error(ArgumentError, :too_many_sliders, count: @sliders.size) if @sliders.size > MAX_SLIDERS
@@ -1346,6 +1366,13 @@ module Asobi
         @toggles[fields["key"]] = true if fields["toggle"] && fields.key?("key")
         address = fields["osc"]
         @osc[address] = true if address
+        numbered(fields) if fields["send"]
+      end
+
+      # A react's message gets its number: its place in the reel's sends.
+      def numbered(fields)
+        sending = fields["send"].sending
+        fields["send"] = @sends.index(sending) || @sends.push(sending).size - 1
       end
 
       def under(counts)

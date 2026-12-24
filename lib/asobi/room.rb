@@ -1973,7 +1973,7 @@ module Asobi
       # D1: the reaction moves the parts it meets first; the rest keeps the
       # page clock.
       def react(_motion, plan)
-        node = React.new(turn: plan.turn, fields: Drawing.turn(plan), child: motion(plan.source))
+        node = React.new(turn: plan.turn, fields: fields_of(plan), child: motion(plan.source))
         Clock.note(:d1)[node] = true
         value = plan.turn == "value"
         driven(node, plan.targets, value) || driven(node.with(child: bake(plan.source)), [plan.source], value)
@@ -1981,11 +1981,14 @@ module Asobi
 
       # 0.3's reacting picture: it moves all of its motion.
       def react_of(reaction)
-        node = React.new(turn: reaction.turn, fields: Drawing.turn(reaction), child: motion(reaction.motion))
+        node = React.new(turn: reaction.turn, fields: fields_of(reaction), child: motion(reaction.motion))
         value = reaction.turn == "value"
         driven(node, Motion.targets(reaction.motion), value) ||
           driven(node.with(child: bake(reaction.motion)), [reaction.motion], value)
       end
+
+      # Who turns a React, and what it sends (an Asobi::Sending), if anything.
+      def fields_of(reaction) = Drawing.turn(reaction).merge({ sent: reaction.sent }.compact)
 
       # +react+ when the parts it meets first are exactly +targets+ (moved
       # by a value when +value+), else nil. A word on the page clock right

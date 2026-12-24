@@ -164,7 +164,12 @@ class CanvasCheckTest < Minitest::Test
                                      gold.flash(every: 0.5).on_osc("/kick").sounding(:kick),
                                      red.spin(every: 2).by(Asobi.by(:osc, "/dirt/play.1_x-Y", in: 1..0.5)),
                                      red.fade(every: 1, from: 0, to: 1).by(Asobi.on_osc("/hat"))].to_art.in_row(gap: 4),
-                                    glitch: Asobi.on_osc("/kick"), crt: Asobi.by(:osc, "/note", in: 0..127)) }
+                                    glitch: Asobi.on_osc("/kick"), crt: Asobi.by(:osc, "/note", in: 0..127)),
+               # what a picture sends over OSC (DESIGN.md section 18): reactions, loops and send_osc
+               "sends" => reel([red.pulse.when_clicked.sending("/note", 60), gold.pulse.when_pressed("a").sounding(:kick).sending("/note", 60),
+                                red.spin.when_clicked(toggle: true).sending("/on", Asobi.by(:mouse_x), "piano", Asobi.by(:slider, :size)),
+                                dot.repeat(4).in_row.flash(every: 2).one_by_one.sending("/step")].to_art.in_row(gap: 4),
+                               sends: [Asobi::Sending.of(:change, "/cutoff", [Asobi.by(:slider, :cutoff), Asobi.on_osc("/hat")])]) }
     CanvasFuzz.moving_bases.merge("moving-clock-test" => reel(clock_test), "moving-values" => reel(values), **screen).transform_keys { "built-#{_1}" }
   end
 

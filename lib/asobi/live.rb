@@ -367,10 +367,10 @@ module Asobi
     # the site's reference does). Read from the library as it is loaded, so a
     # new word shows up by itself: the shape words, every word a picture
     # answers (changing, colouring, arranging, moving, reacting, saving: Art),
-    # the sketch words (show, play) and to_art. Nothing internal: helpers are
+    # the sketch words (show, play, send_osc) and to_art. Nothing internal: helpers are
     # not public in these modules.
     def words
-      sketch = [ShowWord, PlayWord].flat_map { _1.private_instance_methods(false) }
+      sketch = [ShowWord, PlayWord, SendOscWord].flat_map { _1.private_instance_methods(false) }
       to_art = defined?(CoreExt::ToArt) ? CoreExt::ToArt.public_instance_methods(false) : []
       motion = MOTION_WORDS.select { Motion.method_defined?(_1) }
       names = Shapes.public_instance_methods(false) + Art.public_instance_methods(false) + sketch + to_art + motion
