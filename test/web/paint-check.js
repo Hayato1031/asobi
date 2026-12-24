@@ -366,14 +366,16 @@ function toggles(paintJs, checkJs, file) {
 // CASES.json: { name: { reels: [reel, ...], steps: [step, ...], round } }. A
 // step draws reel "of" (0) on canvas "on" (0) at "size", "t" and "drive";
 // before that, do: "hit" asks for a hit, "font" brings another font (letters
-// wider, lines higher) and says so, "lost" empties every canvas as a lost
-// GPU does, "text" puts another text in the picture's tables from there on (a
-// new array for its shape: what drops all that is kept of it). round: a font
-// under 8 pixels has whole widths, as in some browsers. Prints for each case
-// how many sheets were used, and for each step the words then on the canvas,
-// how many of them were copied, how many were put on a sheet, and whether the
-// canvas holds what a picture that never drew before draws there (and each
-// copy was one whole letter and nothing else, where a sheet can copy to).
+// wider, lines higher) and says so, "lost" takes the GPU away (each canvas
+// there is empty and stays so) and "back" gives it back, each said to the
+// canvases that ask, "text" puts another text in the picture's tables from
+// there on (a new array for its shape: what drops all that is kept of it).
+// round: a font under 8 pixels has whole widths, as in some browsers. Prints
+// for each case how many sheets were made, and for each step the words then on
+// the canvas, how many of them were copied, how many were put on a sheet, and
+// whether the canvas holds what a picture that never drew before draws there
+// (and each copy was one whole letter and nothing else, where a sheet can copy
+// to), or, itself without the GPU, nothing.
 function letters(paintJs, checkJs, file) {
   const SIDE = 2048, page = [], arrived = [], fonts = { addEventListener: (type, f) => { if (type === "loadingdone") arrived.push(f); } };
   let face = 0, round = false, now = {};
@@ -388,6 +390,8 @@ function letters(paintJs, checkJs, file) {
     const c = Recorder(), ctx = c.getContext();
     list.push(c);
     ctx.measureText = (text) => measure(text, ctx.font, ctx.textAlign);
+    const clear = ctx.clearRect;
+    ctx.clearRect = (x, y, w, h) => { clear(x, y, w, h); if (w === SIDE && h === SIDE) now.sheets++; };
     for (const name of ["fillText", "strokeText"]) {
       const draw = ctx[name];
       ctx[name] = (text, x, y) => {
@@ -397,7 +401,7 @@ function letters(paintJs, checkJs, file) {
           xs.push(m[0] * u + m[2] * v + m[4]); ys.push(m[1] * u + m[3] * v + m[5]);
         }
         Object.assign(s, { font: ctx.font, align: ctx.textAlign, face, line: name === "strokeText", box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
-        if (c.width >= SIDE) now.kept.push(c);
+        if (c.width >= SIDE) now.kept++;
       };
     }
     ctx.drawImage = (src, sx, sy, sw, sh, dx, dy) => {
@@ -420,7 +424,8 @@ function letters(paintJs, checkJs, file) {
   const live = load(paintJs, checkJs, () => make(page), fonts), other = load(paintJs, checkJs, () => make([])), out = {};
   const prepare = (box, reel) => box.AsobiPaint.prepare(box.AsobiCheck.reel(vm.runInContext("JSON.parse", box)(JSON.stringify(reel))));
   for (const [name, { reels, steps, round: whole }] of Object.entries(JSON.parse(fs.readFileSync(file, "utf8")))) {
-    const pictures = reels.map((reel) => prepare(live, reel)), canvases = [], sheets = new Set();
+    const pictures = reels.map((reel) => prepare(live, reel)), canvases = [];
+    let sheets = 0;
     round = !!whole;
     out[name] = { steps: steps.map((step) => {
       const { of = 0, on = 0, size = [800, 600], t = 0, drive } = step, c = canvases[on] ||= make(page), fresh = make([]);
@@ -430,17 +435,23 @@ function letters(paintJs, checkJs, file) {
         for (const list of [pictures[of].shapes, reels[of].shapes]) list.forEach((sh, i) => { if (sh[0] === "text") list[i] = [sh[0], "xy", ...sh.slice(2)]; });
         pictures[of].words = [];
       }
-      if (step.do === "lost") page.forEach((x) => { x.shapes = []; if (x.oncontextlost) x.oncontextlost({ type: "contextlost" }); });
+      if (step.do === "lost" || step.do === "back") for (const x of page) {
+        x.lost = step.do === "lost";
+        x.shapes = [];
+        const say = x.lost ? x.oncontextlost : x.oncontextrestored;
+        if (say) say({ type: x.lost ? "contextlost" : "contextrestored" });
+      }
       [c.width, c.height] = [fresh.width, fresh.height] = size;
-      const mine = now = { copied: 0, torn: 0, kept: [] };
+      const mine = now = { copied: 0, torn: 0, kept: 0, sheets: 0 };
       pictures[of].draw(c.getContext(), ...size, { t, drive });
-      now = { copied: 0, torn: 0, kept: [] };
+      for (const x of page) if (x.lost) x.shapes = [];
+      now = { copied: 0, torn: 0, kept: 0, sheets: 0 };
       prepare(other, reels[of]).draw(fresh.getContext(), ...size, { t, drive });
-      if (now.copied || now.kept.length) throw new Error(`${name}: a first draw copies nothing`);
-      mine.kept.forEach((x) => sheets.add(x));
-      return { words: c.shapes.filter((s) => s.path === "text").length, copied: mine.copied, kept: mine.kept.length,
-        same: !mine.torn && c.shapes.length === fresh.shapes.length && c.shapes.every((s, i) => alike(s, fresh.shapes[i])) };
-    }), sheets: sheets.size };
+      if (now.copied || now.kept || now.sheets) throw new Error(`${name}: a first draw copies nothing`);
+      sheets += mine.sheets;
+      return { words: c.shapes.filter((s) => s.path === "text").length, copied: mine.copied, kept: mine.kept,
+        same: c.lost ? !c.shapes.length : !mine.torn && c.shapes.length === fresh.shapes.length && c.shapes.every((s, i) => alike(s, fresh.shapes[i])) };
+    }), sheets };
   }
   return out;
 }

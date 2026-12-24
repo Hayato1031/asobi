@@ -30,7 +30,7 @@ const painters = {
   without: change(["MANY = 256", "MANY = Infinity"], ["function thick(p, n, a, b, c, d) {", "function thick(p, n, a, b, c, d) { return true;"]),
   taken: source,
   blind: change(["one: simple(p, o, n[2])", "one: 2"], ["function gap(p, n) {", "function gap(p, n) { return Infinity;"],
-    ["v.m[i] = x; same = false;", "v.m[i] = x; same = v.on === o.on;"], ["d < 1 && w > 0", "w > 0"]) // (where widths are rounded too)
+    ["v.m[i] = x; same = false;", "v.m[i] = x; same = v.on === o;"], ["d < 1 && w > 0", "w > 0"]) // (where widths are rounded too)
 };
 
 const chrome = await launch({ width: 800, height: 600, extraArgs: gpu === "--gpu" ? ["--ignore-gpu-blocklist"] : ["--disable-accelerated-2d-canvas", "--disable-gpu"] })

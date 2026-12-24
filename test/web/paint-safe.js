@@ -104,7 +104,7 @@ function drawAll(reel, source, out) {
         const hit = picture.hit(x, y);
         if (!Array.isArray(hit) || hit.some((i) => !(Number.isInteger(i) && i >= 0 && i < picture.reacts.length))) bad(`hit ${x}, ${y}: ${hit}`);
       }
-      if (picture.sheet) out.sheets++;
+      if (picture.L) out.sheets++;
     } catch (e) { bad(`threw ${e && e.stack || e}`); }
     const edge = Math.max(w, h), box = [w + edge / 2, h + edge / 2]; // the canvas and a quarter of its longer side each way
     let area = 0, sheets = 0;

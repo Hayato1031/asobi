@@ -572,7 +572,7 @@ class PaintTest < Minitest::Test
   def frames(count, **how) = Array.new(count) { how }
 
   # Draws { name => [scenes, frames] }: { name => [how many words each frame
-  # copied, how many it put on a sheet, the words it shows, the sheets in all] }.
+  # copied, how many it put on a sheet, the words it shows, the sheets made in all] }.
   def letters(cases, round: false, **tables)
     input = cases.transform_values do |scenes, steps|
       { reels: scenes.map { moving(_1, **LETTERS, **tables) }, steps: steps.each_with_index.map { |step, i| { t: i / 100.0, **step } }, round: }
@@ -594,13 +594,14 @@ class PaintTest < Minitest::Test
     upright = Array.new(400) { |i| at(10 + i % 20 * 19, 10 + i / 20 * 14, ["draw", 4, 0]) }
     got = letters({ "still" => [[group(*turned(300), dot)], frames(6)], "256" => [[group(*turned(256))], frames(5)], "255" => [[group(*turned(255))], frames(5)],
                     "upright" => [[group(*upright, dot)], frames(5)], "all moving" => [[word("spin", group(*turned(300)))], frames(5)],
-                    "a small canvas" => [[group(*turned(300))], frames(5, size: [200, 150])],
+                    "drawn twice" => [[group(*turned(300))], frames(2)], "a small canvas" => [[group(*turned(300))], frames(5, size: [200, 150])],
                     "asked for hits" => [[click(group(*turned(300)))], frames(6, do: "hit")], "fewer, asked for hits" => [[click(group(*turned(200)))], frames(6, do: "hit")] })
     assert_equal [[0, 0, 0, 300, 300, 300], [0, 0, 300, 0, 0, 0], [300] * 6, 1], got["still"], "counted, looked at, put on the sheet, then copied"
     assert_equal [0, 0, 0, 256, 256], got["256"][0]
     assert_equal [[0] * 5, [0] * 5, [255] * 5, 0], got["255"], "drawn as ever, no sheet made"
     assert_equal [[0] * 5, [0] * 5, [400] * 5, 0], got["upright"], "the browser keeps letters of one angle itself"
     assert_equal [[0] * 5, [0] * 5, [300] * 5, 0], got["all moving"], "nothing to put on a sheet"
+    assert_equal 0, got["drawn twice"].last, "no sheet for a still picture"
     assert_equal [0, 0, 0, 300, 300], got["a small canvas"][0]
     assert_equal got["still"], got["asked for hits"]
     assert_equal [0] * 6, got["fewer, asked for hits"][0], "looking for a hit counts no letters"
@@ -614,14 +615,15 @@ class PaintTest < Minitest::Test
     got = letters({ "moved" => [[drift], frames(5, drive: [0]) + [0.1, 0.2].map { { drive: [_1] } } + frames(4, drive: [0.3]) + frames(4, drive: [0])],
                     "in another colour" => [[shift], frames(5, drive: [0]) + frames(4, drive: [0.3])],
                     "larger" => [[group(*turned(300, ["draw", 9, 0]))], frames(5) + frames(4, size: [1000, 750]) + frames(4)], "to the side" => [[all], frames(5) + frames(4, size: [900, 600])],
-                    "in another font" => [[all], frames(5) + [{ do: "font" }] + frames(3)], "lost with the GPU" => [[all], frames(5) + [{ do: "lost" }] + frames(3)],
+                    "in another font" => [[all], frames(5) + [{ do: "font" }] + frames(3)],
+                    "lost with the GPU" => [[group(all, ["look", { "effects" => [["blur", 2]], "region" => [0, 0, 30, 30] }, ["draw", 0, 0]])], frames(5) + [{ do: "lost" }] + frames(4) + [{ do: "back" }] + frames(4)],
                     "with another text" => [[all], frames(5) + [{ do: "text" }] + frames(3)] })
     assert_equal [*first, 0, 0, 0, 0, 300, 300, 0, 0, 300, 300], got["moved"][0], "drawn where they go at once, and copied again where they rest"
     assert_equal [*first, 0, 0, 300, 300], got["in another colour"][0]
-    assert_equal [*first, 0, 0, 300, 300, 0, 0, 300, 300], got["larger"][0], "the sheet, near full with them, is emptied at each new size"
+    assert_equal [[*first, 0, 0, 300, 300, 0, 0, 300, 300], 3], got["larger"].values_at(0, 3), "the sheet, near full with them, is emptied at each new size"
     assert_equal [*first, 0, 0, 300, 300], got["to the side"][0]
     assert_equal [*first, 0, 0, 300, 300], got["in another font"][0]
-    assert_equal [*first, 0, 0, 300, 300], got["lost with the GPU"][0]
+    assert_equal [*first, 0, 0, 300, 300, 300, 0, 0, 300, 300, 300], got["lost with the GPU"][0], "a sheet made meanwhile, of a layer lost already, comes back empty"
     assert_equal [*first, 0, 0, 300, 300], got["with another text"][0]
   end
 
