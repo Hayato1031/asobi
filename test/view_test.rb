@@ -39,8 +39,8 @@ class ViewTest < Minitest::Test
       assert_empty html.scan("<button"), file
       assert_equal [home, "remix"], html.scan(/<a\b[^>]*\shref="([^"]*)"/).flatten, file
       assert_match(%r{<a id="remix"[^>]* title="[^"]+" hidden>Remix</a>}, html, file)
-      assert_equal %w[check.js code-url.js paint.js player.js safe-reel.js site.js sketch-engine.js tint.js view.js],
-                   html.scan(%r{<script src="#{Regexp.escape(root)}assets/\h{12}/([\w-]+\.js)" defer>}).flatten.sort, file
+      assert_equal %w[check.js code-url.js paint.js player.js safe-reel.js site.js sketch-engine.js steps.js tint.js view.js],
+                   html.scan(%r{<script src="#{Regexp.escape(root)}assets/\h{12}/([\w-]+\.js)"[^>]* defer>}).flatten.sort, file
       assert_equal "playground", config(file, "view-config")["playground"], file
     end
   end

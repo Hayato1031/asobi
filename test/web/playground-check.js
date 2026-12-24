@@ -368,6 +368,7 @@ function page(options) {
     console: { error: () => {}, log: () => {} },
     AsobiPlayer: FakePlayer,
     AsobiCodeURL: { fromHash: () => null, key: () => "k", encode: () => "e", settings: () => null, withSettings: (hash) => hash },
+    AsobiSteps: { took: () => {}, shared: () => {}, hands: () => {} }, // (test/steps_test.rb has the real one)
     AsobiSite: { loadReel: (key, done) => { if (options.prebuilt) setTimeout(() => done(options.prebuilt), 0); },
                  setLanguageHash: () => {}, pad: String, frameAt: () => 0 }
   };
