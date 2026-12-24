@@ -190,7 +190,7 @@ class PaintTest < Minitest::Test
   # numbers: each draws within the canvas's bounds, or draws nothing.
   def test_strange_reels_stay_within_the_canvas
     huge = 1e9
-    deep = ["draw", 1, 0]
+    deep = ["group", [["draw", 1, 0], ["draw", 0, 0]]] # (one shape alone would need no layer)
     300.times { deep = ["look", { "alpha" => 0.5 }, deep] }
     wide = ["rect", -huge, -huge, 2 * huge, 2 * huge]
     cases = {
@@ -475,6 +475,78 @@ class PaintTest < Minitest::Test
     assert_equal 0, got["fade one"]["layers"]
     assert_equal 1, got["fade two"]["layers"], "two shapes faded together on a layer"
     assert_equal 0, got["flash at rest"]["count"]["arc"].to_i, "nothing drawn at alpha 0"
+  end
+
+  # See-through (DESIGN.md section 18, "描き方"): one shape in one colour, or
+  # one letter, on its own alpha, whatever moves it, and so shapes that lie 2
+  # pixels apart; where one may touch another, all as one on a layer.
+  SEEN = { shapes: SHAPES + [["text", "a", 20, 0, "center", 0, 0], ["text", "é", 20, 0, "center", 0, 0], ["text", "が", 20, 0, "center", 0, 0],
+                             ["rect", -30, -1, 60, 2], ["circle", 2]],
+           looks: LOOKS + [{ "fill" => 0, "stroke" => 1, "width" => 2 }, { "fill_gradient" => 0 }], gradients: [["linear", 0, -20, 0, 20, [0, 1]]] }.freeze
+
+  def see(child, alpha = 0.5) = ["look", { "alpha" => alpha }, child]
+  def group(*parts) = ["group", parts]
+
+  # What each scene asks of the canvas at +t+: { name => paint's answer }.
+  def seen(scenes, t: 0.5, **tables)
+    got = paint(scenes.transform_values { [moving(_1, **SEEN, **tables), { t: }] }, check: true)
+    got.each { |name, result| assert_nil result["error"], name }
+  end
+
+  def test_one_shape_seen_through_goes_on_its_own_alpha
+    dot = ["draw", 0, 0]
+    spin = ->(child) { ["word", { "is" => "spin", "every" => 2 }, child, [-60, -60, 120, 120]] }
+    fade = ->(child) { ["word", { "is" => "fade", "every" => 1, "to" => 0.4 }, child, [-60, -60, 120, 120]] }
+    shift = ["word", { "is" => "shift_color", "every" => 4, "from" => 1, "to" => 3 }, ["draw", 0, 4], [-20, -20, 40, 40]]
+    alone = { "a fill" => dot, "a line" => ["draw", 0, 1], "a shifting colour" => shift, "a letter" => ["draw", 4, 0], "a letter's line" => ["draw", 4, 1],
+              "a kana" => ["draw", 6, 0], "moved" => at(50, 50, spin[click(["later", 0.25, at(30, 0, dot)])]) }
+    layered = { "a fill and a line" => ["draw", 0, 5], "a gradient" => ["draw", 0, 6], "two letters or more" => ["draw", 2, 0], "an accent, maybe over its letter" => ["draw", 5, 0],
+                "a look of its own" => ["look", { "blend" => "screen" }, dot] }
+    got = seen({ **alone, **layered }.transform_values { at(200, 150, see(_1)) })
+    alone.each_key do |name|
+      assert_equal 0, got[name]["layers"], name
+      assert_equal [0.5, 1], got[name]["alphas"].drop_while { _1 == 1 }, "#{name}: its alpha, and 1 again"
+    end
+    layered.each_key { |name| assert_operator got[name]["layers"], :>=, 1, name }
+
+    # Each see-through on the way counts, the page's clock and a hole's too.
+    through = at(200, 150, see(spin[fade[see(at(20, 0, dot), 0.8)]]))
+    hole = ["frames", 0, 1, 0, [0, 0, 400, 300], fade[at(20, 0, dot)]]
+    got = seen({ "nested" => through, "hole" => hole }, frames: [[[see(at(200, 150, ["hole"]), 0.25)]]])
+    assert_equal [0, 0], got.values.map { _1["layers"] }
+    assert_in_delta 0.5 * 0.4 * 0.8, (got["nested"]["alphas"] - [1]).min, 1e-9
+    assert_in_delta 0.25 * 0.4, (got["hole"]["alphas"] - [1]).min, 1e-9
+    got.each { |name, result| assert_equal 1, result["alphas"].last, "#{name}: nothing after it is see-through" }
+  end
+
+  def test_shapes_seen_through_need_no_layer_where_they_lie_apart
+    row = ->(step, count = 4, shape = 0) { group(*Array.new(count) { |i| at(i * step, 0, ["draw", shape, i % 2]) }) } # circles 40 wide, every other one a line 2 out
+    bars = ->(step) { group(*Array.new(4) { |i| ["place", [Math.sqrt(0.5), Math.sqrt(0.5), -Math.sqrt(0.5), Math.sqrt(0.5), i * step, 0], ["draw", 7, 0]] }) }
+    grid = ->(count) { group(*Array.new(count) { |i| at(i % 10 * 8, i / 10 * 8, ["draw", 8, 0]) }) }
+    apart = { "in a row" => row[45], "turned, their boxes across each other" => bars[10], "mirrored" => ["place", [-1, 0, 0, 1, 0, 0], row[45]], "64" => grid[64],
+              "larger, 3 pixels apart" => ["place", [3, 0, 0, 3, 0, 0], row[43]] }
+    near = { "overlapping" => row[30], "touching" => row[42], "in the same place" => row[0], "1 pixel apart" => row[43], "turned, 1 pixel apart" => bars[4.2], "65" => grid[65],
+             "smaller, under 2 pixels apart" => ["place", [0.5, 0, 0, 0.5, 0, 0], row[45]],
+             "with something that moves" => group(row[45], at(0, 100, ["word", { "is" => "drift", "every" => 1, "dx" => 0, "dy" => -80 }, ["draw", 0, 0], [-20, -100, 40, 120]])),
+             "with words" => group(at(0, 0, ["draw", 0, 0]), at(0, 100, ["draw", 4, 0])), "in a group of their own" => group(at(0, 0, row[45]), at(0, 100, ["draw", 0, 0])) }
+    got = seen({ **apart, **near }.transform_values { at(60, 100, see(_1)) })
+    apart.each_key do |name|
+      assert_equal 0, got[name]["layers"], name
+      assert_equal [0.5, 1], got[name]["alphas"].drop_while { _1 == 1 }, "#{name}: one alpha for all"
+    end
+    near.each_key { |name| assert_equal 1, got[name]["layers"], name }
+  end
+
+  # A layer is no larger than it was: the room of the word below it, or in a
+  # hole, whose room no one knows, that of what the hole draws.
+  def test_a_layer_for_what_is_seen_through_is_as_large_as_it_needs
+    pair = group(["draw", 0, 0], at(20, 0, ["draw", 0, 0]))
+    spin = at(200, 150, see(["word", { "is" => "spin", "every" => 4 }, pair, [-40, -40, 80, 80]]))
+    hole = ["frames", 0, 1, 0, [0, 0, 400, 300], pair]
+    got = seen({ "spin" => spin, "hole" => hole }, frames: [[[see(at(100, 100, ["hole"]))]]])
+    assert_equal [1, 1], got.values.map { _1["layers"] }
+    assert_equal [80, 80], got["spin"]["biggest"]
+    assert_equal [60, 40], got["hole"]["biggest"], "not the whole canvas"
   end
 
   # Under prefers-reduced-motion (DESIGN.md section 16, ④ の細部), a flash
