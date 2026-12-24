@@ -1,11 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
+
+Fixes only: no new words, and every picture 0.4.1 could draw looks the same. The live view hears Sonic Pi 5.1 however you write its address, and three kinds of sketch that stopped with an error now run.
 
 - Fixed: things that hold themselves become a picture instead of stopping with `SystemStackError`. After `row = [6, 9, 12]` and `row << row`, `row.to_art` is three discs and an arrow that goes round and back, in the place where Ruby writes `[...]`. It works for arrays, hashes and your own classes, also when they come back to themselves through others (a parent and its children), and with `as:`, `gap:` and `align:`. The arrow takes colours like any other picture. A list that is only used in two places is drawn in both, as before, and no other picture changes.
+- Fixed: a chain of `+` can be as long as you like. `dots.reduce(:+)` of a few thousand pictures stopped with `SystemStackError`, and 32 were enough to stop the playground's Ruby. The picture and its SVG are the same as before.
+- Fixed: in the live view and the playground, a sketch sees Ruby's own classes and not the ones inside asobi. `Random.new(24)` stopped there with "undefined method 'new' for module Asobi::Random", and a class `Room` of your own in a helper file was taken for asobi's. A variable of yours called `code` no longer takes the place of the sketch in the code shown beside the picture.
 - Fixed: the live view no longer shows "never calls show" for a moment when an editor empties the file before it writes it. A file that has just become empty or gone gets up to a second to come back.
 - Fixed: the live view hears OSC sent to `"localhost"` by Sonic Pi 5.1 on macOS. Sonic Pi sends it to `::1` (IPv6) only, and asobi listened on `127.0.0.1` only, so nothing arrived and nothing said so. asobi now listens on `::1` too, at the same port. Where there is no `::1`, or its port is taken, it goes on with `127.0.0.1`. `--osc-lan` opens nothing new to the network: over IPv6, asobi hears only this computer.
 - Fixed: the Sonic Pi code in the READMEs, the guide, the reference and `examples/reactions/sonic_pi.rb`, and the terminal's note, say `use_osc "127.0.0.1", 4568`, which reaches asobi 0.4.1 too. The code also sets `use_bpm 120` and counts its sleeps in beats: Sonic Pi 5 starts at 120 bpm where it was 60, so the old code ran twice as fast as meant.
+- New examples: `examples/reactions/drums.rb`, three drums from Sonic Pi that move a lace, with the Sonic Pi code to paste at the top, and `examples/showcase/silk.rb`, 210 ellipses that ripple like cloth, with two sliders. In `examples/reactions/sonic_pi.rb` the beads now jump on the kick, not half a beat after it.
 - New document: [docs/canvas-reel-v1.md](docs/canvas-reel-v1.md) describes the JSON asobi gives the browser, for people who write it from another language or tool. While its `v` is 1 the format only grows; before asobi 1.0 a release may move to `"v": 2` and stop playing version 1, and this file will say so.
 
 ## 0.4.1
