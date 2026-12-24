@@ -289,7 +289,13 @@ module Asobi
   module Check
     module_function
 
-    def number?(value) = value.is_a?(Numeric) && value.real? && value.finite?
+    # An everyday number: a finite Integer or Float, nearly always what
+    # comes. The words ask this first and then go straight on. Whatever else
+    # comes (a Rational, a BigDecimal, a number class of your own, a value, a
+    # mistake) goes through number, which reads it or teaches.
+    def plain?(value) = value.is_a?(Float) ? value.finite? : value.is_a?(Integer)
+
+    def number?(value) = plain?(value) || (value.is_a?(Numeric) && value.real? && value.finite?)
 
     def number(value, word:, name:, example:, min: nil, max: nil)
       raise not_a_number(value, word, name, example) unless number?(value)

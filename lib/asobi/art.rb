@@ -498,9 +498,11 @@ module Asobi
 
     # Numbers written short: no trailing zeros, never "-0".
     def fmt(number)
+      return number.to_s if number.is_a?(Integer) && number.abs < 1_000_000_000_000 # (above, a Float may round it)
+
       rounded = number.to_f.round(3)
-      rounded = 0.0 if rounded.zero?
-      rounded == rounded.to_i ? rounded.to_i.to_s : rounded.to_s
+      whole = rounded.to_i
+      rounded == whole ? whole.to_s : rounded.to_s
     end
 
     # Text safe to put inside markup (SVG, HTML): & < > " written out.
