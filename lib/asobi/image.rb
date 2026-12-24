@@ -283,6 +283,11 @@ module Asobi
 
           data = segment(bytes, at + 2, marker) or raise ImageFile.broken(name)
           past = at + 4 + data.bytesize
+          # The next one stands right behind it, unless a damaged file lost
+          # some bytes. Then what we have here is part of the next one.
+          whole = marker == SOS || bytes.getbyte(past) == 0xFF
+          raise ImageFile.broken(name) if KEPT.include?(marker) && !whole
+
           if SIZES.include?(marker)
             # Only one: with a second size, asobi and the browser could take
             # the picture for two different ones.
@@ -294,7 +299,7 @@ module Asobi
             raise ImageFile.broken(name) unless size && drawn
           elsif marker == 0xE1
             turn ||= turn_of(data)
-          elsif marker == 0xE2 && data.start_with?(ICC)
+          elsif marker == 0xE2 && data.start_with?(ICC) && data.bytesize > 14 && whole
             profile_at ||= copy.bytesize
             profile[data.getbyte(12)] ||= data.byteslice(14..)
           end

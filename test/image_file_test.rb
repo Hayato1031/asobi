@@ -583,10 +583,12 @@ class ImageFileTest < Minitest::Test
     {
       "in small pieces" => icc(whole, 100).join, "in another order" => icc(whole, 100).reverse.join,
       "with more behind it" => icc(whole + SECRET).join, "a piece twice" => icc(whole, 100).flat_map { [_1, _1] }.join,
-      "with others between" => icc(whole, 200).join(segment(0xE2, "MPF\0#{SECRET}"))
+      "with others between" => icc(whole, 200).join(segment(0xE2, "MPF\0#{SECRET}")),
+      "with pieces that hold nothing" => ["", "\1", "\1\1", "", "\2"].map { segment(0xE2, "ICC_PROFILE\0#{_1}") }.join + icc(whole, 300).join
     }.each { |what, before| assert_equal jpg(before: icc(whole).join), read(jpg(before:)).data, what }
     {
       "one that lost a piece" => icc(whole, 100).drop(1).join, "one cut off" => icc(whole.byteslice(0, 500)).join,
+      "one that lost bytes and swallows the next" => icc(whole).join.byteslice(0, 400) + segment(0xE1, exif(1)) * 2,
       "no profile at all" => icc("P3 #{SECRET}".ljust(200)).join, "nothing" => segment(0xE2, "ICC_PROFILE\0\1\1"),
       "less than nothing" => segment(0xE2, "ICC_PROFILE\0"), "one that says it is 4 GB" => icc("\xFF\xFF\xFF\xFF".b + whole.byteslice(4..)).join
     }.each { |what, before| assert_equal jpg(before: ""), read(jpg(before:)).data, what }
@@ -664,7 +666,8 @@ class ImageFileTest < Minitest::Test
       "a restart outside the pixels" => size + "\xFF\xD0".b + sos + "\x12" + finish,
       "a segment of no length" => "\xFF\xE1\0\0".b + size + sos + "\x12" + finish, "of length 1" => "\xFF\xE1\0\1".b + size + sos + "\x12" + finish,
       "a segment longer than the file" => "\xFF\xE1\xFF\xFF".b + size + sos + "\x12" + finish,
-      "a size too short" => segment(0xC0, "\x08\0\7") + sos + "\x12" + finish, "a size of nothing" => segment(0xC0, "\x08\0\7\0\x0D\0") + sos + "\x12" + finish
+      "a size too short" => segment(0xC0, "\x08\0\7") + sos + "\x12" + finish, "a size of nothing" => segment(0xC0, "\x08\0\7\0\x0D\0") + sos + "\x12" + finish,
+      "a table that lost bytes" => segment(0xDB, "\0" * 65).byteslice(0, 40) + segment(0xE1, exif(1)) + size + sos + "\x12" + finish
     }.each do |what, rest|
       assert_includes refused(what) { read("\xFF\xD8".b + rest, name: "cat.jpg") }, "asobi can't read \"cat.jpg\"", what
     end
@@ -994,7 +997,85 @@ class ImageFileTest < Minitest::Test
     whole.bytesize.times { |length| refused(length) { read_svg(whole.byteslice(0, length)) } }
   end
 
-  # ---- PNG, cut ----
+  # ---- broken files ----
+
+  # Whatever happened to a file, asobi reads it or says what is wrong with it.
+  # When it reads it, no record that was in it is in the copy, and the copy is
+  # a file asobi can read.
+  def test_files_changed_at_random
+    random = Random.new(20_261_225)
+    files_with_records.each do |name, (plain, whole)|
+      good = 0
+      Timeout.timeout(120, nil, "too slow: #{name}") do
+        2000.times do |i|
+          file = read_or_told(changed(whole, random, i.odd? ? plain : nil), name) or next
+          good += 1
+          assert_equal file.data, read(file.data, name:).data, name
+          # (A piece of a good file may land right in front of a record and
+          # make it part of the picture. Only noise can't do that.)
+          [file.data, *pictures(file.data)].each { |copy| refute_includes copy, "35.6586", name } if i.even?
+        end
+      end
+      assert_operator good, :>, 100, "#{name}: many changes do no harm"
+    end
+  end
+
+  # One of each kind: with nothing to leave out, and full of records.
+  def files_with_records
+    gamma = chunk("gAMA", "\0\0\xB1\x8F")
+    record = segment(0xE1, exif(6)) + segment(0xFE, SECRET)
+    note = "<!-- #{SECRET} --><title>#{SECRET}</title><metadata a:b=\"#{SECRET}\"><c:d>#{SECRET}</c:d></metadata>" \
+           "<g data-name=\"#{SECRET}\">#{SECRET}</g><image href=\"/Users/#{SECRET}\"/>"
+    drawing = "<style>a{fill:url(#b)}</style><text x='1'>&amp;</text>"
+    photo = "<image href=\"data:image/jpeg;base64,#{base64(jpg(before: record))}\"/>"
+    {
+      "cat.png" => [png(before: gamma), png(before: chunk("tEXt", SECRET) + gamma, after: chunk("eXIf", SECRET), tail: SECRET)],
+      "cat.jpg" => [jpg(scans: 3), jpg(before: record + segment(0xE0, JFIF) + icc(profile(200)).join + record, scans: 3, tail: record)],
+      "logo.svg" => [svg(drawing), "<?xml version=\"1.0\"?>#{svg("#{note}#{drawing}#{photo}#{note}")}#{note}"]
+    }
+  end
+
+  def test_noise
+    random = Random.new(1225)
+    ["", "\x89PNG\r\n\x1A\n", "\x89PNG\r\n\x1A\n\0\0\0\x0DIHDR", "\xFF\xD8", "\xFF\xD8\xFF\xE1\0\x30Exif\0\0MM\0*", "\xFF\xD8\xFF\xC0\0\x11\x08", "<svg", SVG, "<!DOCTYPE svg [",
+     "\0\0\0\x18ftyp", "RIFF"].each do |start|
+      200.times do
+        read_or_told(start.b + random.bytes(random.rand(200)), "noise.png")
+        read_or_told(start.b + Array.new(random.rand(60)) { random.rand(32..126).chr }.join, "noise.svg")
+      end
+    end
+  end
+
+  # The file in +bytes+, or nil when asobi says what is wrong with it. Any
+  # other error is a mistake of asobi's.
+  def read_or_told(bytes, name)
+    file = read(bytes, name:)
+    assert_operator file.width, :>, 0
+    assert_operator file.height, :>, 0
+    file
+  rescue ArgumentError => e
+    assert_match(/#{name}.*(image\(|viewBox)/, e.message)
+    nil
+  end
+
+  # +bytes+ after one to four accidents: a byte that changed, a piece that is
+  # gone, noise (or a piece of +plain+) in between, a number as big or as
+  # small as they get, an end that is missing.
+  def changed(bytes, random, plain = nil)
+    bytes = bytes.b
+    random.rand(1..4).times do
+      at = random.rand(bytes.bytesize + 1)
+      some = random.rand(1..40)
+      case random.rand(10)
+      when 0..3 then bytes[at, 1] = random.bytes(1)
+      when 4, 5 then bytes[at, some] = ""
+      when 6, 7 then bytes.insert(at, plain ? plain.b.byteslice(random.rand(plain.bytesize), some) : random.bytes(some))
+      when 8 then bytes[at, 4] = ["\xFF\xFF\xFF\xFF", "\x7F\xFF\xFF\xFF", "\0\0\0\0", "\0\0\0\1"][random.rand(4)].b
+      else bytes = bytes.byteslice(0, at)
+      end
+    end
+    bytes
+  end
 
   def test_a_png_cut_anywhere_is_told_so
     whole = png(before: chunk("tEXt", SECRET) + chunk("gAMA", "\0\0\xB1\x8F"))
