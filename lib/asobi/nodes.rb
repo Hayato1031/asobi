@@ -192,22 +192,22 @@ module Asobi
     def box(m)
       return nil if commands.empty?
 
+      a, b, c, d, e, f = m.a, m.b, m.c, m.d, m.e, m.f
       xs = []
       ys = []
-      current = [0.0, 0.0]
-      commands.each do |name, *n|
+      from_x = from_y = 0.0
+      commands.each do |name, x1, y1, x2, y2, x, y|
         case name
         when :move, :line
-          current = m.apply(n[0], n[1])
-          xs << current[0]
-          ys << current[1]
+          xs << (from_x = a * x1 + c * y1 + e)
+          ys << (from_y = b * x1 + d * y1 + f)
         when :cubic
-          c1 = m.apply(n[0], n[1])
-          c2 = m.apply(n[2], n[3])
-          to = m.apply(n[4], n[5])
-          xs.concat(Asobi::Geometry.cubic_extent(current[0], c1[0], c2[0], to[0]))
-          ys.concat(Asobi::Geometry.cubic_extent(current[1], c1[1], c2[1], to[1]))
-          current = to
+          to_x = a * x + c * y + e
+          to_y = b * x + d * y + f
+          Asobi::Geometry.cubic_reach(xs, from_x, a * x1 + c * y1 + e, a * x2 + c * y2 + e, to_x)
+          Asobi::Geometry.cubic_reach(ys, from_y, b * x1 + d * y1 + f, b * x2 + d * y2 + f, to_y)
+          from_x = to_x
+          from_y = to_y
         end
       end
       Asobi::Box.new(xs.min, ys.min, xs.max, ys.max)
