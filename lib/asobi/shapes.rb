@@ -37,14 +37,14 @@ module Asobi
     def triangle(size_ = nil, size: size_ || 20)
       s = Shapes.size(size, :triangle, :size, "triangle(size: 20)")
       h = s * Math.sqrt(3) / 2
-      Path.polyline([[0.0, -h / 2], [s / 2.0, h / 2], [-s / 2.0, h / 2]], closed: true)
+      Path.through([[0.0, -h / 2], [s / 2.0, h / 2], [-s / 2.0, h / 2]], closed: true)
     end
 
     # +sides+ equal sides, one corner pointing straight up.
     def polygon(sides_ = nil, radius_ = nil, sides: sides_ || 6, radius: radius_ || 10)
       n = Check.whole(sides, word: :polygon, name: :sides, example: "polygon(sides: 6)", min: 3)
       r = Shapes.size(radius, :polygon, :radius, "polygon(sides: 6, radius: 10)")
-      Path.polyline(Array.new(n) { |i| Geometry.polar(r, i * 360.0 / n) }, closed: true)
+      Path.through(Array.new(n) { |i| Geometry.polar(r, i * 360.0 / n) }, closed: true)
     end
 
     def star(points_ = nil, radius_ = nil, points: points_ || 5, radius: radius_ || 10, inner: nil)
@@ -52,13 +52,13 @@ module Asobi
       r = Shapes.size(radius, :star, :radius, "star(points: 5, radius: 10)")
       inner = Shapes.size(inner || r * 0.45, :star, :inner, "star(radius: 10, inner: 4)")
       corners = Array.new(n * 2) { |i| Geometry.polar(i.even? ? r : inner, i * 180.0 / n) }
-      Path.polyline(corners, closed: true)
+      Path.through(corners, closed: true)
     end
 
     # A straight black line lying flat.
     def line(length_ = nil, length: length_ || 20)
       l = Shapes.size(length, :line, :length, "line(length: 20)")
-      Path.polyline([[-l / 2, 0.0], [l / 2, 0.0]]).outlined(:black, width: 1)
+      Path.through([[-l / 2, 0.0], [l / 2, 0.0]]).outlined(:black, width: 1)
     end
 
     def text(string = "asobi", size: 16, font: nil)
@@ -76,7 +76,7 @@ module Asobi
       cx = (points.map(&:first).minmax.sum) / 2.0
       cy = (points.map(&:last).minmax.sum) / 2.0
       points = points.map { |x, y| [x - cx, y - cy] }
-      shape = smooth ? Path.smooth(points, closed:) : Path.polyline(points, closed:)
+      shape = Path.through(points, closed:, smooth:)
       closed ? shape : shape.outlined(:black, width: 1)
     end
 
@@ -136,12 +136,9 @@ module Asobi
     # +size+ is the width of the whole heart.
     def heart(size_ = nil, size: size_ || 20)
       s = Shapes.size(size, :heart, :size, "heart(size: 20)")
-      half = [
-        [0.0, 0.95], [-0.2, 0.75, -1.0, 0.25, -1.0, -0.28],
-        [-1.0, -0.72, -0.68, -0.95, -0.38, -0.95],
-        [-0.18, -0.95, -0.05, -0.82, 0.0, -0.62]
-      ]
-      Shapes.fit(Shapes.mirrored(half), width: s)
+      raw, box = Shapes.heart_outline
+      k = s / box.width
+      Shapes.map_path(raw) { |x, y| [(x - box.cx) * k, (y - box.cy) * k] }
     end
 
     # A leaf that starts at the origin and grows straight up, so
@@ -150,13 +147,7 @@ module Asobi
       example = "petal(length: 20, width: 10)"
       l = Shapes.size(length, :petal, :length, example)
       w = Shapes.size(width, :petal, :width, example)
-      raw = Path.build do |pen|
-        pen.move(0.0, 0.0)
-        pen.curve(-1.0, -0.15, -0.8, -0.75, 0.0, -1.0)
-        pen.curve(0.8, -0.75, 1.0, -0.15, 0.0, 0.0)
-        pen.close
-      end
-      box = raw.box(IDENTITY)
+      raw, box = Shapes.petal_outline
       Shapes.map_path(raw) { |x, y| [x * w / box.width, y * l] }
     end
 
@@ -210,9 +201,10 @@ module Asobi
       pieces.times do |i|
         a0 = (from + span / pieces * i) * Math::PI / 180
         a1 = a0 + theta
-        pen.curve(cx + r * (Math.sin(a0) + k * Math.cos(a0)), cy + r * (-Math.cos(a0) + k * Math.sin(a0)),
-                  cx + r * (Math.sin(a1) - k * Math.cos(a1)), cy + r * (-Math.cos(a1) - k * Math.sin(a1)),
-                  cx + r * Math.sin(a1), cy - r * Math.cos(a1))
+        sin0, cos0, sin1, cos1 = Math.sin(a0), Math.cos(a0), Math.sin(a1), Math.cos(a1)
+        pen.curve(cx + r * (sin0 + k * cos0), cy + r * (-cos0 + k * sin0),
+                  cx + r * (sin1 - k * cos1), cy + r * (-cos1 - k * sin1),
+                  cx + r * sin1, cy - r * cos1)
       end
     end
 
@@ -232,30 +224,55 @@ module Asobi
       end
     end
 
-    # Scales commands evenly to the given width or height and centres them
-    # on the origin.
-    def self.fit(commands, width: nil, height: nil)
-      raw = Path.new(commands:, fill_rule: :nonzero)
-      box = raw.box(IDENTITY)
-      k = width ? width / box.width : height / box.height
-      map_path(raw) { |x, y| [(x - box.cx) * k, (y - box.cy) * k] }
+    # The outlines that heart and petal resize, each with its box: they are
+    # the same every time, so they are made once.
+    def self.heart_outline
+      @heart_outline ||= outline(mirrored([
+        [0.0, 0.95], [-0.2, 0.75, -1.0, 0.25, -1.0, -0.28],
+        [-1.0, -0.72, -0.68, -0.95, -0.38, -0.95],
+        [-0.18, -0.95, -0.05, -0.82, 0.0, -0.62]
+      ]))
     end
 
+    def self.petal_outline
+      @petal_outline ||= outline([
+        [:move, 0.0, 0.0],
+        [:cubic, -1.0, -0.15, -0.8, -0.75, 0.0, -1.0],
+        [:cubic, 0.8, -0.75, 1.0, -0.15, 0.0, 0.0],
+        [:close]
+      ])
+    end
+
+    def self.outline(commands)
+      path = Path.new(commands:)
+      [path, path.box(IDENTITY)].freeze
+    end
+
+    # The path with each of its points where the block says.
     def self.map_path(path)
-      commands = path.commands.map do |name, *n|
-        [name, *n.each_slice(2).flat_map { |x, y| yield(x, y) }]
+      commands = path.commands.map do |name, x1, y1, x2, y2, x, y|
+        case name
+        when :cubic then [name, *yield(x1, y1), *yield(x2, y2), *yield(x, y)].freeze
+        when :close then Path::CLOSE
+        else [name, *yield(x1, y1)].freeze
+        end
       end
       Path.new(commands:, fill_rule: path.fill_rule)
     end
 
-    def self.size(value, word, name, example) = Check.number(value, word:, name:, example:, min: 0)
+    def self.size(value, word, name, example)
+      return value.to_f if Check.plain?(value) && value >= 0
+
+      Check.number(value, word:, name:, example:, min: 0)
+    end
 
     def self.points(list)
       clean = list.map do |point|
-        ok = point.is_a?(Array) && point.size == 2 && point.all? { Check.number?(_1) }
-        raise Messages.error(ArgumentError, :bad_point, got: point.inspect) unless ok
+        x, y = point if point.is_a?(Array) && point.size == 2
+        next [x.to_f, y.to_f] if Check.plain?(x) && Check.plain?(y)
+        raise Messages.error(ArgumentError, :bad_point, got: point.inspect) unless Check.number?(x) && Check.number?(y)
 
-        point.map(&:to_f)
+        [x.to_f, y.to_f]
       end
       raise Messages.error(ArgumentError, :few_points, got: clean.size) if clean.size < 2
 

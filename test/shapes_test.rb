@@ -104,6 +104,74 @@ class ShapesTest < Minitest::Test
     assert_box ring.bounds, -10, -10, 10, 10
   end
 
+  # Whatever a Path is given, it keeps Symbols and Floats, and never the
+  # lists it was given.
+  def test_path_new_cleans_its_commands
+    clean = [[:move, 0.0, 1.0], [:line, 2.5, 3.0], [:cubic, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [:close]]
+    given = [["move", 0, 1], [:line, 2.5, 3r], [:cubic, 1, 2, 3.0, 4, 5, 6], ["close"]]
+    [given, clean, clean.map { _1.dup.freeze }].each do |commands|
+      path = Asobi::Path.new(commands:)
+      assert_equal clean, path.commands
+      assert path.commands.flatten.all? { _1.is_a?(Symbol) || _1.is_a?(Float) }
+      assert path.commands.frozen? && path.commands.all?(&:frozen?)
+    end
+    list = [:line, 2.0, 3.0]
+    path = Asobi::Path.new(commands: [[:move, 0.0, 0.0], list])
+    list[1] = 99.0
+    assert_equal [:line, 2.0, 3.0], path.commands.last
+
+    [[:line, 1.0], [:line, 1.0, 2.0, 3.0], [:move, "1", 2], [:close, 1.0], [:hop, 1.0, 2.0], [:cubic, 1.0, 2.0], [:line, nil, 2.0]].each do |wrong|
+      [wrong, wrong.dup.freeze].each do |command|
+        error = assert_raises(ArgumentError) { Asobi::Path.new(commands: [[:move, 0.0, 0.0].freeze, command]) }
+        assert_equal "Path command #{wrong.inspect} is not one of " \
+                     "[:move, x, y], [:line, x, y], [:cubic, x1, y1, x2, y2, x, y], [:close]", error.message
+      end
+    end
+    assert_raises(ArgumentError) { Asobi::Path.new(commands: [], fill_rule: :odd) }
+  end
+
+  def test_polyline_and_smooth_take_any_numbers
+    points = [[0, 0], [10, 1r], [20, 0], [10, -9.5]]
+    floats = points.map { |x, y| [x.to_f, y.to_f] }
+    [true, false].each do |closed|
+      assert_equal Asobi::Path.polyline(floats, closed:), Asobi::Path.polyline(points, closed:)
+      assert_equal Asobi::Path.smooth(floats, closed:), Asobi::Path.smooth(points, closed:)
+      assert_equal Asobi::Path.polyline(floats, closed:), Asobi::Path.through(floats, closed:)
+      assert_equal Asobi::Path.smooth(floats, closed:), Asobi::Path.through(floats, closed:, smooth: true)
+      assert Asobi::Path.through(floats, closed:, smooth: true).commands.frozen?
+      assert_equal Asobi::Path.polyline(points.first(2), closed:), Asobi::Path.smooth(points.first(2), closed:)
+    end
+    assert_raises(ArgumentError) { Asobi::Path.polyline([[0, 0], [1, 2, 3]]) }
+    assert_raises(ArgumentError) { Asobi::Path.smooth([[0, 0], [1, 2], [1, 2, 3]]) }
+    assert_raises(ArgumentError) { Asobi::Path.polyline([]) }
+  end
+
+  # A smooth curve through each of the points, leaving one in the direction
+  # from the point before to the point after.
+  def test_smooth_goes_through_the_points_in_the_right_direction
+    points = [[0, 0], [30, -10], [60, 20], [20, 40]]
+    [false, true].each do |closed|
+      move, *curves, last = [*Asobi::Path.smooth(points, closed:).commands, *([:open] unless closed)]
+      assert_equal [:move, 0.0, 0.0], move
+      assert_equal [closed ? :close : :open], Array(last)
+      assert_equal (closed ? [*points[1..], points[0]] : points[1..]).map { |x, y| [x.to_f, y.to_f] }, curves.map { _1.last(2) }
+      before, after = points[0], points[2]
+      _, _, _, x2, y2, x, y = curves[0]
+      assert_in_delta (after[0] - before[0]) / 6.0, x - x2
+      assert_in_delta (after[1] - before[1]) / 6.0, y - y2
+      assert_in_delta x - x2, curves[1][1] - x, 1e-9, "no corner at the point"
+      assert_in_delta y - y2, curves[1][2] - y
+    end
+  end
+
+  def test_points_teach
+    { [[0, 0], [1, 2, 3]] => "[1, 2, 3]", [[0, 0], [1, "2"]] => "[1, \"2\"]", [[0, 0], 5] => "5", [[0, nil], [1, 2]] => "[0, nil]",
+      [[0, 0], [1, Float::NAN]] => "[1, NaN]" }.each do |points, shown|
+      assert_includes assert_raises(ArgumentError) { path(*points) }.message, shown
+    end
+    assert_equal path([0, 0], [1, 2]), path([0, 0r], [1.0, 2])
+  end
+
   def test_space_and_nothing
     assert_equal [10.0, 10.0], [space.width, space.height]
     assert_equal [4.0, 8.0], [space(4, 8).width, space(4, 8).height]
