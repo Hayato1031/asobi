@@ -105,7 +105,7 @@ Every piece below is one Ruby file that runs as it is. Select a picture to read 
 </tr>
 <tr>
 <td width="50%" valign="top"><b>Reads like English</b><br><code>petal.repeat(8).in_fan.colored(:crimson, :navy)</code> reads from left to right: repeat a petal eight times, fan the copies out, colour them crimson and navy.</td>
-<td width="50%" valign="top"><b>Nothing but Ruby</b><br>Zero external dependencies. Run <code>gem install asobi</code> and <code>asobi</code> to live-code in your browser with automatic reload, or run sketches straight in the <a href="https://asobi.myura.me/playground">browser playground</a>.</td>
+<td width="50%" valign="top"><b>Zero dependencies</b><br>You write only Ruby. Run <code>gem install asobi</code> and <code>asobi</code> to live-code in your browser with automatic reload, or run sketches straight in the <a href="https://asobi.myura.me/playground">browser playground</a>.</td>
 </tr>
 </table>
 

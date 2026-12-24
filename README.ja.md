@@ -105,7 +105,7 @@ show silk.glowing, on: :black, paper: [832, 624]
 </tr>
 <tr>
 <td width="50%" valign="top"><b>英語として読める</b><br><code>petal.repeat(8).in_fan.colored(:crimson, :navy)</code> は「花びらを8回繰り返し、扇状に並べ、深紅と紺で塗る」と左から順に読めます。</td>
-<td width="50%" valign="top"><b>外部依存ゼロ・Ruby だけで動く</b><br>外部ソフトは不要です。<code>gem install asobi</code> のあと <code>asobi</code> と打つとブラウザでホットリロードしながら遊べ、同じコードが<a href="https://asobi.myura.me/ja/playground">ブラウザの遊び場</a>でもそのまま動きます。</td>
+<td width="50%" valign="top"><b>外部依存ゼロ・Ruby だけで書ける</b><br>外部ソフトは不要です。<code>gem install asobi</code> のあと <code>asobi</code> と打つとブラウザでホットリロードしながら遊べ、同じコードが<a href="https://asobi.myura.me/ja/playground">ブラウザの遊び場</a>でもそのまま動きます。</td>
 </tr>
 </table>
 
