@@ -14,9 +14,10 @@
 // at a few points. Each draw must throw nothing, pass only finite numbers to
 // the context, make layers (canvases other than the main one) of finite whole
 // sizes no bigger than the canvas grown by a quarter of its longer side each
-// way (and no more of them than 16 canvases' pixels can hold), and shadows
-// and blurs at most the canvas diagonal; each hit answers react numbers.
-// Prints { accepted, refused, draws, moving, failures: [[source, message]], ms }.
+// way (and no more of them than 16 canvases' pixels can hold; and one sheet
+// of 2,048 x 2,048 for still letters), and shadows and blurs at most the
+// canvas diagonal; each hit answers react numbers.
+// Prints { accepted, refused, draws, moving, sheets, failures: [[source, message]], ms }.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -34,7 +35,8 @@ function Canvas() {
   const state = { filter: "none", font: "10px sans-serif", shadowColor: "rgba(0,0,0,0)", shadowOffsetX: 0, shadowOffsetY: 0 };
   const ctx = {
     getContextAttributes: () => ({ willReadFrequently: false }),
-    measureText: (s) => { const size = parseFloat(state.font) || 10; return { width: s.length * size / 2, fontBoundingBoxAscent: 0.9 * size, fontBoundingBoxDescent: 0.25 * size }; },
+    measureText: (s) => { const size = parseFloat(state.font) || 10; return { width: s.length * size / 2, fontBoundingBoxAscent: 0.9 * size, fontBoundingBoxDescent: 0.25 * size,
+      actualBoundingBoxLeft: s.length * size / 4, actualBoundingBoxRight: s.length * size / 4, actualBoundingBoxAscent: 0.8 * size, actualBoundingBoxDescent: 0.2 * size }; },
     getImageData: (x, y, w, h) => {
       [x, y, w, h].forEach((n) => num(n, "getImageData"));
       if (!(w >= 0 && h >= 0 && w * h <= 4e6)) bad(`getImageData ${w} x ${h}`);
@@ -102,13 +104,16 @@ function drawAll(reel, source, out) {
         const hit = picture.hit(x, y);
         if (!Array.isArray(hit) || hit.some((i) => !(Number.isInteger(i) && i >= 0 && i < picture.reacts.length))) bad(`hit ${x}, ${y}: ${hit}`);
       }
+      if (picture.sheet) out.sheets++;
     } catch (e) { bad(`threw ${e && e.stack || e}`); }
     const edge = Math.max(w, h), box = [w + edge / 2, h + edge / 2]; // the canvas and a quarter of its longer side each way
-    let area = 0;
+    let area = 0, sheets = 0;
     for (const c of canvases.slice(1)) {
+      const layers = c.clears.filter(([cw, ch]) => cw !== 2048 || ch !== 2048), sheet = layers.length < c.clears.length;
+      if (sheet && (++sheets > 1 || c.width !== 2048 || c.height !== 2048)) bad(`${sheets} sheets, ${c.width} x ${c.height}`);
       if (!(Number.isInteger(c.width) && Number.isInteger(c.height) && c.width >= 0 && c.height >= 0)) bad(`canvas ${c.width} x ${c.height}`);
-      for (const [cw, ch] of c.clears) if (!(cw <= box[0] + 1e-9 && ch <= box[1] + 1e-9)) bad(`layer ${cw} x ${ch} past ${box}`);
-      area += c.width * c.height;
+      for (const [cw, ch] of layers) if (!(cw <= box[0] + 1e-9 && ch <= box[1] + 1e-9)) bad(`layer ${cw} x ${ch} past ${box}`);
+      if (!sheet) area += c.width * c.height;
     }
     // 16 canvases' pixels (a layer's canvas is a multiple of 64 each way)
     if (area > 16 * (Math.ceil(box[0] / 64) * 64) * (Math.ceil(box[1] / 64) * 64) + 1e-9) bad(`layers hold ${area} pixels`);
@@ -118,7 +123,7 @@ function drawAll(reel, source, out) {
   if (moves) out.moving++;
 }
 
-const out = { accepted: 0, refused: 0, draws: 0, moving: 0, failures: [] }, start = Date.now();
+const out = { accepted: 0, refused: 0, draws: 0, moving: 0, sheets: 0, failures: [] }, start = Date.now();
 const json = vm.runInContext("JSON.parse", sandbox);
 function one(text, source, broken) {
   let reel;
