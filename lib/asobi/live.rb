@@ -77,7 +77,7 @@ module Asobi
     BEHIND = 4_096   # OSC events a tab may be behind; more are not queued for it (a picture always is)
     BATCH = 256      # events written to a tab at once
     HEARTBEAT = 15    # seconds between keep-alive comments
-    POLL = 0.2        # seconds between looks at the sketch files
+    POLL = 0.05       # seconds between looks at the sketch files
     SETTLE = 0.05     # seconds a saved file has to stay as it is before it is read
     HALF_SAVED = 1.0  # seconds a file that has just become empty or gone may take to come back (see settled)
     SLICE = 0.05      # seconds per piece when building a whole Reel in the background
