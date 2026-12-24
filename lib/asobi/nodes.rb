@@ -236,11 +236,25 @@ module Asobi
     end
   end
 
+  [Circle, Ellipse, Rect, Text, Space, Path].each { _1.include(Bare) }
+
   # A picture with colours, lines or opacity. Built by Asobi.restyle.
   Styled = Picture.define(:art, :style) do
+    alias_method :keep, :initialize # Data's own, which keeps what it is given
+
     def initialize(art:, style:)
-      super(art:, style: Asobi::Style.clean(style))
+      keep(art:, style: Asobi::Style.clean(style))
     end
+
+    # Styled.new for a style that is clean and frozen already (that of
+    # another picture, or one just written down): three times as fast.
+    def self.made(art, style) = allocate.__send__(:made, art, style)
+
+    def made(art, style)
+      keep(art:, style:)
+      self
+    end
+    private :made
 
     def box(m)
       inner = art.box(m)

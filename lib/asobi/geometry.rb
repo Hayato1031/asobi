@@ -84,8 +84,10 @@ module Asobi
     # times gives back exactly the same picture.
     def self.rotate(degrees)
       radians = degrees * Math::PI / 180
-      cos = Asobi::Affine.tidy(Math.cos(radians))
-      sin = Asobi::Affine.tidy(Math.sin(radians))
+      cos = Math.cos(radians)
+      sin = Math.sin(radians)
+      cos = 0.0 if cos.abs < 1e-12
+      sin = 0.0 if sin.abs < 1e-12
       new(cos, sin, -sin, cos, 0.0, 0.0)
     end
 
