@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
 module Asobi
-  # A picture file a sketch names (image "cat.jpg"): a PNG. A plain value,
-  # like a picture (DESIGN.md section 18, 写真とロゴ).
+  # A picture file a sketch names (image "cat.jpg"): a PNG or a JPG. A plain
+  # value, like a picture (DESIGN.md section 18, 写真とロゴ).
   #
   #   path    the file, as a full path
   #   id      the first 12 hex characters of the SHA-256 of the file (the
   #           player uses it to know "the same picture as before")
-  #   kind    :png
+  #   kind    :png or :jpg: what is inside, whatever the name says
   #   width, height   its size, the right way up
   #   turn    how it has to be turned to be the right way up (EXIF's 1..8;
   #           1: not at all)
@@ -24,7 +24,7 @@ module Asobi
 
   class ImageFile
     # The kinds of file image takes, and their MIME types.
-    KINDS = { ".png" => "image/png" }.freeze
+    KINDS = { ".png" => "image/png", ".jpg" => "image/jpeg", ".jpeg" => "image/jpeg" }.freeze
     # The biggest file image takes (10 MB), and the most pixels in one.
     LIMIT = 10 * 1024 * 1024
     PIXELS = 50_000_000
@@ -123,6 +123,7 @@ module Asobi
 
       def reader_of(bytes, name)
         return [:png, PNG] if bytes.start_with?(PNG::START)
+        return [:jpg, JPG] if bytes.start_with?(JPG::START)
 
         other = OTHERS.find { |_, start| bytes.match?(start) }
         raise other ? other_kind(name, other.first) : broken(name)
@@ -203,6 +204,7 @@ module Asobi
       # [width, height, turn, copy]. What comes after IEND stays behind (some
       # apps leave the rest of the uncropped picture there).
       def read(bytes, name)
+        require "zlib"
         copy = START.dup
         size = drawn = nil
         at = START.bytesize
@@ -211,24 +213,168 @@ module Asobi
           past = at + 12 + length.to_i
           raise ImageFile.broken(name) if length.nil? || past > bytes.bytesize
           raise ImageFile.broken(name) unless size.nil? == (kind == "IHDR") # first, and only there
-
-          size ||= header(bytes, at, length, name)
-          drawn ||= kind == "IDAT"
           break if kind == "IEND"
 
-          copy << bytes.byteslice(at, past - at) if KEPT.include?(kind)
+          if KEPT.include?(kind)
+            if Zlib.crc32(bytes.byteslice(at + 4, length + 4)) == bytes.unpack1("N", offset: past - 4)
+              size ||= ImageFile.pixels(*bytes.unpack("NN", offset: at + 8), name) if length == 13
+              drawn ||= kind == "IDAT"
+              copy << bytes.byteslice(at, past - at)
+            elsif kind.match?(/\A[A-Z]/) # a picture can't do without; the browser leaves the others out too
+              raise ImageFile.broken(name)
+            end
+          end
           at = past
         end
         raise ImageFile.broken(name) unless drawn
 
         [*size, 1, copy << FINISH]
       end
+    end
 
-      # [width, height] from the IHDR chunk at +at+.
-      def header(bytes, at, length, name)
-        raise ImageFile.broken(name) unless length == 13
+    # Reads a JPG: a start, then segments (FF and a number that says what it
+    # is, a length, that many bytes). The pixels follow an SOS segment and
+    # have no length: they go on up to the next marker.
+    module JPG
+      START = "\xFF\xD8".b.freeze
+      FINISH = "\xFF\xD9".b.freeze
+      # FF and a number. FF 00 is an FF among the pixels, FF FF is padding.
+      MARKER = /\xFF[^\x00\xFF]/n
+      # The marker after the pixels: not RST (D0..D7), which stands in them.
+      PAST_PIXELS = /\xFF[^\x00\xFF\xD0-\xD7]/n
+      EOI = 0xD9
+      SOS = 0xDA
+      # The tables the pixels are packed with.
+      DHT, DAC, DQT, DRI = 0xC4, 0xCC, 0xDB, 0xDD
+      # SOF, which says the size, in all its kinds.
+      SIZES = ([*0xC0..0xCF] - [DHT, 0xC8, DAC]).freeze
+      # The segments that stay as they are. Of the APP segments a little stays
+      # (app). COM (a comment), DNL, DHP and EXP stay behind.
+      KEPT = [*SIZES, DHT, DAC, DQT, DRI, SOS].freeze
+      OTHER_SEGMENTS = [*0xE0..0xEF, 0xFE, 0xDC, 0xDE, 0xDF].freeze
+      # What an APP2 segment with a piece of a colour profile starts with (then
+      # the number of the piece, and how many there are), and how much of the
+      # profile fits in one.
+      ICC = "ICC_PROFILE\0"
+      ICC_PIECE = 65_519
 
-        ImageFile.pixels(*bytes.unpack("NN", offset: at + 8), name)
+      module_function
+
+      # [width, height, turn, copy], with the width and height it has once it
+      # is turned. What comes after the end stays behind (a moving photo keeps
+      # its film there, and the film says where it was taken). A JPG without
+      # an end is told so, not mended: nobody can say where its pixels stop,
+      # and some phones write notes right there (Samsung's panoramas: the time
+      # and the country).
+      def read(bytes, name)
+        copy = START.dup
+        size = turn = drawn = profile_at = nil
+        profile = {} # the number of a piece => the piece
+        at = START.bytesize
+        while (at = bytes.index(MARKER, at))
+          marker = bytes.getbyte(at + 1)
+          break if marker == EOI
+
+          data = segment(bytes, at + 2, marker) or raise ImageFile.broken(name)
+          past = at + 4 + data.bytesize
+          if SIZES.include?(marker)
+            # Only one: with a second size, asobi and the browser could take
+            # the picture for two different ones.
+            raise ImageFile.broken(name) if size
+
+            size = ImageFile.pixels(*data.unpack("xnn").reverse, name)
+          elsif marker == SOS
+            drawn = past = bytes.index(PAST_PIXELS, past)
+            raise ImageFile.broken(name) unless size && drawn
+          elsif marker == 0xE1
+            turn ||= turn_of(data)
+          elsif marker == 0xE2 && data.start_with?(ICC)
+            profile_at ||= copy.bytesize
+            profile[data.getbyte(12)] ||= data.byteslice(14..)
+          end
+          copy << (KEPT.include?(marker) ? bytes.byteslice(at, past - at) : app(marker, data))
+          at = past
+        end
+        raise ImageFile.broken(name) unless at && drawn
+
+        copy.insert(profile_at, icc(profile)) if profile_at
+        size = size.reverse if turn && turn > 4
+        [*size, turn || 1, copy << FINISH]
+      end
+
+      # What the segment whose length stands at +at+ holds; nil when it is cut
+      # off, when no JPG has such a segment, or when it is not as long as what
+      # it holds (one that says it is longer would bring along what follows).
+      def segment(bytes, at, marker)
+        length = bytes.unpack1("n", offset: at)
+        return nil unless length && length >= 2 && at + length <= bytes.bytesize
+
+        data = bytes.byteslice(at + 2, length - 2)
+        fits = case marker
+               when *SIZES then data.bytesize > 6 && data.bytesize == 6 + 3 * data.getbyte(5)
+               when SOS then data.bytesize == 4 + 2 * data.getbyte(0).to_i
+               when DRI then data.bytesize == 2
+               when DAC then tables?(data) { 2 }
+               when DQT then tables?(data) { |table| table.getbyte(0) < 16 ? 65 : 129 }
+               when DHT then tables?(data) { |table| 17 + table.byteslice(1, 16).sum }
+               else OTHER_SEGMENTS.include?(marker)
+               end
+        data if fits
+      end
+
+      # Is +data+ made of whole tables, each as long as the block says? A table
+      # starts with its class (0 or 1) and its number (0 to 3).
+      def tables?(data)
+        at = 0
+        while (first = data.getbyte(at))
+          return false unless first & 0b1110_1100 == 0
+
+          at += yield(data.byteslice(at, 17))
+        end
+        at == data.bytesize
+      end
+
+      # What stays of any other segment: how the colours are meant. That is
+      # JFIF (without the small picture it may hold) and Adobe's note; and the
+      # colour profile, see icc. Not EXIF, XMP, IPTC, a comment or anything else.
+      def app(marker, data)
+        if marker == 0xE0 && data.start_with?("JFIF\0") && data.bytesize >= 14
+          "\xFF\xE0\0\x10".b << data.byteslice(0, 12) << "\0\0"
+        elsif marker == 0xEE && data.start_with?("Adobe") && data.bytesize >= 12
+          "\xFF\xEE\0\x0E".b << data.byteslice(0, 12)
+        else
+          ""
+        end
+      end
+
+      # The colour profile put together from its +pieces+, as long as it says
+      # it is (its first four bytes), as segments; "" when it is not whole.
+      def icc(pieces)
+        whole = pieces.sort.map(&:last).join
+        length = whole.unpack1("N").to_i
+        return "" unless length.between?(128, whole.bytesize) && whole.byteslice(36, 4) == "acsp"
+
+        parts = whole.byteslice(0, length).scan(/.{1,#{ICC_PIECE}}/mno)
+        parts.map.with_index(1) { |part, i| [0xFF, 0xE2, part.bytesize + 16, ICC, i, parts.size, part].pack("CCna*CCa*") }.join
+      end
+
+      # How the camera was held, 1..8, from EXIF (an APP1 segment); nil when it
+      # does not say. EXIF is a small TIFF file: which end of a number comes
+      # first (II or MM), where its first list is, then that list: how many
+      # entries, and 12 bytes for each. Every one of these may be a lie.
+      def turn_of(data)
+        entry, place = { "II*\0" => %w[vvVv V], "MM\0*" => %w[nnNn N] }[data.byteslice(6, 4)] if data.start_with?("Exif\0")
+        return nil unless entry && data.bytesize >= 14
+
+        list = 6 + data.unpack1(place, offset: 10)
+        return nil unless list + 2 <= data.bytesize
+
+        count = data.unpack1(entry[0], offset: list)
+        (list + 2).step(by: 12, to: data.bytesize - 12).first(count).each do |at|
+          tag, type, many, turn = data.unpack(entry, offset: at)
+          return turn if tag == 0x0112 && type == 3 && many == 1 && turn.between?(1, 8)
+        end
+        nil
       end
     end
   end

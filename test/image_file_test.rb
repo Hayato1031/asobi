@@ -80,6 +80,84 @@ class ImageFileTest < Minitest::Test
     found
   end
 
+  # ---- a JPG, put together ----
+
+  def segment(marker, data = "")
+    data = data.b
+    [0xFF, marker, data.bytesize + 2].pack("CCn") << data
+  end
+
+  JFIF = "JFIF\0\1\2\0\0\1\0\1\0\0".b
+  ADOBE = "Adobe\0\x64\0\0\0\0\1".b
+
+  # Blocks of 8 x 8 pixels, each all one colour: red and blue, side by side
+  # (as Y, Cb and Cr). +between+ goes between the scans when there is one for
+  # each part (parts: 3), +before+ first of all, +after+ once the pixels are
+  # there, +tail+ once the picture is over.
+  def jpg(width: 13, height: 7, sof: 0xC0, before: segment(0xE0, JFIF), scans: 1, between: "", after: "", tail: "", finish: "\xFF\xD9")
+    colors = [[76, 85, 255], [29, 255, 107]]
+    parts = [0, 1, 2].each_slice(3 / scans).to_a
+    out = "\xFF\xD8".b << before.b << segment(0xDB, "\0" + "\x08" * 64) << size_segment(sof, width, height)
+    out << segment(0xC4, "\0" + "\0\0\0\x09" + "\0" * 12 + (0..8).to_a.pack("C*")) << segment(0xC4, "\x10\1" + "\0" * 15 + "\0")
+    out << parts.map do |some|
+      segment(0xDA, [some.size, *some.flat_map { [_1 + 1, 0] }, 0, 63, 0].pack("C*")) << pixels(colors.flat_map { |c| some.map { [_1, c[_1]] } })
+    end.join(between.b)
+    out << after.b << finish.b << tail.b
+  end
+
+  def size_segment(sof, width, height) = segment(sof, [8, height, width, 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0].pack("CnnC*"))
+
+  # The blocks [part, value] packed as a JPG packs them: how many bits the
+  # step from the last value of that part takes (4 bits), the step, and "no
+  # more in this block" (one bit). An FF is followed by 00.
+  def pixels(blocks)
+    last = Hash.new(128)
+    bits = blocks.map do |part, value|
+      step = value - last[part]
+      last[part] = value
+      size = step.abs.bit_length
+      "#{format("%04b", size)}#{format("%0#{size}b", step.negative? ? step + (1 << size) - 1 : step) if size.positive?}0"
+    end.join
+    [bits + "1" * (-bits.size % 8)].pack("B*").gsub("\xFF".b, "\xFF\0".b)
+  end
+
+  # EXIF as a camera writes it: who made it, how it was held, and where it
+  # was taken. +order+ is which end of a number comes first.
+  def exif(turn, order: "MM", type: 3, many: 1, list: 8, count: 4, tail: SECRET)
+    n, l = order == "II" ? %w[v V] : %w[n N]
+    entries = [[0x010F, 2, 4, "Mei\0"], [0x0112, type, many, [turn, 0].pack(n + n)], [0x0132, 2, SECRET.bytesize, [62].pack(l)],
+               [0x8825, 4, 1, [62].pack(l)]]
+    tiff = order + [42].pack(n) + [list].pack(l) + [count].pack(n)
+    entries.each { |tag, kind, size, value| tiff += [tag, kind].pack(n + n) + [size].pack(l) + value }
+    "Exif\0\0".b + tiff.b + [0].pack(l) + tail.b
+  end
+
+  # A colour profile as far as asobi looks: how long it is, and its mark.
+  def profile(length) = "#{[length].pack("N")}#{"\0" * 32}acsp".b.ljust(length, "colour")
+
+  # It in pieces, as a JPG holds it.
+  def icc(whole, piece = 65_519)
+    pieces = whole.scan(/.{1,#{piece}}/mn)
+    pieces.map.with_index(1) { |part, i| segment(0xE2, "ICC_PROFILE\0".b + [i, pieces.size].pack("CC") + part) }
+  end
+
+  # The markers in a JPG, in order, with what the segments hold: [0xC4, "…"].
+  def segments(bytes)
+    assert bytes.start_with?("\xFF\xD8".b)
+    assert bytes.end_with?("\xFF\xD9".b)
+    at = 2
+    found = []
+    until bytes.getbyte(at + 1) == 0xD9
+      assert_equal 0xFF, bytes.getbyte(at)
+      length = bytes.unpack1("n", offset: at + 2)
+      found << [bytes.getbyte(at + 1), bytes.byteslice(at + 4, length - 2)]
+      at += 2 + length
+      at = bytes.index(/\xFF[^\0\xFF\xD0-\xD7]/n, at) if found.last.first == 0xDA
+    end
+    assert_equal bytes.bytesize, at + 2, "nothing after the end"
+    found
+  end
+
   # ---- opening a file ----
 
   def test_a_picture_is_its_path_id_kind_size_and_copy
@@ -323,6 +401,16 @@ class ImageFileTest < Minitest::Test
     assert_equal png(before: kept.map { |kind, data| chunk(kind, data) }.join), file.data, "byte for byte"
   end
 
+  def test_a_png_leaves_out_colours_whose_checksum_is_wrong
+    good = chunk("gAMA", "\0\0\xB1\x8F")
+    bad = chunk("cHRM", "\1" * 32).sub("\1\1", "\1\2")
+    assert_equal png(before: good), read(png(before: bad + good)).data, "as the browser does"
+    # A chunk that says it is longer, to bring along the one behind it.
+    text = chunk("tEXt", SECRET)
+    longer = good.dup.tap { _1[0, 4] = [4 + text.bytesize].pack("N") }
+    assert_equal png, read(png(before: longer + text)).data
+  end
+
   def test_what_follows_a_png_stays_behind
     # An app that writes a cropped picture over the old file and does not
     # cut it leaves the rest of the old one after IEND.
@@ -374,7 +462,9 @@ class ImageFileTest < Minitest::Test
       "a long header" => start + chunk("IHDR", [3, 2, 8, 2, 0, 0, 0].pack("NNC5") + SECRET) + pixels + chunk("IEND"),
       "a short header" => start + chunk("IHDR", [3, 2].pack("NN")) + pixels + chunk("IEND"),
       "a chunk of 4 GB" => start + header + "\xFF\xFF\xFF\xFFIDAT".b + "\0" * 100,
-      "a chunk one byte longer than the file" => start + header + "\0\0\0\x05IDAT1234".b
+      "a chunk one byte longer than the file" => start + header + "\0\0\0\x05IDAT1234".b,
+      "a header whose checksum is wrong" => png.sub("\0\0\0\3\0\0\0\2".b, "\0\0\0\3\0\0\0\7".b),
+      "pixels whose checksum is wrong" => png.sub(/IDAT../mn, "IDAT\0\0".b)
     }.each do |what, bytes|
       message = nil
       taken = bytes_taken { message = refused(what) { read(bytes, name: "cat.png") } }
@@ -388,6 +478,199 @@ class ImageFileTest < Minitest::Test
                    refused { read(start, name: "cat.png") }
     end
   end
+
+  # ---- JPG ----
+
+  def test_a_jpg_is_its_kind_size_and_copy
+    bytes = jpg
+    in_folder("cat.jpg" => bytes, "dog.JPEG" => bytes) do |dir|
+      file = ImageFile.open("cat.jpg", from: dir)
+      assert_equal [:jpg, 13, 7, 1, "image/jpeg"], [file.kind, file.width, file.height, file.turn, file.type]
+      assert_equal bytes, file.data, "nothing to leave out here"
+      assert_equal "data:image/jpeg;base64,#{[bytes].pack("m0")}", file.data_uri
+      assert file.data.frozen?
+      assert_equal Encoding::BINARY, file.data.encoding
+      assert_equal file.id, ImageFile.open("dog.JPEG", from: dir).id
+    end
+  end
+
+  def test_what_is_inside_counts_and_not_the_name
+    in_folder("a.jpg" => png, "b.png" => jpg) do |dir|
+      a = ImageFile.open("a.jpg", from: dir)
+      b = ImageFile.open("b.png", from: dir)
+      assert_equal [:png, "image/png", 3, 2], [a.kind, a.type, a.width, a.height]
+      assert_equal [:jpg, "image/jpeg", 13, 7], [b.kind, b.type, b.width, b.height]
+    end
+    assert_includes refused { read("\0\0\0\x24ftypheic\0\0\0\0mif1heic".b, name: "IMG_1.jpg") }, "\"IMG_1.jpg\" is another kind (HEIC)"
+  end
+
+  def test_the_eight_ways_a_camera_is_held
+    %w[II MM].each do |order|
+      (1..8).each do |turn|
+        [exif(turn, order:), exif(turn, order:).sub("Exif\0\0", "Exif\0\xFF".b)].each do |data|
+          file = read(jpg(before: segment(0xE1, data) + segment(0xE0, JFIF)))
+          assert_equal turn, file.turn, order
+          assert_equal turn > 4 ? [7, 13] : [13, 7], [file.width, file.height], "#{order} #{turn}"
+          assert_equal jpg, file.data, "the copy says nothing about how it was held"
+        end
+      end
+    end
+    assert_equal 6, read(jpg(before: segment(0xE1, "http://ns.adobe.com/xap/1.0/\0<x/>") + segment(0xE1, exif(6)))).turn, "XMP first"
+  end
+
+  def test_a_way_it_can_not_be_held_is_no_way
+    before = {
+      "no number" => exif(0), "too big a number" => exif(9), "not a short number" => exif(6, type: 4), "text" => exif(6, type: 2),
+      "none" => exif(6, many: 0), "two" => exif(6, many: 2), "no entries" => exif(6, count: 0), "an entry too few" => exif(6, count: 1),
+      "a list past the end" => exif(6, list: 5000), "a list 4 GB away" => exif(6, list: 0xFFFF_FFFF),
+      "a list in the last byte" => exif(6, list: exif(6).bytesize - 7), "a list in itself" => exif(6, list: 0),
+      "cut in the head" => exif(6).byteslice(0, 13), "cut in the list" => exif(6).byteslice(0, 30), "nothing" => "Exif\0\0",
+      "no order" => exif(6).sub("MM", "XX"), "another number than 42" => exif(6).sub("MM\0*", "MM\0+"), "not EXIF" => exif(6).sub("Exif", "Exof")
+    }
+    before.each do |what, data|
+      file = read(jpg(before: segment(0xE1, data)))
+      assert_equal [1, 13, 7], [file.turn, file.width, file.height], what
+    end
+    assert_equal 6, read(jpg(before: segment(0xE1, exif(6, count: 65_535)))).turn, "more entries than there are: it stands among the first"
+    assert_equal 6, read(jpg(before: segment(0xE1, exif(6, tail: "\0\0\0\x08" * 100)))).turn, "a next list that is the first again"
+  end
+
+  def test_a_jpg_keeps_its_pixels_and_colours_and_nothing_else
+    dropped = [[0xE1, exif(1)], [0xE1, "http://ns.adobe.com/xap/1.0/\0<x:xmpmeta>#{SECRET}</x:xmpmeta>"],
+               [0xE1, "http://ns.adobe.com/xmp/extension/\0#{SECRET}"], [0xE2, "MPF\0MM\0*#{SECRET}"], [0xE2, "FPXR\0#{SECRET}"],
+               [0xE0, "JFXX\0\x10#{SECRET}"], [0xE0, "AVI1#{SECRET}"], [0xE0, "JFIF\0"], [0xEE, "Adobe"], [0xEE, SECRET], [0xE2, "ICC"],
+               [0xED, "Photoshop 3.0\x008BIM\4\4#{SECRET}"], [0xEB, "JP\0\1#{SECRET}"], [0xFE, SECRET], [0xFE, ""], [0xDC, "\0\x07"],
+               *(0xE3..0xEF).map { [_1, SECRET] }].map { |marker, data| segment(marker, data) }.join
+    icc = icc(profile(70_000)).join
+    with_thumbnail = segment(0xE0, JFIF.byteslice(0, 12) + "\4\1" + SECRET.byteslice(0, 12))
+    colours = segment(0xE0, JFIF) + icc + segment(0xEE, ADOBE)
+    [1, 3].each do |scans|
+      file = read(jpg(before: dropped + with_thumbnail + icc + segment(0xEE, ADOBE + SECRET) + dropped, scans:, between: dropped,
+                      after: dropped, tail: dropped + SECRET))
+      refute_includes file.data, SECRET
+      refute_includes file.data, "35.6586"
+      assert_equal jpg(before: colours, scans:), file.data, "byte for byte, #{scans} scans"
+      assert_equal [0xE0, 0xE2, 0xE2, 0xEE, 0xDB, 0xC0, 0xC4, 0xC4, *[0xDA] * scans], segments(file.data).map(&:first)
+    end
+  end
+
+  def test_the_colour_profile_of_a_jpg
+    whole = profile(548)
+    assert_equal jpg(before: icc(whole).join), read(jpg(before: icc(whole).join)).data
+    {
+      "in small pieces" => icc(whole, 100).join, "in another order" => icc(whole, 100).reverse.join,
+      "with more behind it" => icc(whole + SECRET).join, "a piece twice" => icc(whole, 100).flat_map { [_1, _1] }.join,
+      "with others between" => icc(whole, 200).join(segment(0xE2, "MPF\0#{SECRET}"))
+    }.each { |what, before| assert_equal jpg(before: icc(whole).join), read(jpg(before:)).data, what }
+    {
+      "one that lost a piece" => icc(whole, 100).drop(1).join, "one cut off" => icc(whole.byteslice(0, 500)).join,
+      "no profile at all" => icc("P3 #{SECRET}".ljust(200)).join, "nothing" => segment(0xE2, "ICC_PROFILE\0\1\1"),
+      "less than nothing" => segment(0xE2, "ICC_PROFILE\0"), "one that says it is 4 GB" => icc("\xFF\xFF\xFF\xFF".b + whole.byteslice(4..)).join
+    }.each { |what, before| assert_equal jpg(before: ""), read(jpg(before:)).data, what }
+  end
+
+  def test_what_follows_a_jpg_stays_behind
+    film = "\0\0\0\x18ftypmp42\0\0\0\0mp42isom\0\0\0\x1Fmoov\xA9xyz+35.6586+139.7454/".b # a moving photo's
+    samsung = "\0\0\xA1\x0A\x0E\0\0\0Image_UTC_Data1766650000123SEFH\x6B\0\0\0\1\0\0\0SEFT".b
+    [film, samsung, jpg(before: segment(0xE1, exif(6))), SECRET, "\0", "\xFF", "\xFF\xD9".b].each do |tail|
+      file = read(jpg(tail:))
+      assert_equal jpg, file.data
+      assert_equal 1, file.turn, "the picture behind it was held another way"
+    end
+  end
+
+  def test_a_jpg_without_an_end_is_not_mended
+    # A Samsung panorama: no end after the pixels, but the phone's notes, with
+    # the country it was taken in. Up to where these are pixels can't be known.
+    notes = "\0\0\xA1\x0A\x08\0\0\0MCC_Data440SEFH\x6B\0\0\0\1\0\0\0SEFT".b
+    ["", notes].each do |tail|
+      assert_includes refused { read(jpg(finish: "", tail:)) }, "asobi can't read \"cat.jpg\": it is broken, cut off partway"
+    end
+  end
+
+  def test_the_pixels_of_a_jpg_are_all_there
+    # FF 00, the numbered marks for starting afresh (RST), padding, and scans
+    # one after the other: everything among the pixels stays as it is.
+    random = Random.new(11)
+    parts = Array.new(5) { random.bytes(4000).gsub(/\xFF/n, "\xFF\0".b) + "\xFF".b + (0xD0 + random.rand(8)).chr.b }
+    scan = parts.join + "\xFF\xFF\xFF".b
+    head = segment(0xDD, [40].pack("n")) + size_segment(0xC2, 640, 480)
+    sos = segment(0xDA, "\1\1\0\0\x3F\0")
+    bytes = "\xFF\xD8".b + segment(0xE1, exif(1)) + head + sos + scan + segment(0xFE, SECRET) + segment(0xC4, "\x01" + "\0" * 16) + sos + scan +
+            "\xFF\xD9".b
+    file = read(bytes)
+    assert_equal "\xFF\xD8".b + head + sos + scan + segment(0xC4, "\x01" + "\0" * 16) + sos + scan + "\xFF\xD9".b, file.data
+    assert_equal [640, 480], [file.width, file.height]
+  end
+
+  def test_padding_and_stray_bytes_between_segments
+    file = read(jpg(before: "\0\0\0" + SECRET + "\xFF\xFF\xFF".b + segment(0xE0, JFIF) + "\0" + segment(0xE1, exif(3)) + "\0\0"))
+    assert_equal [3, jpg], [file.turn, file.data]
+  end
+
+  def test_every_kind_of_jpg_says_its_size
+    sizes = [*0xC0..0xCF] - [0xC4, 0xC8, 0xCC]
+    sizes.each do |sof|
+      file = read(jpg(sof:, width: 300, height: 2))
+      assert_equal [300, 2], [file.width, file.height], sof.to_s(16)
+    end
+    dac = segment(0xCC, "\0\x10\x10\5")
+    file = read(jpg(sof: 0xC9, before: dac + segment(0xDD, "\0\1")))
+    assert_equal jpg(sof: 0xC9, before: dac + segment(0xDD, "\0\1")), file.data
+    assert_equal [65_535, 700], read(jpg(width: 65_535, height: 700)).then { [_1.width, _1.height] }
+  end
+
+  def test_the_size_of_a_jpg_is_only_its_word
+    message = nil
+    taken = bytes_taken { message = refused { read(jpg(width: 65_535, height: 65_535), name: "wide.jpg") } }
+    assert_includes message, "\"wide.jpg\" is too big (65535 × 65535 px)"
+    assert_operator taken, :<, 1_000_000
+    assert_includes refused { read(jpg(width: 12_000, height: 9000, before: segment(0xE1, exif(6)))) }, "(12000 × 9000 px)"
+    [[0, 7], [13, 0], [0, 0]].each { |width, height| assert_includes refused { read(jpg(width:, height:)) }, "asobi can't read" }
+  end
+
+  def test_a_jpg_that_is_not_whole_or_not_in_order
+    size = size_segment(0xC0, 13, 7)
+    sos = segment(0xDA, "\1\1\0\0\x3F\0")
+    finish = "\xFF\xD9".b
+    {
+      "nothing but a start" => "", "a start and an end" => finish, "no pixels" => size + finish, "no size" => sos + "\x12" + finish,
+      "the size after the pixels" => sos + "\x12" + size + finish, "two sizes" => size + size_segment(0xC0, 900, 900) + sos + "\x12" + finish,
+      "a second size after the pixels" => size + sos + "\x12" + size + finish, "a start in the middle" => "\xFF\xD8".b + size + sos + "\x12" + finish,
+      "a marker nobody knows" => "\xFF\x02\0\2".b + size + sos + "\x12" + finish, "one among the pixels" => size + sos + "\x12\xFF\x02".b + finish,
+      "a restart outside the pixels" => size + "\xFF\xD0".b + sos + "\x12" + finish,
+      "a segment of no length" => "\xFF\xE1\0\0".b + size + sos + "\x12" + finish, "of length 1" => "\xFF\xE1\0\1".b + size + sos + "\x12" + finish,
+      "a segment longer than the file" => "\xFF\xE1\xFF\xFF".b + size + sos + "\x12" + finish,
+      "a size too short" => segment(0xC0, "\x08\0\7") + sos + "\x12" + finish, "a size of nothing" => segment(0xC0, "\x08\0\7\0\x0D\0") + sos + "\x12" + finish
+    }.each do |what, rest|
+      assert_includes refused(what) { read("\xFF\xD8".b + rest, name: "cat.jpg") }, "asobi can't read \"cat.jpg\"", what
+    end
+  end
+
+  # A table that says it is longer than what it holds would bring what
+  # follows it into the copy.
+  def test_a_table_that_lies_about_its_length_brings_nothing_along
+    record = segment(0xE1, exif(1))
+    whole = jpg(before: segment(0xDD, "\0\0") + segment(0xCC, "\0\0\1\1"))
+    [0xDB, 0xC4, 0xDD, 0xCC, 0xC0, 0xDA].each do |marker|
+      at = whole.index([0xFF, marker].pack("CC"))
+      length = whole.unpack1("n", offset: at + 2)
+      past = marker == 0xDA ? whole.bytesize - 2 : at + 2 + length # after SOS come the pixels
+      with_record = whole.dup.insert(past, record)
+      assert_equal whole, read(with_record).data, "before it lies"
+      (1..past - at - 2 - length + record.bytesize + 1).each do |more|
+        longer = with_record.dup.tap { _1[at + 2, 2] = [length + more].pack("n") }
+        refused("#{marker.to_s(16)} longer by #{more}") { read(longer) }
+      end
+    end
+  end
+
+  def test_a_jpg_cut_anywhere_is_told_so
+    whole = jpg(before: segment(0xE1, exif(6)) + segment(0xE0, JFIF), scans: 3, between: segment(0xFE, SECRET))
+    whole.bytesize.times { |length| refused(length) { read(whole.byteslice(0, length)) } }
+  end
+
+  # ---- PNG, cut ----
 
   def test_a_png_cut_anywhere_is_told_so
     whole = png(before: chunk("tEXt", SECRET) + chunk("gAMA", "\0\0\xB1\x8F"))
