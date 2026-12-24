@@ -95,6 +95,57 @@ class MessagesTest < Minitest::Test
     end
   end
 
+  # What a picture sends (DESIGN.md section 18: 教えるエラー).
+  def test_osc_sending_errors_match_design
+    dot = Asobi.circle(radius: 5)
+    moment = ["sending sends a message each time a motion's loop starts, or each time a reaction happens, so write it right after " \
+              "a motion word or a reaction word, like dot.pulse.when_clicked.sending(\"/note\", 60). A still picture, a picture " \
+              "that follows a value (by), and a motion inside another motion's block (animate) have no such moment. To send a " \
+              "value whenever it changes, use send_osc, like send_osc \"/cutoff\", by(:slider, :cutoff)",
+              "sending は、動きの1周が始まるたび、または反応が起きるたびに送る言葉です。動きの言葉か反応の言葉のすぐ後ろに書いてください。" \
+              "例：dot.pulse.when_clicked.sending(\"/note\", 60)。止まった絵、by で値に合わせた絵、ほかの動きのブロック（animate など）の" \
+              "中の動きには、送る瞬間がありません。値が変わるたびに送るなら send_osc を使ってください。" \
+              "例：send_osc \"/cutoff\", by(:slider, :cutoff)"]
+    {
+      -> { dot.sending("/a") } => moment,
+      -> { dot.pulse.by(:mouse_x).sending("/a") } => moment,
+      -> { dot.pulse.sending("/a").when_clicked } =>
+        ["when_clicked decides when this motion plays, so its sending goes after when_clicked, not before it, " \
+         "like dot.pulse.when_clicked.sending(\"/a\")",
+         "この動きがいつ動くかは when_clicked が決めるので、sending は when_clicked の前ではなく後ろに書いてください。" \
+         "例：dot.pulse.when_clicked.sending(\"/a\")"],
+      -> { dot.flash.sending("/level", by(:music, :low)) } =>
+        ["The sending of a motion that goes round by itself can send only numbers and texts that stay the same, and " \
+         "by(:music, :low) changes. Use send_osc to send it whenever it changes, like send_osc \"/level\", by(:music, :low)",
+         "くり返す動きの sending で送れるのは、変わらない数と文字だけです（by(:music, :low) は変わる値です）。" \
+         "変わるたびに送る send_osc を使ってください。例：send_osc \"/level\", by(:music, :low)"],
+      -> { Asobi.send_osc("/a", 5) } =>
+        ["send_osc sends a value whenever it changes, so it needs one that changes, like " \
+         "send_osc \"/cutoff\", by(:slider, :cutoff) * 70 + 60. You gave send_osc \"/a\", 5. To send something at a moment, " \
+         "use sending, like dot.pulse.when_clicked.sending(\"/note\", 60)",
+         "send_osc は、値が変わるたびに送る言葉です。変わる値を1つは書いてください（いまは send_osc \"/a\", 5）。" \
+         "例：send_osc \"/cutoff\", by(:slider, :cutoff) * 70 + 60。決まったときに送るなら sending を使ってください。" \
+         "例：dot.pulse.when_clicked.sending(\"/note\", 60)"],
+      -> { dot.pulse.sending("/a", :b) } =>
+        ["sending can send up to 8 things after the address, each a number (a whole one from -2147483648 to 2147483647) or a " \
+         "text (up to 1000 bytes), like sending(\"/note\", 60, \"piano\"). You gave :b.",
+         "sending でアドレスの後ろに書けるのは、数（整数は -2147483648 から 2147483647 まで）か文字（1000 バイトまで）が 8 個までです" \
+         "（いまは :b）。例：sending(\"/note\", 60, \"piano\")"],
+      -> { Asobi::Reel.of(Array.new(17) { |i| dot.pulse.sending("/a#{i}") }.to_art) } =>
+        ["One picture can send up to 16 different messages, and up to 1000 a second from its loops. This one has 17 different " \
+         "messages, and 17 a second from loops. Use one sending for a whole group, like " \
+         "dots.flash(beats: 4).one_by_one.sending(\"/step\")",
+         "1つの絵で送れるのは 16 種類まで、くり返す動きからは合わせて1秒に 1000 回までです（いまは 17 種類、くり返しは1秒に 17 回）。" \
+         "集まりにまとめて1つの sending を書くと減らせます。例：dots.flash(beats: 4).one_by_one.sending(\"/step\")"]
+    }.each do |action, (en, ja)|
+      assert_equal en, assert_raises(ArgumentError) { action.call }.message
+      in_language(:ja) { assert_equal ja, assert_raises(ArgumentError) { action.call }.message }
+    end
+    %i[sending_needs_moment sending_before_reaction value_in_loop send_osc_needs_value bad_osc_args too_many_sends].each do |key|
+      assert Asobi::Messages::TEXTS.key?(key), key
+    end
+  end
+
   def test_detects_language_from_environment
     assert_equal :ja, Asobi::Messages.detect({ "LANG" => "ja_JP.UTF-8" })
     assert_equal :en, Asobi::Messages.detect({ "LANG" => "en_US.UTF-8" })

@@ -49,6 +49,7 @@ module Asobi
     #   Reel.of(flower, song: song)             with a song (an Asobi::Song, made by play)
     #   Reel.of(flower, renderer: :svg)         SVG frames, whatever the default renderer
     #   Reel.of(flower, crt: true)              screen effects (Asobi::Screen): the reel's "screen"
+    #   Reel.of(flower, sends: sends)           with what send_osc asked for (Asobi::Sendings, Sketch.sends)
     #
     # renderer: :canvas makes a Canvas reel (Asobi::Canvas, DESIGN.md
     # section 16): a motion, or a picture with reacting parts, as its clock
@@ -88,6 +89,10 @@ module Asobi
     # (and "volume" when it is not 1): the live view serves the file at src.
     # A saved page puts the whole file there instead (see Reel.html).
     # Without one there is no "song" at all.
+    #
+    # What the picture sends over OSC (flower.pulse.sending("/a"), and
+    # sends:) is the Canvas reel's "sends" (Asobi::Sending). The live view
+    # sends them. An SVG reel sends nothing: it is only a picture.
     def of(thing, **options) = Memo.during { build(thing, **options) }
 
     # Reel.of itself, without the Memo around it: all the steps at once.
@@ -113,7 +118,7 @@ module Asobi
     # ready yet. step without seconds does everything.
     class Steps
       def initialize(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
-                     renderer: nil, **screen)
+                     sends: [], renderer: nil, **screen)
         @screen = Screen.read(screen)
         canvas = Reel.renderer(renderer) == :canvas
         @moves = canvas && Reel.canvas_moves?(renderer) # moving and reacting pictures as Canvas reels too
@@ -123,6 +128,7 @@ module Asobi
         @code = code
         @controls = Reel.controls(controls)
         @song = Reel.song(song)
+        @sends = sends
         @part_fps = fps
         if Reel.motion?(thing)
           @motion = thing
@@ -202,7 +208,7 @@ module Asobi
 
       def canvas_build(art, clock:)
         Canvas::Build.new(art, paper: @paper, clock:, background: @background, grain: @strength, code: @code,
-                               controls: @controls, song: @song, screen: @screen)
+                               controls: @controls, song: @song, screen: @screen, sends: @sends)
       end
 
       def work_on_svg
@@ -307,18 +313,18 @@ module Asobi
 
     # Reel.preview of a motion for the Canvas renderer.
     def canvas_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
-                       renderer: nil, **screen)
+                       sends: [], renderer: nil, **screen)
       Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1)
       build = Canvas::Build.new(thing, paper:, clock: true, background: Color.css(on), grain: SVG.grain_strength(grain),
                                        code:, controls: Reel.controls(controls), song: Reel.song(song), preview: true,
-                                       screen: Screen.read(screen))
+                                       screen: Screen.read(screen), sends:)
       build.step until build.done?
       build.reel
     end
 
     # Reel.preview itself, without the Memo around it.
     def build_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
-                      renderer: nil, **screen)
+                      sends: [], renderer: nil, **screen) # (sends: an SVG reel sends nothing)
       Reel.renderer(renderer)
       Screen.no_svg!(Screen.read(screen))
       background = Color.css(on)

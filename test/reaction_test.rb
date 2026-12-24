@@ -284,7 +284,7 @@ class ReactionTest < Minitest::Test
     assert_match(/\A#<Asobi::Reaction click #<Asobi::Motion /, pulse.when_clicked.inspect)
     assert_match(/\A#<Asobi::Reaction value mic low #<Asobi::Motion /, pulse.by(:mic, :low).inspect)
     assert_match(/\A#<Asobi::Reaction key a pop #<Asobi::Motion /, pulse.when_pressed("a").sounding(:pop).inspect)
-    assert_equal %i[motion turn key from what sound slider toggle beat band bands osc lo hi hit], pulse.when_clicked.to_h.keys
+    assert_equal %i[motion turn key from what sound slider toggle beat band bands osc lo hi hit sent], pulse.when_clicked.to_h.keys
   end
 
   def test_colored_all_keeps_what_a_part_follows

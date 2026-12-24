@@ -23,6 +23,16 @@ module Asobi
   Messages.add(:cli_bad_osc_port,
                en: "--osc needs a port number from 1 to 65535, like:  asobi --osc 9000",
                ja: "--osc には 1 から 65535 までのポート番号が必要です。例：asobi --osc 9000")
+  Messages.add(:cli_bad_osc_to,
+               en: "--osc-to needs a port number from 1 to 65535, with the other device in front if it isn't this computer " \
+                   "(192.168.1.5:9000), like:  asobi --osc-to 9000",
+               ja: "--osc-to には 1 から 65535 までのポート番号が必要です。ほかの機器へ送るときは、その前に宛先を付けます" \
+                   "（192.168.1.5:9000）。例：asobi --osc-to 9000")
+  Messages.add(:cli_osc_loop,
+               en: "asobi itself listens for OSC on port %{port}, so it can't send there too. Pick another number, like:  " \
+                   "asobi --osc-to %{other}",
+               ja: "ポート %{port} は asobi 自身が OSC を受けるところなので、そこへは送れません。別の番号にしてください。" \
+                   "例：asobi --osc-to %{other}")
   Say.add(:cli_created,
                en: "asobi: made %{file} for you. Change anything in it and save.",
                ja: "asobi: %{file} を作りました。好きなところを書き換えて保存してください。")
@@ -43,6 +53,7 @@ module Asobi
                    --no-open          don't open the browser
                    --osc N            listen for OSC on port N, when the sketch uses it (default 4568)
                    --osc-lan          take OSC from other devices on the network too
+                   --osc-to N         send the sketch's OSC to port N (default 4560: Sonic Pi), or to another device: 192.168.1.5:N
                TEXT
                ja: <<~TEXT)
                  asobi: Ruby で絵と遊ぶ
@@ -57,6 +68,7 @@ module Asobi
                    --no-open          ブラウザを開かない
                    --osc N            スケッチが OSC を使うとき、ポート N で受ける（初期値 4568）
                    --osc-lan          ネットワークのほかの機器からの OSC も受ける
+                   --osc-to N         スケッチの OSC をポート N へ送る（初期値 4560：Sonic Pi）。ほかの機器へは 192.168.1.5:N
                TEXT
   Say.add(:cli_starter_comment,
                en: "Change anything and save. The picture follows.",
@@ -77,18 +89,37 @@ module Asobi
     end
 
     # The teaching error for a parse error: a missing or wrong number for
-    # --port or --osc (the only options with one; also when shortened,
-    # like --os), or an option asobi doesn't know.
+    # --port, --osc or --osc-to (the only options with one; also when
+    # shortened, like --os), or an option asobi doesn't know.
     def bad_option(error)
       unless error.is_a?(OptionParser::MissingArgument) || error.is_a?(OptionParser::InvalidArgument)
         return [:cli_bad_option, { got: error.args.first || error.message }]
       end
 
-      [error.args.first.to_s.start_with?("--o") ? :cli_bad_osc_port : :cli_bad_port, {}]
+      case error.args.first
+      when /\A--osc-t/ then [:cli_bad_osc_to, {}]
+      when /\A--o/ then [:cli_bad_osc_port, {}]
+      else [:cli_bad_port, {}]
+      end
+    end
+
+    BYTE = /\A(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\z/ # 0 to 255
+
+    # Where --osc-to sends, as [host, port]: "9000" is a port of this computer,
+    # "192.168.1.5:9000" and "ipad.local:9000" are other devices'. Nil when
+    # +text+ is neither. A device's number has all its four parts: "1.5" would
+    # be looked up as 1.0.0.5, somebody else's computer.
+    def osc_to(text)
+      host, port = text.scrub.match(/\A(?:(\w[\w-]*(?:\.[\w-]+)*):)?(\d{1,5})\z/)&.captures
+      return unless (1..65_535).cover?(port.to_i)
+
+      host = Live::HOST if host.nil? || host.casecmp?("localhost")
+      parts = host.split(".")
+      [host, port.to_i] if parts.size == 4 && parts.all?(BYTE) || !parts.all?(/\A\d+\z/)
     end
 
     def main(argv)
-      options = { port: Live::DEFAULT_PORT, open: true, osc_port: Live::DEFAULT_OSC_PORT, osc_lan: false }
+      options = { port: Live::DEFAULT_PORT, open: true, osc_port: Live::DEFAULT_OSC_PORT, osc_lan: false, osc_to: nil }
       parser = OptionParser.new do |o|
         o.on("--port N", Integer) { options[:port] = _1 }
         o.on("--no-open") { options[:open] = false }
@@ -98,6 +129,7 @@ module Asobi
           options[:osc_port] = port
         end
         o.on("--osc-lan") { options[:osc_lan] = true }
+        o.on("--osc-to N") { |to| options[:osc_to] = osc_to(to) || raise(OptionParser::InvalidArgument, to) }
         o.on("-h", "--help") { options[:help] = true }
         o.on("-v", "--version") { options[:version] = true }
       end
@@ -112,6 +144,11 @@ module Asobi
       return puts(Say.text(:cli_help)) || 0 if options[:help] || args.first == "help"
       return puts(Asobi::VERSION) || 0 if options[:version] || args.first == "version"
 
+      host, port = options[:osc_to]
+      if port == options[:osc_port] && Live.here?(host)
+        warn Messages.text(:cli_osc_loop, port:, other: port == 9000 ? 9001 : 9000)
+        return 1
+      end
       file = args.first || "play.rb"
       if args.empty? && !File.exist?(file)
         File.write(file, starter, encoding: "UTF-8")
@@ -122,7 +159,7 @@ module Asobi
       end
       return 0 if ENV["ASOBI_CREATE_ONLY"] == "1"
 
-      Live.run(file, **options.slice(:port, :open, :osc_port, :osc_lan))
+      Live.run(file, **options.slice(:port, :open, :osc_port, :osc_lan, :osc_to))
       0
     rescue IOError, SystemCallError => e
       warn e.message

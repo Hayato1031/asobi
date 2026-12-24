@@ -102,6 +102,12 @@ its track) drives the part it turns; the area in the given colour shows how far 
 
     node test/web/stage-check.mjs --saved rehearsal.html 255,105,180
 
+`send-check.mjs` (run by `test/live_send_test.rb`) opens the page of a live view that is running, in
+headless Chrome, and does there what the test tells it on standard input (a click, a key, some
+JavaScript, leaving), while the test hears the OSC that the live view then sends:
+
+    node test/web/send-check.mjs http://127.0.0.1:4567/
+
 Headless example:
 
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \

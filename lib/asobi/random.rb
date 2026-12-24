@@ -58,6 +58,9 @@ module Asobi
         @calls = saved_calls
       end
 
+      # Does a motion draw a moment right now (drawing_from)?
+      def drawing? = @drawing != @session_seed
+
       # A generator: from the explicit seed when there is one, otherwise
       # from the session seed and the call count.
       def generator(seed = nil)

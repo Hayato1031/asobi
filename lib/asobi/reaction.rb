@@ -26,6 +26,10 @@ module Asobi
   #   dot.pulse.when_clicked.sounding(:pop)    one of the named sounds
   #   dot.pulse.when_clicked.sounding(:c4)     a note
   #
+  # and sending sends an OSC message at the same moment (Asobi::Sending):
+  #
+  #   dot.pulse.when_clicked.sending("/note", 60)
+  #
   # The answer is a picture, not a motion: from the outside it does not
   # change with the clock, so every picture word and motion word works on
   # it (dot.pulse.when_clicked.repeat(12).in_ring). Inside it keeps the
@@ -64,16 +68,18 @@ module Asobi
   #           and 127), or nil (0 to 1 as it comes)
   #   hit     for "value" with osc: true when it follows OSC sending at all
   #           (by(on_osc("/kick"))), else nil
+  #   sent    the OSC message it sends each time it starts to play (an
+  #           Asobi::Sending), or nil (0.5.0, DESIGN.md section 18)
   Reaction = Picture.define(:motion, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands,
-                            :osc, :lo, :hi, :hit) do
+                            :osc, :lo, :hi, :hit, :sent) do
     def initialize(motion:, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil,
-                   band: nil, bands: nil, osc: nil, lo: nil, hi: nil, hit: nil) = super
+                   band: nil, bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil) = super
 
     def inspect
       fields = [turn, key, from, what, band && "band #{band} of #{bands}", beat && "beat #{beat}",
                 slider && "slider #{slider.inspect}", osc && (turn == "osc" ? osc.inspect : "osc #{osc.inspect}"),
                 lo && "in #{lo}..#{hi}",
-                hit && "hit", toggle && "toggle", sound]
+                hit && "hit", toggle && "toggle", sound, sent && "sending #{sent.address.inspect}"]
       "#<Asobi::Reaction #{fields.compact.join(" ")} #{motion.inspect}>"
     end
     alias_method :to_s, :inspect
@@ -415,7 +421,14 @@ module Asobi
       return super unless plan.is_a?(Plan::React)
       raise Messages.error(ArgumentError, :sounding_on_by, from: Reactions.followed(plan)) if plan.turn == "value"
 
-      react = Plan::React.new(**plan.to_h, sound: Sounds.of(sound))
+      reacting(sound: Sounds.of(sound))
+    end
+
+    private
+
+    # This reaction (its plan a Plan::React) with +changes+ to its fields.
+    def reacting(**changes)
+      react = Plan::React.new(**plan.to_h, **changes)
       moving = react.targets.to_h { [_1, true] }.compare_by_identity
       Motion.build(every, plan: react, seed:) { |t| react.source.moment(t, moving) }
     end

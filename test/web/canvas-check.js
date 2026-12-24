@@ -398,6 +398,14 @@ const ROOM = [0, 0, 1, 1];
 const wordOf = (r, is) => node(r, "word", (n) => n[1].is === is)[1];
 const reactOf = (r, turn, test = () => true) => node(r, "react", (n) => n[1].turn === turn && test(n[1]))[1];
 const framesOf = (r, test) => node(r, "frames", test);
+const unsent = (r) => { // without its sends, and what only they use
+  delete r.sends;
+  delete r.values.toggles;
+  delete r.values.bands;
+  r.values.sliders.pop();
+  r.values.osc.pop();
+  return r;
+};
 const push = (r, n) => { r.scene[1].push(n); };
 const fields = (base, what, get, values) => values.map(([name, value]) => [`${what} ${name}`, base, (r) => {
   const [o, key] = get(r);
@@ -743,6 +751,49 @@ const MOVING_ATTACKS = [
   ["a screen effect of an address not declared", "osc", (r) => { r.screen.crt.osc = "/crt2"; }],
   ["a screen effect of an address without /", "osc", (r) => { r.screen.crt.osc = "crt"; r.values.osc[6] = "crt"; }],
   ["a screen effect of an OSC address and a slider", "osc", (r) => { r.screen.crt.slider = "size"; }],
+  // 0.5.0's sends (DESIGN.md section 18): 1 to 16 lists, each an address and the heads of 0 to 8 values
+  ...[["null", null], ["as a string", "/note"], ["as a number", 1], ["true", true], ["empty", []], ["as an object", { 0: ["/note"] }],
+    ["of addresses", ["/note", "/at", "/step", "/cutoff"]]]
+    .flatMap(([name, v]) => [["sends", ""], ["words", ", of no react"]].map(([base, more]) => [`sends ${name}${more}`, base, (r) => { r.sends = v; }])),
+  ["no sends for a send", "sends", (r) => { unsent(r); }],
+  ["17 sends", "sends", (r) => { while (r.sends.length < 17) r.sends.push(["/more"]); }],
+  ["sends 30,000,000 long", "sends", (r) => { r.sends = sparse(30000000); }],
+  ["a hole in sends", "sends", (r) => { r.sends.length += 1; }],
+  ["sends with __proto__", "sends", (r) => text(JSON.stringify(r).replace('"sends":', '"__proto__":'))],
+  ["sends of its prototype", "sends", (r) => Object.setPrototypeOf(unsent(r), { sends: [["/note"], ["/at"]] })],
+  ["sends that keys do not show", "sends", (r) => Object.defineProperty(unsent(r), "sends", { value: [["/note"], ["/at"]], enumerable: false })],
+  ...[["null", null], ["empty", []], ["a string", "/note"], ["an object", { 0: "/note" }], ["of 9 values", ["/note", ...Array(9).fill({ turn: "value", slider: "size" })]],
+    ["of a value and no address", [{ turn: "value", slider: "size" }]], ["of its values first", [{ turn: "value", slider: "size" }, "/note"]],
+    ["of two addresses", ["/note", "/note"]], ["in a list", [["/note"]]], ["with a hole", sparse(1)]]
+    .map(([name, v]) => [`a send ${name}`, "sends", (r) => { r.sends[0] = v; }]),
+  ["a hole in a send", "sends", (r) => { r.sends[0].length += 1; }],
+  ...[["without /", "note"], ["/", "/"], ["of 65", "/" + "a".repeat(64)], ["with a space", "/no te"], ["with *", "/no*"], ["with ,", "/a,b"],
+    ["with a new line", "/note\n"], ["with é", "/noté"], ["''", ""], ["__proto__", "__proto__"], ["as a number", 1], ["null", null], ["true", true],
+    ["as an object", {}]]
+    .map(([name, v]) => [`a send's address ${name}`, "sends", (r) => { r.sends[0][0] = v; }]),
+  ...[["null", null], ["of 60", 60], ["of 0.5", 0.5], ["of a text", "piano"], ["of true", true], ["of nothing", {}], ["of a list", ["value"]],
+    ["of a click", { turn: "click" }], ["of an address's turn", { turn: "osc", osc: "/kick" }], ["of a beat's turn", { turn: "beat", from: "mic" }],
+    ["of a key's turn", { turn: "key", key: "c", toggle: true }], ["of __proto__", { turn: "__proto__" }], ["of no source", { turn: "value" }],
+    ["of two sources", { turn: "value", slider: "size", from: "mic" }], ["of a source not there", { turn: "value", from: "keyboard" }],
+    ["of a band not there", { turn: "value", from: "mic", band: 4 }], ["of an address with lo", { turn: "value", osc: "/fader", lo: 0 }],
+    ["with its number", { turn: "value", slider: "size", at: 0.5 }], ["with a sound", { turn: "value", slider: "size", sound: "pop" }],
+    ["with a send", { turn: "value", slider: "size", send: 0 }]]
+    .map(([name, v]) => [`a send's value ${name}`, "sends", (r) => { r.sends[1][1] = v; }]),
+  ["a send's value with __proto__", "sends", (r) => text(JSON.stringify(r).replace('{"turn":"value","from":"mouse_x"}',
+    '{"turn":"value","__proto__":{"from":"mouse_x"}}'))],
+  ["a slider only a send uses, not declared", "sends", (r) => { r.values.sliders.pop(); }],
+  ["a switch only a send uses, not declared", "sends", (r) => { delete r.values.toggles; }],
+  ["an OSC address only a send uses, not declared", "sends", (r) => { r.values.osc.pop(); }],
+  ["bands only a send uses, not declared", "sends", (r) => { delete r.values.bands; }],
+  ["the values of a send taken out", "sends", (r) => { r.sends.pop(); }],
+  ["a send's address declared", "sends", (r) => { r.values.osc.push("/note"); }],
+  // a react's send: the place of one of them, on any turn that happens
+  ...fields("sends", "a react's send", (r) => [reactOf(r, "click"), "send"], [["as big as sends", 4], ["99", 99], ["-1", -1], ["0.5", 0.5],
+    ["as a string", "0"], ["as an address", "/note"], ["null", null], ["true", true], ["in a list", [0]], ["Infinity", INF], ["1e20", 1e20]]),
+  ["a react's send with no sends in the reel", "react", (r) => { reactOf(r, "click").send = 0; }],
+  ["a value's send", "sends", (r) => { reactOf(r, "value").send = 0; }],
+  ["a word's send", "sends", (r) => { wordOf(r, "bounce").send = 0; }],
+  ["a screen effect's send", "sends", (r) => { r.screen = { crt: { turn: "value", slider: "size", send: 0 } }; }],
   // laters
   ...[["0", 0], ["-1", -1], ["as a string", "1"], ["NaN", NaN], ["null", null]]
     .map(([name, v]) => [`later ${name}`, "react", (r) => { node(r, "later")[1] = v; }]),
@@ -958,6 +1009,19 @@ Object.assign(result.edges, {
   "an OSC address of 64": answer(declared(hearing(["/" + "a".repeat(63)]), { osc: ["/" + "a".repeat(63)] })),
   "an OSC address of 65": answer(declared(hearing(["/" + "a".repeat(64)]), { osc: ["/" + "a".repeat(64)] }))
 });
+// 0.5.0's: 16 messages to send, each an address and up to 8 values (one slider in all of them declared once).
+const sending = (count, size) => {
+  const r = tiny(["group", Array.from({ length: count }, (_, send) => ["react", { turn: "click", send }, ["draw", 0, 0]]).concat(dots(1))]);
+  r.sends = Array.from({ length: count }, (_, i) => [`/send/${i}`, ...Array(size).fill({ turn: "value", slider: "size" })]);
+  return size ? Object.assign(r, { values: { sliders: ["size"] } }) : r;
+};
+Object.assign(result.edges, {
+  "16 sends": answer(sending(16, 8)),
+  "17 sends": answer(sending(17, 0)),
+  "a send of 0 values": answer(sending(1, 0)),
+  "a send of 8 values": answer(sending(1, 8)),
+  "a send of 9 values": answer(sending(1, 9))
+});
 
 // (d2) frames counted by the biggest frame for each child: parts of random
 // frames (holes and draws) and children, two frames nodes and a used part
@@ -1033,7 +1097,16 @@ function wrong(r) {
     if (f.turn === "osc" && !("osc" in f)) problems.push("a turn osc of no address");
     if (("lo" in f || "hi" in f) && !(typeof f.lo === "number" && typeof f.hi === "number" && f.lo !== f.hi && "osc" in f)) problems.push("in: of an OSC value");
     if ("hit" in f && !(f.hit === true && "osc" in f && !("lo" in f))) problems.push(`a hit ${f.hit}`);
+    if ("send" in f) f.turn === "value" ? problems.push("a value's send") : within(f.send, (r.sends || []).length, "send");
   };
+  if ("sends" in r) {
+    const sends = r.sends;
+    if (!Array.isArray(sends) || !sends.length || sends.length > 16) problems.push("sends");
+    else for (const [address, ...sent] of sends) {
+      if (typeof address !== "string" || !/^\/[A-Za-z0-9_.\/-]{1,63}$/.test(address) || sent.length > 8) problems.push(`a send ${address}`);
+      sent.forEach((f) => (f && f.turn === "value" ? head(f) : problems.push(`a send's value ${JSON.stringify(f)}`)));
+    }
+  }
   if ("screen" in r) {
     const fx = r.screen;
     if (!fx || typeof fx !== "object" || Array.isArray(fx) || !Object.keys(fx).length) problems.push("a screen of no effects");

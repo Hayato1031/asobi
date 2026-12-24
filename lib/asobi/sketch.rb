@@ -113,7 +113,7 @@ module Asobi
     end
   end
 
-  # show and play, and running a sketch file.
+  # show, play and send_osc, and running a sketch file.
   #
   # What show does depends on where it runs:
   #   1. ASOBI_LIVE=0                          only remember (tests, CI)
@@ -132,9 +132,10 @@ module Asobi
     @mutex = Mutex.new
     @shown = nil
     @song = nil # what the last play asked for (an Asobi::Song), or nil
+    @sends = [].freeze # what send_osc asked for (Asobi::Sendings), one for each address
     @playground = false
     @evaluating = false
-    @waiting = nil # what finish will make: { shown:, song:, code:, path:, bpm: } (and steps: once finish_some began), or nil
+    @waiting = nil # what finish will make: { shown:, song:, sends:, code:, path:, bpm: } (and steps: once finish_some began), or nil
     @exit_hook = false
     @server = nil
 
@@ -148,18 +149,23 @@ module Asobi
       # stops the song.
       attr_reader :song
 
+      # What the send_osc lines asked for (Asobi::Sendings), one for each
+      # address. Every run of a sketch starts without any, as with song.
+      attr_reader :sends
+
       # The web playground, which has no files, sets this to the songs the
       # site ships (file name => Asobi::Song, like "beat.wav"): there, play
       # takes only those names and teaches that any other file works on
       # your computer. true means no songs at all. false everywhere else.
       attr_accessor :playground
 
-      # Drop what the last sketch showed and played, the whole Reel still
-      # waiting to be made, its tempo (back to 120 bpm) and the sliders it
-      # made (Values.sliders).
+      # Drop what the last sketch showed, played and sent, the whole Reel
+      # still waiting to be made, its tempo (back to 120 bpm) and the
+      # sliders it made (Values.sliders).
       def forget
         @shown = nil
         @song = nil
+        @sends = [].freeze
         @waiting = nil
         Tempo.reset!
         Values.reset!
@@ -199,9 +205,24 @@ module Asobi
                 else
                   Song.open(name, volume:, from: folder_of_caller)
                 end
-        if !@evaluating && ENV["ASOBI_LIVE"] != "0" && @server && @shown
-          push_to_server # irb: what shows now gets the song
+        push_again # irb: what shows now gets the song
+        nil
+      end
+
+      # Send values over OSC while the sketch shows in the live view: at the
+      # start, and then whenever they change (30 times a second at most, the
+      # last number always). One send_osc for each address: a later line for
+      # the same address replaces it, so irb can change it. A saved page and
+      # the playground send nothing.
+      def send_osc(address = nil, *args)
+        sent = Sending.of(:change, address, args, word: :send_osc)
+        if sent.values.empty?
+          raise Messages.error(ArgumentError, :send_osc_needs_value,
+                               got: "send_osc #{[address, *args].map(&:inspect).join(", ")}")
         end
+
+        @sends = [*@sends.reject { _1.address == sent.address }, sent].freeze
+        push_again
         nil
       end
 
@@ -277,7 +298,7 @@ module Asobi
           shown = waiting[:shown]
           Tempo.during(waiting[:bpm]) do
             guarded(waiting[:path], waiting[:code]) do
-              Reel.of(shown.thing, **shown.options, code: waiting[:code], song: waiting[:song])
+              Reel.of(shown.thing, **shown.options, **waiting.slice(:code, :song, :sends))
             end
           end
         end
@@ -298,7 +319,7 @@ module Asobi
           shown = waiting[:shown]
           whole = Tempo.during(waiting[:bpm]) do
             guarded(waiting[:path], waiting[:code]) do
-              waiting[:steps] ||= Reel.steps(shown.thing, **shown.options, code: waiting[:code], song: waiting[:song])
+              waiting[:steps] ||= Reel.steps(shown.thing, **shown.options, **waiting.slice(:code, :song, :sends))
               waiting[:steps].step(seconds)
             end
           end
@@ -307,16 +328,17 @@ module Asobi
         end
       end
 
-      # The Reel for whatever was shown last (with the song, if any).
+      # The Reel for whatever was shown last (with the song and the
+      # send_oscs, if any).
       def reel(code: nil)
         s = @shown
-        Reel.of(s.thing, **s.options, code:, song: @song)
+        Reel.of(s.thing, **s.options, code:, song: @song, sends: @sends)
       end
 
       private
 
       # Every run starts afresh: the random call counter at 0, the tempo at
-      # 120, no sliders, nothing shown or played. (The tempo the sketch sets
+      # 120, no sliders, nothing shown, played or sent. (The tempo the sketch sets
       # then stays, like what it showed and the order of the sliders it
       # made, until the next run or forget: the Reel is made at that tempo,
       # also later by finish.)
@@ -327,6 +349,7 @@ module Asobi
         @waiting = nil
         @shown = nil
         @song = nil
+        @sends = [].freeze
         @evaluating = true
         begin
           # Like load(path, true): the sketch runs on a fresh "main" of its
@@ -360,10 +383,11 @@ module Asobi
         return guarded(path, code) { reel(code:) } unless Reel.motion?(shown.thing)
 
         song = @song
+        sends = @sends
         first = guarded(path, code) do
-          Reel.preview(shown.thing, **shown.options, code:, song:)
+          Reel.preview(shown.thing, **shown.options, code:, song:, sends:)
         end
-        @waiting = { shown:, song:, code:, path:, bpm: Tempo.bpm } if first["pending"]
+        @waiting = { shown:, song:, sends:, code:, path:, bpm: Tempo.bpm } if first["pending"]
         first
       end
 
@@ -434,9 +458,14 @@ module Asobi
         require_relative "live"
         @server ||= Live.start(announce: true)
         shown = @shown
-        first = Reel.preview(shown.thing, **shown.options, song: @song)
+        first = Reel.preview(shown.thing, **shown.options, song: @song, sends: @sends)
         @server.push(first) if first
         @server.push(reel) if first.nil? || first["pending"]
+      end
+
+      # In irb, what shows now again, with what play or send_osc just changed.
+      def push_again
+        push_to_server if !@evaluating && ENV["ASOBI_LIVE"] != "0" && @server && @shown
       end
 
       # The folder of the file whose code called play (the sketch), or the
@@ -468,6 +497,11 @@ module Asobi
   #   play "song.mp3", volume: 0.5
   def self.play(name, volume: 1) = Sketch.play(name, volume:)
 
+  # Send values over OSC while the sketch shows (see Sketch.send_osc).
+  #   send_osc "/cutoff", by(:slider, :cutoff)
+  #   send_osc "/xy", by(:mouse_x), by(:mouse_y)
+  def self.send_osc(address = nil, *args) = Sketch.send_osc(address, *args)
+
   # The word itself, available everywhere like puts.
   module ShowWord
     def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
@@ -481,6 +515,12 @@ module Asobi
     def play(name, volume: 1) = Asobi::Sketch.play(name, volume:)
     private :play
   end
+
+  # send_osc, available everywhere like show.
+  module SendOscWord
+    def send_osc(address = nil, *args) = Asobi::Sketch.send_osc(address, *args)
+    private :send_osc
+  end
 end
 
 # Runs a sketch's code on +main+. Written out here, outside module Asobi, on
@@ -493,4 +533,5 @@ Asobi::Sketch.private_class_method :run_on
 
 Object.include(Asobi::ShowWord)
 Object.include(Asobi::PlayWord)
+Object.include(Asobi::SendOscWord)
 NameError.prepend(Asobi::Retired::Detailed)
