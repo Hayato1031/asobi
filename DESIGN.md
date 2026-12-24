@@ -3008,7 +3008,8 @@ image("cat.jpg").kaleidoscope(12).spin
 - 向き(EXIF の 1〜8)は Ruby が読み、**asobi が自分で回す**。写しには向きの印が残らないので、見る道具ごとの差が出ない。幅と高さは回した後の数。
 - SVG:画像としてだけ使う。`viewBox` か `width` と `height`(数か px)が要り、どちらもなければ `:image_no_size`(ファイルに `viewBox` を足す例を見せる)。
 - 配り方:`GET /image/ID`。`Content-Type` は種類どおり、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`(SVG を直接開かれても、中の仕掛けは動かない)。`.html` と `.svg` には data URI で埋め込む。
-- `.svg` と `renderer: :svg` は `<image>`(向きは `transform`)。塗った写真は、形を型にしたフィルターで。
+- `.svg` と、`renderer: :svg` の動かない絵は `<image>`(向きは `transform`)。同じ写真は1回だけ埋め込む。塗った写真は、受け継いだ色で塗った四角を、写真の透け具合で切り抜く(`<mask>`)。
+- `renderer: :svg` の**動く絵**に写真は使えない(コマごとに写真が入り、大きくなりすぎる)。`:svg_image` で、`renderer: :svg` を消すと動くことを教える。
 
 ### 写真とロゴ:リールと再生画面
 
