@@ -159,6 +159,7 @@ A Reel holds these fields and no others. An unknown field is an error, never ign
 | `code` | yes | source code to show over the picture when someone asks for it, or `null` | |
 | `error` | yes | `null` | |
 | `frames` | no | table of [frames parts](#frames). Never empty | no frames parts |
+| `tracks` | no | table of [tracks](#tracks): numbers that change from frame to frame. Never empty. Since 0.5.0 | no tracks |
 | `values` | no | what the reactions use: [sliders, switches, bands and OSC addresses](#values) | none are used |
 | `grain` | no | film grain, 0 to 1. asobi's `grain: true` is 0.12 | no grain |
 | `screen` | no | [screen effects](#screen-effects) | none |
@@ -378,9 +379,54 @@ A colour that changes:
 
 ### Frames
 
-Use frames for a motion that no word can say. `frames` is a table of parts. A part is a list of 1 to 3,600 frames, and a frame is a list of nodes, which can be empty.
+Use frames for a motion that no word can say. `frames` is a table of parts, and a part has 1 to 3,600 frames.
 
 `["frames", part, every, delay, room]` plays a part once every `every` seconds: at `phase` it shows frame `floor(phase × number of frames)`. Here `delay` is always written, and can be 0.
+
+A part is written in one of two ways. The short way, since 0.5.0, writes each thing once, with the frames it is there for:
+
+```json
+{
+  "tracks": ["1fy+[8[8[8", "2!V-!"],
+  "shapes": [["circle", [0]], ["circle", 4]],
+  "frames": [{ "n": 4, "items": [
+    [0, 3, ["draw", 0, 0]],
+    [1, 3, ["move", [1], 0, ["draw", 1, 0]]]
+  ] }],
+  "scene": ["frames", 0, 1, 0, [-12, -12, 24, 24]]
+}
+```
+
+Four frames. The first circle's radius is 10, 10.5, 11 and 11.5. The second circle comes in the second frame, and its x is 0, 0.25 and 0.5.
+
+| Field of a part | Required | Value |
+|---|---|---|
+| `n` | yes | the number of frames, 1 to 3,600 |
+| `items` | yes | a list of items, `[first, last, node]`. It can be empty |
+| `between` | no | `true`: a [value](#values) also shows what is between two frames |
+
+- An item is there from frame `first` to frame `last`, both included. Frames count from 0, so `0 ≤ first ≤ last < n`.
+- A frame draws the items that are there, in the order of the list, the last on top. With none there, it draws nothing.
+- `[k]` in the place of a number means "the number of [track](#tracks) `k` now": its first number in the item's first frame, then the next one in each frame after it.
+
+`[k]` can stand here:
+
+| Where | In the place of |
+|---|---|
+| nodes of an item | the x and y of a `move`; the six numbers of a `place`; in a `look`, its `alpha`, the four numbers of its `sheet`, any number of its `effects` and of its `region` |
+| `shapes` | any number: a radius, a size, a place, the numbers of a path (not its commands) |
+| `colors` | `r`, `g`, `b` and `a` |
+| `gradients` | the numbers before the list of colours |
+| `looks` | `width` |
+| `shared` | the same as in the nodes of an item |
+
+And nowhere else: not in the place of an entry's number in a table, not in the fields of a `word`, a `react`, a `later` or a `frames` node, not in a `room`, not in `scene` and not in whole frames.
+
+**A track is exactly as long as the item it is in:** `last − first + 1` numbers. So are all the tracks in the colours, gradients, looks, shapes and shared parts that the item uses. An entry with tracks can be used by many items of that length, and by nothing else.
+
+The numbers of a track keep the rules of their place. A radius is greater than 0 in every frame, and an `alpha` never passes 1.
+
+The long way writes every frame whole. A part is then a list of frames, and a frame is a list of nodes, which can be empty. It means the same, and every release that plays version 1 reads it:
 
 ```json
 {
@@ -406,6 +452,62 @@ A `["hole"]` in a frame draws the node given at the end of the `frames` node. Th
 ```
 
 A frame can use frames parts before its own. When a shared part uses frames part `k`, frames parts up to `k` can use only the shared parts before that one. Writing each part after the parts it uses is enough.
+
+Reactions in a part are told apart by their order. In each frame the `react` nodes count from 0 as they are written, an outer one before those inside it, and the same number in another frame is the same reaction: a click on it goes on from frame to frame. In an item, a `react` keeps the number it has in the item's first frame for as long as the item is there.
+
+### Tracks
+
+A track is a list of numbers, one for each frame, written as a short string. Read it like this:
+
+1. The first character is a digit from `0` to `5`. The digit modulo 3 is the *way*, 0, 1 or 2. With `0`, `1` and `2` the numbers are in thousandths; with `3`, `4` and `5` they are whole. `r`, `g` and `b` take only whole ones.
+2. After it come whole numbers, 0 or more. Each character is worth 0 to 89: take the characters from `!` (33) to `~` (126) in the order of ASCII, without `"`, `<`, `>` and `\`. So `!` is 0, `#` is 1 and `~` is 89.
+3. A whole number is in base 45, its lowest digit first. A character worth 45 or more is a digit plus 45, and more digits follow. A character worth less than 45 is the last digit.
+4. A whole number `n` stands for a difference `d`: `n / 2` when `n` is even, `−(n + 1) / 2` when it is odd. So 0, 1, 2, 3, 4 stand for 0, −1, 1, −2, 2.
+5. The whole number after a space is not a difference. It says how many more times the last difference comes.
+6. Each difference makes one `x`. In way 0, `x = d`. In way 1, `x = a + d`. In way 2, `x = 2a − b + d`. Here `a` is the `x` before this one and `b` the one before that, both 0 at the start. The number is `x / 1000`, or `x` when they are whole.
+
+| Track | Numbers |
+|---|---|
+| `1fy+[8[8[8` | 10, 10.5, 11, 11.5 |
+| `2!V-! '` | 0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75 |
+| `4a-! &` | 255, 255, 255, 255, 255, 255 |
+| `0!#$` | 0, -0.001, 0.001 |
+
+The same in JavaScript:
+
+```js
+function readTrack(text) {
+  const digit = Number(text[0]), numbers = [];
+  let i = 1, a = 0, b = 0, d = 0;
+  const whole = () => {
+    for (let n = 0, place = 1; ; place *= 45) {
+      const c = text.charCodeAt(i++), v = c - 33 - (c > 34) - (c > 60) - (c > 62) - (c > 92);
+      if (v < 45) return n + v * place;
+      n += (v - 45) * place;
+    }
+  };
+  while (i < text.length) {
+    let times = 1;
+    if (text[i] === " ") {
+      i++;
+      times = whole();
+    } else {
+      const n = whole();
+      d = n % 2 ? -(n + 1) / 2 : n / 2;
+    }
+    for (; times > 0; times--) {
+      const x = [d, a + d, 2 * a - b + d][digit % 3];
+      numbers.push(digit < 3 ? x / 1000 : x);
+      [a, b] = [x, a];
+    }
+  }
+  return numbers;
+}
+```
+
+This reads tracks that `AsobiCheck` has passed. It refuses a track with any other character, one cut short in the middle of a whole number, a space with no difference before it, and an `x` outside −2,147,483,648 to 2,147,483,647.
+
+To write a track, take any way: it changes the length of the string and not the numbers. Way 1 without spaces is always right. Way 2 is shorter for smooth curves, and way 0 for numbers that jump about. Write no more characters than a number needs.
 
 ## Reactions
 
@@ -436,6 +538,8 @@ A frame can use frames parts before its own. When a shared part uses frames part
 ### Values
 
 `"turn": "value"` puts the motion at a place in its loop: at value `v`, time `v × peak` (`peak` is `every` if left out). A frames part shows frame `round(v × (number of frames − 1))`.
+
+A part with `"between": true` draws the items of that same frame, but with numbers in between: those of the frames on both sides of `v × (number of frames − 1)`, mixed in proportion. Before its first frame and after its last, an item stays at the numbers it has there. `between` does nothing to a part that the clock plays.
 
 For a word that goes out and back, such as `pulse`, set `peak` to half of `every`. Then 1 is the far end, not back at the start.
 
@@ -547,6 +651,7 @@ A Reel past any of these is refused. The names are the constants of `AsobiCheck`
 | `MAX_NAMES` | 32 | names in one font |
 | `MAX_FRAMES` | 3,600 | frames in one frames part |
 | `MAX_ALL_FRAMES` | 7,200 | frames in all parts together |
+| `MAX_TRACKED` | 8,000,000 | numbers in all tracks together. Counted before they are read |
 | `MAX_BANDS` | 64 | bands |
 | `MAX_SONG` | 28,000,000 | characters of `song.src` |
 
@@ -585,6 +690,8 @@ The messages are short and do not say where. When a big Reel is refused, try its
 | `no to in a word` | `{ "scene": ["word", { "is": "pulse", "every": 1 }, ["draw", 0, 0], [-20, -20, 40, 40]] }` | give the word its required fields |
 | `a shift look outside shift_color` | `{ "looks": [{ "fill_shift": true }] }` | put the shape inside a `shift_color` |
 | `bad frames` | `{ "frames": [] }` | leave `frames` out when there are none |
+| `bad item` | `{ "frames": [{ "n": 2, "items": [[0, 2, ["draw", 0, 0]]] }] }` | the first and last frame count from 0, so the last is less than `n` |
+| `a track out of place` | `{ "tracks": ["1!!"], "scene": ["move", [0], 0, ["draw", 0, 0]] }` | tracks go in items, each exactly as long as its item |
 | `bad frames node` | `{ "frames": [[[["hole"]]]], "scene": ["frames", 0, 1, 0, [0, 0, 9, 9]] }` | the part is not in the table, or a node is given without holes, or the other way round |
 | `bad hole` | `{ "scene": ["hole"] }` | holes go inside frames |
 | `bad react` | `{ "scene": ["react", { "turn": "value" }, ["draw", 0, 0]] }` | a value has exactly one source. `sound` and `note`, or `what` and `band`, do not go together |
@@ -628,6 +735,7 @@ The letter in `bad value (…)`:
 | `r` | a slider's name |
 | `v` | an ease |
 | `/` | an OSC address |
+| `#` | a [track](#tracks) |
 
 ## What you can depend on
 
@@ -660,5 +768,6 @@ asobi's Ruby writes Reels too, but how it writes them is not covered: which shap
 |---|---|
 | 0.4.0 | the first Canvas Reel |
 | 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
+| 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number |
 
 The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.

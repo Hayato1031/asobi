@@ -45,6 +45,7 @@ module Asobi
     MAX_NAMES = 32 # names in one font
     MAX_FRAMES = 3_600 # frames in one frames part: a minute at 60 a second
     MAX_ALL_FRAMES = 7_200 # frames in the whole frames table
+    MAX_TRACKED = 8_000_000 # numbers in all tracks
     MAX_BANDS = 64 # the bands a reel may listen to (values.bands)
     MAX_SLIDERS = 16 # the sliders of one picture (values.sliders)
     MAX_TOGGLES = 16 # the keys one picture switches with, toggle: true (values.toggles)
