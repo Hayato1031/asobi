@@ -49,7 +49,7 @@ module Asobi
 
     # Copies in the same place, until you arrange them.  a * 12
     def repeat(count = 2, times: count)
-      n = Check.whole(times, word: :repeat, name: :times, example: "repeat(12)")
+      n = Check.whole(times, word: :repeat, name: :times, example: "repeat(12)", max: Check::MOST_PICTURES)
       Asobi.change(self) { |art| Many.made(Array.new(n, art).freeze) }
     end
 
@@ -253,7 +253,7 @@ module Asobi
     # nothing there is seen by the slice facing it instead, so a picture
     # placed anywhere still becomes a kaleidoscope.
     def kaleidoscope(slices_ = nil, slices: slices_ || 6, mirror: true)
-      n = Check.whole(slices, word: :kaleidoscope, name: :slices, example: "kaleidoscope(6)", min: 2)
+      n = Check.whole(slices, word: :kaleidoscope, name: :slices, example: "kaleidoscope(6)", min: 2, max: Check::MOST_PARTS)
       raise Messages.error(ArgumentError, :bad_mirror, got: mirror.inspect) unless [true, false].include?(mirror)
 
       Kaleidoscope.of(self, n, mirror)
@@ -262,7 +262,7 @@ module Asobi
     # Earlier moments drawn under a moving picture, fainter and fainter.
     # A still picture has no past: it stays as it is.
     def trail(count_ = nil, count: count_ || 5, gap: nil)
-      n = Check.whole(count, word: :trail, name: :count, example: "trail(count: 5, gap: 0.1)", min: 1)
+      n = Check.whole(count, word: :trail, name: :count, example: "trail(count: 5, gap: 0.1)", min: 1, max: Check::MOST_PARTS)
       Check.number(gap, word: :trail, name: :gap, example: "trail(count: 5, gap: 0.1)", min: 0) unless gap.nil?
       return self unless defined?(Motion)
 
@@ -1296,12 +1296,21 @@ module Asobi
       found.map { _1 && _1 - half }
     end
 
+    # The things in a range, as a list. A range is short to write however
+    # long it is, so it is not made into a list to see whether it is too
+    # long: whole numbers are counted, and of others (letters, dates) no
+    # more are taken than one too many.
     def range_items(range)
       if range.end.nil? || range.begin.nil? || (range.end.is_a?(Float) && range.end.infinite?)
         raise Messages.error(ArgumentError, :endless, got: range.inspect)
       end
 
-      range.to_a
+      most = Check::MOST_PICTURES
+      counted = range.begin.is_a?(Integer) && Check.plain?(range.end)
+      items = range.first(most + 1) unless counted && range.size > most
+      return items if items && items.size <= most
+
+      raise Messages.error(ArgumentError, :long_range, most: Check.commas(most), got: range.inspect)
     rescue TypeError
       raise Messages.error(ArgumentError, :endless, got: range.inspect)
     end

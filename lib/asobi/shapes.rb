@@ -42,13 +42,13 @@ module Asobi
 
     # +sides+ equal sides, one corner pointing straight up.
     def polygon(sides_ = nil, radius_ = nil, sides: sides_ || 6, radius: radius_ || 10)
-      n = Check.whole(sides, word: :polygon, name: :sides, example: "polygon(sides: 6)", min: 3)
+      n = Check.whole(sides, word: :polygon, name: :sides, example: "polygon(sides: 6)", min: 3, max: Check::MOST_CORNERS)
       r = Shapes.size(radius, :polygon, :radius, "polygon(sides: 6, radius: 10)")
       Path.through(Array.new(n) { |i| Geometry.polar(r, i * 360.0 / n) }, closed: true)
     end
 
     def star(points_ = nil, radius_ = nil, points: points_ || 5, radius: radius_ || 10, inner: nil)
-      n = Check.whole(points, word: :star, name: :points, example: "star(points: 5)", min: 2)
+      n = Check.whole(points, word: :star, name: :points, example: "star(points: 5)", min: 2, max: Check::MOST_CORNERS)
       r = Shapes.size(radius, :star, :radius, "star(points: 5, radius: 10)")
       inner = Shapes.size(inner || r * 0.45, :star, :inner, "star(radius: 10, inner: 4)")
       corners = Array.new(n * 2) { |i| Geometry.polar(i.even? ? r : inner, i * 180.0 / n) }
@@ -90,6 +90,12 @@ module Asobi
       r = Shapes.size(radius, :arc, :radius, "arc(radius: 20, from: 0, to: 180)")
       a = Check.number(from, word: :arc, name: :from, example: "arc(from: 0, to: 180)")
       b = Check.number(to, word: :arc, name: :to, example: "arc(from: 0, to: 180)")
+      most = Check::MOST_DEGREES
+      unless (b - a).abs <= most
+        raise Messages.error(ArgumentError, :long_arc, turns: Check.commas(most / 360), degrees: Check.commas(most),
+                                                       from: from.inspect, to: to.inspect)
+      end
+
       Path.build do |pen|
         pen.move(*Geometry.polar(r, a))
         Shapes.arc_to(pen, 0.0, 0.0, r, a, b)
@@ -104,6 +110,7 @@ module Asobi
       l = Shapes.size(length, :wave, :length, example)
       h = Shapes.size(height, :wave, :height, example)
       w = Check.number(waves, word: :wave, name: :waves, example:, min: 0)
+      Check.number(waves, word: :wave, name: :waves, example:, min: 0, max: Check::MOST_PARTS)
       halves = [(w * 2).round, 1].max
       step = l / halves
       amp = h / 2.0
