@@ -823,10 +823,10 @@ class LiveTest < Minitest::Test
   # counted the way 0.3.0 counted its own (it added 48,831 bytes to 0.2.2):
   # a new file whole, and a file 0.3.0 had by how much it grew since. These
   # are their sizes in 0.3.0 (git show v0.3.0:lib/asobi/web/player.js | wc -c).
-  # The everyday parts stay under 85,000 bytes (50,000 until the end of stage 1,
-  # then 75,000 until stage 3, raised each time the plan needed more); the screen
-  # effects, a file of their own that only the pages using them load, under
-  # 20,000 apart.
+  # The everyday parts stay under 98,000 bytes (0.4.0 and 0.4.1: 85,000; 0.5.0 adds
+  # numbers as tracks, images, sums of live values and sending OSC: section 18);
+  # the screen effects, a file of their own that only the pages using them load,
+  # under 20,000 apart.
   SIZES_0_3_0 = { "player.js" => 64_788, "live.html" => 9_296, "side.js" => 8_757, "flat.css" => 7_146,
                   "grain.js" => 6_869, "code.js" => 4_583, "flat.js" => 4_125, "subtitles.js" => 3_929,
                   "tint.js" => 2_055 }.freeze
@@ -839,10 +839,10 @@ class LiveTest < Minitest::Test
     [added.reject { SCREEN_EFFECTS.include?(_1) }, added.slice(*SCREEN_EFFECTS)]
   end
 
-  def test_what_v040_adds_to_lib_web_stays_under_85_kb_and_screen_effects_under_20_kb
+  def test_what_v040_and_v050_add_to_lib_web_stays_under_98_kb_and_screen_effects_under_20_kb
     everyday, screen = added_since_0_3_0
     say = ->(sizes) { "#{sizes.values.sum} bytes (#{sizes.reject { _2.zero? }.map { |name, n| "#{name} #{n}" }.join(", ")})" }
-    assert_operator everyday.values.sum, :<, 85_000, "D7: ふだんの部品は 85 KB 未満 / everyday parts under 85 KB: now #{say[everyday]}"
+    assert_operator everyday.values.sum, :<, 98_000, "D7: ふだんの部品は 98 KB 未満 / everyday parts under 98 KB: now #{say[everyday]}"
     assert_operator screen.values.sum, :<, 20_000, "D7: 画面効果は別枠 20 KB 未満 / screen effects under 20 KB: now #{say[screen]}"
     assert_equal SIZES_0_3_0.keys.sort, (SIZES_0_3_0.keys & Dir.children(WEB)).sort, "every file 0.3.0 had is still there"
   end
