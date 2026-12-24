@@ -6,6 +6,7 @@ require "tmpdir"
 require "fileutils"
 require "timeout"
 require_relative "web/canvas-fuzz"
+require_relative "../tools/canvas/whole"
 
 # The browser painter (lib/asobi/web/paint.js) in plain Node, on fake
 # canvases (test/web/paint-check.js): every kind of node and effect draws
@@ -538,6 +539,192 @@ class PaintTest < Minitest::Test
                              [[["move", 1, 0, ["hole"]], ["react", { "turn" => "key" }, ["hole"]]],
                               [["frames", 0, 1, 0, [0, 0, 1, 1]], word["spin", ["hole"]]]]])
     end
+  end
+
+  # --- 0.5.0's items and tracks (DESIGN.md section 18, "コマの新しい書き方"):
+  # they draw what their frames written out in whole do (tools/canvas/whole.rb,
+  # from the page alone): the same calls, with the same numbers and colours, in
+  # the same order (test/web/same-check.js).
+
+  SAME = File.expand_path("web/same-check.js", __dir__)
+
+  def track(*numbers, way: 1, unit: 1000) = WholeReel.text(numbers.map { (_1 * unit).round }, way:, unit:)
+  def items(count, *items, **more) = { "n" => count, "items" => items, **more.transform_keys(&:to_s) }
+
+  # Draws each reel and its whole frames at +moments+ ([[t, drive], ...]) and
+  # asks for hits ([[x, y], ...]); { name => { calls, hits, differ } }.
+  def same(pairs, **options)
+    list = pairs.map do |name, (r, moments, hits)|
+      { name:, a: r, b: WholeReel.of(r), moments: moments.map { |t, drive| { t:, drive: } }, hits: hits || [], **options }
+    end
+    out, err, status = capture3_utf8(node, SAME, PAINT, CHECK, stdin_data: JSON.generate(list, max_nesting: false))
+    assert status.success?, err
+    JSON.parse(out).each { |name, result| assert_empty result["differ"], name }
+  end
+
+  ITEM_TABLES = {
+    colors: [*COLORS, [[2], 20, 60, 1], [255, [2], [2], [3]]],
+    gradients: [["linear", [5], 0, [9], 10, [4, 1]], ["radial", [5], 0, [9], [0, 5, 4]], ["linear", 0, 0, 30, 0, [0, 1]]],
+    looks: [*LOOKS, { "fill" => 4 }, { "fill" => 5, "stroke" => 4, "width" => [8] }, { "fill_gradient" => 0 },
+            { "stroke_gradient" => 1, "width" => 6 }, { "fill" => 0, "stroke" => 1, "width" => [8] }],
+    shapes: [*SHAPES, ["circle", [9]], ["ellipse", [9], 12], ["rect", [10], -8, [11], 16],
+             ["path", [0, [5], 0, 1, 30, [9], 2, [4], 20, 5, [9], [10], 3, 3, 0, [4], 9, 9, 4], "evenodd"],
+             ["text", "Ruby", [9], 0, "center", [5], 0], ["text", "still", 12, 0, "top_left", [5], [4]]],
+    shared: [["draw", 0, 1], ["group", [["move", [5], 0, ["draw", 4, 5]], ["draw", 1, 3]]]]
+  }.freeze
+
+  # Tracks in every place they may be, in one part of four frames; the part three
+  # times in the picture, each at a frame of its own, and at moments back and forth.
+  def test_items_draw_as_their_whole_frames
+    tracks = [track(40, 60, 80, 70), track(30, 45, 20, 25), track(220, 10, 0, 255, unit: 1), track(1, 0.5, 0.25, 0.75), track(8, 9.5, 12, 7, way: 2),
+              track(-20, -10, 0, 5, way: 0), track(1, 1.5, 0.75, 2), track(0.2, 0.4, 0.8, 0.1), track(2, 5, 1, 3), track(20, 30, 40, 24),
+              track(-30, -28, -40, -35), track(60, 56, 80, 70)]
+    dot = ->(shape, look) { ["move", [0], [1], ["draw", shape, look]] }
+    at = ->(x, y, look, node) { ["move", x, y, ["look", look, node]] }
+    far = [-200, -200, 600, 600]
+    nodes = [
+      ["draw", 0, 5], dot[0, 0], dot[4, 6], dot[5, 7], dot[6, 8], dot[7, 9], dot[8, 5], dot[9, 0],
+      ["place", [[6], [7], 0, [6], [0], [1]], ["group", [["draw", 0, 7], ["move", 50, [5], ["draw", 6, 5]]]]],
+      at[150, 100, { "alpha" => [7], "effects" => [["glow", [8], 5], ["shadow", [5], 3, 2, 4]], "region" => [[10], -30, [11], 60] }, dot[4, 5]],
+      at[250, 100, { "sheet" => [0, [10], -30, [11], 60], "effects" => [["blur", [8]], ["clip", ["move", [5], 0, ["draw", 4, 0]]]], "region" => [-60, -40, 120, 80] },
+         ["tiles", [["draw", 6, 0], ["draw", 4, 3]]]],
+      at[100, 200, { "effects" => [["tile", ["draw", 4, 0]], ["clip", ["group", [["draw", 4, 0], dot[0, 0]]]]], "region" => [-60, -40, 200, 90], "blend" => "screen" }, ["use", 1]],
+      ["move", 300, 200, ["use", 1]], ["use", 0],
+      ["word", { "is" => "spin", "every" => 2 }, ["move", [0], 0, ["draw", 4, 5]], far],
+      ["word", { "is" => "shift_color", "every" => 2, "from" => 0, "to" => 1 }, dot[4, 4], far],
+      ["word", { "is" => "fade", "every" => 1, "to" => 0.2 }, dot[1, 9], far], ["word", { "is" => "fade", "every" => 1, "to" => 0.2 }, dot[4, 5], far],
+      ["later", 0.2, ["word", { "is" => "pulse", "every" => 1, "to" => 2 }, dot[4, 5], far]]
+    ]
+    copy = ->(every, delay) { ["frames", 0, every, delay, [0, 0, 400, 300]] }
+    scene = ["group", [copy[2, 0], ["move", 30, 40, copy[2, 0.5]], copy[3, 0.25]]]
+    reel = moving(scene, tracks:, frames: [items(4, *nodes.map { [0, 3, _1] })], **ITEM_TABLES)
+    got = same({ "every place" => [reel, [0, 0.5, 1.99, 0.25, 0.25, 1, 1.5, 3.3, 0].map { [_1] }, [[60, 45], [110, 85], [250, 100], [300, 200], [5, 5]]] })
+    assert_operator got["every place"]["calls"], :>, 1500
+  end
+
+  # Items that come, go and change places in 200 frames, around the ends of the
+  # 64 frames the painter keeps together; the frame shown is every one near them.
+  def test_items_come_and_go
+    path = Array.new(200) { |t| 50 + (30 * Math.sin(t / 9.0)).round(2) }
+    node = ->(k, look) { ["move", [k], 20 * k, ["draw", 3, look]] }
+    lives = [[0, 199], [0, 63], [63, 64], [64, 64], [64, 127], [127, 128], [128, 199], [0, 0], [199, 199], [100, 150]]
+    list = lives.each_with_index.map { |(a, z), k| [a, z, node[k, k % 4 == 2 ? 0 : k % 4]] }
+    reel = moving(["frames", 0, 200, 0, [0, 0, 400, 300]], tracks: lives.map { |a, z| track(*path[a..z]) }, frames: [items(200, *list)])
+    moments = [0, 1, 62, 63, 64, 65, 126, 127, 128, 129, 198, 199, 200, 100, 150, 151, 99, 0].map { [_1 + 0.5] }
+    got = same({ "come and go" => [reel, moments, [[50, 0], [60, 120]]] })
+    assert_operator got["come and go"]["calls"], :>, 50
+    empty = moving(["group", [["frames", 0, 1, 0, [0, 0, 1, 1]], ["frames", 1, 2, 0, [0, 0, 1, 1]], ["draw", 0, 0]]],
+                   frames: [items(3), items(2, [1, 1, ["draw", 1, 0]])])
+    same({ "nothing there" => [empty, [[0], [0.4], [1.2]]] })
+  end
+
+  # Holes: what is in one is at the frame of the node that has it, not at the
+  # one of the part around the hole, also where a part of its own items is.
+  def test_holes_among_items
+    tracks = [track(10, 60, 110, 160), track(0, 40, 80), track(1, 2, 3), track(30, 10)]
+    ring = items(3, [0, 2, ["group", [["move", 20, [1], ["hole"]], ["place", [[2], 0, 0, 1, 100, 100], ["draw", 3, 1]]]]],
+                 [0, 1, ["move", 250, [3], ["hole"]]], [2, 2, ["hole"]])
+    child = ["group", [["move", [0], 5, ["draw", 0, 0]], ["draw", 1, 3]]]
+    outer = items(4, [0, 3, ["group", [["frames", 0, 1.5, 0, [0, 0, 400, 300], child], ["move", [0], 200, ["draw", 1, 0]]]]],
+                  [1, 3, ["frames", 0, 0.7, 0.1, [0, 0, 400, 300], ["move", 0, [1], ["draw", 1, 1]]]])
+    scene = ["frames", 1, 4, 0, [0, 0, 400, 300]]
+    twice = ["frames", 0, 3, 0, [0, 0, 400, 300], scene]
+    moments = [0, 0.6, 1.2, 1.7, 2.3, 3.1, 3.9, 0.6].map { [_1] }
+    hits = [[30, 5], [80, 45], [130, 85], [250, 35]]
+    got = same({ "in items" => [moving(scene, tracks:, frames: [ring, outer]), moments, hits],
+                 "in the scene" => [moving(twice, tracks:, frames: [ring, outer]), moments, hits] })
+    got.each { |name, result| assert_operator result["calls"], :>, 60, name }
+  end
+
+  # A react is the one at its place in the first frame of its item, all its
+  # life: the same reacts as in whole frames, the same hits, driven the same.
+  def test_reacts_among_items
+    tracks = [track(100, 150, 200, 250), track(100, 90, 80), track(20, 30), track(60, 70, 80, 90), track(230, 250)]
+    pulse = ->(node, every = 1) { ["word", { "is" => "pulse", "every" => every, "to" => 2 }, node, [-300, -300, 900, 900]] }
+    hover = ->(node) { ["react", { "turn" => "hover" }, node] }
+    parts = [
+      # one all along, one from the second frame, one more in the last (behind them, so that it is the first there: a new item each)
+      items(4, [0, 2, click(pulse[["move", [1], 50, ["draw", 0, 0]]])], [3, 3, hover[["move", 20, 20, ["draw", 0, 1]]]], [1, 2, hover[["move", [2], 150, ["draw", 0, 3]]]],
+            [3, 3, click(pulse[["move", 70, 50, ["draw", 0, 0]], 2])], [0, 3, ["move", [0], 250, ["draw", 1, 0]]]),
+      # two in one item, one under a look's window and one in what it cuts, and a toggle
+      items(4, [0, 3, ["look", { "effects" => [["clip", click(["place", [3, 0, 0, 3, [0], 100], ["draw", 0, 0]])]], "region" => [0, 0, 400, 300] },
+                       hover[["move", [3], 100, ["draw", 1, 3]]]]],
+            [0, 3, ["react", { "turn" => "click", "toggle" => true },
+                    ["group", [pulse[["move", [0], 200, ["draw", 0, 0]], 1.5], pulse[["move", [3], 200, ["draw", 1, 0]], 0.5]]]]]),
+      # one in front of another, and a plain shape in front of both later
+      items(4, [0, 3, click(["move", [0], 50, ["draw", 0, 0]])], [0, 2, hover[["move", [1], 50, ["draw", 0, 3]]]], [2, 3, ["move", [4], 50, ["draw", 1, 3]]])
+    ]
+    hits = [100, 110, 150, 210, 225, 90, 80, 70].map { [_1, 50] } + [65, 85, 100, 250].map { [_1, 200] } +
+           [[20, 150], [30, 150], [20, 20], [60, 100], [90, 100], [250, 250]]
+    moments = [0, 1.1, 2.4, 3.2, 1.3, 0.2].flat_map { |t| [[t, 0], [t, 0.3]] }
+    pairs = parts.each_with_index.to_h { |part, i| ["part #{i}", [moving(["frames", 0, 4, 0, [0, 0, 400, 300]], tracks:, frames: [part]), moments, hits]] }
+    got = same(pairs, reacts: true)
+    got.each { |name, result| assert_operator result["hits"], :>, 12, name }
+    names = paint({ "part 0" => [pairs["part 0"][0], { t: 3 }, []] }, check: true)["part 0"]["reacts"]
+    assert_equal %w[click hover], names.map { _1["turn"] }.uniq
+  end
+
+  # Reels of a few frames made at random (CanvasFuzz::Items), those the page
+  # accepts: tracks of all kinds in all places, five parts deep.
+  def test_items_at_random_draw_as_their_whole_frames
+    random = Random.new(18)
+    reels = CanvasFuzz.items_cases(count: 500, seed: 18).map { JSON.parse(_1) }.select(&:first).map(&:last)
+    pairs = reels.each_with_index.to_h do |r, i|
+      r["frames"].each { _1.delete("between") if _1.is_a?(Hash) } # (whole frames have none)
+      moments = Array.new(5) { [random.rand(0.0..3.0).round(3), random.rand(0.0..1.0).round(3)] }
+      [i.to_s, [r.merge("view" => [-60, -60, 120, 120]), moments, Array.new(5) { [random.rand(400), random.rand(300)] }]]
+    end
+    assert_operator pairs.size, :>, 200
+    assert_operator same(pairs).sum { |_, result| result["calls"] }, :>, 10_000
+  end
+
+  # Between two frames when a value moves the part and it says so: every number
+  # goes straight from the one to the other, within the item's own life; which
+  # items are there is as in the frame nearer. Not on the clock, nor unsaid.
+  def test_a_value_between_two_frames
+    tracks = [track(0, 10, 20, 30, 40), track(100, 200), track(10, 20, 30, 40, 50), track(220, 100, 0, 0, 0, unit: 1)]
+    tables = { tracks:, shapes: [*SHAPES, ["circle", [2]]], colors: [*COLORS, [[3], 20, 60, 1]], looks: [*LOOKS, { "fill" => 4 }] }
+    list = [[0, 4, ["move", [0], 50, ["draw", 4, 5]]], [2, 3, ["move", [1], 100, ["draw", 0, 3]]], [3, 3, ["move", 300, 200, ["draw", 0, 3]]]]
+    frames = ["frames", 0, 2, 0, [0, 0, 400, 300]]
+    slider = ["react", { "turn" => "value", "from" => "mouse_x" }, frames]
+    draw = lambda do |scene, options, **more|
+      got = paint({ "it" => [moving(scene, frames: [items(5, *list, **more)], **tables), options] }, check: true)["it"]
+      assert_nil got["error"]
+      [got["arcs"].map { |circle| circle.map { _1.round(9) } }, got["styles"].grep(/20,60/).last]
+    end
+    a = ->(x) { [x, 50, 10 + x] }
+    { 0 => [[a[0]], 220], 0.1 => [[a[4]], 172], 0.375 => [[a[15], [100, 100, 20]], 50], 0.6 => [[a[24], [140, 100, 20]], 0],
+      0.8 => [[a[32], [200, 100, 20], [300, 200, 20]], 0], 1 => [[a[40]], 0] }.each do |value, (circles, red)|
+      assert_equal [circles, "rgba(#{red},20,60,1)"], draw[slider, { drive: [value] }, between: true], "at #{value}"
+    end
+    assert_equal [[a[0]], "rgba(220,20,60,1)"], draw[slider, { drive: [0.1] }], "the nearer frame"
+    assert_equal [[a[10]], "rgba(100,20,60,1)"], draw[frames, { t: 0.7 }, between: true], "on the clock"
+  end
+
+  # What stays the same in an item is made once: words of one size are measured
+  # once however they move, a path is kept; what a track changes is made anew.
+  def test_what_an_item_keeps_is_made_once
+    tracks = [track(*(0..9)), track(*(10..19))]
+    shapes = [["text", "Ruby", 20, 0, "center", [0], 0], ["text", "Ruby", [1], 0, "center", 0, 0], ["path", [0, 0, 0, 1, 9, 9, 1, 0, 9, 4], "nonzero"], ["ellipse", 5, [1]]]
+    script = <<~JS
+      const { Recorder, Path2D, load } = require(process.argv[1]), reel = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      let words = 0, paths = 0;
+      const make = () => { const c = Recorder(400, 300), x = c.getContext("2d"), f = x.measureText; x.measureText = (s) => { words++; return f(s); }; return c; };
+      const page = load(process.argv[2], process.argv[3], make);
+      page.Path2D = class extends Path2D { constructor() { super(); paths++; } };
+      const out = [0, 1, 2, 3].map((k) => {
+        reel.frames[0].items = [[0, 9, ["move", [0], 0, ["draw", k, 0]]]];
+        const c = make(), p = page.AsobiPaint.prepare(page.AsobiCheck.reel(reel));
+        words = paths = 0;
+        for (let t = 0; t < 20; t++) p.draw(c.getContext("2d"), 400, 300, { t: t / 10 });
+        return [words, paths];
+      });
+      console.log(JSON.stringify(out));
+    JS
+    r = moving(["frames", 0, 1, 0, [0, 0, 400, 300]], tracks:, shapes:, frames: [items(10)])
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(r))
+    assert status.success?, err
+    assert_equal [[1, 0], [20, 0], [0, 1], [0, 20]], JSON.parse(out), "[words measured, paths made] in 20 frames"
   end
 
   SAFE = File.expand_path("web/paint-safe.js", __dir__)

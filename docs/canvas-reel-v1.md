@@ -159,7 +159,7 @@ A Reel holds these fields and no others. An unknown field is an error, never ign
 | `code` | yes | source code to show over the picture when someone asks for it, or `null` | |
 | `error` | yes | `null` | |
 | `frames` | no | table of [frames parts](#frames). Never empty | no frames parts |
-| `tracks` | no | table of [tracks](#tracks): numbers that change from frame to frame. Never empty. Since 0.5.0 | no tracks |
+| `tracks` | no | table of [tracks](#tracks): numbers that change from frame to frame. Since 0.5.0 | no tracks |
 | `values` | no | what the reactions use: [sliders, switches, bands and OSC addresses](#values) | none are used |
 | `grain` | no | film grain, 0 to 1. asobi's `grain: true` is 0.12 | no grain |
 | `screen` | no | [screen effects](#screen-effects) | none |
@@ -424,7 +424,7 @@ And nowhere else: not in the place of an entry's number in a table, not in the f
 
 **A track is exactly as long as the item it is in:** `last − first + 1` numbers. So are all the tracks in the colours, gradients, looks, shapes and shared parts that the item uses. An entry with tracks can be used by many items of that length, and by nothing else.
 
-The numbers of a track keep the rules of their place. A radius is greater than 0 in every frame, and an `alpha` never passes 1.
+The numbers of a track keep the rules of their place. A radius is greater than 0 in every frame, an `alpha` never passes 1, and `r`, `g` and `b` are whole numbers.
 
 The long way writes every frame whole. A part is then a list of frames, and a frame is a list of nodes, which can be empty. It means the same, and every release that plays version 1 reads it:
 
@@ -453,13 +453,13 @@ A `["hole"]` in a frame draws the node given at the end of the `frames` node. Th
 
 A frame can use frames parts before its own. When a shared part uses frames part `k`, frames parts up to `k` can use only the shared parts before that one. Writing each part after the parts it uses is enough.
 
-Reactions in a part are told apart by their order. In each frame the `react` nodes count from 0 as they are written, an outer one before those inside it, and the same number in another frame is the same reaction: a click on it goes on from frame to frame. In an item, a `react` keeps the number it has in the item's first frame for as long as the item is there.
+Reactions in a part are told apart by their order. In each frame the `react` nodes count from 0 as they are written, an outer one before those inside it and those in a `look` before those in its `effects`, and the same number in another frame is the same reaction: a click on it goes on from frame to frame. In an item, a `react` keeps the number it has in the item's first frame for as long as the item is there.
 
 ### Tracks
 
 A track is a list of numbers, one for each frame, written as a short string. Read it like this:
 
-1. The first character is a digit from `0` to `5`. The digit modulo 3 is the *way*, 0, 1 or 2. With `0`, `1` and `2` the numbers are in thousandths; with `3`, `4` and `5` they are whole. `r`, `g` and `b` take only whole ones.
+1. The first character is a digit from `0` to `5`. The digit modulo 3 is the *way*, 0, 1 or 2. With `0`, `1` and `2` the numbers are in thousandths; with `3`, `4` and `5` they are whole, for `r`, `g` and `b`.
 2. After it come whole numbers, 0 or more. Each character is worth 0 to 89: take the characters from `!` (33) to `~` (126) in the order of ASCII, without `"`, `<`, `>` and `\`. So `!` is 0, `#` is 1 and `~` is 89.
 3. A whole number is in base 45, its lowest digit first. A character worth 45 or more is a digit plus 45, and more digits follow. A character worth less than 45 is the last digit.
 4. A whole number `n` stands for a difference `d`: `n / 2` when `n` is even, `−(n + 1) / 2` when it is odd. So 0, 1, 2, 3, 4 stand for 0, −1, 1, −2, 2.
@@ -711,6 +711,7 @@ The letter in `bad value (…)`:
 | `a` | a number from 0 to 1 |
 | `A` | a number between 0 and 1, neither of the two |
 | `b` | a whole number from 0 to 255 (red, green or blue) |
+| `l` | a number of seconds greater than 0 (`later`) |
 | `c` | a colour: its place in `colors` |
 | `g` | a gradient: its place in `gradients` |
 | `f` | a font: its place in `fonts` |

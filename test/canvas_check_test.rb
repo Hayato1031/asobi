@@ -581,7 +581,7 @@ class CanvasCheckTest < Minitest::Test
               "16 OSC addresses", "16 sliders, 16 toggles and 16 OSC addresses", "an OSC address of 64",
               "8,000,000 numbers in tracks", "items for 3,600 frames", "items for 7,200 frames in all", "200,000 nodes alive together",
               "150,000 nodes twice, not together", "items 1,000 deep", "items with 200,000 nodes in holes", "20,000,000 to draw alive together",
-              "x from -2^31 to 2^31 - 1"]
+              "20,000,000 to draw beside items", "an empty table of tracks", "whole reds in thousandths", "x from -2^31 to 2^31 - 1"]
     edges = answers["edges"]
     assert_equal passed.sort, edges.select { |_, a| a == "passed" }.keys.sort
     assert_equal ["refused"], (edges.values - ["passed"]).uniq, edges.inspect

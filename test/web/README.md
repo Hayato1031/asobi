@@ -258,7 +258,8 @@ Each pair is compared by what it has: words 99 % of pixels within 32/255, glow, 
 16/255, anything else 99.5 % within 8/255; a picture with grain without it, plus the grain's mean and
 standard deviation against the SVG's. Pictures with effects are also painted as where `ctx.filter` is
 missing. Writes `tmp/pixels/summary.json` and `tmp/pixels/report.html` (worst first, with the images of the
-worst 16). `test/paint_test.rb` checks the painter in plain Node on fake canvases (`paint-check.js`).
+worst 16). `test/paint_test.rb` checks the painter in plain Node on fake canvases (`paint-check.js`), and that
+a reel of items and tracks asks a canvas for exactly what the same reel in whole frames does (`same-check.js`).
 
 ## Painter speed: `paint-bench.mjs`
 

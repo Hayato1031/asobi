@@ -827,6 +827,7 @@ const MOVING_ATTACKS = [
     ["with DEL", "1\u007f"], ["with a new line", "1!\n"], ["with a new line first", "\n1!"], ["with a tab", "1!\t"], ["with é", "1é"], ["with 😀", "1😀"],
     ["with \u0000", "1\u0000"], ["cut short", "1~"], ["cut short after a number", "1!Q"], ["cut short after a space", "1! "],
     ["cut short in its times", "1! Q"], ["with two spaces", "1!  #"], ["with a space first", "1 !"], ["with a space first and times", "1 $"],
+    ["with a space first and no times", "1 !#"],
     ["of only a space", "1 "], ["up to 2^31", "0" + letters(4294967296)], ["down to -2^31 - 1", "0" + letters(4294967297)],
     ["past 2^31 by its differences", "1" + letters(4294967294) + "$"], ["past 2^31 by differences of differences", "2!" + letters(2e9) + " %"],
     ["past -2^31 by its times", "1" + letters(1999999999) + " $"], ["of a number of 1,000 letters", "1" + "~".repeat(1000) + "!"],
@@ -882,7 +883,7 @@ const MOVING_ATTACKS = [
   ...[["a radius of 0", (r) => [r.shapes[2], 1], [4]], ["a radius below 0", (r) => [r.shapes[2], 1], [1]], ["a width of 0", (r) => [r.shapes[4], 3], [11]], ["a height below 0", (r) => [r.shapes[4], 4], [8]],
     ["a text 0 big", (r) => [r.shapes[6], 2], [11]], ["a line 0 wide", (r) => [r.looks[5], "width"], [4]], ["a line below 0", (r) => [r.looks[5], "width"], [8]],
     ["an alpha of 2", (r) => [r.colors[5], 3], [7]], ["an alpha below 0", (r) => [r.colors[5], 3], [1]], ["red 256 and more", (r) => [r.colors[5], 0], [16]], ["red -1", (r) => [r.colors[5], 0], [17]],
-    ["red in thousandths", (r) => [r.colors[5], 0], [0]], ["whole reds in thousandths", (r) => [r.colors[5], 0], [5]], ["a look node's alpha at 0", (r) => [r.frames[0].items[6][2][1], "alpha"], [4]],
+    ["red in thousandths", (r) => [r.colors[5], 0], [0]], ["a look node's alpha at 0", (r) => [r.frames[0].items[6][2][1], "alpha"], [4]],
     ["a look node's alpha at 1", (r) => [r.frames[0].items[6][2][1], "alpha"], [5]], ["a glow below 0", (r) => [r.frames[0].items[6][2][1].effects[0], 1], [1]],
     ["a blur below 0", (r) => [r.frames[0].items[7][2][1].effects[0], 1], [8]], ["a shadow's blur below 0", (r) => [r.frames[0].items[6][2][1].effects[2], 3], [1]],
     ["a radial gradient's radius below 0", (r) => [r.gradients[2], 3], [1]], ["a sheet 0 wide", (r) => [r.frames[0].items[6][2][1].sheet, 3], [4]], ["a region 0 high", (r) => [r.frames[0].items[6][2][1].region, 3], [11]]]
@@ -1053,15 +1054,19 @@ const long = (n) => "1! " + letters(n - 1); // n times 0
 const items = (list, n = 2, scene = ["frames", 0, 1, 0, ROOM]) => framed([{ n, items: list }], scene);
 const holed = (more) => items([...Array(100).fill([0, 2, ["hole"]]), ...Array(99).fill([1, 1, ["hole"]]), ...Array(800 + more).fill([1, 2, ["draw", 0, 0]])],
   3, ["frames", 0, 1, 0, ROOM, ["group", dots(999)]]);
-const weighty = (more) => { // a path of 10,000 numbers drawn 1,000 times in both frames, and 1,000 times more in the second
-  const r = items([...Array(1000).fill([0, 1, ["draw", 1, 0]]), ...Array(1000).fill([1, 1, ["draw", 1, 0]]), ...more]);
+const weighty = (more, times = 1000, scene) => { // a path of 10,000 numbers drawn so often in both frames, and as often again in the second
+  const r = items([...Array(times).fill([0, 1, ["draw", 1, 0]]), ...Array(times).fill([1, 1, ["draw", 1, 0]]), ...more], 2, scene);
   r.shapes.push(["path", [0, 0, 0].concat(Array(9997).fill(4)), "nonzero"], ["text", "x", 1, 0, "center", 0, 0]);
   r.fonts = [["serif"]];
   return r;
 };
+const beside = ["group", [["frames", 0, 1, 0, ROOM], ...Array(1000).fill(["draw", 1, 0])]]; // the frames, and the path 1,000 times
 Object.assign(result.edges, {
   "8,000,000 numbers in tracks": answer(Object.assign(tiny(["draw", 0, 0]), { tracks: [long(1), long(4999999), long(3000000)] })),
   "8,000,001 numbers in tracks": answer(Object.assign(tiny(["draw", 0, 0]), { tracks: [long(1), long(4999999), long(3000001)] })),
+  "an empty table of tracks": answer(Object.assign(tiny(["draw", 0, 0]), { tracks: [] })),
+  "whole reds in thousandths": answer(Object.assign(items([[0, 1, ["draw", 0, 1]]]),
+    { tracks: [track([255, 0])], colors: [[0, 0, 0, 1], [[0], 0, 0, 1]], looks: [{ fill: 0 }, { fill: 1 }] })),
   "x from -2^31 to 2^31 - 1": answer(Object.assign(items([[0, 1, ["move", [0], 0, ["draw", 0, 0]]]]), { tracks: ["0" + letters(4294967295) + letters(4294967294)] })),
   "items for 3,600 frames": answer(items([], 3600)),
   "items for 3,601 frames": answer(items([], 3601)),
@@ -1075,7 +1080,9 @@ Object.assign(result.edges, {
   "items with 200,000 nodes in holes": answer(holed(0)),
   "items with 200,001 nodes in holes": answer(holed(1)),
   "20,000,000 to draw alive together": answer(weighty([])),
-  "20,000,001 to draw alive together": answer(weighty([[1, 1, ["draw", 2, 0]]]))
+  "20,000,001 to draw alive together": answer(weighty([[1, 1, ["draw", 2, 0]]])),
+  "20,000,000 to draw beside items": answer(weighty([], 500, beside)),
+  "20,000,001 to draw beside items": answer(weighty([[1, 1, ["draw", 2, 0]]], 500, beside))
 });
 
 // Tracks too long, or that say they are, get no array: asked is the longest one

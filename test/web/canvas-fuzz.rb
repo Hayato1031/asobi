@@ -467,7 +467,6 @@ module CanvasFuzz
 
     def pass?
       catch(:refused) do
-        refused if @reel["tracks"] == []
         @tracks = @reel.fetch("tracks", []).map { |text| read(text) }
         @lives = {}
         %w[colors gradients looks shapes shared].each { |name| @reel[name].each_index { |i| life(name, i) } }
@@ -497,7 +496,6 @@ module CanvasFuzz
       return KINDS[kind].call(value) ? [] : refused unless value.is_a?(Array)
 
       all, unit = @tracks[value[0]]
-      refused if kind == "b" && unit != 1
       all.each { refused unless KINDS[kind].call(unit == 1 ? _1 : _1 / 1000.0) }
       [all.size]
     end
