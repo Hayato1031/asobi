@@ -457,10 +457,13 @@ module Asobi
       NUMBER = /[+-]?(?:\d{1,20}(?:\.\d{1,50})?|\.\d{1,50})(?:e[+-]?\d{1,2})?/in
       LENGTH = /\A(#{NUMBER})(?:px)?\z/in
       VIEW_BOX = /\A#{NUMBER}[\s,]+?#{NUMBER}[\s,]+?(#{NUMBER})[\s,]+?(#{NUMBER})\z/n
-      # What a style may say about its maker: a comment, or where another file
-      # is (@import "…", url(…)).
-      STYLE = %r{/\*.*?(?:\*/|\z)|@import\s*?(?:"[^"]*?"|'[^']*?')|
-                 url\(\s*?(?:"([^"]*?)"|'([^']*?)'|([^\s"')][^"')]*?)(?=["')]|\z))(?:\s*?\))?}imnx
+      # What may stand in a style about its maker: a note, or where another
+      # file is (@import "…"; and url(…)). Quoted words are here because no
+      # note starts inside them; they end with their line.
+      QUOTED = /"[^"\n\r]*?(?:"|(?=[\n\r])|\z)|'[^'\n\r]*?(?:'|(?=[\n\r])|\z)/n
+      STYLE = %r{/\*.*?(?:\*/|\z)|@import|;|url\(\s*?(#{QUOTED}|[^\s"')][^)]*?(?=\)|\z))(?:\s*?\))?|#{QUOTED}}imn
+      # A character written with a backslash in a style: \75 is u, and so is \u.
+      ESCAPED = /\\(?:(\h{1,6})(?:\r\n|\s)?|(\r\n|.))/mn
       # The size in the style of the outermost tag, not stroke-width.
       SIZE = /(?<![\w-])(?:m(?:in|ax)-)?(?:width|height)\s*?:.*?(?:;|\z)/imn
       ESCAPES = { "&" => "&amp;", "<" => "&lt;", ">" => "&gt;", "\"" => "&quot;" }.freeze
@@ -522,7 +525,7 @@ module Asobi
         attributes = {}
         while @scanner.skip(ATTRIBUTE)
           broken if attributes.key?(@scanner[1])
-          attributes[@scanner[1]] = decode(@scanner[2] || @scanner[3])
+          attributes[@scanner[1]] = decode(@scanner[2] || @scanner[3]).tr("\t\r\n", " ") # as a browser reads it
         end
         @scanner.skip(%r{\s*?(/)?>}n) || broken
         empty = @scanner[1]
@@ -530,7 +533,7 @@ module Asobi
         parent = @open.last
         prefixes = explain(attributes)
         name = plain(written) if parent.nil? || (parent.name && parent.name != "style")
-        name = nil if !TAGS.include?(name) || attributes["attributeName"].to_s.end_with?("href") # its values are addresses
+        name = nil if !TAGS.include?(name) || attributes["attributeName"].to_s.include?("href") # its values are addresses
         broken unless (parent || name == "svg") && @open.size < NESTED
         write(name, parent ? kept(attributes) : sized(kept(attributes)), empty) if name
         @css = "".b if name == "style"
@@ -589,7 +592,11 @@ module Asobi
           name = plain(name) if name.include?(":")
           next unless ATTRIBUTES.include?(name)
 
-          value = name.end_with?("href") ? address(value) : css(value)
+          value = case name
+                  when "id", "class" then value
+                  when "href", "xlink:href" then address(value)
+                  else css(value)
+                  end
           kept[name] = value if value
         end
       end
@@ -618,14 +625,33 @@ module Asobi
       # +text+, from a style or an attribute, without notes and without the
       # names of other files.
       def css(text)
-        return text unless text.match?(%r{url\(|/\*|@import}in)
+        return text unless text.match?(%r{url\(|/\*|@import|\\}in)
 
-        text.gsub(STYLE) do |found|
-          named = $1 || $2 || $3
-          next found.start_with?("/") ? "" : "@import \"\"" unless named
+        import = false
+        unescaped(text).gsub(STYLE) do |found|
+          if (named = $1)
+            named = named[1..].chomp(named[0]) if named.start_with?("\"", "'")
+            kept = address(named)
+            kept == named ? found : "url(#{kept})"
+          elsif found.start_with?("/") then " " # not "", or u/**/rl(…) would become url(…)
+          elsif found.start_with?("\"", "'") then import ? "\"\"" : found
+          else
+            import = found != ";" # an @import goes on up to there
+            found
+          end
+        end
+      end
 
-          kept = address(named)
-          kept == named ? found : "url(#{kept})"
+      # +text+ with its letters as they are, so that STYLE finds \75rl(…) too,
+      # and with quotes and brackets as numbers, so that they end nothing.
+      def unescaped(text)
+        text.gsub(ESCAPED) do |found|
+          case code = $1 ? $1.hex : $2.ord
+          when 65..90, 97..122 then code.chr
+          when 34, 39, 40, 41 then format("\\%x ", code)
+          when 10, 13 then $1 ? found : "" # a line that goes on in the next one
+          else found
+          end
         end
       end
 
@@ -636,6 +662,7 @@ module Asobi
       def address(text)
         text = text.strip
         return text if text.start_with?("#") || text.match?(%r{\Adata:(?:font/|application/[\w.-]{0,40}font)}in)
+        return text if PREFIXES.key?(text) # @namespace url(…): not a file
 
         head, _, body = text.partition(",")
         return nil unless head.match?(%r{\Adata:image/}in) && head.bytesize < 200

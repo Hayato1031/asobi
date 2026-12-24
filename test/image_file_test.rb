@@ -804,11 +804,36 @@ class ImageFileTest < Minitest::Test
           path&gt;.a { fill: url(#g); stroke: url( &quot;#g&quot; ) }\s
     CSS
     assert_equal svg('<style type="text/css">STYLE</style><g id="layer1">' \
-                     '<path style="fill:#cc342d;stroke:none" d="M0 0L9 9"/><image width="5" height="5"/>' \
+                     '<path style="fill:#cc342d; stroke:none" d="M0 0L9 9"/><image width="5" height="5"/>' \
                      '<image x="5"/><use/><use xlink:href="#layer2"/><a><rect width="1" height="1" fill="url() red"/></a>' \
                      '<text x="1">cat<tspan dy="1"> sat</tspan></text><image><set attributeName="x" to="2"/></image></g>'),
                  copy.sub(%r{(?<=css">).*(?=</style>)}m, "STYLE")
     assert_equal style.split, copy[%r{css">(.*)</style>}m, 1].split
+  end
+
+  # A browser reads a style in more ways than one would write it.
+  def test_names_of_other_files_written_in_odd_ways
+    {
+      'a{fill:\75rl(mei.svg)}' => "a{fill:url()}", 'a{fill:\000055\52 L( "mei.svg" ) red}' => "a{fill:url() red}", 'a{fill:u\rl(mei.svg)}' => "a{fill:url()}",
+      'a{fill:URL(mei.svg)}' => "a{fill:url()}", 'a{fill:u/**/rl(mei)}' => "a{fill:u rl(mei)}", # (that is no address, and may not become one)
+      '@\69mport "mei.css";a{}' => '@import "";a{}', "@IMPORT/* */\n'mei.css' print;a{}" => "@IMPORT \n\"\" print;a{}", '@import "mei.css' => '@import ""',
+      'a{fill:url("mei.svg' => "a{fill:url()", "a{fill:url(mei.svg" => "a{fill:url()", 'a{fill:url("a\"mei.svg")}' => "a{fill:url()}",
+      "a{fill:url('a\\'mei.svg')}" => "a{fill:url()}", 'a{fill:url(a\)mei.svg)}' => "a{fill:url()}", "a{fill:url(a'mei.svg)}" => "a{fill:url()}",
+      "a{b:'\n;fill:url(mei.svg)}" => "a{b:'\n;fill:url()}", "a{b:\"a\\\nb\";fill:url(mei.svg)}" => "a{b:\"ab\";fill:url()}"
+    }.each { |style, copy| assert_equal "<style>#{copy}</style>", drawn("<style>#{style}</style>").gsub("&quot;", "\""), style }
+    # An @import ends at its ;, so the font below stays.
+    ["@import url(mei.css);a{font-family:\"M\"}", "@import 'mei.css';a{font-family:\"M\"}", "@import;a{font-family:\"M\"}"].each do |style|
+      once = read_svg(svg("<style>#{style}</style>")).data
+      assert_includes once, "a{font-family:&quot;M&quot;}"
+      refute_includes once, "mei"
+      assert_equal once, read_svg(once).data
+    end
+    # A new line in an attribute is a space, so this 'word' is closed.
+    assert_equal "<g style=\"b:' ';fill:url();b:''\"/>", drawn("<g style=\"b:'&#10;';fill:url(mei.svg);b:''\"/>")
+    [
+      "a{font-family:\"/*\", '*/ url(a'}", '.\31 a{b:"\30a2 \"\\\\"}'.gsub('\"', '\22 '), "@namespace url(http://www.w3.org/2000/svg);", "a{fill:url(#b);b:url()}", "a{b:url(  )}", "a{b:\\"
+    ].each { |style| assert_equal "<style>#{style}</style>", drawn("<style>#{style}</style>").gsub("&quot;", "\""), style }
+    assert_equal '<g id="a/*b" class="\\a /*"/>', drawn('<g id="a/*b" class="\\a /*"/>')
   end
 
   def test_an_svg_from_an_old_illustrator
@@ -842,7 +867,7 @@ class ImageFileTest < Minitest::Test
       '<text>a &amp; b &#60; &#x3c; &gt; &quot; &apos; &#233;</text>' => '<text>a &amp; b &lt; &lt; &gt; &quot; \' é</text>',
       '<text>a<![CDATA[<b> & ]]>c</text>' => '<text>a&lt;b&gt; &amp; c</text>', "<path id='say \"hi\"'/>" => '<path id="say &quot;hi&quot;"/>',
       "<path id=\"it's>\"/>" => '<path id="it\'s&gt;"/>', '<path style="font-family:&quot;A B&quot;"></path>' => '<path style="font-family:&quot;A B&quot;"></path>',
-      '<style>/*<![CDATA[*/ a>b{} /*]]>*/</style>' => '<style> a&gt;b{} </style>', '<style/>' => '<style/>', '<g><!-- - -- ></g> --></g>' => '<g></g>',
+      '<style>/*<![CDATA[*/ a>b{} /*]]>*/</style>' => '<style>  a&gt;b{}  </style>', '<style/>' => '<style/>', '<g><!-- - -- ></g> --></g>' => '<g></g>',
       '<text xml:space="preserve"> a  <a> b </a> </text>' => '<text xml:space="preserve"> a  <a> b </a> </text>', '<text></text>' => '<text></text>',
       '<style><g>a{}</g>b{}</style>' => '<style>b{}</style>', '<g xmlns:y="urn:x"><y:g y:id="a"/><path y:d="a" id="b"/></g>' => '<g><path id="b"/></g>',
       '<g xmlns:y="http://www.w3.org/2000/svg"><y:path id="b"/></g><y:path/>' => '<g><path id="b"/></g>',
@@ -966,6 +991,8 @@ class ImageFileTest < Minitest::Test
       "url(\"" => svg("<style>#{long.("url(\"")}'</style>"), "url('" => svg("<style>#{long.("url('")}\"</style>"), "url( " => svg("<style>#{long.("url(     ")}</style>"),
       "url(#{" " * 9}" => svg("<style>url(#{long.(" ")}</style>"), "url(a " => svg("<style>#{long.("url(a ")}</style>"), "url('') " => svg("<style>#{long.("url('')  ")}</style>"),
       "@import" => svg("<style>#{long.("@import ")}</style>"), "@import \"" => svg("<style>#{long.("@import \"\n")}'</style>"),
+      "@import  " => svg("<style>@import#{long.(" ")}</style>"), "@import and notes" => svg("<style>@import#{long.("/**/")}</style>"),
+      ";" => svg("<style>/**/#{long.(";")}</style>"), "\\" => svg("<style>#{long.("\\")}</style>"), "\\75" => svg("<style>#{long.("\\75 ")}</style>"), "\\\"" => svg("<style>'#{long.("\\\"")}</style>"),
       "width" => "<svg viewBox=\"0 0 1 1\" style=\"#{long.("width ")}\"/>", "width  " => "<svg viewBox=\"0 0 1 1\" style=\"width#{long.(" ")}\"/>",
       "viewBox" => "<svg viewBox=\"#{long.("1 ")}\"/>", "viewBox  " => "<svg viewBox=\"1#{long.(" ")}1 1 1\"/>", "data:" => svg("<image href=\"data:image/#{long.(";")},\"/>"),
       "% in data" => svg("<image href=\"data:image/png,#{long.("%")}\"/>")
@@ -984,6 +1011,7 @@ class ImageFileTest < Minitest::Test
   def test_long_values_in_an_svg_take_little_memory
     long = "a" * 2_000_000
     ["<path d=\"#{long}\"/>", "<path d='#{long}'/>", "<text>#{long}</text>", "<style>#{long}</style>", "<style>url(#{long})</style>", "<!--#{long}-->",
+     "<style>url('#{long}')</style>", "<style>/*#{long}</style>", "<style>\\ '#{long}</style>", "<style>\\ \"#{long}\"</style>",
      "<image href=\"data:image/jpeg;base64,#{base64(jpg(before: segment(0xFE, "a" * 60_000) * 30))}\"/>", "<g#{" " * 2_000_000}/>"].each do |inside|
       taken = bytes_taken { drawn(inside) }
       assert_operator taken, :<, 50_000_000, inside[0, 40] # a pattern that keeps every step would take 92 MB
