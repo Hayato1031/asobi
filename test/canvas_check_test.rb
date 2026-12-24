@@ -362,6 +362,24 @@ class CanvasCheckTest < Minitest::Test
                 "chromatic": {"turn": "value", "key": "c", "toggle": true}, "crt": {"turn": "value", "from": "mic", "what": "low"}}}
   JSON
 
+  # 0.5.0's sends (DESIGN.md section 18): what a click, a key, an address and
+  # a switch send (the message two of them share, one with values of the
+  # mouse and of a slider), a loop's, and a send_osc's, with a slider, a
+  # switch, a band and an address only it uses. A send comes last in a react.
+  MOVING_SENDS = JSON.parse(<<~JSON)
+    {"scene": ["group", [
+       ["react", {"turn": "click", "send": 0}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["react", {"turn": "key", "key": "a", "sound": "kick", "send": 1}, ["word", {"is": "spin", "every": 4}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "osc", "osc": "/kick", "note": 60, "send": 0}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
+       ["react", {"turn": "click", "toggle": true, "send": 1}, ["word", {"is": "fade", "every": 1, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "value", "slider": "size"}, ["word", {"is": "pulse", "every": 1, "to": 3}, ["draw", 0, 0], [-18, -18, 36, 36]]],
+       ["word", {"is": "spin", "every": 2}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]]],
+     "sends": [["/note"], ["/at.2_x-Y", {"turn": "value", "from": "mouse_x"}, {"turn": "value", "slider": "size"}], ["/step"],
+               ["/cutoff", {"turn": "value", "slider": "cutoff"}, {"turn": "value", "key": "c", "toggle": true},
+                {"turn": "value", "from": "mic", "band": 3}, {"turn": "value", "osc": "/fader", "lo": 0, "hi": 127}]],
+     "values": {"sliders": ["size", "cutoff"], "toggles": ["c"], "bands": 4, "osc": ["/kick", "/fader"]}}
+  JSON
+
   # 0.4.1's OSC (DESIGN.md section 17): by(:osc) with and without in: (127..0
   # the other way, numbers of a Float), on_osc as a value and as a screen
   # effect, turn "osc" reacts with a sound, a note and none, an address of every
@@ -381,24 +399,6 @@ class CanvasCheckTest < Minitest::Test
        ["react", {"turn": "value", "slider": "size"}, ["word", {"is": "pulse", "every": 1, "to": 3}, ["draw", 0, 0], [-18, -18, 36, 36]]]]],
      "values": {"sliders": ["size"], "osc": ["/bass", "/note", "/fader", "/kick", "/snare", "/dirt/play.1_x-Y", "/crt"]},
      "screen": {"glitch": {"turn": "value", "osc": "/kick", "hit": true}, "crt": {"turn": "value", "osc": "/crt", "lo": -1.5, "hi": 1.5}}}
-  JSON
-
-  # 0.5.0's sends (DESIGN.md section 18): what a click, a key, an address and
-  # a switch send (the message two of them share, one with values of the
-  # mouse and of a slider), a loop's, and a send_osc's, with a slider, a
-  # switch, a band and an address only it uses. A send comes last in a react.
-  MOVING_SENDS = JSON.parse(<<~JSON)
-    {"scene": ["group", [
-       ["react", {"turn": "click", "send": 0}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
-       ["react", {"turn": "key", "key": "a", "sound": "kick", "send": 1}, ["word", {"is": "spin", "every": 4}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
-       ["react", {"turn": "osc", "osc": "/kick", "note": 60, "send": 0}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
-       ["react", {"turn": "click", "toggle": true, "send": 1}, ["word", {"is": "fade", "every": 1, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
-       ["react", {"turn": "value", "slider": "size"}, ["word", {"is": "pulse", "every": 1, "to": 3}, ["draw", 0, 0], [-18, -18, 36, 36]]],
-       ["word", {"is": "spin", "every": 2}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]]],
-     "sends": [["/note"], ["/at.2_x-Y", {"turn": "value", "from": "mouse_x"}, {"turn": "value", "slider": "size"}], ["/step"],
-               ["/cutoff", {"turn": "value", "slider": "cutoff"}, {"turn": "value", "key": "c", "toggle": true},
-                {"turn": "value", "from": "mic", "band": 3}, {"turn": "value", "osc": "/fader", "lo": 0, "hi": 127}]],
-     "values": {"sliders": ["size", "cutoff"], "toggles": ["c"], "bands": 4, "osc": ["/kick", "/fader"]}}
   JSON
 
   # A moving reel in the order canvas.rb writes it: { name => reel }.
@@ -544,9 +544,9 @@ class CanvasCheckTest < Minitest::Test
               "a frames part of 3,600", "7,200 frames in all", "200,000 nodes by the biggest frame", "200,000 nodes with holes",
               "199,999 nodes in frames used twice", "an unused frame of 200,000 nodes", "frames 1,000 deep",
               "a hole's child 1,000 deep", "words, reacts and laters 1,000 deep", "200,000 nodes with laters",
+              "16 sends", "a send of 8 values", "a send of 0 values",
               "20,000,000 to draw with holes", "64 bands", "16 sliders", "16 toggles", "16 sliders and 16 toggles",
-              "16 OSC addresses", "16 sliders, 16 toggles and 16 OSC addresses", "an OSC address of 64",
-              "16 sends", "a send of 8 values", "a send of 0 values"]
+              "16 OSC addresses", "16 sliders, 16 toggles and 16 OSC addresses", "an OSC address of 64"]
     edges = answers["edges"]
     assert_equal passed.sort, edges.select { |_, a| a == "passed" }.keys.sort
     assert_equal ["refused"], (edges.values - ["passed"]).uniq, edges.inspect

@@ -398,14 +398,6 @@ const ROOM = [0, 0, 1, 1];
 const wordOf = (r, is) => node(r, "word", (n) => n[1].is === is)[1];
 const reactOf = (r, turn, test = () => true) => node(r, "react", (n) => n[1].turn === turn && test(n[1]))[1];
 const framesOf = (r, test) => node(r, "frames", test);
-const push = (r, n) => { r.scene[1].push(n); };
-const fields = (base, what, get, values) => values.map(([name, value]) => [`${what} ${name}`, base, (r) => {
-  const [o, key] = get(r);
-  if (value === undefined) delete o[key];
-  else if (value && value.raw) return raw(r, (x) => { o[key] = x; }, value.raw);
-  else o[key] = value;
-}]);
-const INF = { raw: "1e999" };
 const unsent = (r) => { // without its sends, and what only they use
   delete r.sends;
   delete r.values.toggles;
@@ -414,6 +406,14 @@ const unsent = (r) => { // without its sends, and what only they use
   r.values.osc.pop();
   return r;
 };
+const push = (r, n) => { r.scene[1].push(n); };
+const fields = (base, what, get, values) => values.map(([name, value]) => [`${what} ${name}`, base, (r) => {
+  const [o, key] = get(r);
+  if (value === undefined) delete o[key];
+  else if (value && value.raw) return raw(r, (x) => { o[key] = x; }, value.raw);
+  else o[key] = value;
+}]);
+const INF = { raw: "1e999" };
 
 const MOVING_ATTACKS = [
   // the frames table, values and pending

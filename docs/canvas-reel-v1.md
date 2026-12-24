@@ -651,8 +651,8 @@ The letter in `bad value (…)`:
 | `j` | a number of bands, 1 to 64 |
 | `r` | a slider's name |
 | `v` | an ease |
+| `&` | a message: its place in `sends` |
 | `/` | an OSC address |
-| `#` | a message: its place in `sends` |
 
 ## What you can depend on
 
