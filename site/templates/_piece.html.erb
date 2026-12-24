@@ -1,6 +1,6 @@
 <article class="piece<%= " reacts" if result_for(code).reacts? %>" id="<%= h(piece["id"]) %>" aria-labelledby="<%= h(piece["id"]) %>-title">
       <div class="frame">
-        <%= picture(code, t(piece["title"])) %>
+        <%= picture(code, t(piece["title"]), set: piece["set"]) %>
         <div class="overlay" id="<%= h(piece["id"]) %>-code"><%= subtitles(code) %></div>
       </div>
       <div class="piece-head">
@@ -12,6 +12,6 @@
 <%- end -%>
       <div class="actions">
         <button type="button" class="small" aria-expanded="false" aria-controls="<%= h(piece["id"]) %>-code" data-toggle-code><%= ui(:show_code) %></button>
-        <a class="to-play" href="<%= h(play_href(code)) %>"><%= ui(:open_in_playground) %></a>
+        <a class="to-play" <%= opens(code, piece["set"]) %>><%= ui(:open_in_playground) %></a>
       </div>
     </article>

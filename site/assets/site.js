@@ -110,6 +110,34 @@
     setLanguageHash: setLanguageHash
   };
 
+  // ---- pictures a hand can set (sliders, switches) --------------------------
+  // How such a picture is set stays when it leaves the screen (its player
+  // goes) and goes with its code into the playground: a link that opens the
+  // code of a picture has data-of, the picture's data-reel. A picture that
+  // came with settings (a piece someone sent) has them in data-set, and so has
+  // its link. (A page with such a picture loads sketch-engine.js: layout.)
+  //   pic._set: as AsobiSketch.settings says it, once the picture has played
+  function setNow(pic) {
+    return pic._player && window.AsobiSketch ? AsobiSketch.settings(pic._player, pic._reel) : pic._set;
+  }
+  function setAgain(pic) {
+    if (!window.AsobiSketch) return;
+    var link = pic._set === undefined ? "&set=" + (pic.getAttribute("data-set") || "") : AsobiCodeURL.withSettings("", pic._set);
+    var set = AsobiCodeURL.settings(link);
+    if (set) AsobiSketch.setTo(pic._player, pic, pic._reel, set);
+  }
+  function setupSets() {
+    // (pointerdown: for a new tab, or the link copied from its menu, too)
+    function carry(e) {
+      var a = e.target.closest && e.target.closest("a[data-of]");
+      var pic = a && document.querySelector('.pic[data-reel="' + a.getAttribute("data-of") + '"]');
+      if (!pic || !pic._player && pic._set === undefined) return; // never played here: the link is right as it came
+      a.hash = AsobiCodeURL.withSettings(a.hash, setNow(pic));
+    }
+    document.addEventListener("pointerdown", carry, true);
+    document.addEventListener("click", carry, true);
+  }
+
   // ---- pictures: play while on screen --------------------------------------
   function setupPictures() {
     var pics = document.querySelectorAll(".pic[data-reel]");
@@ -126,6 +154,8 @@
         pic.appendChild(host);
         pic._player = mount(host);
         pic._player.update(reel);
+        pic._reel = reel;
+        setAgain(pic);
         pic.classList.add("is-live");
         // A Canvas reel is on the page's clock; a SVG reel counts from its mount.
         var el = pic.parentNode.querySelector("[data-t]"), every = Number(pic.getAttribute("data-every"));
@@ -135,6 +165,7 @@
     function stop(pic) {
       pic._want = false;
       if (!pic._player) return;
+      pic._set = setNow(pic);
       pic._player.destroy();
       pic._player = null;
       pic.classList.remove("is-live");
@@ -273,8 +304,6 @@
   }
 
   function setupWebMCP() {
-    var root = document.documentElement.getAttribute("data-root") || "";
-    var lang = document.documentElement.getAttribute("lang") || "en";
     var page = document.documentElement.getAttribute("data-page") || "index";
 
     function jsonResult(data, isError) {
@@ -282,6 +311,8 @@
       if (isError) out.isError = true;
       return out;
     }
+    // A page (or its Markdown) in this page's language, from any page of the site.
+    function address(file) { return new URL(root + (lang === "ja" ? "ja/" : "") + file, location.href).href; }
 
     registerWebMCP([
       {
@@ -289,6 +320,7 @@
         description: "Return metadata, Markdown mirror URL, llms.txt URL, and Ruby code examples shown on the current asobi documentation page.",
         inputSchema: { type: "object", properties: {} },
         execute: function () {
+          var markdown = document.querySelector('link[rel="alternate"][type="text/markdown"]'); // (a shared sketch's page has none)
           var examples = Array.prototype.slice.call(document.querySelectorAll("pre.code")).slice(0, 20).map(function (el) {
             return el.textContent.trim();
           });
@@ -297,7 +329,7 @@
             lang: lang,
             page: page,
             url: location.href,
-            markdownUrl: document.querySelector('link[rel="alternate"][type="text/markdown"]').href,
+            markdownUrl: markdown ? markdown.href : null,
             llmsTxtUrl: new URL(root + "llms.txt", location.href).href,
             examplesCount: examples.length,
             examples: examples
@@ -315,13 +347,15 @@
         execute: function (args) {
           var word = String((args && args.word) || "").trim();
           if (!word) return jsonResult({ error: "word is required" }, true);
-          var el = document.getElementById(word);
+          // A word's place on the reference page (AsobiSite.anchor in site/build.rb); an operator's: the page.
+          var id = /^[a-z_][a-z0-9_]*:?$/.test(word) ? word.replace(":", "") : "";
+          var el = page === "reference" && id ? document.getElementById(id) : null;
           var sig = el && el.querySelector(".signature");
           var sum = el && el.querySelector(".summary");
           return jsonResult({
             word: word,
-            referenceUrl: new URL("reference" + ext + "#" + encodeURIComponent(word), location.href).href,
-            markdownReferenceUrl: new URL("reference.md", location.href).href,
+            referenceUrl: address("reference" + ext + (id ? "#" + id : "")),
+            markdownReferenceUrl: address("reference.md"),
             signature: sig ? sig.textContent.trim() : null,
             summary: sum ? sum.textContent.trim() : null
           });
@@ -341,7 +375,7 @@
         execute: function (args) {
           var code = String((args && args.code) || "");
           if (!code.trim()) return jsonResult({ error: "code is required" }, true);
-          var target = new URL("playground" + ext + "#code=" + AsobiCodeURL.encode(code), location.href).href;
+          var target = address("playground" + ext + "#code=" + AsobiCodeURL.encode(code));
           if (args && args.navigate) location.href = target;
           return jsonResult({ url: target, code: code });
         }
@@ -351,7 +385,7 @@
 
   window.AsobiWebMCP = { register: registerWebMCP };
 
-  function setup() { setupPictures(); setupSpy(); setupButtons(); setupInstall(); setupMenu(); setupStars(); setupWebMCP(); }
+  function setup() { setupPictures(); setupSets(); setupSpy(); setupButtons(); setupInstall(); setupMenu(); setupStars(); setupWebMCP(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setup);
   else setup();
 })();

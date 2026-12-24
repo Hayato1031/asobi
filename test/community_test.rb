@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require_relative "honest_piece"
 require "tmpdir"
 require "fileutils"
 require "json"
@@ -14,6 +15,7 @@ require_relative "../site/community"
 # stranger (site/build.rb, CommunityPictures), and only the maker
 # (site/community.rb) runs a piece, inside macOS's sandbox.
 class CommunityTest < Minitest::Test
+  include HonestPiece
   FIXTURES = File.expand_path("site/fixtures", __dir__)
   Pictures = AsobiSite::CommunityPictures
   Community = AsobiSite::Community
@@ -60,25 +62,6 @@ class CommunityTest < Minitest::Test
   def pieces(data) = AsobiSite::Content.new(data).community
 
   def build(data, dir) = AsobiSite::Builder.new(data:, out: File.join(dir, "out"), log: nil).build
-
-  # What the maker would write for +code+, made here in this process (only
-  # ever for the tests' own, honest code).
-  def honest(id, code)
-    seed = Asobi::Random.session_seed
-    language = Asobi::Messages.instance_variable_get(:@language)
-    answer = Dir.mktmpdir do |scratch|
-      FileUtils.cp(AsobiSite::SONG, scratch)
-      Dir.chdir(scratch) { AsobiSite::Piece.run(AsobiSite.display_code(code), name: "#{id}.rb") }
-    end
-    refute answer["error"], "#{id}: #{answer["error"]}"
-    reel = answer["reel"]
-    reel = reel.merge("song" => reel["song"].merge("src" => AsobiSite::SONG_SRC)) if reel["song"]
-    JSON.parse(JSON.generate({ "format" => 1, "id" => id, "code_sha256" => Pictures.digest(code), "every" => answer["every"],
-                               "first" => answer["first"], "reel" => reel }, max_nesting: false), max_nesting: false)
-  ensure
-    Asobi::Random.session_seed = seed
-    Asobi::Messages.instance_variable_set(:@language, language)
-  end
 
   def write(data, id, picture)
     FileUtils.mkdir_p(File.join(data, "community"))
@@ -546,8 +529,10 @@ class CommunityTest < Minitest::Test
     report = Community::Reader.report("#{link}\n")
     assert_includes report, "   1 | show circle"
     assert_includes report, "Tripwire finds nothing. That is not the same as safe"
-    # A link from Share says after the code how the sketch was set by hand: only the code is read.
-    assert_equal report, Community::Reader.report("#{link.sub("playground", "view")}&set=#{AsobiSite.encode_code(%({"s":{"size":0.5}}))}\n")
+    # A link from Share says after the code how the sketch was set by hand: that is not code
+    # (the line it prints after all this is in test/settings_test.rb).
+    set = Community::Reader.report("#{link.sub("playground", "view")}&set=#{AsobiSite.encode_code(%({"s":{"size":0.5}}))}\n")
+    assert_equal report, set[0, report.size]
     ["https://asobi.myura.me/playground#code='; touch /tmp/x; '", "#code=abc$(id)", "#code=", "abc def",
      "#code=abc&set=$(id)", "#code=abc$(id)&set=abc", "#code=&set=abc", "#code=abc&other=abc", "#code=abc&set=abc&set=abc"].each do |pasted|
       error = assert_raises(AsobiSite::BuildError, pasted) { Community::Reader.report(pasted) }

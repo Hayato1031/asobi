@@ -10,7 +10,8 @@
  * link it always had, and a page that knows no "set" still finds the code.
  * And the addresses the playground's Share menu sends a sketch to (postOnX,
  * submitArt): they use nothing but their arguments, so test/site_test.rb
- * checks them in plain Node.
+ * checks them in plain Node. Every page of the site loads this file: site.js
+ * makes links to the playground with it.
  */
 (function (g) {
   "use strict";
@@ -75,9 +76,14 @@
   // Where that address would be longer than max characters, the Code field
   // gets the one-line note instead (filled: false): the playground then puts
   // the code on the clipboard, and the note says to paste it there.
-  function submitArt(form, code, max, note) {
-    var url = form + "&code=" + encodeURIComponent(code);
-    return url.length <= max ? { url: url, filled: true } : { url: form + "&code=" + encodeURIComponent(note), filled: false };
+  // set: how the sketch is set, as in its link (null: all at its start). The
+  // form has a field of its own for it: the JSON itself, so that it can be
+  // read there and copied into site/data/community.yml.
+  function submitArt(form, code, max, note, set) {
+    var settings = set ? "&settings=" + encodeURIComponent(JSON.stringify(set)) : "";
+    var url = form + "&code=" + encodeURIComponent(code) + settings, noted = form + "&code=" + encodeURIComponent(note);
+    if (url.length <= max) return { url: url, filled: true };
+    return { url: (noted + settings).length <= max ? noted + settings : noted, filled: false };
   }
 
   var api = { encode: encode, decode: decode, key: key, fromHash: fromHash, settings: settings, withSettings: withSettings, postOnX: postOnX, submitArt: submitArt };

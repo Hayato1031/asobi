@@ -336,6 +336,20 @@ module AsobiSite
     module Reader
       module_function
 
+      # How the sketch was set by hand, after the code (site/assets/code-url.js).
+      SET = /&set=([A-Za-z0-9_-]+)\z/
+
+      # The settings of a pasted link, or nil: it has none, or something the
+      # playground does not write.
+      def settings_of(pasted)
+        found = pasted.to_s.dup.force_encoding(Encoding::UTF_8).scrub("?").strip[SET, 1] or return
+        text = AsobiSite.decode_code(found)
+        set = JSON.parse(text, max_nesting: 3) if text.valid_encoding?
+        set if AsobiSite.settings?(set)
+      rescue JSON::ParserError, ArgumentError
+        nil
+      end
+
       # The code of a pasted link (or of the part after "#code="), or raises
       # BuildError.
       def code_of(pasted)
@@ -343,7 +357,7 @@ module AsobiSite
         text = text.scrub("?") unless text.valid_encoding?
         text = text.strip
         fragment = text.include?("#code=") ? text.split("#code=", 2).last : text
-        fragment = fragment.sub(/&set=[A-Za-z0-9_-]+\z/, "") # the sliders' places (code-url.js), not code
+        fragment = fragment.sub(SET, "") # not code: see settings_of
         unless fragment.match?(/\A[A-Za-z0-9_-]+\z/)
           raise BuildError, "after \"#code=\" a playground link has only letters, digits, \"-\" and \"_\" (base64url); " \
                             "this one has something else, so it was not read. Copy the link again"
@@ -377,6 +391,11 @@ module AsobiSite
         else
           out << "Tripwire points at (the build refuses these):"
           found.each { |word, line, why| out << "  line #{line}: #{word} (#{why})" }
+        end
+        if (set = settings_of(pasted))
+          out << "" << "Its sliders and switches were set by hand. Put this line in its entry, above code:" << "  set: #{visible(JSON.generate(set))}"
+        elsif pasted.to_s.b.strip.match?(SET)
+          out << "" << "The link also says how the sketch is set, but not as the playground writes it. Leave that out."
         end
         out.join("\n")
       end

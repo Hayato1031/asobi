@@ -691,6 +691,20 @@ module AsobiSite
     s.unpack1("m0").force_encoding(Encoding::UTF_8)
   end
 
+  # What a link has after "&set=": how a sketch's sliders and switches are
+  # (the form is in site/assets/code-url.js).
+  def encode_set(set) = encode_code(JSON.generate(set))
+
+  # Is +set+ such settings, with something in them: { "s" => { slider => 0 to 1 },
+  # "k" => [keys switched on], "p" => [pads clicked on] }?
+  def settings?(set)
+    return false unless set.is_a?(Hash) && !set.empty? && (set.keys - %w[s k p]).empty?
+
+    sliders, keys, pads = set.fetch("s", {}), set.fetch("k", []), set.fetch("p", [])
+    sliders.is_a?(Hash) && sliders.all? { |name, v| name.is_a?(String) && (v.is_a?(Integer) || v.is_a?(Float)) && v.between?(0, 1) } &&
+      keys.is_a?(Array) && keys.all?(String) && pads.is_a?(Array) && pads.all? { _1.is_a?(Integer) && _1 >= 0 }
+  end
+
   # The id of the site's song (the same as play gives it: Asobi::Song).
   def song_id = @song_id ||= Digest::SHA256.file(SONG).hexdigest[0, 12]
 
@@ -830,6 +844,30 @@ module AsobiSite
       moving = frames.size > 1
       new(key:, reel:, moving:, every: (frames.size / reel["fps"].to_f if moving),
           reacts: reel.key?("parts") || reel.key?("song"), effects: false, first: frames.first)
+    end
+
+    # What a hand sets on the picture that then stays, under the letters a
+    # link keeps it with (site/assets/code-url.js): its sliders' names, the
+    # keys of its switches (toggle: true), and whether a click switches too.
+    # A SVG reel has none of them.
+    def set_by_hand
+      values = reel["values"] || {}
+      found = %w[scene shared frames].flat_map { Result.switches(reel[_1]) }
+      { "s" => values["sliders"] || [], "k" => (values["toggles"] || []) | found.filter_map { _1["key"] },
+        "p" => found.any? { _1["turn"] == "click" } }
+    end
+
+    def set_by_hand? = set_by_hand.values.any? { _1 && _1 != [] }
+
+    # The react nodes with toggle: true in this part of a Canvas reel: their fields.
+    def self.switches(node)
+      case node
+      when Array
+        own = node[0] == "react" && node[1].is_a?(Hash) && node[1]["toggle"] ? [node[1]] : []
+        own + node.flat_map { switches(_1) }
+      when Hash then node.each_value.flat_map { switches(_1) }
+      else []
+      end
     end
 
     # Is there a react node (["react", {...}, node]) anywhere in this part
@@ -1233,7 +1271,7 @@ module AsobiSite
     ID = /\A[a-z0-9_]+\z/
     # What a community piece may have, and how long its texts may be (in
     # characters; a title and a text in each language).
-    COMMUNITY_KEYS = %w[id title author author_url issue text code].freeze
+    COMMUNITY_KEYS = %w[id title author author_url issue text set code].freeze
     AUTHOR_LIMIT = 60
     TITLE_LIMIT = 80
     TEXT_LIMIT = 500
@@ -1514,8 +1552,14 @@ module AsobiSite
                        "Read the whole piece; see the top of community.yml"
           end
         end
+        set = e["set"]
+        unless set.nil? || AsobiSite.settings?(set)
+          @errors << "#{here}, set: should be the line `rake community:read` prints, or the form's " \
+                     "\"Sliders and switches\", like {\"s\": {\"size\": 0.5}}, got #{AsobiSite.glimpse(set)}"
+          set = nil
+        end
         { "id" => id, "title" => title, "author" => author.to_s.strip,
-          "author_url" => url, "issue" => issue, "text" => words, "code" => code }
+          "author_url" => url, "issue" => issue, "text" => words, "set" => set, "code" => code }
       end
       unique(list, "id", "community")
       (list.map { _1["id"] } & @examples.map { _1["id"] }).each do |id|
@@ -1924,6 +1968,7 @@ module AsobiSite
     end
 
     def result_for(code) = @results.fetch(code)
+    def result(code) = @results[code]
 
     attr_reader :warnings
 
@@ -1979,7 +2024,21 @@ module AsobiSite
           raise BuildError, "community.yml, #{piece["id"]}: its picture key #{result.key} is also the key of another picture " \
                             "(#{other.reel["code"].to_s.lines.first.to_s.strip}); change its code slightly"
         end
+        check_set(piece, result.set_by_hand) if piece["set"]
         @results[code] = result
+      end
+    end
+
+    # A piece's settings (set:) name only what its picture has: another name
+    # would do nothing, and the piece would not look as it was sent.
+    def check_set(piece, has)
+      set = piece["set"]
+      unknown = { "slider" => set.fetch("s", {}).keys - has["s"], "switch key" => set.fetch("k", []) - has["k"] }
+      unknown["pad"] = set["p"] if set["p"]&.any? && !has["p"]
+      unknown.each do |what, names|
+        next if names.empty?
+
+        raise BuildError, "community.yml, #{piece["id"]}, set: the picture has no #{what} #{AsobiSite.glimpse(names.first)}"
       end
     end
 
@@ -3154,7 +3213,18 @@ module AsobiSite
       @page == "reference" && !new_tab ? "##{a}" : href("reference", a)
     end
 
-    def play_href(code) = "#{href("playground")}#code=#{AsobiSite.encode_code(code)}"
+    # The playground with +code+ in it; +set+: how its sliders and switches are (a community piece's).
+    def play_href(code, set = nil)
+      "#{href("playground")}#code=#{AsobiSite.encode_code(code)}#{"&set=#{AsobiSite.encode_set(set)}" if set}"
+    end
+
+    # The attributes of a link that opens +code+ in the playground. With
+    # data-of, site.js finds the code's picture on the page by its data-reel,
+    # and the link takes along how that picture is set just then.
+    def opens(code, set = nil)
+      r = @builder.result(code)
+      %(href="#{h(play_href(code, set))}"#{%( data-of="#{r.key}") if r&.set_by_hand?})
+    end
 
     # How to install (site/data/install.yml), with a switch between the systems. Its headings start at
     # h+level+; +only+: the name of the page, for the steps that are only there.
@@ -3241,11 +3311,13 @@ module AsobiSite
     # a canvas over the SVG (the stage on the home page plays its own:
     # live: false). A page with screen effects loads screen.js (layout).
     # With file: true (a tutorial's program) the still picture is a file next
-    # to its reel instead.
+    # to its reel instead. +set+: how its sliders and switches are when it
+    # starts to play (a community piece's); a page with a picture that has
+    # any loads sketch-engine.js too.
     #
     # A light background reads as a sheet of paper pinned on the dark stage
     # ("paper"); a dark one as a screen ("screen").
-    def picture(code, label, css: "", live: true, readout: true, file: false)
+    def picture(code, label, css: "", live: true, readout: true, file: false, set: nil)
       r = result_for(code)
       _, _, w, hgt = r.reel["view"]
       ratio = (w.to_f / [hgt.to_f, 1e-9].max).clamp(0.6, 2.4).round(3)
@@ -3257,7 +3329,9 @@ module AsobiSite
       if live && r.live?
         player = %( data-reel="#{r.key}")
         player += %( data-every="#{exact(r.every)}") if r.moving?
+        player += %( data-set="#{AsobiSite.encode_set(set)}") if set
         @screen ||= r.effects?
+        @set_by_hand ||= r.set_by_hand?
       end
       kind = AsobiSite.light?(bg) ? "paper" : "screen"
       pic = %(<div class="pic" role="img" aria-label="#{h(ui(:picture_of, label))}" style="background:#{h(bg)};--r:#{ratio}"#{player}>#{still}</div>)
@@ -3266,6 +3340,9 @@ module AsobiSite
 
     # Does this page show a picture with screen effects (so it loads screen.js)?
     def screen? = @screen || false
+
+    # Does it show one with sliders or switches (so it loads sketch-engine.js)?
+    def set_by_hand? = @set_by_hand || false
 
     # The truth about what is playing, in the margin, like a sketch's own
     # HUD: "▶ 2.4s · every 4s" for a motion (its time in the loop, which
@@ -3584,7 +3661,7 @@ module AsobiSite
 
       old = before && block.program? ? before.lines : block.code.lines
       html = %(<pre class="code"><code>#{code_lines(block.code, new: block.code.lines - old)}</code></pre>)
-      html += %(\n<a class="to-play" href="#{h(play_href(block.code))}">#{ui(:open_in_playground)}</a>) if block.opens?
+      html += %(\n<a class="to-play" #{opens(block.code)}>#{ui(:open_in_playground)}</a>) if block.opens?
       html
     end
 
