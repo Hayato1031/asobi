@@ -702,13 +702,18 @@ module Asobi
       # from the room's centre).
       def sway_room(by, b, source, upto, reach, around = nil)
         lo, hi = upto < 1.0 ? [by, 0.0].minmax : [-by.abs, by.abs]
-        angles = (lo.ceil..hi.floor).map(&:to_f) | [lo, hi]
+        angles = degrees(lo, hi)
         still = source && !source.is_a?(Motion)
         around ||= source.room_reach if source.is_a?(Motion)
         boxes = angles.map { |a| still ? source.box(Affine.rotate(a)) : Clock.room_box(b, Affine.rotate(a)) { around } }
         r = reach || (source ? far(source) : far_of_box(b))
         Box.union(boxes)&.grow(r * (1 - Math.cos(0.5 * Math::PI / 180)))
       end
+
+      # The whole degrees of a swing from +lo+ to +hi+, and its two ends. One
+      # that goes round and round comes by the same places again and again,
+      # so of sway(by: 1e9) too one round is enough.
+      def degrees(lo, hi) = (hi - lo > 720 ? 0..360 : lo.ceil..hi.floor).map(&:to_f) | [lo, hi]
 
       # --- reaches (Motion#room_reach) -----------------------------------
 
@@ -782,7 +787,7 @@ module Asobi
       # can move between two of them (half a degree of its circle).
       def sway_reach(by, b, r, room, upto)
         lo, hi = upto < 1.0 ? [by, 0.0].minmax : [-by.abs, by.abs]
-        angles = (lo.ceil..hi.floor).map(&:to_f) | [lo, hi]
+        angles = degrees(lo, hi)
         farthest = angles.map do |a|
           x, y = Affine.rotate(a).apply(b.cx, b.cy)
           Math.hypot(x - room.cx, y - room.cy)

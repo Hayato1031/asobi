@@ -133,6 +133,20 @@ class CountsTest < Minitest::Test
     end
   end
 
+  # A swing round and round is no error: it is a picture, and its room is the
+  # circle it draws, found without looking at each of its degrees.
+  def test_a_swing_round_and_round
+    dot = circle(4).move(right: 30)
+    round = dot.sway(by: 360).room.to_a
+    [361, 400.5, 1e7, -1e7, 1e300].each do |by|
+      before = GC.stat(:total_allocated_objects)
+      room = Timeout.timeout(20) { dot.sway(by:).room.to_a }
+      assert_operator GC.stat(:total_allocated_objects) - before, :<, 20_000, "sway(by: #{by})"
+      round.zip(room).each { |a, b| assert_in_delta a, b, 1e-9, "sway(by: #{by})" }
+    end
+    assert_operator dot.spin.sway(by: 1e9).room_reach, :<, 80 # its reach is found the same way
+  end
+
   # As a person meets it: the picture stays, and the page says what to do.
   def test_in_a_sketch
     assert_includes Asobi::Sketch.run("show arc(13, from: 74.48, to: 1e300)\n")["error"].to_s, "1,000 times"
