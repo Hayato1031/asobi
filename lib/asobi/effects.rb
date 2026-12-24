@@ -22,7 +22,11 @@ module Asobi
 
     # +effects+ with +key+ set to +value+ (moved to the end: it is the
     # latest word).
-    def put(effects, key, value) = (effects || {}).reject { |k, _| k == key }.merge(key => value).freeze
+    def put(effects, key, value)
+      return { key => value }.freeze unless effects
+
+      effects.reject { |k, _| k == key }.merge(key => value).freeze
+    end
 
     # +node+ without the effect +key+ wherever it sits directly on it (not
     # inside a Many): so the same effect given again replaces the old one.

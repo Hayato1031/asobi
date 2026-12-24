@@ -128,6 +128,23 @@ class MessagesTest < Minitest::Test
     end
   end
 
+  # An everyday number goes straight on; any other real number still counts
+  # as one, and is read as a Float (Asobi::Check).
+  def test_everyday_numbers_and_the_others
+    check = Asobi::Check
+    metres = Class.new(Numeric) do
+      def finite? = true
+      def to_f = 2.5
+    end
+    [0, -3, 2**70, 2.5, -0.0, 5e-324].each { |n| assert check.plain?(n) && check.number?(n), n.inspect }
+    [1/3r, metres.new].each { |n| assert !check.plain?(n) && check.number?(n), n.inspect }
+    assert_equal 2.5, check.number(metres.new, word: :move, name: :right, example: "")
+    [Float::NAN, Float::INFINITY, -Float::INFINITY, Complex(0, 0), Complex(3, 0), nil, true, "3", :three, [], by(:slider, :size)].each do |n|
+      refute check.plain?(n), n.inspect
+      refute check.number?(n), n.inspect
+    end
+  end
+
   # --- the bands of a sound (stage 5) -------------------------------------------------
 
   def test_the_bands_messages_are_in_both_languages

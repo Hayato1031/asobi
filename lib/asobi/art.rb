@@ -31,18 +31,26 @@ module Asobi
     # --- combining ---------------------------------------------------------
 
     # This picture on top of +other+.
-    def on(other) = Asobi.stack(self, other, :on)
+    def on(other)
+      return Many.made([other, self].freeze) if is_a?(Node) && other.is_a?(Node) # two still pictures
+
+      Asobi.stack(self, other, :on)
+    end
 
     # +other+ on top of this picture.
-    def under(other) = Asobi.stack(self, other, :under)
+    def under(other)
+      return Many.made([self, other].freeze) if is_a?(Node) && other.is_a?(Node)
+
+      Asobi.stack(self, other, :under)
+    end
 
     # a + b is a.under(b): what you write later lies on top.
     def +(other) = under(other)
 
     # Copies in the same place, until you arrange them.  a * 12
     def repeat(count = 2, times: count)
-      n = Check.whole(times, word: :repeat, name: :times, example: "repeat(12)")
-      Asobi.change(self) { |art| Many.new(Array.new(n, art)) }
+      n = Check.whole(times, word: :repeat, name: :times, example: "repeat(12)", max: Check::MOST_PICTURES)
+      Asobi.change(self) { |art| Many.made(Array.new(n, art).freeze) }
     end
 
     def *(count) = repeat(count)
@@ -52,7 +60,7 @@ module Asobi
     def beside(other, gap: 0, align: :center)
       Check.number(gap, word: :beside, name: :gap, example: "a.beside(b, gap: 4)")
       side = Anchor.align(align, word: :beside, along: :row, example: "a.beside(b, align: :bottom)")
-      Asobi.pair(self, other) { |a, b| Many.new([a, b]).in_row(gap:, align: side) }
+      Asobi.pair(self, other) { |a, b| Many.made([a, b].freeze).in_row(gap:, align: side) }
     end
 
     # Stacked, this one on top. align: :left or :right lines up their left
@@ -60,7 +68,7 @@ module Asobi
     def above(other, gap: 0, align: :center)
       Check.number(gap, word: :above, name: :gap, example: "a.above(b, gap: 4)")
       side = Anchor.align(align, word: :above, along: :column, example: "a.above(b, align: :left)")
-      Asobi.pair(self, other) { |a, b| Many.new([a, b]).in_column(gap:, align: side) }
+      Asobi.pair(self, other) { |a, b| Many.made([a, b].freeze).in_column(gap:, align: side) }
     end
 
     # --- changing ----------------------------------------------------------
@@ -70,8 +78,10 @@ module Asobi
     # see Asobi::Anchor) or [x, y].
 
     def move(right: 0, left: 0, up: 0, down: 0)
-      { right:, left:, up:, down: }.each do |name, v|
-        Check.number(v, word: :move, name:, example: "move(right: 10, up: 5)")
+      unless Check.plain?(right) && Check.plain?(left) && Check.plain?(up) && Check.plain?(down)
+        { right:, left:, up:, down: }.each do |name, v|
+          Check.number(v, word: :move, name:, example: "move(right: 10, up: 5)")
+        end
       end
       Asobi.change(self) { |art| Asobi.transform(art, Affine.translate(right - left, down - up)) }
     end
@@ -79,10 +89,12 @@ module Asobi
     # Clockwise, in degrees.  rotate(45), rotate(90)
     # needle.rotate(30, around: :bottom) turns a needle around its foot.
     def rotate(degrees = 45, around: :origin)
-      Check.number(degrees, word: :rotate, name: :degrees, example: "rotate(45)")
-      point = Anchor.check(around, word: :rotate, name: :around, example: "rotate(30, around: :bottom)")
+      Check.number(degrees, word: :rotate, name: :degrees, example: "rotate(45)") unless Check.plain?(degrees)
+      unless around.equal?(:origin)
+        around = Anchor.check(around, word: :rotate, name: :around, example: "rotate(30, around: :bottom)")
+      end
       turn = Affine.rotate(degrees)
-      Asobi.change(self) { |art| Asobi.transform(art, Anchor.apply(turn, art, point)) }
+      Asobi.change(self) { |art| Asobi.transform(art, Anchor.apply(turn, art, around)) }
     end
 
     # scale(2), or scale(width: 2, height: 1) to stretch one way only.
@@ -91,11 +103,15 @@ module Asobi
       factor = 2 if factor.nil? && width.nil? && height.nil?
       w = width || factor || 1
       h = height || factor || 1
-      Check.number(w, word: :scale, name: :width, example: "scale(width: 2, height: 1)")
-      Check.number(h, word: :scale, name: :height, example: "scale(width: 2, height: 1)")
-      point = Anchor.check(from, word: :scale, name: :from, example: "scale(height: 2, from: :bottom)")
+      unless Check.plain?(w) && Check.plain?(h)
+        Check.number(w, word: :scale, name: :width, example: "scale(width: 2, height: 1)")
+        Check.number(h, word: :scale, name: :height, example: "scale(width: 2, height: 1)")
+      end
+      unless from.equal?(:origin)
+        from = Anchor.check(from, word: :scale, name: :from, example: "scale(height: 2, from: :bottom)")
+      end
       stretch = Affine.scale(w, h)
-      Asobi.change(self) { |art| Asobi.transform(art, Anchor.apply(stretch, art, point)) }
+      Asobi.change(self) { |art| Asobi.transform(art, Anchor.apply(stretch, art, from)) }
     end
 
     # Left becomes right.
@@ -127,35 +143,41 @@ module Asobi
     #   [star.colored(:gold), circle].to_art.in_row.colored(:navy)             the star stays gold
     #   [star.colored(:gold), circle].to_art.in_row.colored(:navy, all: true)  both are navy
     def colored(*colors, from: nil, to: nil, angle: nil, around: nil, all: false)
-      all = Asobi.all_option(all, word: :colored, example: "row.colored(:navy, all: true)")
-      if [from, to, angle, around].any? { !_1.nil? }
+      Asobi.all_option(all, word: :colored, example: "row.colored(:navy, all: true)") unless false.equal?(all)
+      unless from.nil? && to.nil? && angle.nil? && around.nil?
         gradient = Gradient.make(from || colors[0] || :crimson, to || colors[1] || :navy, angle || 0, around || false)
         return Asobi.change(self) { |art| Asobi.paint(art, [gradient], all:) }
       end
 
       colors = [:crimson] if colors.empty?
-      paints = colors.map { Color.css(_1) }
+      paints = colors.size == 1 ? [Color.css(colors.first)] : colors.map { Color.css(_1) }
       Asobi.change(self) { |art| Asobi.paint(art, paints, all:) }
     end
 
     # No fill, just the line.
     def outlined(color = :black, width: 1)
       line = Color.css(color)
-      Check.number(width, word: :outlined, name: :width, example: "outlined(:black, width: 1)", min: 0)
-      Asobi.change(self) { |art| Asobi.restyle(art) { |s| s.merge(fill: "none", stroke: line, stroke_width: width.to_f) } }
+      unless Check.plain?(width) && width >= 0
+        Check.number(width, word: :outlined, name: :width, example: "outlined(:black, width: 1)", min: 0)
+      end
+      Asobi.change(self) { |art| Asobi.put_style(art, { fill: "none", stroke: line, stroke_width: width.to_f }.freeze) }
     end
 
     # Keep the fill, add a line around it.
     def stroke(color = :black, width: 1)
       line = Color.css(color)
-      Check.number(width, word: :stroke, name: :width, example: "stroke(:black, width: 1)", min: 0)
-      Asobi.change(self) { |art| Asobi.restyle(art) { |s| s.merge(stroke: line, stroke_width: width.to_f) } }
+      unless Check.plain?(width) && width >= 0
+        Check.number(width, word: :stroke, name: :width, example: "stroke(:black, width: 1)", min: 0)
+      end
+      Asobi.change(self) { |art| Asobi.put_style(art, { stroke: line, stroke_width: width.to_f }.freeze) }
     end
 
     # 0 is invisible, 1 is solid.
     def opacity(value = 0.5)
-      Check.number(value, word: :opacity, name: :value, example: "opacity(0.5)", min: 0, max: 1)
-      Asobi.change(self) { |art| Asobi.restyle(art) { |s| s.merge(opacity: value.to_f) } }
+      unless Check.plain?(value) && value >= 0 && value <= 1
+        Check.number(value, word: :opacity, name: :value, example: "opacity(0.5)", min: 0, max: 1)
+      end
+      Asobi.change(self) { |art| Asobi.put_style(art, { opacity: value.to_f }.freeze) }
     end
 
     # --- effects -----------------------------------------------------------
@@ -231,7 +253,7 @@ module Asobi
     # nothing there is seen by the slice facing it instead, so a picture
     # placed anywhere still becomes a kaleidoscope.
     def kaleidoscope(slices_ = nil, slices: slices_ || 6, mirror: true)
-      n = Check.whole(slices, word: :kaleidoscope, name: :slices, example: "kaleidoscope(6)", min: 2)
+      n = Check.whole(slices, word: :kaleidoscope, name: :slices, example: "kaleidoscope(6)", min: 2, max: Check::MOST_PARTS)
       raise Messages.error(ArgumentError, :bad_mirror, got: mirror.inspect) unless [true, false].include?(mirror)
 
       Kaleidoscope.of(self, n, mirror)
@@ -240,7 +262,7 @@ module Asobi
     # Earlier moments drawn under a moving picture, fainter and fainter.
     # A still picture has no past: it stays as it is.
     def trail(count_ = nil, count: count_ || 5, gap: nil)
-      n = Check.whole(count, word: :trail, name: :count, example: "trail(count: 5, gap: 0.1)", min: 1)
+      n = Check.whole(count, word: :trail, name: :count, example: "trail(count: 5, gap: 0.1)", min: 1, max: Check::MOST_PARTS)
       Check.number(gap, word: :trail, name: :gap, example: "trail(count: 5, gap: 0.1)", min: 0) unless gap.nil?
       return self unless defined?(Motion)
 
@@ -308,6 +330,10 @@ module Asobi
     end
   end
 
+  # Marks the pictures that are a shape and nothing more (a Circle, a Path
+  # ...): not styled, not moved, not a group.
+  module Bare; end
+
   class << self
     # Ask anything to become a picture.
     #
@@ -339,7 +365,7 @@ module Asobi
     def transform(node, matrix)
       case node
       when Room then node.transformed(matrix)
-      when Many then Many.new(node.change_items { transform(_1, matrix) }, Style.transform(node.style, matrix))
+      when Many then Many.made(node.change_items { transform(_1, matrix) }.freeze, Style.transform(node.style, matrix))
       when Transformed
         combined = matrix * node.matrix
         combined.identity? ? node.art : Transformed.new(node.art, combined)
@@ -357,13 +383,21 @@ module Asobi
       when Transformed then Transformed.new(restyle(node.art, &edit), node.matrix)
       when Styled
         # Effects put around a moved picture stay outside; colours go in.
-        return Styled.new(restyle(node.art, &edit), node.style) if Style.effects_only?(node.style)
+        return Styled.made(restyle(node.art, &edit), node.style) if Style.effects_only?(node.style)
 
-        Styled.new(node.art, edit.call(node.style))
-      when Many then Many.new(node.items, edit.call(node.style))
+        Styled.made(node.art, Style.clean(edit.call(node.style)))
+      when Many then Many.made(node.items, Style.clean(edit.call(node.style)), node.nesting)
       when Clock::Ticking then node.restyled(&edit)
-      else Styled.new(node, edit.call({}))
+      else Styled.made(node, Style.clean(edit.call({})))
       end
+    end
+
+    # Put +style+ on a picture, over the style it has (as restyle does). It
+    # is a frozen Hash with its keys in the order of Style::ORDER.
+    def put_style(node, style)
+      return Styled.made(node, style) if node.is_a?(Bare)
+
+      restyle(node) { _1.merge(style) }
     end
 
     # Paint with one colour, or (on a Many) cycle several over its pictures.
@@ -371,23 +405,28 @@ module Asobi
     # Colours inside a Many are kept; with +all+ they are painted over too
     # (see paint_all).
     def paint(node, colors, all: false)
+      return Styled.made(node, { fill: colors.first }.freeze) if node.is_a?(Bare)
       return node.painted(colors, all) if node.is_a?(Room) || node.is_a?(Clock::Ticking)
       return paint_all(node, colors) if all
 
       case node
       when Transformed
         # A gradient keeps the direction it was given as seen from outside.
-        inside = colors.map { _1.is_a?(Gradient) ? _1.through(node.matrix.inverse_linear) : _1 }
-        Transformed.new(paint(node.art, inside), node.matrix)
+        if colors.any?(Gradient)
+          colors = colors.map { _1.is_a?(Gradient) ? _1.through(node.matrix.inverse_linear) : _1 }
+        end
+        Transformed.new(paint(node.art, colors), node.matrix)
       when Styled
-        return Styled.new(paint(node.art, colors), node.style) if Style.effects_only?(node.style)
+        return Styled.made(paint(node.art, colors), node.style) if Style.effects_only?(node.style)
 
-        restyle(node) { |s| Style.paint(s, colors.first) }
+        Styled.made(node.art, Style.clean(Style.paint(node.style, colors.first)))
       when Many
-        return restyle(node) { |s| Style.paint(s, colors.first) } if colors.size == 1
+        if colors.size == 1
+          return Many.made(node.items, Style.clean(Style.paint(node.style, colors.first)), node.nesting)
+        end
 
         items = node.items.each_with_index.map { |item, i| paint(item, [colors[i % colors.size]]) }
-        Many.new(items, node.style)
+        Many.made(items.freeze, node.style)
       else
         restyle(node) { |s| Style.paint(s, colors.first) }
       end
@@ -489,18 +528,19 @@ module Asobi
     def affect(node, key, value)
       case node
       when Room then node.affected(key, value)
-      when Many then Many.new(node.items, node.style.merge(effects: Effects.put(node.style[:effects], key, value)))
-      when Styled
-        Styled.new(Effects.strip(node.art, key), node.style.merge(effects: Effects.put(node.style[:effects], key, value)))
-      else Styled.new(Effects.strip(node, key), { effects: Effects.put(nil, key, value) })
+      when Many then Many.made(node.items, Style.affect(node.style, key, value), node.nesting)
+      when Styled then Styled.made(Effects.strip(node.art, key), Style.affect(node.style, key, value))
+      else Styled.made(Effects.strip(node, key), Style.affect(Style::NONE, key, value))
       end
     end
 
     # Numbers written short: no trailing zeros, never "-0".
     def fmt(number)
+      return number.to_s if number.is_a?(Integer) && number.abs < 1_000_000_000_000 # (above, a Float may round it)
+
       rounded = number.to_f.round(3)
-      rounded = 0.0 if rounded.zero?
-      rounded == rounded.to_i ? rounded.to_i.to_s : rounded.to_s
+      whole = rounded.to_i
+      rounded == whole ? whole.to_s : rounded.to_s
     end
 
     # Text safe to put inside markup (SVG, HTML): & < > " written out.
@@ -527,12 +567,22 @@ module Asobi
     ORDER = %i[fill stroke stroke_width opacity effects spread].freeze
     PAINT = %i[fill stroke stroke_width opacity].freeze
 
+    NONE = {}.freeze # of a picture that was given no look
+
     module_function
 
+    # Only the keys of ORDER, in that order. (Written out: a picture gets
+    # here every time a word gives it another look.)
     def clean(style)
       kept = {}
-      ORDER.each { |key| kept[key] = style[key] if style.key?(key) }
-      kept.delete(:spread) unless kept[:fill].is_a?(Gradient) || kept[:stroke].is_a?(Gradient)
+      kept[:fill] = style[:fill] if style.key?(:fill)
+      kept[:stroke] = style[:stroke] if style.key?(:stroke)
+      kept[:stroke_width] = style[:stroke_width] if style.key?(:stroke_width)
+      kept[:opacity] = style[:opacity] if style.key?(:opacity)
+      kept[:effects] = style[:effects] if style.key?(:effects)
+      if style.key?(:spread) && (kept[:fill].is_a?(Gradient) || kept[:stroke].is_a?(Gradient))
+        kept[:spread] = style[:spread]
+      end
       kept.freeze
     end
 
@@ -542,6 +592,11 @@ module Asobi
     # Colour a picture: its fill, or its line when it has no fill.
     def paint(style, color)
       line_only?(style) ? style.merge(stroke: color) : style.merge(fill: color)
+    end
+
+    # An effect added to the others (see Asobi.affect).
+    def affect(style, key, value)
+      clean(style.merge(effects: Effects.put(style[:effects], key, value)))
     end
 
     # The style inside a picture painted with all: true (see
@@ -1241,12 +1296,21 @@ module Asobi
       found.map { _1 && _1 - half }
     end
 
+    # The things in a range, as a list. A range is short to write however
+    # long it is, so it is not made into a list to see whether it is too
+    # long: whole numbers are counted, and of others (letters, dates) no
+    # more are taken than one too many.
     def range_items(range)
       if range.end.nil? || range.begin.nil? || (range.end.is_a?(Float) && range.end.infinite?)
         raise Messages.error(ArgumentError, :endless, got: range.inspect)
       end
 
-      range.to_a
+      most = Check::MOST_PICTURES
+      counted = range.begin.is_a?(Integer) && Check.plain?(range.end)
+      items = range.first(most + 1) unless counted && range.size > most
+      return items if items && items.size <= most
+
+      raise Messages.error(ArgumentError, :long_range, most: Check.commas(most), got: range.inspect)
     rescue TypeError
       raise Messages.error(ArgumentError, :endless, got: range.inspect)
     end

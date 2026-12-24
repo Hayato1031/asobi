@@ -598,7 +598,7 @@ class RoomTest < Minitest::Test
     when Numeric then b.is_a?(Numeric) && (a - b).abs < 1e-6
     when Array then b.is_a?(Array) && a.size == b.size && a.zip(b).all? { close?(_1, _2) }
     when Hash then b.is_a?(Hash) && a.keys.sort_by(&:to_s) == b.keys.sort_by(&:to_s) && a.all? { |k, v| close?(v, b[k]) }
-    when Data then a.instance_of?(b.class) && close?(a.to_h, b.to_h)
+    when Data, Asobi::Affine, Asobi::Box then a.instance_of?(b.class) && close?(a.to_h, b.to_h)
     else a == b
     end
   end

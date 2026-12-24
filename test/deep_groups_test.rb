@@ -87,6 +87,22 @@ class DeepGroupsTest < Minitest::Test
     assert_equal 40, reel["scene"][1].size
   end
 
+  # How deep a group is nested is counted when it is made, so nobody has to
+  # walk through it: a = a + a, thirty times, is a group of a billion
+  # pictures.
+  def test_a_group_added_to_itself_again_and_again
+    dot = circle(3)
+    all = 30.times.reduce(dot) { |a, _| a + a }
+    assert_equal 29, all.nesting
+    assert_equal dot.bounds, all.bounds
+    moved = all.move(right: 5).colored(:red)
+    assert_equal 5, moved.bounds.cx
+    assert_equal 29, moved.nesting
+    assert_equal 30, (all + dot).nesting
+    assert_equal [0, 0, 1, 2], [nothing, dot * 3, (dot + dot) * 3, (dot + dot) + dot + dot].map(&:nesting)
+    assert_equal 0, ((dot + dot).colored(:red) + dot).nesting, "a group with a look of its own is one picture"
+  end
+
   # --- what comes out is what it always was ------------------------------------
 
   def test_plus_still_makes_a_group_of_two
