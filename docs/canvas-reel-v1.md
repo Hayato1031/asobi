@@ -633,10 +633,12 @@ The letter in `bad value (…)`:
 
 **While `v` is 1, the format only grows.**
 
+Version 1 may end before asobi 1.0: a release can move to `"v": 2` and stop playing version 1. The changelog will say so. The files you copied go on playing your Reels, so nothing breaks until you update them.
+
 Covered:
 
-- A Reel that passes `AsobiCheck.reel` in one asobi release passes in every later release, and means the same.
-- New fields, nodes and names may be added. None is taken away, renamed or given another meaning, and limits only go up. A change that breaks this gets `"v": 2`.
+- As long as asobi plays version 1, a Reel that passes `AsobiCheck.reel` in one release passes in the later ones, and means the same.
+- New fields, nodes and names may be added. None is taken away, renamed or given another meaning, and limits only go up. A change that cannot keep to this gets `"v": 2`.
 - In the player, `AsobiPlayer.mount` with the options on this page, `player.update` and `player.destroy`.
 
 There is one exception. If something in a Reel turns out to harm the people who open it, a later release may refuse it. The changelog will say so.
