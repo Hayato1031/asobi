@@ -638,7 +638,7 @@ class PaintTest < Minitest::Test
     assert_equal [0, 0, 0, 260, 260, 260], got["others"][0]
     assert_equal [260 + 5] * 6, got["others"][2], "one filled and lined"
     assert_equal [0] * 6, got["a shared part"][0]
-    assert_equal [300] * 27, got["a part here twice, and there"][0].drop(3)
+    assert_equal [[300] * 27, 300], [got["a part here twice, and there"][0].drop(3), got["a part here twice, and there"][1].sum], "the part itself never put there"
     small = { "small" => [[group(*turned(300, ["draw", 12, 0]))], frames(5, size: [1600, 1200])] }
     assert_equal [0, 0, 0, 300, 300], letters(small)["small"][0]
     assert_equal [0] * 5, letters(small, round: true)["small"][0]
