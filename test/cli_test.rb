@@ -5,6 +5,7 @@ require "open3"
 require "tmpdir"
 require "rbconfig"
 require "json"
+require "socket"
 
 class CliTest < Minitest::Test
   EXE = File.expand_path("../exe/asobi", __dir__)
@@ -152,9 +153,9 @@ class CliTest < Minitest::Test
   def test_osc_options_reach_the_live_view
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "f.rb"), "show circle\n")
-      assert_equal({ "port" => 4567, "open" => true, "osc_port" => 4568, "osc_lan" => false, "file" => "f.rb" },
+      assert_equal({ "port" => 4567, "open" => true, "osc_port" => 4568, "osc_lan" => false, "osc_to" => nil, "file" => "f.rb" },
                    options_given("f.rb", dir:))
-      assert_equal({ "port" => 4567, "open" => false, "osc_port" => 9000, "osc_lan" => true, "file" => "f.rb" },
+      assert_equal({ "port" => 4567, "open" => false, "osc_port" => 9000, "osc_lan" => true, "osc_to" => nil, "file" => "f.rb" },
                    options_given("--osc", "9000", "--osc-lan", "f.rb", "--no-open", dir:))
       assert_equal 65_535, options_given("--osc=65535", "f.rb", dir:)["osc_port"]
       assert_equal 1, options_given("f.rb", "--osc", "1", dir:)["osc_port"]
@@ -179,14 +180,96 @@ class CliTest < Minitest::Test
     end
   end
 
+  # What exe/asobi makes of each of +lists+ (before f.rb), all in one process:
+  # where the sketch's OSC would go (osc_to), or what it says instead.
+  def osc_to_given(lists, dir:, lang: "C.UTF-8")
+    File.write(File.join(dir, "f.rb"), "show circle\n")
+    script = <<~RUBY
+      require "json"
+      require "stringio"
+      begin
+        ARGV.replace(["version"])
+        load #{EXE.dump}
+      rescue SystemExit
+        nil
+      end
+      Asobi::Live.define_singleton_method(:run) { |_file, osc_to:, **| $given = osc_to }
+      answers = JSON.parse($stdin.read).map do |args|
+        $given, $stderr = "nothing", StringIO.new
+        status = Asobi::CLI.main([*args, "f.rb"])
+        status.zero? ? $given : [status, $given, $stderr.string]
+      end
+      puts JSON.generate(answers)
+    RUBY
+    env = { "ASOBI_BROWSER" => "0", "LC_ALL" => lang, "LANG" => lang }
+    out, err, status = capture3_utf8(env, RbConfig.ruby, "-I", LIB, "-e", script, stdin_data: JSON.generate(lists), chdir: dir)
+    assert status.success?, err
+    JSON.parse(out.lines.last)
+  end
+
+  def test_osc_to_says_where_the_sketch_sends
+    good = {
+      %w[--osc-to 9000] => ["127.0.0.1", 9000], %w[--osc-to=9000] => ["127.0.0.1", 9000], %w[--osc-t 9000] => ["127.0.0.1", 9000],
+      %w[--osc-to 1] => ["127.0.0.1", 1], %w[--osc-to 65535] => ["127.0.0.1", 65_535],
+      %w[--osc-to 192.168.1.5:9000] => ["192.168.1.5", 9000], %w[--osc-to=192.168.1.5:9000] => ["192.168.1.5", 9000],
+      %w[--osc-to 255.0.10.199:9000] => ["255.0.10.199", 9000], %w[--osc-to ipad.local:9000] => ["ipad.local", 9000],
+      %w[--osc-to My-iPad-2.local:9000] => ["My-iPad-2.local", 9000], %w[--osc-to pi:4560] => ["pi", 4560],
+      %w[--osc-to localhost:9000] => ["127.0.0.1", 9000], %w[--osc-to LocalHost:9000] => ["127.0.0.1", 9000],
+      %w[--osc 9000 --osc-to 9001] => ["127.0.0.1", 9001], %w[--osc 9000 --osc-to 192.0.2.7:9000] => ["192.0.2.7", 9000],
+      %w[--osc-to 9000 --osc-to 9001] => ["127.0.0.1", 9001]
+    }
+    Dir.mktmpdir { |dir| assert_equal good, good.keys.zip(osc_to_given(good.keys, dir:)).to_h }
+  end
+
+  def test_osc_to_a_place_that_cannot_be_says_what_it_needs
+    bad = ["", "x", "0", "65536", "99999", "123456", "-1", "4.5", "1e3", " 9000", "9000 ", "9000\n", "０９", ":9000", "192.168.1.5", "ipad.local",
+           "ipad.local:", "ipad.local:x", "ipad.local:0", "1.5:9000", "5:9000", "192.168.1:9000", "192.168.1.5.6:9000", "192.168.1.256:9000",
+           "192.168.1.05:9000", "192.168..5:9000", ".local:9000", "ipad.:9000", "ipad .local:9000", "アイパッド:9000", "[::1]:9000", "::1:9000",
+           "udp://192.168.1.5:9000", "192.168.1.5/9000", "192.168.1.5:9000:1", "a@b:9000"]
+    en = "--osc-to needs a port number from 1 to 65535, with the other device in front if it isn't this computer " \
+         "(192.168.1.5:9000), like:  asobi --osc-to 9000\n"
+    ja = "--osc-to には 1 から 65535 までのポート番号が必要です。ほかの機器へ送るときは、その前に宛先を付けます" \
+         "（192.168.1.5:9000）。例：asobi --osc-to 9000\n"
+    Dir.mktmpdir do |dir|
+      lists = bad.flat_map { [["--osc-to", _1], ["--osc-to=#{_1}"]] }
+      assert_equal lists.to_h { [_1, [1, "nothing", en]] }, lists.zip(osc_to_given(lists, dir:)).to_h
+      assert_equal [[1, "nothing", ja]] * 2, osc_to_given([%w[--osc-to x], %w[--osc-t x]], dir:, lang: "ja_JP.UTF-8")
+      _out, err, status = asobi("--osc-to", dir:) # nothing after it
+      assert_equal [1, en], [status.exitstatus, err]
+      _out, err, = asobi("--osc-to", "x", dir:, lang: "C") # no locale
+      assert_equal en, err
+      _out, err, = asobi("--osc-tox", dir:)
+      assert_includes err, "doesn't know --osc-tox"
+    end
+  end
+
+  # It would only hear itself.
+  def test_osc_to_asobi_itself_is_told_at_once
+    here = Socket.ip_address_list.find(&:ipv4_private?)&.ip_address
+    lists = [%w[--osc-to 4568], %w[--osc-to localhost:4568], %w[--osc-to 127.0.0.1:4568], %w[--osc-to 0.0.0.0:4568],
+             %w[--osc-lan --osc-to 4568], *([["--osc-to", "#{here}:4568"]] if here)]
+    Dir.mktmpdir do |dir|
+      en = "asobi itself listens for OSC on port 4568, so it can't send there too. Pick another number, like:  asobi --osc-to 9000\n"
+      assert_equal lists.to_h { [_1, [1, "nothing", en]] }, lists.zip(osc_to_given(lists, dir:)).to_h
+      lists = [%w[--osc 9000 --osc-to 9000], %w[--osc-to 9000 --osc 9000]]
+      ja = "ポート 9000 は asobi 自身が OSC を受けるところなので、そこへは送れません。別の番号にしてください。例：asobi --osc-to 9001\n"
+      assert_equal [[1, "nothing", ja]] * 2, osc_to_given(lists, dir:, lang: "ja_JP.UTF-8")
+      out, _err, status = asobi("--help", "--osc-to", "4568", dir:)
+      assert status.success?
+      assert_includes out, "--osc-to"
+    end
+  end
+
   def test_help_tells_of_osc_in_both_languages
     Dir.mktmpdir do |dir|
       out, = asobi("--help", dir:)
       assert_includes out, "--osc N            listen for OSC on port N, when the sketch uses it (default 4568)"
       assert_includes out, "--osc-lan          take OSC from other devices on the network too"
+      assert_includes out, "--osc-to N         send the sketch's OSC to port N (default 4560: Sonic Pi), or to another device: 192.168.1.5:N"
       out, = asobi("help", dir:, lang: "ja_JP.UTF-8")
       assert_includes out, "--osc N            スケッチが OSC を使うとき、ポート N で受ける（初期値 4568）"
       assert_includes out, "--osc-lan          ネットワークのほかの機器からの OSC も受ける"
+      assert_includes out, "--osc-to N         スケッチの OSC をポート N へ送る（初期値 4560：Sonic Pi）。ほかの機器へは 192.168.1.5:N"
     end
   end
 

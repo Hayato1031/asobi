@@ -462,6 +462,11 @@ module Asobi
       list.is_a?(Array) && list.all?(Sending) ? list : []
     end
 
+    # Is this address (a number) this computer's own?
+    def here?(address)
+      address.start_with?("127.") || [ANYWHERE, *Socket.ip_address_list.map(&:ip_address)].include?(address)
+    end
+
     # This computer's addresses on a home or office network (private IPv4,
     # not the loopback), for the senders on other devices.
     def lan_addresses
@@ -848,7 +853,7 @@ module Asobi
       def found(place)
         return @news = [:osc_to_missing, { host: @host, port: @port }] unless place
 
-        if @port == @own && [ANYWHERE, *Socket.ip_address_list.map(&:ip_address)].include?(place.ip_address)
+        if @port == @own && Live.here?(place.ip_address)
           @address = false
           return @news = [:osc_to_itself, { to:, other: @own == 9000 ? 9001 : 9000 }]
         end
