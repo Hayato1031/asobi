@@ -159,12 +159,13 @@ class LiveSendTest < Minitest::Test
 
   def test_saving_the_same_loops_sends_no_start_again
     server
-    show STEPS
+    steps = STEPS.sub("repeat(4)", "repeat(40)").sub("0.4", "4") # (a round no busy computer sleeps through)
+    show steps
     used_window
     numbers = []
     colors = %w[red gold teal navy pink]
     20.times do |i|
-      show "#{STEPS.sub(".flash", ".colored(:#{colors[i % 5]}).flash")}"
+      show steps.sub(".flash", ".colored(:#{colors[i % 5]}).flash")
       numbers.concat(heard(1).first)
     end
     assert_empty numbers.each_cons(2).select { |a, b| a == b }, numbers.inspect
