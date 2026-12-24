@@ -21,6 +21,8 @@
  *       the player was mounted
  *       back(): the player's lead was used and can go back to its listener
  *       (a page with a stage window; never called when nothing had to be read)
+ *   AsobiSketch.keepTime(player, other, back): the other player is at the same
+ *       moment as this one, and stands still when this one does (P)
  */
 (function () {
   "use strict";
@@ -361,5 +363,17 @@
     player.follow({ type: "bye", id: "link" });
   }
 
-  window.AsobiSketch = { start: start, checked: checked, loadScreen: loadScreen, settings: settings, setTo: setTo };
+  // While the player stands still, the other one follows it (its clock, and the
+  // sound it had then); else it follows for a moment and goes on from there.
+  function keepTime(player, other, back) {
+    var now = told(player, back);
+    if (!now.clock) return;
+    now.clock.hidden = false;
+    [now.clock, now.sound].forEach(function (m) {
+      if (m) { m.id = "beside"; other.follow(m); }
+    });
+    if (now.clock.paused === null) other.follow({ type: "bye", id: "beside" });
+  }
+
+  window.AsobiSketch = { start: start, checked: checked, loadScreen: loadScreen, settings: settings, setTo: setTo, keepTime: keepTime };
 })();

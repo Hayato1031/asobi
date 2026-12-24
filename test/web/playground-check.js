@@ -99,7 +99,8 @@ function element(id) {
     id, value: "", textContent: "", title: "", hidden: false, disabled: false, scrollTop: 0, scrollLeft: 0, innerHTML: "",
     href: "", download: "",
     firstChild: { innerHTML: "" },
-    classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
+    classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c),
+                 toggle: (c, on) => { if (on) classes.add(c); else classes.delete(c); } },
     addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
     dispatchEvent: (e) => { (listeners[e.type] || []).forEach((fn) => fn(e)); },
     click: () => { (listeners.click || []).forEach((fn) => fn({ type: "click" })); },
@@ -163,7 +164,7 @@ function page(options) {
   let nextBlob = 1;
   const elements = {};
   ["code", "stage", "status", "play-fc", "code-tint", "copy", "reset", "download", "song", "song-file",
-   "share", "share-menu", "share-x", "share-art"].forEach((id) => { elements[id] = element(id); });
+   "share", "share-menu", "share-x", "share-art", "play-view", "undo", "keep", "beside", "beside-stage", "beside-swap", "beside-drop"].forEach((id) => { elements[id] = element(id); });
   elements["share-menu"].hidden = true;
   elements.download.disabled = true;
   elements["play-config"] = element("play-config");
@@ -310,6 +311,7 @@ function page(options) {
     },
     body: { appendChild: (e) => e },
     execCommand: () => false,
+    addEventListener: () => {}, // (Undo's and P's keys: test/web/beside-check.mjs has them, in Chrome)
     querySelector: (sel) => (sel === ".play" ? playEl : null)
   };
   class FakeFileReader {

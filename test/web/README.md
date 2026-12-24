@@ -144,6 +144,10 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
 - `sonic-pi-check.js` (run by `test/site_test.rb`) plays the pads and the beat of the Sonic Pi page
   (`site/assets/sonic-pi.js`) with a pretend page, clock and sound: when each drum is heard and seen,
   also where the sound starts late, never starts or goes away.
+- `beside-check.mjs` opens the playground in headless Chrome, with a pretend worker that answers each
+  code at once, and goes through Undo (typing, Start again) and "Keep beside" (swap, undo, a reload, a
+  mistake, sliders, `P`). It looks at the pixels in the middle of both pictures. `test/beside_test.rb`
+  runs it.
 - `view-check.mjs` opens the page a shared link leads to (`view.html`) in headless Chrome, with a
   pretend worker (no ruby.wasm, no network): the code and the line that grows while Ruby comes down,
   then the picture and Remix; the changed sketch, its shared link and the way back; an error, a frame
