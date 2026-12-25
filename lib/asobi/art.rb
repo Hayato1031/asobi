@@ -661,6 +661,9 @@ module Asobi
       end
     end
 
+    # Does it have the effect +key+ (or an :opacity)?
+    def has?(style, key) = key == :opacity ? style.key?(key) : style[:effects]&.key?(key)
+
     def stroked?(style) = style[:stroke] && style[:stroke] != "none"
     def stroke_width(style) = style[:stroke_width] || 1.0
     def effects_only?(style) = style.key?(:effects) && (style.keys & PAINT).empty?

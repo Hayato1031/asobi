@@ -128,6 +128,14 @@ module Asobi
 
     def affected(key, value) = grown(Asobi.affect(art, key, value), [:affect, key, value])
 
+    # Without the effect +key+ (or its own :opacity), which another that
+    # follows a value takes the place of.
+    def stripped(key)
+      return self if Asobi::Clock.free?(art, key)
+
+      grown(key == :opacity ? Asobi::Clock.strip_opacity(art) : Asobi::Clock.strip(art, key), [:strip, key])
+    end
+
     def flushed(x: nil, y: nil)
       flushed = Asobi::Text.flush(art, x:, y:)
       flushed.equal?(art) ? self : grown(flushed, [:flush, x, y])
@@ -1201,7 +1209,7 @@ module Asobi
 
           rest = effects.reject { |k, _| k == key }
           Many.new(node.items, rest.empty? ? node.style.except(:effects) : node.style.merge(effects: rest.freeze))
-        when Ticking then node.stripped(key)
+        when Ticking, Room then node.stripped(key)
         else node
         end
       end
@@ -1233,7 +1241,7 @@ module Asobi
         when Later then node.with(child: strip_opacity(node.child))
         when React then d1?(node) ? node.with(child: strip_opacity(node.child)) : node
         when Frames then each_frame(node, same: [:strip_opacity]) { strip_opacity(_1) }
-        when ValuePart then node.stripped(:opacity)
+        when ValuePart, Room then node.stripped(:opacity)
         when HoleArt
           raise Unexpressible unless node.children.all? { (style = target_style(_1)) && !style.key?(:opacity) }
 

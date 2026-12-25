@@ -941,6 +941,16 @@ module Asobi
       def widest(moments) = line? ? [moments.max_by { Value.now(options[:width], _1) }] : moments
       def line? = word == :outlined || word == :stroke
 
+      # Does its line get wider and thinner with the value?
+      def swells? = line? && options[:width].is_a?(Value)
+
+      # The effect it puts around a picture (or :opacity), nil for any other.
+      def effect = { opacity: :opacity, glowing: :glow, blurred: :blur, shadowed: :shadow }[word]
+
+      # +node+ (which may move) without what the word takes the place of: the
+      # same effect, or its own opacity.
+      def over(node) = effect.nil? || Clock.free?(node, effect) ? node : Without.new(key: effect).call(node, 0.0)
+
       # How wide its line gets.
       def width = line? ? Array.new(Reaction::VALUES) { Value.now(options[:width], _1 / (Reaction::VALUES - 1.0)) }.max : 0.0
 
@@ -1315,27 +1325,62 @@ module Asobi
       def on(art, step) = (step.look? && into(art, step)) || of(step.value, art, step)
 
       # +art+ with the look +step+ in it; nil for a clock part, which takes no
-      # words (the Room it is in does).
-      def into(art, step)
+      # words (the Room it is in does). Only the frames of an animate block
+      # take one (+deep+), when a line gets wider with the value: each frame
+      # gets it then, where the frames would be there again for every width.
+      def into(art, step, deep = step.swells?)
         case art
         when Transformed
-          inside = into(art.art, step)
+          inside = into(art.art, step, deep)
           inside && Transformed.new(inside, art.matrix)
         when Room
-          inside = into(art.art, step)
+          inside = into(art.art, step, deep)
           inside ? art.valued(inside, step) : of(step.value, art, step)
         when ValuePart
+          base = art.motion.base
           mine = art.motion.step
-          past = mine.respond_to?(:outside?) && mine.outside?(step) && !art.value.same_source?(step.value)
-          inside = past ? into(art.motion.base, step) : nil
-          inside ? of(art.value, inside, mine) : of(step.value, art, step)
+          framed = deep && framed?(base)
+          if mine.respond_to?(:outside?) && mine.outside?(step) && (framed || !art.value.same_source?(step.value))
+            inside = into(base, step, deep)
+            return of(art.value, inside, mine) if inside
+          end
+          return relined(base, mine, step) if mine.is_a?(Step) && mine.line? && step.line?
+          return into(into(base, mine, true), step, true) if framed && mine.is_a?(Step) && mine.look?
+
+          of(step.value, art, step)
+        when Clock::Frames
+          Clock.each_frame(art, measure: true, same: [:value, step]) { on(Clock.worded(_1), step) } if deep && framed?(art)
+        when Clock::Word then Clock.reroom(art.with(child: into(art.child, step, true))) if deep && framed?(art)
         when Clock::Ticking then nil
         else
           return of(step.value, art, step) unless art.is_a?(Styled) && Style.effects_only?(art.style)
 
-          inside = into(art.art, step)
+          inside = into(art.art, step, deep)
           inside && Styled.made(inside, art.style)
         end
+      end
+
+      # The line of +step+ takes the place of the one +before+ it on +art+
+      # (which left no fill, if that was outlined).
+      def relined(art, before, step) = on(art, before.word == :outlined ? step.with(word: :outlined) : step)
+
+      # Is +art+ the frames of an animate block, with words around them?
+      def framed?(art)
+        case art
+        when Clock::Frames then art.child.nil?
+        when Clock::Word then framed?(art.child)
+        when Room, Transformed then framed?(art.art)
+        when Styled then Style.effects_only?(art.style) && framed?(art.art)
+        when ValuePart then framed?(art.motion.base)
+        else false
+        end
+      end
+
+      # Does +step+ only paint what it is put on, wherever that is?
+      def painting?(step)
+        return step.look? if step.is_a?(Step)
+
+        (step.is_a?(Edit) || step.is_a?(Paint) || step.is_a?(Clear)) && step.even?
       end
 
       # A table with a gap that follows a value: [bars, lines].to_art(gap:
@@ -1397,12 +1442,23 @@ module Asobi
     end
 
     def affected(key, value)
-      bare? ? Styled.made(self, Style.affect(Style::NONE, key, value)) : also(Affect.new(key:, value:))
+      return Styled.made(self, Style.affect(Style::NONE, key, value)) if bare?
+
+      rest = stripped(key)
+      rest.is_a?(ValuePart) ? rest.also(Affect.new(key:, value:)) : Asobi.affect(rest, key, value)
     end
 
+    # Without the effect +key+ (or its own :opacity). As a look (looked), that
+    # is taken off what the word was given, once, when it is there.
     def stripped(key)
+      return self if Clock.free?(motion.sample, key)
+
       without = Without.new(key:)
-      without.call(motion.sample, 0.0).equal?(motion.sample) ? self : also(without)
+      step = motion.step
+      return also(without) unless step.is_a?(Step) && (step.wraps? || step.look?)
+
+      rest = without.call(motion.base, 0.0)
+      step.effect == key ? rest : ValuePart.of(value, rest, step)
     end
 
     # Lined up by a side, its pictures keep to that side of its room; by the
@@ -1518,19 +1574,24 @@ module Asobi
     end
 
     class << self
+      # +node+ as a word gets it: a clock part takes none by itself.
+      def worded(node) = node.is_a?(Ticking) && !node.is_a?(ValuePart) ? Held.of(node) : node
+
       # Every picture of the +frames+ part (in a preview the first: it shows
       # no other).
       def drawn(frames) = Array.new(Thread.current[GUESSING] ? 1 : frames.count) { frames.frame.call(_1, frames.count) }
 
-      # Has +node+ no effect +key+ yet, which another would take the place of?
+      # Has +node+ no effect +key+ yet (or no :opacity of its own), which
+      # another would take the place of?
       def free?(node, key)
         case node
-        when Many then !node.style[:effects]&.key?(key)
-        when Styled then !node.style[:effects]&.key?(key) && free?(node.art, key)
+        when Many then !Style.has?(node.style, key)
+        when Styled then !Style.has?(node.style, key) && free?(node.art, key)
         when Transformed then free?(node.art, key)
         when Frames then drawn(node).all? { free?(_1, key) }
         when HoleArt then node.children.all? { free?(_1, key) }
-        when Word, Later then free?(node.child, key)
+        when Word then !(key == :opacity && SEE_THROUGH.include?(node.is)) && free?(node.child, key)
+        when Later then free?(node.child, key)
         when React then !d1?(node) || free?(node.child, key)
         when Room then free?(node.art, key)
         when ValuePart then free?(node.motion.sample, key)
@@ -1549,6 +1610,9 @@ module Asobi
 
       def value_part(part)
         remembered(Clock.note(:value_parts), part) do
+          turn, rest = unturned(part) if Clock.framing?
+          next Transformed.new(value_part(rest), turn) if turn
+
           root, steps = part.motion.chain
           shifted = root && shifting(part, root, steps)
           next shifted if shifted
@@ -1634,6 +1698,46 @@ module Asobi
         end
       end
 
+      # In a frame, a group that is turned (or moved, or stretched) as a whole
+      # is another group every time, as the turn is in the place of each of
+      # its pictures. A look on it that follows a value goes on the group
+      # without the turn, which is the same part in all the frames, and the
+      # turn goes around that: [the turn, +node+ without it], or nil.
+      def unturned(node)
+        case node
+        when ValuePart
+          root, steps = node.motion.chain
+          turn, rest = unturned(root) if steps.all? { ValuePart.painting?(_1) }
+          turn && [turn, steps.reduce(rest) { |art, step| step.is_a?(ValuePart::Step) ? ValuePart.of(step.value, art, step) : art.also(step) }]
+        when Many
+          first = node
+          first = first.items.first while first.is_a?(Many)
+          back = undone(first.matrix) if first.is_a?(Transformed) && Style.plain?(node.style)
+          back && [first.matrix, settled(Asobi.transform(node, back))]
+        end
+      end
+
+      # The matrix that takes +matrix+ back; nil when that is flat.
+      def undone(matrix)
+        a, b, c, d, e, f = matrix.to_h.values
+        size = (a * d) - (b * c)
+        return if size.abs < 1e-9
+
+        Affine.new(d / size, -b / size, -c / size, a / size, ((c * f) - (d * e)) / size, ((b * e) - (a * f)) / size)
+      end
+
+      # +node+ with its places rounded: what taking a turn back leaves in the
+      # last digits is another in every frame.
+      def settled(node)
+        case node
+        when Many then Many.made(node.change_items { settled(_1) }.freeze, node.style)
+        when Transformed
+          matrix = Affine.new(*node.matrix.to_h.values.map { _1.round(7) + 0.0 })
+          matrix.identity? ? node.art : Transformed.new(node.art, matrix)
+        else node
+        end
+      end
+
       # Is it worth a hole: does it move, or are there many shapes in it that
       # would be written again for every place?
       def held?(root)
@@ -1649,7 +1753,7 @@ module Asobi
       # drawn on its own clock: when the words only move, turn, resize or
       # wrap it. Else nil.
       def held_frames(part, root, steps, key = nil)
-        child = unholed(still(root))
+        child = replaced(unholed(still(root)), steps)
         dress(child) if steps.grep(ValuePart::Step).any?(&:look?)
         hole = ValueHole.new(children: [child])
         given = held(root, hole)
@@ -1660,6 +1764,19 @@ module Asobi
         node
       rescue Unexpressible
         nil
+      end
+
+      # +child+ without the effects and the opacity that one of the +steps+
+      # takes the place of, unless one before that measures it (so the frames
+      # of a block that glows are there once, not for each place of a value
+      # that makes it glow: flower.glowing(3).animate(4) { ... }.glowing(low)).
+      def replaced(child, steps)
+        steps.reduce(child) do |art, step|
+          next art if ValuePart::STILL.include?(step.class)
+          break art unless step.is_a?(ValuePart::Step) && (step.wraps? || step.look?)
+
+          step.over(art)
+        end
       end
 
       # +art+ (what is drawn for +root+) as the words get it.

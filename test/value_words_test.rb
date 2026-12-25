@@ -461,9 +461,18 @@ class ValueWordsTest < Minitest::Test
     "the clock and a value in one colour" => ->(n) { star.animate(1) { |s, t| s.colored(hsl(t * 90 + n * 180, 90, 60)) } },
     "the colour of a line on your own frames" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60) }.stroke(hsl(n * 360, 90, 60), width: 2) },
     "a colour, then another for the line" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60).colored(hsl(n * 360, 90, 60)).stroke(:white, width: 2) } },
+    "a line in your own frames" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60).stroke(:white, width: 1 + n * 4) } },
+    "a line on your own frames" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60).scale(1 + t) }.stroke(:white, width: 1 + n * 4) },
+    "a line on a turn of your own frames" => ->(n) { flower.animate(1) { |f, t| f.scale(1 + t) }.spin.move(up: 9).outlined(:gold, width: 1 + n * 4) },
+    "a colour and a line on your own frames" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60) }.colored(hsl(n * 90, 90, 60)).stroke(:white, width: 1 + n * 4) },
     "a colour that another covers" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60) }.colored(hsl(n * 360, 90, 60)).colored(:red) },
     "a colour under a shift of colours" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60) }.stroke(hsl(n * 360), width: 2).shift_color(:red, :blue) },
     "the same effect again" => ->(n) { flower.animate(1) { |f, t| f.glowing(1 + t) }.colored(hsl(n * 360, 90, 60)).glowing(3) },
+    "the same effect again, after a line in the block" => ->(n) { flower.animate(1) { |f, t| f.glowing(1 + t).stroke(:white, width: 1 + n * 4) }.glowing(3) },
+    "a fade after an opacity in the block" => ->(n) { flower.animate(1) { |f, t| f.opacity(1 - t / 2).move(up: n * 9) }.fade(from: 0.2, to: 1) },
+    "a glow in place of the block's" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60).glowing(1 + t) }.glowing(1 + n * 8) },
+    "an opacity in place of the block's" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60).opacity(1 - t / 2) }.opacity(1 - n * 0.5) },
+    "a line in place of a line" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60) }.outlined(:white, width: 1 + n * 4).stroke(:gold, width: 2 + n) },
     "a trail" => ->(n) { star.orbit(30).scale(1 + n).trail(count: 3, gap: 0.1) }
   }.freeze
 
@@ -509,8 +518,7 @@ class ValueWordsTest < Minitest::Test
   end
 
   # Several values on one picture: as with the numbers, and never one value's
-  # places times another's (61 x 61 x 61 ... pictures). The frames of a block
-  # of your own are there once for each width of a line around them.
+  # places times another's (61 x 61 x 61 ... pictures).
   def test_words_of_several_values
     bases_of_several.each do |kind, art|
       TOGETHER.each do |name, make|
@@ -524,7 +532,7 @@ class ValueWordsTest < Minitest::Test
           same_picture shown, Clock.at(scene, 0.3, drives), "#{name} on #{kind} at #{at}"
         end
         frames = frame_counts(canvas(picture)).sum
-        assert_operator frames, :<=, 61 * (kind == "your own frames" ? 60 + 2 : others.size), "#{name} on #{kind}"
+        assert_operator frames, :<=, 61 * others.size, "#{name} on #{kind}"
       end
     end
   end
@@ -580,6 +588,33 @@ class ValueWordsTest < Minitest::Test
     end
     assert_empty frames(canvas(star.spin.colored(color).stroke(:white, width: 1)))
     assert_empty reacts(Clock.of(turning.colored(color).colored(:red))), "nothing is left that follows the value"
+  end
+
+  # A line that gets wider with a value goes into every frame of a block of
+  # your own, and there a group that turns as a whole is the same part.
+  def test_a_line_leaves_an_animate_block_its_frames
+    color = hsl(by(:mouse_x) * 360, 90, 60)
+    turning = flower.animate(4) { |f, t| f.rotate(t * 90) }
+    {
+      "around" => turning.stroke(:white, width: 1 + low * 4), "inside" => flower.animate(4) { |f, t| f.rotate(t * 90).stroke(:white, width: 1 + low * 4) },
+      "after a colour" => turning.colored(color).stroke(:white, width: 1 + low * 4), "before one" => turning.outlined(:white, width: 1 + low * 4).colored(color),
+      "both inside" => flower.animate(4) { |f, t| f.rotate(t * 90).colored(color).stroke(:white, width: 1 + low * 4) },
+      "on a word" => turning.pulse.move(up: 9).stroke(:white, width: 1 + low * 4), "after a value's turn" => turning.scale(1 + low).stroke(:white, width: 1 + low * 4),
+      "in place of another" => turning.stroke(:white, width: 1 + by(:mouse_x)).stroke(:gold, width: 1 + low * 4)
+    }.each do |name, picture|
+      reel = canvas(picture)
+      assert_equal 1, frame_counts(reel).count(240), name
+      assert_operator frame_counts(reel).sum, :<, 250, name
+      assert_operator JSON.generate(reel).bytesize, :<, 4_000, name
+    end
+  end
+
+  # So does an effect, or an opacity, that takes the place of the block's.
+  def test_an_effect_in_place_of_another_leaves_an_animate_block_its_frames
+    glowing = flower.glowing(3).animate(4) { |f, t| f.rotate(t * 90) }
+    fading = flower.animate(4) { |f, t| f.rotate(t * 90).opacity(1 - t / 8) }
+    assert_equal [2, 240], frame_counts(canvas(glowing.glowing(low * 9))).sort
+    assert_equal [61, 240], frame_counts(canvas(fading.opacity(1 - low / 2))).sort
   end
 
   # In every frame of an animate block a value's part is another part, but
@@ -731,7 +766,8 @@ class ValueWordsTest < Minitest::Test
   # colours and none between them, than the picture with the number is: looked
   # at in Ruby only (the tests above).
   LAYERED = ["a shape outlined, then glowing", "clipped", "with other pictures", "opacity after a motion", "a fade after opacity",
-             "a flash after opacity", "a trail", "a colour under a shift of colours"].freeze
+             "a flash after opacity", "a trail", "a colour under a shift of colours", "the same effect again, after a line in the block",
+             "a fade after an opacity in the block", "an opacity in place of the block's"].freeze
 
   # Also where the value is between two of the places its pictures were made
   # for, the browser draws what the number of that place would.
@@ -787,6 +823,7 @@ class ValueWordsTest < Minitest::Test
 
     pictures = WORDS.merge(CHAINS, MOVING).transform_values { |make| instance_exec(low, &make) }
     pictures["a click"] = star.pulse.move(right: low * 50).when_clicked
+    pictures["a line on frames of a click"] = star.pulse.when_clicked.animate(1) { |s, t| s.scale(1 + t) }.stroke(:white, width: 1 + low * 4)
     pictures["two values"] = star.spin.move(right: by(:mouse_x) * 50, down: by(:slider, :size) * 40).scale(1 + by(:music, bands: 4)[1])
     bases_of_several.each { |kind, art| TOGETHER.each { |name, make| pictures["#{name} on #{kind}"] = make.call(art, *others) } }
     Dir.mktmpdir("asobi-values") do |dir|
