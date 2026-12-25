@@ -36,6 +36,15 @@
  * A song file the person chose on the page, by its name and id (see
  * Asobi::Web.offer_song in runner.rb; the file itself never reaches Ruby):
  *   AsobiRubyEngine.offerSong(name, id) -> true when Ruby took it
+ * A picture file, for image "name": the same, with what readPhoto said of it
+ * (Asobi::Web.offer_photo):
+ *   AsobiRubyEngine.offerPhoto(name, photo) -> true when Ruby took it
+ *
+ * What makes that picture's copy, in a Ruby that runs no sketch (see
+ * AsobiSketch.photos in sketch-engine.js, and Asobi::Web.read_photo):
+ *   AsobiRubyEngine.readPhoto(name, bytes, lang)
+ *       -> { id, kind, width, height, turn, size, bytes } (bytes: the copy, a
+ *          Uint8Array), or { error: why image cannot take it }
  *
  * "Save SVG" of a still picture: the same code run again with the SVG
  * drawer (Asobi::Web.svg in runner.rb). It runs the sketch afresh, so a
@@ -44,7 +53,7 @@
  */
 (function (g) {
   "use strict";
-  var vm = null, waiter = null, finisher = null, dropper = null;
+  var vm = null, memory = null, waiter = null, finisher = null, dropper = null;
 
   // A JS string as a Ruby expression for the same string:
   //   ["<hex of its UTF-8 bytes>"].pack("H*").force_encoding("UTF-8")
@@ -79,6 +88,7 @@
       return api.DefaultRubyVM(module, { env: { ASOBI_LIVE: "0" }, consolePrint: false });
     }).then(function (made) {
       vm = made.vm;
+      memory = made.instance.exports.memory;
       vm.eval(g.ASOBI_RUBY);
       waiter = vm.eval('-> { Asobi::Web.waiting? }');
       finisher = vm.eval('-> { Asobi::Web.finish }');
@@ -126,11 +136,31 @@
     return vm.eval("Asobi::Web.offer_song(" + rubyString(name) + ", " + rubyString(id) + ")").toString() === "true";
   }
 
+  function offerPhoto(name, photo) {
+    ready();
+    return vm.eval("Asobi::Web.offer_photo(" + rubyString(name) + ", JSON.parse(" + rubyString(JSON.stringify(photo)) + "))").toString() === "true";
+  }
+
+  // The bytes go into Ruby's memory, and the copy's out of it, as they are:
+  // megabytes as Ruby source take too long. (memory.buffer is another one each
+  // time Ruby's memory has grown.)
+  function readPhoto(name, bytes, lang) {
+    ready();
+    var at = Number(vm.eval("Asobi::Web.room(" + bytes.length + ")").toString());
+    new Uint8Array(memory.buffer, at, bytes.length).set(bytes);
+    var photo = JSON.parse(vm.eval("Asobi::Web.read_photo(" + rubyString(name) + ", " + bytes.length + ", " + rubyLang(lang) + ")").toString());
+    if (photo.error) return photo;
+    photo.bytes = new Uint8Array(memory.buffer, photo.at, photo.size).slice();
+    delete photo.at;
+    return photo;
+  }
+
   function svg(code, lang) {
     ready();
     return vm.eval("Asobi::Web.svg(" + rubyString(code) + ", " + rubyLang(lang) + ")").toString();
   }
 
-  g.AsobiRubyEngine = { boot: boot, run: run, start: start, finish: finish, step: step, drop: drop, offerSong: offerSong, svg: svg };
+  g.AsobiRubyEngine = { boot: boot, run: run, start: start, finish: finish, step: step, drop: drop,
+                        offerSong: offerSong, offerPhoto: offerPhoto, readPhoto: readPhoto, svg: svg };
   if (typeof module !== "undefined" && module.exports) module.exports = { rubyString: rubyString, rubyLang: rubyLang };
 })(typeof self !== "undefined" ? self : this);

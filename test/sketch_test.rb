@@ -487,7 +487,7 @@ class SketchTest < Minitest::Test
                                       "-e", script, runner, chdir: @dir)
     assert status.success?, err
     bad, beat_error, song, good, note = JSON.parse(out)
-    assert_match(/\Aplay\.rb:1 .*no song "song\.mp3"\. It can play "beat\.wav" now, .*“Choose song”/, bad)
+    assert_match(/\Aplay\.rb:1 .*no song "song\.mp3"\. It can play "beat\.wav" now, .*“Choose file”/, bad)
     assert_nil beat_error
     wav = File.expand_path("../examples/reactions/beat.wav", __dir__)
     assert_equal({ "id" => Digest::SHA256.file(wav).hexdigest[0, 12], "src" => "assets/beat.wav" }, song)

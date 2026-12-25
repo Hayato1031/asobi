@@ -153,7 +153,8 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
 - `worker-check.js` runs `ruby-worker.js` with a pretend Ruby engine: a motion's whole Reel is made
   in slices with `{ id, working: true }` between them; a newer request stops the build (`skipped`);
   a failing engine answers `{ id, fatal }`. With `v` in the address hash the worker asks for its two
-  own scripts with `?v=<v>` (not the CDN file); a `v` that is not hex is ignored.
+  own scripts with `?v=<v>` (not the CDN file); a `v` that is not hex is ignored. A song or a photo is
+  offered before the run sent after it; reading a photo is answered with its copy.
 - `sonic-pi-check.js` (run by `test/site_test.rb`) plays the pads and the beat of the Sonic Pi page
   (`site/assets/sonic-pi.js`) with a pretend page, clock and sound: when each drum is heard and seen,
   also where the sound starts late, never starts or goes away.
@@ -180,6 +181,15 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   sends Canvas reels: each reaches the player only as the copy `check.js` gives back; a reel `check.js`
   refuses shows the `blocked` text and draws nothing; "Save SVG" asks the worker for `{ type: "svg" }`
   and "Save HTML" carries `check.js` and `paint.js` (and `screen.js` for a reel with a screen).
+  Its `photos` mode (`test/playground_test.rb`) gives the page photos: where in the code each goes, that
+  only the copies are shown, saved and sent to the stage window, what is refused and why, and a crash.
+- `photos-check.mjs` (run by `test/playground_test.rb`) does the same in headless Chrome, as a hand does
+  it: files chosen with the button and dropped, in the playground (with its stage window, a saved page
+  opened from the disk, and a reload) and on the page a shared link opens. It looks for the words
+  hidden in the photos in everything the pages made, and at the buttons on small and large screens.
+  The worker is a pretend one, which answers like `pretend-files.js`.
+
+      node test/web/photos-check.mjs _site input.json
 - `safe-reel-check.js` checks `site/assets/safe-reel.js`, the playground's checker for what an
   engine sends (a link can carry any Ruby, and that Ruby can change how asobi writes SVG). Every
   Reel in the built site's `reels/` must pass with the same frames and parts; a list of attacks
@@ -201,6 +211,8 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   (which needs `'unsafe-eval'`): `rubyString(text)` is `["<hex>"].pack("H*").force_encoding("UTF-8")`
   with hex digits only between the quotes, for ASCII, Japanese, emoji, quotes, backslashes, `#{}`,
   newlines and an empty string; `test/site_test.rb` also evals each one in Ruby and compares.
+  And how it hands over a photo: its bytes go straight into the memory of a pretend ruby.wasm (which
+  grows meanwhile) and the copy's come out of it.
 
       node test/web/ruby-string-check.js _site/assets/VERSION/ruby-engine.js
 

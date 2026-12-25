@@ -4,7 +4,7 @@
 //   node test/web/worker-check.js _site/assets/VERSION/ruby-worker.js
 //
 // Prints a JSON object: for each scenario, the messages the worker sent.
-// test/site_test.rb runs it and checks the answers.
+// test/site_test.rb and test/playground_test.rb run it and check the answers.
 "use strict";
 const fs = require("fs");
 const vm = require("vm");
@@ -15,7 +15,8 @@ const source = fs.readFileSync(process.argv[2], "utf8");
 // A pretend engine. A motion ("motion ..." code) needs 20 slices of step,
 // each about 5 ms of work.
 // "broken ..." throws on its second slice, as a crashed ruby.wasm would.
-// order: every start and offerSong, in the order the engine got them.
+// order: every start, offerSong and offerPhoto, in the order the engine got them.
+// A picture file named "crash..." breaks it, one named "bad..." cannot be read.
 function fakeEngine(log, order) {
   let waiting = null;
   return {
@@ -27,6 +28,11 @@ function fakeEngine(log, order) {
       return { json: (waiting ? "preview:" : "whole:") + code, pending: !!waiting };
     },
     offerSong: (name, id) => { order.push("song " + name + " " + id); return true; },
+    offerPhoto: (name, photo) => { order.push("photo " + name + " " + photo.id); return true; },
+    readPhoto: (name, bytes, lang) => {
+      if (name.startsWith("crash")) throw new Error("RuntimeError: unreachable");
+      return name.startsWith("bad") ? { error: "no picture " + lang } : { id: "0123456789ab", bytes: bytes.map((b) => b + 1) };
+    },
     step: (seconds) => {
       log.push("step " + seconds);
       if (!waiting) return { done: true, json: null };
@@ -64,7 +70,7 @@ function startWorker() {
     atob: (s) => Buffer.from(s, "base64").toString("binary"),
     MessageChannel: QueuedChannel,
     importScripts: (...names) => { imports.push(names); sandbox.AsobiRubyEngine = fakeEngine(log, order); },
-    postMessage: (m) => out.push(m)
+    postMessage: (m, moved) => { if (m.photo) m = { ...m, moved: (moved || []).length, photo: { ...m.photo, bytes: m.photo.bytes && [...m.photo.bytes] } }; out.push(m); }
   };
   sandbox.self = sandbox;
   vm.createContext(sandbox);
@@ -135,6 +141,19 @@ async function until(fn, ms = 2000) {
     w.send({ type: "song", name: "b.mp3", id: "bbbbbbbbbbbb" });
     await until(() => w.out.some((m) => m.id === 1 && m.json && !m.pending));
     result.songWhileBuilding = { order: w.order, log: w.log, out: w.out.filter((m) => !m.working && !m.type) };
+  }
+
+  // 7. A photo is offered like a song; reading one is answered with its copy,
+  //    whose bytes move out of the worker, or with why there is none.
+  {
+    const w = startWorker();
+    w.send({ type: "photo", name: "cat.jpg", photo: { id: "0123456789ab" } });
+    w.send({ id: 1, code: "still", lang: "en", preview: true });
+    await until(() => w.out.some((m) => m.id === 1));
+    const r = startWorker();
+    ["cat.jpg", "bad.jpg", "crash.jpg"].forEach((name, i) => r.send({ type: "read", id: i + 1, name, bytes: Uint8Array.of(1, 2, 3), lang: "ja" }));
+    await until(() => r.out.some((m) => m.fatal));
+    result.photo = { order: w.order, out: w.out, read: r.out.filter((m) => m.type !== "ready"), ran: r.order };
   }
 
   console.log(JSON.stringify(result));

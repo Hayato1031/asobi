@@ -8,8 +8,8 @@
  * a Canvas reel goes through AsobiCheck (check.js), an SVG reel
  * (renderer: :svg) through AsobiSafeReel (safe-reel.js), before the player
  * sees it or a file is saved from it (see fromEngine).
- * A song file the person chooses ("Choose song", or dropped on the page)
- * stays in this tab: see "songs chosen on this page" below.
+ * A song or a picture file the person chooses ("Choose file", or dropped on
+ * the page) stays in this tab: see files.js, and "choosing a file" below.
  * Undo, and the picture kept in the corner to compare with ("Keep beside"),
  * have a section of their own below: "Undo" and "a picture kept beside".
  */
@@ -30,10 +30,12 @@
   var besideBox = document.getElementById("beside-stage"); // its player goes in here
   var selftest = /[?&]selftest=1\b/.test(location.search);
 
-  // The player asks songSource where a Reel's song plays from (see "songs
-  // chosen on this page"): the Reel itself keeps the src it was checked with.
+  // The files the person has given this page (files.js). The player asks there
+  // for a Reel's song and its pictures: the Reel keeps the src it was checked with.
+  var files = AsobiFiles(cfg, function (offer) { if (engine) engine.offer(offer); });
+  var fill = files.fill;
   var player = AsobiPlayer.mount(stage, { controls: true, keys: true, language: cfg.lang,
-                                         song: function (src) { return songSource({ src: src }); } });
+                                         song: files.songUrl, image: files.photoUrl });
   var playerT0 = performance.now(); // the player's own clock starts at mount and never resets
 
   // ---- the stage window: a second window that shows code and picture big ----
@@ -106,7 +108,8 @@
   // the JSON text it came in (a big one is tens of MB: making it again would
   // stop this page), without its song: sound stays here, and nothing about
   // a song chosen on this page goes to the stage (the stage checks the Reel
-  // again and drops any song that is left).
+  // again and drops any song that is left). The photos chosen on this page that
+  // it shows go along, as they are kept here: the copies, as Blobs by id.
   function postReel() {
     if (!stageAlive() || !reelOnShow) return;
     var r = reelOnShow, json = rawJson && rawJson.get(r);
@@ -122,6 +125,10 @@
     // (A Canvas reel has no frames to count: its "frames", if any, is its table of frames parts.)
     var m = { type: "reel", seq: reelSeq, json: json, frames: r.frames ? r.frames.length : 1, fps: Number(r.fps) || 1,
               parts: !!r.parts, canvas: r.asobi === "canvas", at: Date.now() };
+    (r.images || []).forEach(function (image) {
+      var photo = files.photo(image.src);
+      if (photo) (m.photos = m.photos || {})[image.id] = photo.file;
+    });
     try { (reelChannel || channel).postMessage(m); } catch (e) { /* a closed channel: nothing to tell */ }
   }
 
@@ -228,8 +235,9 @@
   var pendingBuild = false;
   // What a checked Reel is: moving (it plays by the clock) and dynamic (more
   // than one still picture: saving makes asobi.html). A Canvas reel: what
-  // AsobiPaint makes of it moves or reacts, or it has a song, screen effects
-  // or values. An SVG Reel: more than one frame, reacting parts or a song.
+  // AsobiPaint makes of it moves or reacts, or it has a song, screen effects,
+  // values or photos (AsobiSafeReel lets none into asobi.svg). An SVG Reel:
+  // more than one frame, reacting parts or a song.
   function look(reel) {
     if (reel.asobi !== "canvas") {
       var many = reel.frames.length > 1;
@@ -238,7 +246,7 @@
     var pic = null;
     try { pic = window.AsobiPaint ? AsobiPaint.prepare(reel) : null; } catch (e) { pic = null; }
     var moving = !pic || pic.moving; // (the page cannot draw it without the painter: count it as moving)
-    return { moving: moving, dynamic: !!(moving || pic.reacts.length || reel.song || reel.screen || reel.values) };
+    return { moving: moving, dynamic: !!(moving || pic.reacts.length || reel.song || reel.screen || reel.values || reel.images) };
   }
   function isDynamic() { return !!(onScreenLook && onScreenLook.dynamic); }
   function updateDownloadButton() {
@@ -246,34 +254,6 @@
     if (!onScreen) { downloadBtn.disabled = true; return; }
     downloadBtn.disabled = false;
     downloadBtn.textContent = (pendingBuild || onScreen.pending || isDynamic()) ? U.save_html : U.save_svg;
-  }
-
-  // ---- songs chosen on this page (play "my-song.mp3") --------------------
-  // A song file chosen with "Choose song" or dropped on the playground never
-  // leaves this tab: nothing is uploaded or stored. Ruby is told only its
-  // name and an id made from the file (Asobi::Web.offer_song), and a Reel
-  // names it "user/<id>". Only this page turns that into the file (a blob:
-  // URL made from the File itself, see songSource), and only for a file it
-  // was given: a link's code can write "user/<any id>", but then nothing
-  // plays. The blob: URL never goes to Ruby, into the address, into a Reel
-  // or to the stage.
-  var userSongs = Object.create(null); // id -> { blobUrl, file, mime, name }, for this tab
-  var offered = [];                    // [{ name, id }], oldest first: told to every new engine
-
-  // Where a song of a checked Reel plays from on this page, or null (then it
-  // does not play). A Reel keeps the src it was checked with (check.js and
-  // AsobiSafeReel let the playground's through only as "assets/<file>" and
-  // "user/<id>"): the player asks here for each song it is about to play
-  // (mount's song option), and saving asks too.
-  //   "assets/<file>": the site's own song, from this page's assets folder
-  //                    (so it plays from /ja/ too)
-  //   "user/<id>":     a song chosen on this page, from its file
-  var SITE_SONG = /^assets\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,254}$/;
-  var USER_SONG = /^user\/([0-9a-f]{12})$/;
-  function songSource(s) {
-    var src = s && typeof s.src === "string" ? s.src : "", user = USER_SONG.exec(src);
-    if (SITE_SONG.test(src)) return cfg.assets + s.src.slice(7);
-    return user && userSongs[user[1]] ? userSongs[user[1]].blobUrl : null;
   }
 
   // A Reel with screen effects: until screen.js is here the picture is drawn
@@ -294,7 +274,13 @@
     if (!reel.pending) linkSet = null; // (a motion's first look: the whole one comes)
   }
 
+  // The file the sketch stopped at, when nobody has given it to this page (an
+  // error Reel says it: AsobiSketch.checked), or null.
+  var missing = null;
+
   function show(reel, code) {
+    missing = (reel && reel.missing) || null;
+    clearTimeout(refused);
     // While something is on screen, a motion's quick preview (one still
     // frame, "pending") is not shown: the picture here and on the stage
     // goes on moving until the whole Reel comes, so an edit never freezes
@@ -360,11 +346,6 @@
     statusEl.title = text || ""; // a long one is cut off in the bar
     if (text && linger) statusTimer = setTimeout(function () { statusEl.textContent = statusEl.title = ""; }, linger);
   }
-  // A UI text with each %s filled in, in order (a value is taken as it is).
-  function fill(text) {
-    var values = Array.prototype.slice.call(arguments, 1);
-    return String(text).replace(/%s/g, function () { return values.length ? String(values.shift()) : "%s"; });
-  }
 
   // ---- the first picture, before Ruby is here ---------------------------
   var fromAddress = CodeURL.fromHash(location.hash);
@@ -399,16 +380,17 @@
   }
 
   var engine = null, rubyFailed = false;
+  var started = null; // a promise: Ruby is here, or it cannot come
   // afterCrash: Ruby worked before and broke. Start a fresh engine of the same
   // kind; if that fails too, stop there (no restart loop, no switching).
   function boot(afterCrash) {
     status(U.loading_ruby);
-    AsobiSketch.start(cfg, { lost: lost, again: afterCrash }).then(function (e) {
+    started = AsobiSketch.start(cfg, { lost: lost, again: afterCrash }).then(function (e) {
       engine = e;
       rubyFailed = false;
       // A new engine (the first, or one after a crash or a stop) knows no
-      // song chosen on this page yet: tell it every one, before any run.
-      offered.forEach(function (s) { e.offer(s.name, s.id); });
+      // file chosen on this page yet: tell it every one, before any run.
+      files.offers().forEach(e.offer);
       status(U.ruby_ready, 2500);
       if (selftest || editor.value !== shownFor) request();
       drawKept();
@@ -581,7 +563,8 @@
       return;
     }
     if (!second) {
-      second = AsobiPlayer.mount(besideBox, { controls: false, knobs: true, keys: false, code: false, sound: false, language: cfg.lang });
+      second = AsobiPlayer.mount(besideBox, { controls: false, knobs: true, keys: false, code: false, sound: false,
+                                              language: cfg.lang, image: files.photoUrl });
     }
     var reel = kept.reel;
     if (reel && reel !== secondShows) {
@@ -994,25 +977,9 @@
     editor.focus();
   });
 
-  // ---- choosing a song: the button, or a file dropped on the playground ----
-  // (What happens to the file: see "songs chosen on this page" above.)
-
-  // The file's own name as play takes it: the last part only (no folders),
-  // without line breaks or other control characters (Asobi::Web.offer_song
-  // refuses the same).
-  function songName(file) {
-    var name = String((file && file.name) || "").replace(/[\u0000-\u001f\u007f]/g, "");
-    return name.split(/[\/\\]/).pop().trim();
-  }
-
-  // The kind of a song file by its name (".mp3", ...: one play takes), or
-  // null. Like Ruby's File.extname: dots at the start are not a kind.
-  function songKind(name) {
-    if (!name || name.length > 255) return null;
-    var m = /^\.*[^.][\s\S]*(\.[^.]+)$/.exec(name);
-    var kind = m ? m[1].toLowerCase() : "";
-    return Object.prototype.hasOwnProperty.call(cfg.songKinds, kind) ? kind : null;
-  }
+  // ---- choosing a file: the button, or files dropped on the playground -----
+  // The code gets a song in its play line and a photo in its image, and runs at
+  // once. (What becomes of the files themselves: files.js.)
 
   // The name as a Ruby string literal: "..." with \ and " escaped, and #
   // before { $ @ too (in "..." Ruby would run #{...} as code).
@@ -1034,195 +1001,107 @@
     return code.slice(0, at) + (req[1] ? "" : "\n") + "play " + literal + "\n" + code.slice(at);
   }
 
-  // The bytes of a Blob (a File, or a slice of one).
-  function readBytes(blob) {
-    if (typeof blob.arrayBuffer === "function") {
-      return blob.arrayBuffer().then(function (b) { return new Uint8Array(b); });
-    }
-    return new Promise(function (resolve, reject) {
-      var reader = new FileReader();
-      reader.onload = function () { resolve(new Uint8Array(reader.result)); };
-      reader.onerror = function () { reject(reader.error || new Error("could not read the file")); };
-      reader.readAsArrayBuffer(blob);
+  // The texts in quotes in the code (not those in comments): { at, end, text,
+  // image }. image: it is the file image is given, as in image("cat.jpg", 80).
+  // text: null for one that is worked out as it runs ("cat#{n}.jpg").
+  var QUOTED = /#[^\n]*|(\bimage[ \t]*(?:\(\s*)?)?("(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*')/g;
+  function quotedIn(code) {
+    var out = [];
+    code.replace(QUOTED, function (all, image, literal, at) {
+      if (literal) {
+        var plain = literal[0] === '"' ? !/\\[^"'\\#]|(^|[^\\])#[{$@]/.test(literal) : true;
+        out.push({ at: at + all.length - literal.length, end: at + all.length, image: !!image,
+                   text: plain ? literal.slice(1, -1).replace(/\\(["'\\#])/g, "$1") : null });
+      }
+      return all;
     });
-  }
-
-  // A song's id: the first 12 hex digits of the SHA-256 of its size (as
-  // decimal digits), its first MiB and its last MiB (the whole file up to
-  // 2 MiB). The same file always gets the same id, so the song goes on
-  // while the code changes, and an hour-long file is not read whole just
-  // to name it.
-  var MIB = 1024 * 1024;
-  function songId(file) {
-    var size = file.size;
-    var pieces = size <= 2 * MIB ? [file] : [file.slice(0, MIB), file.slice(size - MIB, size)];
-    return Promise.all(pieces.map(readBytes)).then(function (chunks) {
-      var digits = String(size), total = digits.length, at = 0, i;
-      chunks.forEach(function (c) { total += c.length; });
-      var bytes = new Uint8Array(total);
-      for (i = 0; i < digits.length; i++) bytes[at++] = digits.charCodeAt(i);
-      chunks.forEach(function (c) { bytes.set(c, at); at += c.length; });
-      return sha256(bytes);
-    }).then(function (hex) { return hex.slice(0, 12); });
-  }
-
-  function hexOf(bytes) {
-    var out = "";
-    for (var i = 0; i < bytes.length; i++) out += (bytes[i] < 16 ? "0" : "") + bytes[i].toString(16);
     return out;
   }
 
-  // SHA-256 as hex. The browser's own (crypto.subtle) where there is one;
-  // a page that is not a secure context (http:// on a home network, say)
-  // has none, so the same SHA-256 is written out below: both give the same
-  // id for the same bytes.
-  function sha256(bytes) {
-    var subtle = window.crypto && window.crypto.subtle;
-    if (!subtle || typeof subtle.digest !== "function") return Promise.resolve(sha256Js(bytes));
-    return Promise.resolve().then(function () { return subtle.digest("SHA-256", bytes); }).then(
-      function (buf) { return hexOf(new Uint8Array(buf)); },
-      function () { return sha256Js(bytes); }
-    );
-  }
-
-  // SHA-256 (FIPS 180-4) of a Uint8Array, as hex.
-  var SHA_K = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-  ];
-  function sha256Js(data) {
-    var h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-    var n = data.length, end = Math.ceil((n + 9) / 64) * 64, p = new Uint8Array(end), w = new Int32Array(64);
-    var hi = Math.floor(n / 0x20000000), lo = (n * 8) >>> 0, i, t, j;
-    p.set(data);
-    p[n] = 0x80;
-    for (i = 0; i < 4; i++) {                // the length in bits, big-endian, in the last 8 bytes
-      p[end - 1 - i] = (lo >>> (8 * i)) & 255;
-      p[end - 5 - i] = (hi >>> (8 * i)) & 255;
+  // The code with a photo that has just come in it, or null when it has no
+  // place for one. The photo goes in the place of
+  //   a picture that is not here (the one the sketch stopped at, or one that
+  //   image names: the sketch came from a link), else
+  //   one the site ships (an example), else
+  //   the only one there is, if +alone+ (another photo is tried),
+  // everywhere that one is written. Code without image gets a line at the end.
+  function withPhoto(code, photo, alone) {
+    var all = quotedIn(code), literal = rubyQuoted(photo.name);
+    var shown = all.filter(function (q) { return q.image && q.text !== null; }).map(function (q) { return q.text; });
+    if (shown.indexOf(photo.name) >= 0) return code;
+    var gone = missing && missing.kind === "photo" && !files.has("photo", missing.name) ? missing.name : null;
+    missing = null; // (the next one is not for the same place)
+    if (gone !== null && !all.some(function (q) { return q.text === gone; })) {
+      files.rename(photo, gone); // the code works that name out as it runs: the photo is what it says now
+      return code;
     }
-    for (var off = 0; off < end; off += 64) {
-      for (t = 0; t < 16; t++) {
-        j = off + 4 * t;
-        w[t] = (p[j] << 24) | (p[j + 1] << 16) | (p[j + 2] << 8) | p[j + 3];
-      }
-      for (t = 16; t < 64; t++) {
-        var x = w[t - 15], y = w[t - 2];
-        w[t] = (((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)) +
-               (((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10)) + w[t - 16] + w[t - 7] | 0;
-      }
-      var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], k = h[7];
-      for (t = 0; t < 64; t++) {
-        var t1 = k + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) +
-                 ((e & f) ^ (~e & g)) + SHA_K[t] + w[t] | 0;
-        var t2 = (((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) +
-                 ((a & b) ^ (a & c) ^ (b & c)) | 0;
-        k = g; g = f; f = e; e = d + t1 | 0; d = c; c = b; b = a; a = t1 + t2 | 0;
-      }
-      h[0] = h[0] + a | 0; h[1] = h[1] + b | 0; h[2] = h[2] + c | 0; h[3] = h[3] + d | 0;
-      h[4] = h[4] + e | 0; h[5] = h[5] + f | 0; h[6] = h[6] + g | 0; h[7] = h[7] + k | 0;
+    var old = gone !== null ? gone : shown.filter(function (name) { return !files.has("photo", name); })[0] ||
+              shown.filter(function (name) { return cfg.photos.indexOf(name) >= 0; })[0] ||
+              (alone && shown.every(function (name) { return name === shown[0]; }) && shown[0]);
+    if (old) {
+      return all.filter(function (q) { return q.text === old && (q.image || old === gone); }).reverse().reduce(function (out, q) {
+        return out.slice(0, q.at) + literal + out.slice(q.end);
+      }, code);
     }
-    var out = "";
-    for (i = 0; i < 8; i++) out += ("0000000" + (h[i] >>> 0).toString(16)).slice(-8);
-    return out;
+    if (/\bimage\b/.test(code.replace(QUOTED, "$1"))) return null;
+    return (code.trim() ? code.replace(/\s*$/, "\n") : "") + "show image(" + literal + ")\n";
   }
 
-  // Tell Ruby (now, and every engine after this one) that play "name"
-  // plays the song with this id. A newer file under the same name wins.
-  function offerSong(name, id) {
-    offered = offered.filter(function (s) { return s.name !== name; });
-    offered.push({ name: name, id: id });
-    if (engine) engine.offer(name, id);
-  }
-
-  // Keep a chosen file for this tab (the same file twice is kept once, so
-  // the song that plays from it goes on) and offer it to Ruby.
-  function keepSong(file) {
-    var name = songName(file), kind = songKind(name);
-    return songId(file).then(function (id) {
-      if (!userSongs[id]) {
-        // A blob: URL of the File itself: the bytes stay in the file, not
-        // in memory, so it lasts the tab and the code can switch back.
-        userSongs[id] = { blobUrl: URL.createObjectURL(file), file: file, mime: cfg.songKinds[kind], name: name };
-      }
-      offerSong(name, id);
-      return { name: name, id: id };
-    });
-  }
-
-  // Files chosen with the button or dropped: every one of a kind play takes
-  // is kept and offered; the code plays the first, and runs at once.
-  function chooseSongs(files) {
-    var list = Array.prototype.slice.call(files || []);
+  // Files chosen with the button or dropped, songs and photos: every one that
+  // a sketch can use is kept. The code plays the first song and shows the
+  // photos it has a place for.
+  function chooseFiles(list) {
+    list = Array.prototype.slice.call(list || []);
     if (!list.length) return;
-    var good = list.filter(function (f) { return songKind(songName(f)) !== null; });
-    if (!good.length) { status(fill(U.song_kind, songName(list[0]) || "?"), 8000); return; }
-    Promise.all(good.map(keepSong)).then(function (songs) {
-      var name = songs[0].name, code = withSong(editor.value, name);
-      if (code !== editor.value) {
+    var photo = list.filter(function (f) { return files.kindOf(f) === "photo"; })[0];
+    if (photo) status(fill(U.photo_reading, photo.name));
+    // (A Ruby of its own reads a photo: while the page's is still on its way, that would fetch it twice.)
+    (photo ? started : Promise.resolve()).then(function () { return files.keep(list); }).then(function (all) {
+      function of(kind) { return all.filter(function (f) { return f.kind === kind; }); }
+      var bad = all.filter(function (f) { return f.error; })[0], song = of("song")[0], photos = of("photo");
+      if (!song && !photos.length) { refuse(bad.error); return; }
+      var was = editor.value, code = song ? withSong(was, song.name) : was;
+      var spare = photos.filter(function (photo, i) {
+        var next = withPhoto(code, photo, i === 0);
+        if (next !== null) code = next;
+        return next === null;
+      })[0];
+      if (code !== was) {
         editor.value = code;
+        if (photos.length && /(^|\n)show image\(.*\)\n$/.test(code)) editor.scrollTop = editor.scrollHeight; // to its line
         typed();
         retint();
         postCode();
         replaceHash(sketchHash());
       }
-      status(fill(U.song_ready, name), 6000);
+      status(bad ? bad.error : song ? fill(U.song_ready, song.name) : spare ? fill(U.photo_ready, spare.name, spare.name) : "", 8000);
       clearTimeout(debounce);
       request();
-    }, function (err) {
-      status(fill(U.song_unread, songName(good[0])), 6000);
-      if (window.console) console.error("asobi playground:", err);
     });
   }
 
-  var songBtn = document.getElementById("song");
-  var songFile = document.getElementById("song-file");
-  if (songBtn && songFile) {
-    songBtn.addEventListener("click", function () { songFile.click(); });
-    songFile.addEventListener("change", function () {
-      chooseSongs(songFile.files);
-      songFile.value = ""; // so choosing the same file again is a change too
-    });
+  // A file the page cannot take: why, over the picture (which goes on), as the
+  // status line has no room for it on a phone. The next picture takes it away,
+  // or some time.
+  var refused = 0;
+  function refuse(message) {
+    status(message, 8000);
+    player.update({ error: message, code: editor.value });
+    clearTimeout(refused);
+    refused = setTimeout(function () {
+      if (stageError !== null) player.update({ error: stageError, code: editor.value });
+      else if (onScreen) player.update(onScreen);
+    }, 15000);
   }
 
-  // Dropping a song file anywhere on the playground. Only a drag that
-  // carries files is taken: dragging selected text in the code works as usual.
-  var playEl = document.querySelector ? document.querySelector(".play") : null;
-  var dragDepth = 0; // dragenter / dragleave come for every element inside
-  function carriesFiles(e) {
-    var types = e.dataTransfer && e.dataTransfer.types;
-    return !!types && Array.prototype.indexOf.call(types, "Files") !== -1;
-  }
-  if (playEl) {
-    playEl.addEventListener("dragenter", function (e) {
-      if (!carriesFiles(e)) return;
-      e.preventDefault();
-      dragDepth++;
-      playEl.classList.add("dropping");
-    });
-    playEl.addEventListener("dragover", function (e) {
-      if (!carriesFiles(e)) return;
-      e.preventDefault(); // or the browser would open the file instead
-      e.dataTransfer.dropEffect = "copy";
-    });
-    playEl.addEventListener("dragleave", function (e) {
-      if (!carriesFiles(e)) return;
-      dragDepth = Math.max(0, dragDepth - 1);
-      if (!dragDepth) playEl.classList.remove("dropping");
-    });
-    playEl.addEventListener("drop", function (e) {
-      if (!carriesFiles(e)) return;
-      e.preventDefault();
-      dragDepth = 0;
-      playEl.classList.remove("dropping");
-      chooseSongs(e.dataTransfer.files);
-    });
-  }
+  var fileInput = document.getElementById("file");
+  document.getElementById("choose").addEventListener("click", function () { fileInput.click(); });
+  fileInput.addEventListener("change", function () {
+    chooseFiles(fileInput.files);
+    fileInput.value = ""; // so choosing the same file again is a change too
+  });
+  var playEl = document.querySelector(".play");
+  files.takeDrops(playEl, playEl, chooseFiles);
 
   // ---- saving: files made only from what passed a check -------------------
   // A still picture saves as asobi.svg: asobi's own SVG, as AsobiSafeReel let
@@ -1230,9 +1109,10 @@
   // the SVG drawer (Asobi::Web.svg) when the button is pressed, and that SVG
   // Reel goes through AsobiSafeReel too. (Ruby's own rand can come out
   // differently in the second run; asobi's scattered and noise do not.)
-  // Anything that moves, reacts, plays or has effects saves as asobi.html:
-  // the Reel on screen as its check let it through (check.js's copy, or
-  // AsobiSafeReel's), its song inside, and the site's own player.js, with
+  // Anything that moves, reacts, plays or has effects or photos saves as
+  // asobi.html: the Reel on screen as its check let it through (check.js's copy,
+  // or AsobiSafeReel's), its song and its photos inside (the copies: see
+  // files.js), and the site's own player.js, with
   // check.js, paint.js (and screen.js for effects) for a Canvas reel, in
   // Reel.page's order. The saved page checks the Reel again as it opens.
   function fmtNumber(n) {
@@ -1259,7 +1139,8 @@
     return JSON.stringify(data).replace(/</g, "\\u003c");
   }
   // scripts: the texts of player.js and what goes after it (see saveHtml).
-  function buildHtml(reel, scripts, songDataUri) {
+  // photos: the data URIs of reel.images.
+  function buildHtml(reel, scripts, songDataUri, photos) {
     var copy, k;
     if (reel.asobi === "canvas") { // check.js's copy has only its own fields, in their order
       copy = {};
@@ -1280,6 +1161,9 @@
       copy.song = { id: reel.song.id, src: songDataUri };
       if (typeof reel.song.volume === "number") copy.song.volume = reel.song.volume;
     }
+    if (reel.images) {
+      copy.images = reel.images.map(function (image, i) { return photos[i] ? Object.assign({}, image, { src: photos[i] }) : image; });
+    }
     var tags = scripts.map(function (js) { return "<script>" + String(js).replace(/<\/script/gi, "<\\/script") + "</script>\n"; });
     return "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n" +
       "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
@@ -1298,51 +1182,6 @@
       if (!r.ok) throw new Error(name + ": " + r.status);
       return r.text();
     }).catch(function (e) { delete assetTexts[name]; throw e; });
-  }
-  var songDataCache = {};
-  // A song's type by its file's kind, as play gives it (Song::KINDS: the
-  // types check.js lets through in a data URI), else as the server says.
-  function songMime(src, response) {
-    var kind = /\.[A-Za-z0-9]+$/.exec(src), k = kind ? kind[0].toLowerCase() : "";
-    if (Object.prototype.hasOwnProperty.call(cfg.songKinds, k)) return cfg.songKinds[k];
-    var ct = response && response.headers && response.headers.get && response.headers.get("content-type");
-    if (ct && /^audio\//i.test(ct)) return ct.split(";")[0].trim();
-    return "audio/wav";
-  }
-  function fetchSongDataUri(src) {
-    if (typeof src !== "string" || src.indexOf(cfg.assets) !== 0 || /\.\./.test(src.slice(cfg.assets.length))) {
-      return Promise.reject(new Error("unexpected song path"));
-    }
-    if (songDataCache[src]) return songDataCache[src];
-    return songDataCache[src] = fetch(src).then(function (r) {
-      if (!r.ok) throw new Error("song: " + r.status);
-      var mime = songMime(src, r);
-      return r.arrayBuffer().then(function (buf) {
-        var bytes = new Uint8Array(buf), bin = "";
-        for (var i = 0; i < bytes.length; i += 0x8000) {
-          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-        }
-        return "data:" + mime + ";base64," + btoa(bin);
-      });
-    }).catch(function (e) { delete songDataCache[src]; throw e; });
-  }
-  // A song chosen on this page, whole, as a data URI (read from its file
-  // only when a page is saved; the type is the one play gives its kind).
-  function fileDataUri(file, mime) {
-    return new Promise(function (resolve, reject) {
-      var reader = new FileReader();
-      reader.onload = function () {
-        var text = String(reader.result), comma = text.indexOf(",");
-        resolve("data:" + mime + ";base64," + (comma < 0 ? "" : text.slice(comma + 1)));
-      };
-      reader.onerror = function () { reject(reader.error || new Error("could not read the song")); };
-      reader.readAsDataURL(file);
-    });
-  }
-  // The song chosen on this page that a Reel plays, or null.
-  function userSongOf(reel) {
-    var user = USER_SONG.exec(reel && reel.song && typeof reel.song.src === "string" ? reel.song.src : "");
-    return user ? userSongs[user[1]] || null : null;
   }
   function triggerDownload(content, mime, filename) {
     var blob = new Blob([content], { type: mime });
@@ -1382,21 +1221,21 @@
   }
 
   function saveHtml(reel) {
-    var mine = userSongOf(reel), where = reel.song ? songSource(reel.song) : null, songPromise;
-    if (mine && mine.file.size > cfg.songEmbedLimit) {
+    var song = reel.song ? files.song(reel.song.src) : null;
+    if (song && song.file.size > cfg.songEmbedLimit) {
       // Like Asobi::Song#data_uri: a saved page takes a song up to the limit inside it.
-      status(fill(U.song_too_big, mine.name, (mine.file.size / MIB).toFixed(1)), 8000);
+      status(fill(U.song_too_big, song.name, (song.file.size / 1024 / 1024).toFixed(1)), 8000);
       return;
     }
-    if (mine) songPromise = fileDataUri(mine.file, mine.mime);
-    else songPromise = where ? fetchSongDataUri(where) : Promise.resolve(null); // a song that plays nowhere here stays out
     var names = reel.asobi === "canvas" ? ["player.js", "check.js", "paint.js"].concat(reel.screen ? ["screen.js"] : []) : ["player.js"];
-    Promise.all([Promise.all(names.map(fetchAsset)), songPromise]).then(function (both) {
-      triggerDownload(buildHtml(reel, both[0], both[1]), "text/html;charset=utf-8", "asobi.html");
+    Promise.all([
+      Promise.all(names.map(fetchAsset)),
+      reel.song ? files.songData(reel.song.src) : null, // (null: a song that plays nowhere here stays out)
+      Promise.all((reel.images || []).map(function (image) { return files.photoData(image.src); }))
+    ]).then(function (got) {
+      triggerDownload(buildHtml(reel, got[0], got[1], got[2]), "text/html;charset=utf-8", "asobi.html");
       status(U.saved_html, 3000);
-    }, function () {
-      status(U.save_failed, 4000);
-    });
+    }).catch(function () { status(U.save_failed, 4000); });
   }
 
   if (downloadBtn) {

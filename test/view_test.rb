@@ -36,7 +36,8 @@ class ViewTest < Minitest::Test
       html = read(file)
       assert_includes html, %(<html lang="#{lang}" data-root="#{root}" data-page="view">), file
       assert_includes html, "<title>#{title}</title>", file
-      assert_empty html.scan("<button"), file
+      # (one button waits for a sketch whose photo or song is not here: test/playground_test.rb)
+      assert_equal [%(<button type="button" id="choose" class="btn" hidden>#{AsobiSite::UI[lang.to_sym][:choose_file]}</button>)], html.scan(%r{<button.*?</button>}m), file
       assert_equal [home, "remix"], html.scan(/<a\b[^>]*\shref="([^"]*)"/).flatten, file
       assert_match(%r{<a id="remix"[^>]* title="[^"]+" hidden>Remix</a>}, html, file)
       assert_equal %w[check.js code-url.js paint.js player.js safe-reel.js site.js sketch-engine.js steps.js tint.js view.js],
