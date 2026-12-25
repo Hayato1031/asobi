@@ -313,7 +313,7 @@ class SiteTest < Minitest::Test
     externals.reject! { _1.start_with?("http://www.w3.org/") } # the SVG namespace, not a download
     assert externals.all? { _1.start_with?("https://cdn.jsdelivr.net/npm/@ruby/") }, externals.inspect
     %w[playground.html ja/playground.html].each do |file|
-      assert_includes read(file), "@ruby/3.4-wasm-wasi@#{AsobiSite::RUBY_WASM_VERSION}", file
+      assert_includes read(file), "@ruby/4.0-wasm-wasi@#{AsobiSite::RUBY_WASM_VERSION}", file
     end
   end
 
@@ -1329,6 +1329,28 @@ class SiteTest < Minitest::Test
     assert_includes bad, "もしかして"
     assert_equal "nil", live
     assert_nil random
+  end
+
+  # ruby.wasm's Ruby 4.0 starts without what Ruby loads by itself before a
+  # program: a word with a typo gets its suggestion all the same, and nothing
+  # is loaded for it before the first mistake.
+  def test_browser_bundle_suggests_words_in_a_ruby_that_starts_bare
+    script = <<~RUBY
+      eval(File.read(ARGV[0], encoding: "UTF-8"), TOPLEVEL_BINDING, "asobi.rb", 1)
+      said = ->(code, lang = "en") { JSON.parse(Asobi::Web.run(code, lang))["error"] }
+      fine = said.("show circle(3)\\n")
+      loaded = $LOADED_FEATURES.grep(/did_you_mean/)
+      puts JSON.generate([fine, loaded, said.("show circel\\n"), said.("show circle(3).colord(:red)\\n", "ja"), said.("show circle(3).colored(:crimsn)\\n")])
+    RUBY
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil, "RUBYOPT" => nil }, RbConfig.ruby, "--disable=gems,did_you_mean",
+                                     "-e", script, part("asobi.rb"))
+    assert status.success?, err
+    fine, loaded, word, method, colour = JSON.parse(out)
+    assert_nil fine
+    assert_empty loaded
+    assert_includes word, "Did you mean: circle?"
+    assert_includes method, "もしかして：colored"
+    assert_includes colour, "did you mean :crimson?"
   end
 
   # The playground has nowhere to put a file, and none of the files a page

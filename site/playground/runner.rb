@@ -1,4 +1,14 @@
 # ---- the playground's entry point (site/playground/runner.rb) ------------
+
+# ruby.wasm's Ruby 4.0 starts without what Ruby loads by itself before a
+# program (3.4 had it). It would take 40 ms of every start, so it waits here
+# until a sketch needs it: the gems that come with Ruby have their place, for
+# require "matrix", and "Did you mean" loads at the first word with a typo.
+$LOAD_PATH.concat(Dir["/usr/local/lib/ruby/gems/*/gems/*/lib"]) unless defined?(Gem::Version)
+module DidYouMean
+  autoload :SpellChecker, "did_you_mean"
+end
+
 module Asobi
   # What the web playground calls, once per edit: run the code the way the
   # live view does (Sketch.run resets the random call counter, so an edit
@@ -57,6 +67,12 @@ module Asobi
     end
     Reel.singleton_class.prepend(Saves)
     Art::SAVERS[".svg"] = ->(art, _path, **options) { SVG.document(Asobi.art(art), **Screen.for_svg(options)) }
+
+    # Loads "Did you mean" (see the top of this file) for a sketch's mistake.
+    module Suggests
+      private def suggestion(error) = DidYouMean::SpellChecker && super
+    end
+    Sketch.singleton_class.prepend(Suggests)
 
     SONG_ID = /\A[0-9a-f]{12}\z/
 

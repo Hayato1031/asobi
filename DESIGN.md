@@ -970,7 +970,7 @@ README.md / README.ja.md
 - **Reel の fps**:1周を等間隔に切るので、fps は小数になることがある(`fps = コマ数 / every`)。
 - **サイト**:ページは `guide.html`、`ja/guide.html` のような平らなファイル。動く例の Reel は1つ 1.5MB まで。
   超えるとコマを間引いて警告する(0.4.0 の ⑥ からは、間引くのは SVG のリールだけ。Canvas のリールにはコマの数がなく、1.5MB を超えたらビルドを文で止める。第16節「⑥ の細部」)。
-  遊び場は ruby.wasm(`@ruby/3.4-wasm-wasi`、jsDelivr から読み込む)で動く。
+  遊び場は ruby.wasm(`@ruby/4.0-wasm-wasi`、jsDelivr から読み込む)で動く。
 - **効果の細部**:
   - `colored` は `from:` `to:` `angle:` `around:` のどれかがあればグラデーションになる。省いた色は crimson → navy。
     向きは 0 が上から下、90 が右から左。絵を回すとグラデーションも一緒に回る。

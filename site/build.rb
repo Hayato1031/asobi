@@ -159,12 +159,12 @@ module AsobiSite
   # playground, from the jsDelivr CDN, at a pinned version.
   # Docs: https://github.com/ruby/ruby.wasm/blob/main/docs/cheat_sheet.md
   RUBY_WASM_VERSION = "2.10.1"
-  RUBY_WASM_RUBY = "@ruby/3.4-wasm-wasi" # Ruby 3.4 with the standard library (json, Data)
+  RUBY_WASM_RUBY = "@ruby/4.0-wasm-wasi" # Ruby 4.0 with the standard library (json, Data)
   RUBY_WASM_API = "@ruby/wasm-wasi"
   RUBY_WASM = {
     "api" => "https://cdn.jsdelivr.net/npm/#{RUBY_WASM_API}@#{RUBY_WASM_VERSION}/dist/browser.umd.js",
     "wasm" => "https://cdn.jsdelivr.net/npm/#{RUBY_WASM_RUBY}@#{RUBY_WASM_VERSION}/dist/ruby+stdlib.wasm",
-    "bytes" => 30_635_497 # of the wasm file, unpacked: how far its download has come (view.js). It changes with the version
+    "bytes" => 32_555_374 # of the wasm file, unpacked: how far its download has come (view.js). It changes with the version
   }.freeze
   # Cloudflare puts its Web Analytics script into the pages on the real
   # domain; it sends what it counts to cloudflareinsights.com.

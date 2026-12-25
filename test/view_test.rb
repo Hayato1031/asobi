@@ -77,7 +77,7 @@ class ViewTest < Minitest::Test
   # How far Ruby has come down is told from the size of the pinned file: a new
   # version needs its new size (curl it and count the unpacked bytes).
   def test_the_size_of_ruby_belongs_to_the_pinned_version
-    assert_equal ["2.10.1", "@ruby/3.4-wasm-wasi", 30_635_497],
+    assert_equal ["2.10.1", "@ruby/4.0-wasm-wasi", 32_555_374],
                  [AsobiSite::RUBY_WASM_VERSION, AsobiSite::RUBY_WASM_RUBY, AsobiSite::RUBY_WASM["bytes"]]
   end
 
