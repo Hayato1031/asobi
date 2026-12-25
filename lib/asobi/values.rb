@@ -22,10 +22,18 @@ module Asobi
   #   flower.pulse(to: 3).by(knob)
   #   dot.spin.by(knob)
   #
-  # In Ruby a value is only where it comes from: a small frozen Data, and
-  # the same writing is the same value (==). It is not a number, so a sum
-  # with it (knob + 0.1, 2 * knob) and a value where a word wants a number
-  # (pulse(to: knob)) are teaching errors that show the by above.
+  # From 0.5.0 on it also stands where a picture word takes a number, and
+  # sums with it are values too (DESIGN.md section 18):
+  #
+  #   circle(10 + knob * 40)
+  #   star.move(right: by(:mouse_x) * 50, down: by(:mouse_y) * 50)
+  #   show flower, glitch: knob * 0.5
+  #
+  # In Ruby a value is only where it comes from and the sum done with it: a
+  # small frozen Data, and the same writing is the same value (==). It is
+  # not a number of Ruby's: nobody knows it before the picture plays, so
+  # asking for it now (knob > 0.5, knob.round) is a teaching error. One sum
+  # follows one value (knob * on_beat is an error too).
   #
   #   source  "slider", "mouse_x", "mouse_y", "mic", "music", "beat", "key",
   #           "toggle" (a key that switches), "osc" (a number OSC sends)
@@ -37,33 +45,69 @@ module Asobi
   #           how many bands there are (["music", 3, 32]: the fourth of
   #           by(:music, bands: 32)); for OSC, the address ("/bass"), and
   #           the ends of in: when it has one (["/note", 0, 127])
-  Value = Data.define(:source, :args) do
-    def initialize(source:, args: []) = super(source: -source.to_s, args: args.map { _1.is_a?(String) ? -_1 : _1 }.freeze)
+  #   sum     what is done with it, or nil for the value itself: a frozen
+  #           Array of the operator (see Sums.work) and what it works on,
+  #           numbers and Arrays like it, with :v for the value.
+  #           10 + low * 40 is [:+, 10, [:*, :v, 40]]. It is only data:
+  #           Ruby works it out (at), and the browser never gets it.
+  #
+  # A value keeps the numbers of its sum where the pictures of a word are
+  # drawn (Sums::PLACES), worked out where the sum is written: a sum that
+  # is no number somewhere teaches on that very line.
+  Value = Data.define(:source, :args, :sum) do
+    alias_method :keep, :initialize # Data's own, which keeps what it is given
+
+    def initialize(source:, args: [], sum: nil)
+      source = -source.to_s
+      args = args.map { _1.is_a?(String) ? -_1 : _1 }.freeze
+      sum = Sums.kept(sum)
+      @steps = Sums.steps(sum)
+      @numbers = sum ? Sums.numbers(Value.new(source:, args:), sum) : Sums::PLACES
+      keep(source:, args:, sum:)
+    end
+
+    # +value+ with +sum+ done with it, when its numbers and steps are known
+    # already (Sums.made).
+    def self.made(value, sum, numbers, steps) = allocate.__send__(:made, value, sum, numbers, steps)
+
+    def made(value, sum, numbers, steps)
+      @numbers = numbers
+      @steps = steps
+      keep(source: value.source, args: value.args, sum:)
+      self
+    end
+    private :made
+
+    # Its numbers at the 61 places (Sums::PLACES), as Floats, or the colours
+    # of an hsl. Internal, as steps is: how often its sum works something out.
+    attr_reader :numbers, :steps
 
     # #<asobi value: slider "size">, #<asobi value: mic low>,
-    # #<asobi value: osc "/note" in 0..127>, #<asobi value: on_osc "/kick">
-    def inspect = "#<asobi value: #{(banded? ? shown_args : [shown_source, *shown_args]).join(" ")}>"
+    # #<asobi value: osc "/note" in 0..127>, #<asobi value: on_osc "/kick">,
+    # #<asobi value: 10 + music low * 40>
+    def inspect
+      shown = (banded? ? shown_args : [shown_source, *shown_args]).join(" ")
+      "#<asobi value: #{sum ? Sums.written(sum, shown, 4.5) : shown}>"
+    end
     alias_method :to_s, :inspect
 
     # How it is written: by(:slider, :size), on_beat(:music),
     # when_pressed("1", toggle: true), by(:osc, "/note", in: 0..127),
-    # on_osc("/kick"). The teaching errors show it.
-    def code
-      name = args.first
-      case source
-      when "slider" then "by(:slider, #{name.to_sym.inspect})"
-      when "beat" then name == "mic" ? "on_beat" : "on_beat(:#{name})"
-      when "key" then "when_pressed(#{name.inspect})"
-      when "toggle" then "when_pressed(#{name.inspect}, toggle: true)"
-      when "band" then "by(:#{args[0]}, bands: #{args[2]})[#{args[1]}]"
-      when "osc" then ranged? ? "by(:osc, #{name.inspect}, in: #{args[1]}..#{args[2]})" : "by(:osc, #{name.inspect})"
-      when "osc_hit" then "on_osc(#{name.inspect})"
-      else "by(#{[source, *args].map { ":#{_1}" }.join(", ")})"
-      end
-    end
+    # on_osc("/kick"), 10 + by(:music, :low) * 40. The teaching errors show
+    # it, and read as Ruby again it makes the same value.
+    def code = sum ? Sums.written(sum, bare_code, 5) : bare_code
+
+    # The value itself, without its sum: by(:music, :low) of 10 + by(:music, :low) * 40.
+    def bare = sum ? Value.new(source:, args:) : self
+
+    # Does it follow the same thing as +other+ (a value), whatever the sums?
+    def same_source?(other) = source == other.source && args == other.args
+
+    # Is it a colour, hsl(low * 360, 90, 60)?
+    def color? = !sum.nil? && sum.first == :hsl
 
     # The number it is when what it follows is at +v+ (0 to 1).
-    def at(v) = v
+    def at(v) = sum ? Sums.at(self, v) : v
 
     # Is it one band of a sound (an element of by(:music, bands: 32))?
     def banded? = source == "band"
@@ -93,18 +137,41 @@ module Asobi
       end
     end
 
-    # No sums with values in asobi 0.4.0: each is a teaching error that
-    # shows how to give the value to a motion instead.
-    def +(other) = raise(Value.math(self, "+", other))
-    def -(other) = raise(Value.math(self, "-", other))
-    def *(other) = raise(Value.math(self, "*", other))
-    def /(other) = raise(Value.math(self, "/", other))
+    # Sums, with numbers and with the same value again. / never rounds:
+    # low / 3 is a third of it.
+    def +(other) = Sums.of(:+, self, other)
+    def -(other) = Sums.of(:-, self, other)
+    def *(other) = Sums.of(:*, self, other)
+    def /(other) = Sums.of(:/, self, other)
+    def **(other) = Sums.of(:**, self, other)
+    def fdiv(other) = self / other
+    def +@ = self
+    def -@ = Sums.alone(:-@, self)
+    def abs = Sums.alone(:abs, self)
+
+    # Kept from one number to another: (low * 40).clamp(0, 30), clamp(0..30).
+    # An open end is no limit there: clamp(0..).
+    def clamp(*limits) = Sums.clamp(self, limits)
 
     # 2 * knob: Ruby asks the value to make 2 into something it can
-    # multiply by. It can't: the same teaching error.
-    def coerce(other) = raise(Value.math(other, Value.operator(caller_locations(1, 1)&.first), self))
+    # multiply by.
+    def coerce(other) = [Sums::Left.new(other), self]
 
     private
+
+    def bare_code
+      name = args.first
+      case source
+      when "slider" then "by(:slider, #{name.to_sym.inspect})"
+      when "beat" then name == "mic" ? "on_beat" : "on_beat(:#{name})"
+      when "key" then "when_pressed(#{name.inspect})"
+      when "toggle" then "when_pressed(#{name.inspect}, toggle: true)"
+      when "band" then "by(:#{args[0]}, bands: #{args[2]})[#{args[1]}]"
+      when "osc" then ranged? ? "by(:osc, #{name.inspect}, in: #{args[1]}..#{args[2]})" : "by(:osc, #{name.inspect})"
+      when "osc_hit" then "on_osc(#{name.inspect})"
+      else "by(#{[source, *args].map { ":#{_1}" }.join(", ")})"
+      end
+    end
 
     # Does it turn its numbers from a range of its own (in: 0..127)?
     def ranged? = source == "osc" && args.size == 3
@@ -136,8 +203,6 @@ module Asobi
     # digits, _ - . and /, 64 characters in all at most. The browser's
     # check.js keeps the same rule.
     OSC_ADDRESS = %r{\A/[A-Za-z0-9_./-]{1,63}\z}
-    # What Value.operator answers.
-    OPERATORS = %w[+ - * / % ** < <= > >= <=>].freeze
 
     class << self
       # The value of by(+source+, +what+): a slider and its name, the
@@ -254,22 +319,6 @@ module Asobi
         -text
       end
 
-      # The teaching error for a sum with a value: +left+ +operator+ +right+
-      # as the sketch wrote it, a value as its code (on_beat * by(:slider, :size)).
-      def math(left, operator, right)
-        sides = [left, right].map { _1.is_a?(Value) ? _1.code : _1.inspect }
-        Messages.error(TypeError, :value_math, got: sides.join(operator ? " #{operator} " : ", "))
-      end
-
-      # The operator Ruby is working out when it asks a value to coerce a
-      # number (2 * knob): the method that called coerce (its base_label is
-      # "*"; its label "Integer#*" from Ruby 3.4 on), or nil when it is no
-      # operator.
-      def operator(location)
-        name = location&.base_label.to_s.split("#").last
-        OPERATORS.include?(name) ? name : nil
-      end
-
       private
 
       # The ends of the in: of by(:osc, +address+, in: +range+): a Range of
@@ -323,6 +372,270 @@ module Asobi
       rescue EncodingError
         nil
       end
+    end
+  end
+
+  # Sums with a value: 10 + low * 40 (DESIGN.md section 18, "Ruby の形").
+  # Value's operators make them here; here they are worked out, checked and
+  # written down as code.
+  module Sums
+    # Where a sum is worked out as it is written, and where a word given a
+    # value draws its pictures: what the value follows at 0, 1/60 ... 1, the
+    # 61 places of a reaction to a value (Reaction::VALUES).
+    PLACES = Array.new(61) { _1 / 60.0 }.freeze
+    # The most steps of one sum. Nobody writes a longer one, but a loop that
+    # uses its own answer twice (x = x * x) doubles it every time round.
+    MOST_STEPS = 1_000
+    # How tightly the parts of a sum hold together, for the parentheses: one
+    # that holds less than what it stands in needs them. A name or a number: 5.
+    HOLDS = { :+ => 1, :- => 1, :* => 2, :/ => 2, :-@ => 3, :** => 4 }.freeze
+
+    # The words that compare a value or ask what number it is now, which
+    # Ruby can't know (max, min and sort ask with <=>).
+    COMPARING = %i[< <= > >= <=>].freeze
+    ASKING = %i[between? % modulo remainder div divmod round floor ceil truncate to_i to_f to_r integer? finite? infinite?
+                nan? zero? nonzero? positive? negative? even? odd? step times].freeze
+
+    # The number on the left of a sum with a value (10 + low): what a value
+    # gives Ruby when it asks (Value#coerce).
+    class Left
+      def initialize(number) = @number = number
+
+      def +(other) = Sums.of(:+, @number, other)
+      def -(other) = Sums.of(:-, @number, other)
+      def *(other) = Sums.of(:*, @number, other)
+      def /(other) = Sums.of(:/, @number, other)
+      def **(other) = Sums.of(:**, @number, other)
+
+      (COMPARING + %i[% modulo remainder div divmod fdiv]).each do |word| # (Ruby wants a Float of 10.fdiv at once)
+        define_method(word) { |*given| raise Sums.compared(@number, word, given) }
+      end
+    end
+
+    module_function
+
+    # The value of +left+ +operator+ +right+: one of them is a value, the
+    # other a number, or a value that follows the same thing.
+    def of(operator, left, right)
+      a = operand(left)
+      b = operand(right)
+      value = left.is_a?(Value) ? left : right
+      raise not_numbers(value, attempted(operator, left, right)) if a.nil? || b.nil?
+      raise two_values(left, right, attempted(operator, left, right)) if left.is_a?(Value) && right.is_a?(Value) &&
+                                                                         !left.same_source?(right)
+
+      made(value, operator, a, b)
+    end
+
+    # The value of -value or value.abs.
+    def alone(operator, value)
+      raise not_numbers(value, operator == :abs ? "#{value.code}.abs" : "-#{value.code}") if value.color?
+
+      made(value, operator, value)
+    end
+
+    # The value of value.clamp(*limits): two numbers, the smaller one first,
+    # or a range of them. nil is no limit there.
+    def clamp(value, limits)
+      ends = limits.size == 1 && limits.first.is_a?(Range) ? [limits.first.begin, limits.first.end] : limits
+      got = "#{shown(value, 5)}.clamp(#{limits.map { shown(_1) }.join(", ")})"
+      raise not_numbers(value, got) if value.color?
+
+      numbers = ends.compact
+      unless ends.size == 2 && !numbers.empty? && numbers.all? { Check.number?(_1) } && numbers.sort == numbers
+        raise Messages.error(ArgumentError, :value_clamp, value: value.bare.code, got:)
+      end
+
+      made(value, :clamp, value, *ends.map { _1 && operand(_1) })
+    end
+
+    # +value+ with +operator+ done to +parts+ (values that follow what it
+    # does, numbers, nil for no limit), checked at every place.
+    def made(value, operator, *parts)
+      steps = 1 + parts.sum { _1.is_a?(Value) ? _1.steps : 0 }
+      if steps > MOST_STEPS
+        raise Messages.error(ArgumentError, :value_too_long, value: value.bare.code, most: Check.commas(MOST_STEPS))
+      end
+
+      sum = [operator, *parts.map { _1.is_a?(Value) ? _1.sum || :v : _1 }].freeze
+      a, b, c = parts.map { _1.is_a?(Value) ? _1.numbers : _1 }
+      numbers = at_once(operator, a, b) || Array.new(PLACES.size) do |i|
+        x = a.is_a?(Array) ? a[i] : a
+        y = b.is_a?(Array) ? b[i] : b
+        z = c.is_a?(Array) ? c[i] : c
+        number = work(operator, x, y, z)
+        raise no_number(value, sum, i, divided_by_zero?(operator, x, y)) unless fine?(number)
+
+        number
+      end
+      Value.made(value, sum, numbers.freeze, steps)
+    end
+
+    # The numbers of the sums an animate block makes over and over, numbers
+    # +a+ and a number +b+ or the other way round, as work makes them, five
+    # times as fast. nil for any other, and when one of them may be too big.
+    def at_once(operator, a, b)
+      if a.is_a?(Array) && b.is_a?(Numeric)
+        b = b.to_f
+        out = case operator
+              when :+ then a.map { _1 + b + 0.0 }
+              when :- then a.map { _1 - b + 0.0 }
+              when :* then a.map { _1 * b + 0.0 }
+              end
+      elsif a.is_a?(Numeric) && b.is_a?(Array)
+        a = a.to_f
+        out = case operator
+              when :+ then b.map { a + _1 + 0.0 }
+              when :- then b.map { a - _1 + 0.0 }
+              when :* then b.map { a * _1 + 0.0 }
+              end
+      end
+      out if out&.sum&.finite?
+    end
+
+    # +operator+ worked out: always a Float (never -0.0, which would be
+    # written as -0), a colour for :hsl, or a Complex number for the square
+    # root of a number below 0.
+    def work(operator, x, y = nil, z = nil)
+      case operator
+      when :+ then x + y.to_f + 0.0
+      when :- then x - y.to_f + 0.0
+      when :* then x * y.to_f + 0.0
+      when :/ then x / y.to_f + 0.0
+      when :** then x.to_f**y + 0.0
+      when :-@ then 0.0 - x
+      when :abs then x.abs
+      when :clamp then x.clamp(y, z).to_f + 0.0
+      when :hsl then Color.hsl(x, y, z)
+      else raise ArgumentError, "a value's sum has no #{operator.inspect}"
+      end
+    end
+
+    # Is +number+ one a picture can use (or a colour)?
+    def fine?(number) = number.is_a?(String) || Check.plain?(number)
+
+    # Does +operator+ divide +x+ by 0 here? (0 ** -1 is 1 / 0 too.)
+    def divided_by_zero?(operator, x, y) = operator == :/ ? y.zero? : operator == :** && x.zero? && y.negative?
+
+    # The number of +value+ when what it follows is at +v+, anywhere from 0
+    # to 1. Between two places it may be none (1 / (low - 0.51)): then it is
+    # that of the nearest place.
+    def at(value, v)
+      number = within(value.sum, v.to_f)
+      fine?(number) ? number : value.numbers[(v * (PLACES.size - 1)).round.clamp(0, PLACES.size - 1)]
+    end
+
+    # +part+ of a sum worked out with +v+ (a Float) for the value.
+    def within(part, v)
+      return part == :v ? v : part unless part.is_a?(Array)
+
+      operator, x, y, z = part
+      work(operator, within(x, v), within(y, v), within(z, v))
+    end
+
+    # The numbers of +sum+ done with +value+, for a value made with its sum
+    # written down (Value.new). Sums.made has them at once.
+    def numbers(value, sum)
+      PLACES.each_with_index.map do |v, i|
+        number = within(sum, v)
+        fine?(number) ? number : raise(no_number(value, sum, i, false))
+      end.freeze
+    end
+
+    # +sum+ as a value keeps it: frozen, all the way in.
+    def kept(sum) = sum.is_a?(Array) ? sum.map { kept(_1) }.freeze : sum
+
+    # How often +sum+ works something out.
+    def steps(sum) = sum.is_a?(Array) ? 1 + sum.sum { steps(_1) } : 0
+
+    # A number, or a value that is one, as a sum takes it (Ruby's kinds of
+    # number besides Integer and Float as a Float), or nil for anything else.
+    def operand(thing)
+      return thing.color? ? nil : thing if thing.is_a?(Value)
+      return thing if Check.plain?(thing)
+
+      thing.to_f if Check.number?(thing)
+    end
+
+    # --- as code ----------------------------------------------------------------
+
+    # +sum+ as Ruby code, with +name+ for the value (which holds together as
+    # tightly as +holds+), and only the parentheses it needs.
+    def written(sum, name, holds) = text(sum, name, holds).first
+
+    # [the code of +part+ of a sum, how tightly it holds together (HOLDS)].
+    def text(part, name, holds)
+      return [name, holds] if part == :v
+      return [part.inspect, part&.negative? ? HOLDS[:-@] : 5] unless part.is_a?(Array)
+
+      operator, *parts = part
+      first, *rest = parts.map { text(_1, name, holds) }
+      tight = HOLDS[operator]
+      case operator
+      when :hsl then ["hsl(#{[first, *rest].map(&:first).join(", ")})", 5]
+      when :abs then ["#{held(first, 5)}.abs", 5]
+      when :clamp then ["#{held(first, 5)}.clamp(#{rest.map(&:first).join(", ")})", 5]
+      when :-@ then ["-#{held(first, tight + 0.5)}", tight]
+      when :** then ["#{held(first, tight + 0.5)} ** #{held(rest.first, HOLDS[:-@])}", tight] # 2 ** -low, 2 ** low ** 3
+      else ["#{held(first, tight)} #{operator} #{held(rest.first, tight + 0.5)}", tight] # a - (b - c)
+      end
+    end
+
+    # A part (as text answers it) where it must hold as tightly as +least+.
+    def held(part, least) = part.last < least ? "(#{part.first})" : part.first
+
+    # +thing+ as a message shows it: a value as its code, a picture by its
+    # kind only (all of it may be long), anything else as Ruby shows it.
+    def shown(thing, least = 0)
+      return held(text(thing.sum || :v, thing.bare.code, 5), least) if thing.is_a?(Value)
+
+      short(thing.is_a?(Node) ? "#<#{thing.class}>" : thing.inspect)
+    end
+
+    # +left+ +operator+ +right+ as it was written, when no sum came of it.
+    def attempted(operator, left, right)
+      tight = HOLDS[operator] || 0.5
+      short("#{shown(left, tight)} #{operator} #{shown(right, tight + 0.5)}")
+    end
+
+    # +text+, cut where it gets too long to read.
+    def short(text) = text.size > 120 ? "#{text[0, 117]}..." : text
+
+    # A number as a message shows it: 0, 0.5, 0.017, -10.
+    def tidy(number)
+      near = number.abs < 1 ? format("%.2g", number).to_f : number.round(2)
+      near == near.round && near.abs < 1e15 ? near.round : near
+    end
+
+    # --- the teaching errors ------------------------------------------------------
+
+    def not_numbers(value, got) = Messages.error(TypeError, :value_math, value: value.bare.code, got:)
+
+    def two_values(one, other, got)
+      Messages.error(ArgumentError, :two_values, one: one.bare.code, other: other.bare.code, got:)
+    end
+
+    # +sum+ done with +value+ is no number at +place+ (one of PLACES).
+    def no_number(value, sum, place, by_zero)
+      code = value.bare.code
+      Messages.error(by_zero ? ZeroDivisionError : ArgumentError, by_zero ? :value_by_zero : :value_no_number,
+                     value: code, v: tidy(PLACES[place]), got: short(written(sum, code, 5)))
+    end
+
+    # +left+ was asked +word+ (with +given+), and one of them is a value.
+    def compared(left, word, given)
+      value = [left, *given].grep(Value).first
+      got = if word.match?(/\w/)
+              "#{shown(left, 5)}.#{word}#{"(#{given.map { shown(_1) }.join(", ")})" unless given.empty?}"
+            else attempted(word, left, given.first)
+            end
+      Messages.error(TypeError, :value_compared, value: value.bare.code, got: short(got))
+    end
+  end
+
+  class Value
+    (Sums::COMPARING + Sums::ASKING).each do |word|
+      define_method(word) { |*given| raise Sums.compared(self, word, given) }
     end
   end
 

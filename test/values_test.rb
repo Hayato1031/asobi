@@ -266,29 +266,7 @@ class ValuesTest < Minitest::Test
     assert_empty Thread.current[Asobi::Cycle::TRAIL]
   end
 
-  # --- no sums, and no value where a number belongs ----------------------------
-
-  def test_sums_with_values_teach_by
-    knob = by(:slider, :size)
-    {
-      -> { on_beat * knob } => "on_beat * by(:slider, :size)",
-      -> { knob + 0.1 } => "by(:slider, :size) + 0.1",
-      -> { 2 * knob } => "2 * by(:slider, :size)",
-      -> { 1 - knob } => "1 - by(:slider, :size)",
-      -> { knob / 2 } => "by(:slider, :size) / 2",
-      -> { 0.5 + by(:mic, :low) } => "0.5 + by(:mic, :low)",
-      -> { knob - when_pressed("1", toggle: true) } => 'by(:slider, :size) - when_pressed("1", toggle: true)'
-    }.each do |sum, got|
-      e = assert_raises(TypeError, got) { sum.call }
-      assert_includes e.message, "asobi 0.4.0 can't do sums with values (#{got})."
-      assert_includes e.message, "like flower.pulse(to: 3).by(by(:slider, :size))"
-    end
-    in_language(:ja) do
-      e = assert_raises(TypeError) { 2 * knob }
-      assert_includes e.message, "値の計算はできません（いまは 2 * by(:slider, :size)）"
-      assert_includes e.message, "例：flower.pulse(to: 3).by(by(:slider, :size))"
-    end
-  end
+  # --- no value where a number belongs ------------------------------------------
 
   def test_a_value_where_a_number_belongs_teaches_by
     knob = by(:slider, :size)
@@ -712,11 +690,9 @@ class ValuesTest < Minitest::Test
     end
   end
 
-  def test_sums_with_osc_values_teach_by
-    e = assert_raises(TypeError) { by(:osc, "/bass") + 0.1 }
-    assert_includes e.message, "(by(:osc, \"/bass\") + 0.1)"
-    e = assert_raises(TypeError) { 2 * on_osc("/kick") }
-    assert_includes e.message, "(2 * on_osc(\"/kick\"))"
+  def test_an_osc_value_goes_into_sums
+    assert_equal [0.0, 50.0], [0, 1].map { (by(:osc, "/n", in: 0..127) * 50).at(_1) }
+    assert_equal "2 * on_osc(\"/kick\")", (2 * on_osc("/kick")).code
     e = assert_raises(TypeError) { dot.pulse(to: by(:osc, "/n", in: 0..127)) }
     assert_includes e.message, "a value like by(:osc, \"/n\", in: 0..127) can't stand in for one"
   end

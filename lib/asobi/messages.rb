@@ -114,11 +114,49 @@ module Asobi
         ja: "Asobi::Art を include したクラスの中では、受け手なしの %{word} はその絵自身の反応の言葉なので、" \
             "to_art が自分を待ち続けます。値は前に Asobi. を付けて、反応は動きの言葉のすぐ後ろに書いてください。例：%{example}"
       },
+      # Sums with values (0.5.0, DESIGN.md section 18). %{value}, %{one} and
+      # %{other} are the sketch's own values, so each example runs as it is.
       value_math: {
-        en: "asobi 0.4.0 can't do sums with values (%{got}). Give each value to a motion with by, " \
-            "like flower.pulse(to: 3).by(by(:slider, :size))",
-        ja: "asobi 0.4.0 では値の計算はできません（いまは %{got}）。値は動きの後ろの by に渡してください。" \
-            "例：flower.pulse(to: 3).by(by(:slider, :size))"
+        en: "Only numbers go into a sum with a value, like circle(10 + %{value} * 40). You wrote %{got}.",
+        ja: "値と計算できるのは数だけです（いまは %{got}）。例：circle(10 + %{value} * 40)"
+      },
+      two_values: {
+        en: "One number can follow one value, and this sum has two: %{got}. Give each value a word of its own, " \
+            "like circle(%{one} * 40).move(up: %{other} * 40)",
+        ja: "1つの数が追える値は1つです（いまは %{got} に2つあります）。値ごとに言葉を分けてください。" \
+            "例：circle(%{one} * 40).move(up: %{other} * 40)"
+      },
+      value_compared: {
+        en: "%{value} changes in the browser while the picture plays, so Ruby can't compare it (max, min and sort " \
+            "compare too) or turn it into one number: %{got}. To keep it within limits use clamp, " \
+            "like %{value}.clamp(0.5, 1). To show something while it is high, like star.fade(from: 0, to: 1).by(%{value})",
+        ja: "%{value} は、絵が動いている間にブラウザの中で変わる値です。Ruby は比べたり（max・min・sort も比べる言葉です）、" \
+            "いまの数を取り出したりできません（いまは %{got}）。範囲を決めるなら clamp を使います。例：%{value}.clamp(0.5, 1)。" \
+            "値が大きい間だけ見せるなら、動きの後ろに by で付けます。例：star.fade(from: 0, to: 1).by(%{value})"
+      },
+      value_by_zero: {
+        en: "%{got} divides by 0 when %{value} is %{v}, and nothing can be divided by 0. Add something so that it " \
+            "never gets there, like 10 / (1 + %{value})",
+        ja: "%{got} は、%{value} が %{v} のとき 0 で割ることになります。0 では割れないので、割るほうの数に足して " \
+            "0 にならないようにしてください。例：10 / (1 + %{value})"
+      },
+      value_no_number: {
+        en: "%{got} is no number when %{value} is %{v} (the root of a number below 0, or one too big to draw). " \
+            "Keep it within limits first, like (%{value} - 0.5).clamp(0, 1) ** 0.5",
+        ja: "%{got} は、%{value} が %{v} のとき数になりません（0 より小さい数の平方根か、大きすぎる数です）。" \
+            "先に clamp で範囲を決めてください。例：(%{value} - 0.5).clamp(0, 1) ** 0.5"
+      },
+      value_clamp: {
+        en: "clamp keeps a value from one number to another, the smaller one first, like (%{value} * 40).clamp(0, 30). " \
+            "You wrote %{got}.",
+        ja: "clamp には、いちばん小さい数といちばん大きい数を、この順に書いてください（いまは %{got}）。" \
+            "例：(%{value} * 40).clamp(0, 30)"
+      },
+      value_too_long: {
+        en: "This sum with %{value} has more than %{most} steps. (A loop that uses its own answer twice doubles it every " \
+            "time.) Work out the numbers first and use the value once, like circle(10 + %{value} * 40)",
+        ja: "%{value} の計算が長すぎます（%{most} 回までです。くり返しの中で自分の答えを2回使うと、毎回2倍に増えます）。" \
+            "数だけを先に計算して、値は1回だけ使ってください。例：circle(10 + %{value} * 40)"
       },
       value_as_number: {
         en: "%{word} needs a number for %{name}; a value like %{got} can't stand in for one. To let a value move " \
