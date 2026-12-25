@@ -990,7 +990,7 @@
   // The code with its play line naming +name+: the first play "..." (or
   // play '...') gets the new name and keeps the rest (", volume: 0.5");
   // without one, a play line goes right after require "asobi", or first.
-  var PLAY_LINE = /^([ \t]*play[ \t]*\(?[ \t]*)("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')/m;
+  var PLAY_LINE = /^([ \t]*play[ \t]*(?:\([ \t]*)?)("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')/m;
   var REQUIRE_LINE = /^[ \t]*require[ \t(]*["']asobi["'][ \t)]*(\r?\n|$)/m;
   function withSong(code, name) {
     var literal = rubyQuoted(name);
@@ -1003,19 +1003,28 @@
 
   // The texts in quotes in the code (not those in comments): { at, end, text,
   // image }. image: it is the file image is given, as in image("cat.jpg", 80).
-  // text: null for one that is worked out as it runs ("cat#{n}.jpg").
-  var QUOTED = /#[^\n]*|(\bimage[ \t]*(?:\(\s*)?)?("(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*')/g;
+  // text: null for one that is worked out as it runs ("cat#{n}.jpg"). And the
+  // rest of the code, without these texts and the comments.
+  // The code may be anyone's and long, from a link: a quote that nothing closes
+  // is followed to the end only once, as no later one of its kind is closed either.
+  var QUOTE = /#[^\n]*|(\bimage[ \t]*(?:\(\s*)?)?(["'])/g;
   function quotedIn(code) {
-    var out = [];
-    code.replace(QUOTED, function (all, image, literal, at) {
-      if (literal) {
-        var plain = literal[0] === '"' ? !/\\[^"'\\#]|(^|[^\\])#[{$@]/.test(literal) : true;
-        out.push({ at: at + all.length - literal.length, end: at + all.length, image: !!image,
-                   text: plain ? literal.slice(1, -1).replace(/\\(["'\\#])/g, "$1") : null });
+    var texts = [], rest = "", from = 0, open = {}, m;
+    QUOTE.lastIndex = 0;
+    while ((m = QUOTE.exec(code))) {
+      var quote = m[2], at = quote ? QUOTE.lastIndex - 1 : m.index, end = QUOTE.lastIndex; // (a comment: all of it)
+      if (quote) {
+        if (open[quote]) continue;
+        while (end < code.length && code[end] !== quote) end += code[end] === "\\" ? 2 : 1;
+        if (end >= code.length) { open[quote] = true; continue; }
+        end++;
+        var literal = code.slice(at, end), plain = quote === "'" || !/\\[^"'\\#]|(^|[^\\])#[{$@]/.test(literal);
+        texts.push({ at: at, end: end, image: !!m[1], text: plain ? literal.slice(1, -1).replace(/\\(["'\\#])/g, "$1") : null });
       }
-      return all;
-    });
-    return out;
+      rest += code.slice(from, at);
+      QUOTE.lastIndex = from = end;
+    }
+    return { texts: texts, rest: rest + code.slice(from) };
   }
 
   // The code with a photo that has just come in it, or null when it has no
@@ -1026,7 +1035,7 @@
   //   the only one there is, if +alone+ (another photo is tried),
   // everywhere that one is written. Code without image gets a line at the end.
   function withPhoto(code, photo, alone) {
-    var all = quotedIn(code), literal = rubyQuoted(photo.name);
+    var found = quotedIn(code), all = found.texts, literal = rubyQuoted(photo.name);
     var shown = all.filter(function (q) { return q.image && q.text !== null; }).map(function (q) { return q.text; });
     if (shown.indexOf(photo.name) >= 0) return code;
     var gone = missing && missing.kind === "photo" && !files.has("photo", missing.name) ? missing.name : null;
@@ -1039,12 +1048,16 @@
               shown.filter(function (name) { return cfg.photos.indexOf(name) >= 0; })[0] ||
               (alone && shown.every(function (name) { return name === shown[0]; }) && shown[0]);
     if (old) {
-      return all.filter(function (q) { return q.text === old && (q.image || old === gone); }).reverse().reduce(function (out, q) {
-        return out.slice(0, q.at) + literal + out.slice(q.end);
-      }, code);
+      var out = "", from = 0;
+      all.forEach(function (q) {
+        if (q.text !== old || !(q.image || old === gone)) return;
+        out += code.slice(from, q.at) + literal;
+        from = q.end;
+      });
+      return out + code.slice(from);
     }
-    if (/\bimage\b/.test(code.replace(QUOTED, "$1"))) return null;
-    return (code.trim() ? code.replace(/\s*$/, "\n") : "") + "show image(" + literal + ")\n";
+    if (/\bimage\b/.test(found.rest)) return null;
+    return (code.trim() ? code.trimEnd() + "\n" : "") + "show image(" + literal + ")\n";
   }
 
   // Files chosen with the button or dropped, songs and photos: every one that

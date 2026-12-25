@@ -974,7 +974,24 @@ async function photoScenarios() {
     };
   }
 
+  // 8. Long code, as a link may bring it: a file still finds its place at once (one after the other, for the time).
+  async function long() {
+    const many = (s) => s.repeat(Math.ceil(100_000 / s.length)), line = 'show image("cat.jpg")\n';
+    const codes = { blanks: "show circle" + many(" ") + "x", quotes: `x = "'` + many(`\\"\\'`), play: "play" + many(" ") + "x", places: many('image "mine.jpg"\n') };
+    result.long = {};
+    for (const [name, code] of Object.entries(codes)) {
+      const p = await photoPage({ answers: () => ({ whole: JSON.stringify(still) }) });
+      await write(p, code);
+      const began = performance.now();
+      p.choose([photo(p, "cat.jpg"), p.file("tune.mp3", 1000, "audio/mpeg")]);
+      while (p.editor.value === code && performance.now() - began < 30_000) await sleep(5);
+      const right = 'play "tune.mp3"\n' + (name === "places" ? code.replaceAll("mine.jpg", "cat.jpg") : code + "\n" + line);
+      result.long[name] = { right: p.editor.value === right, ms: Math.round(performance.now() - began) };
+    }
+  }
+
   await Promise.all([places(), reading(), early(), together(), refused(), crash(), leaving()]);
+  await long();
   return result;
 }
 

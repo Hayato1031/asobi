@@ -317,6 +317,17 @@ class PlaygroundTest < Minitest::Test
     assert_equal ["user/ID"], crash["onThePage"]["shows"]
   end
 
+  # The code can be anyone's and long (a link brings it), and the page stands
+  # still while it looks for the place: 100,000 letters are a few milliseconds,
+  # not seconds (what grows with the square took 4 to 11 s here).
+  def test_long_code_does_not_hold_up_the_page
+    page["long"].each do |name, got|
+      assert got["right"], name
+      assert_operator got["ms"], :<, 2000, name
+    end
+    assert_equal %w[blanks quotes play places], page["long"].keys
+  end
+
   def test_what_leaves_the_tab_is_the_copy
     stage, html = page["leaving"].values_at("stage", "html")
     assert_equal({ "images" => ["user/ID", "assets/logo.svg"], "photos" => [true], "copy" => true, "type" => "image/jpeg", "song" => false, "text" => false }, stage,
