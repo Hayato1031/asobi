@@ -157,6 +157,35 @@ class SvgTest < Minitest::Test
     end
   end
 
+  # a + b + c ... is a group in a group in a group. Each has the SVG of all in
+  # it, but is not kept once the one around it is written: so the page of
+  # 5,000 dots does not take a gigabyte, nor count as one.
+  def test_a_long_sum_is_not_kept_step_by_step
+    dots = (0...2000).map { |i| circle(2).move(right: i) }.reduce(:+)
+    Asobi::Memo.during do
+      svg = dots.svg
+      assert_equal 2000, svg.scan("<circle").size
+      assert_operator Asobi::Memo.shelf(:written)[:all], :<, svg.bytesize * 4
+    end
+  end
+
+  # What a second picture asks for again stays, and what is in it does not.
+  def test_a_sum_in_many_places_is_written_twice_and_then_kept
+    base = (0...30).map { |i| circle(i + 1).glowing(i % 3 + 1) }.reduce(:+)
+    pictures = [base + star, star + base, base.colored(:red), base.move(up: 3) + base, (base + star) + (base + circle)]
+    alone = pictures.map(&:svg) # each with notes of its own
+    Asobi::Memo.during do
+      notes = Asobi::Memo.shelf(:svg)
+      assert_equal alone[0], pictures[0].svg
+      refute notes.key?(base)
+      assert_equal alone[1], pictures[1].svg
+      assert notes.key?(base)
+      refute notes.key?(base.items.first), "only the sum around it ever asked"
+      assert_equal alone, pictures.map(&:svg)
+      assert_equal notes.values.uniq(&:object_id).sum(&:bytesize), Asobi::Memo.shelf(:written)[:all]
+    end
+  end
+
   # The writer puts down the colours the drawing gives, evenly spaced, one
   # <stop> each (the drawing chose them: see Drawing.colors).
   def stops(svg) = svg.scan(/<stop offset="([^"]+)" stop-color="([^"]+)"\/>/)

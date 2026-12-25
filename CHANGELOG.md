@@ -30,6 +30,7 @@ Numbers can move now: do sums with a value and write the result where a number g
   - `galaxy.rb` has 60 frames a second. It was too big for that, and had 30.
   - `animate` is lighter: your block runs once a frame, and not more, so a block that counts its own calls sees fewer of them.
   - Motions you draw yourself and pictures with many points are built and sent to the browser in less time and space.
+  - Saving a picture of many added together (`dots.reduce(:+)`) as `.svg` takes little memory: 0.12 GB for 5,000 dots (it was 1.4).
   - Many see-through shapes, and many letters that stay still, draw faster. The pictures look the same (a few edges differ too little to see).
 - Fixed: in an `animate` block, a second look on a moving picture (`f.stroke(:white).colored(:red)`) was lost on screen, and `all: true` with two colours painted everything in the first one.
 - Fixed: one moving picture used twice in two colours, each with a glow, came out in the first colour both times; a second `glowing` on a moving group added to the first instead of taking its place.

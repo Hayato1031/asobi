@@ -14,9 +14,9 @@ module Asobi
     NAMESPACE = "http://www.w3.org/2000/svg"
     PIXELS = 512 # the larger side of a saved picture, when no paper is given
     PHOTO = "asobi-image-" # the id of a photo's definition: this and the id of its file
-    # The characters written for one page, or for all the frames of one reel,
-    # every picture in it counted (all of it is kept until that is done: about
-    # 1.2 GB). The heaviest example, as a reel of SVG frames, writes 200,000,000.
+    # The characters kept while one page is written, or all the frames of one
+    # reel: those of every picture in it (fragment). They take about 1.2 GB. The
+    # heaviest example, as a reel of SVG frames, keeps 200,000,000.
     MAX_CHARS = 400_000_000
 
     module_function
@@ -53,15 +53,19 @@ module Asobi
     #
     # A photo in it is only referred to: with_photos puts the photos in.
     def fragment(node)
-      Memo.recall(:svg, node) do
+      notes = Memo.shelf(:svg) or return Drawing.draw(node, Writer).freeze
+
+      notes.fetch(node) do
+        written = Memo.shelf(:written)
+        around, written[:now] = written[:now], node
         svg = Drawing.draw(node, Writer).freeze
-        all = room_for!([svg])
-        Memo.shelf(:written)&.store(:all, all)
-        svg
+        written[:now] = around
+        written[:all] = room_for!([svg])
+        notes[node] = svg
       end
     end
 
-    # How many characters are written with +parts+ (SVG) on top of what there
+    # How many characters are kept with +parts+ (SVG) on top of what there
     # is; a teaching error when that is too much. A group asks before it puts
     # its parts together: a repeat of a repeat of a repeat is a small string a
     # billion times.
@@ -70,6 +74,23 @@ module Asobi
       raise Messages.error(ArgumentError, :svg_too_long) if all > MAX_CHARS
 
       all
+    end
+
+    # a + b + c ... is a group in a group in a group, and each has all the SVG
+    # of the one in it: 5,000 dots, 400 KB on the page, would keep 1.2 GB. So
+    # the group being written, once it has its own, lets go of the plain groups
+    # in it (+parts+). If another picture asks for one of them (another frame,
+    # or a group beside it), it is written again, and then it stays.
+    def let_go(parts)
+      notes = Memo.shelf(:svg) or return
+
+      written = Memo.shelf(:written)
+      askers = Memo.shelf(:askers) # a plain group => the first that let go of it
+      parts.each do |part|
+        next unless Many.plain?(part) && notes.key?(part) && (askers[part] ||= written[:now]).equal?(written[:now])
+
+        written[:all] -= notes.delete(part).bytesize
+      end
     end
 
     # +svg+ (a whole fragment) with the photos it shows, each one once however
@@ -317,6 +338,7 @@ module Asobi
         SVG.room_for!(inside)
         inside = inside.map { added(_1) } if style[:tiles]
         inside = inside.join
+        SVG.let_go(parts)
         return "" if inside.empty?
 
         inside = %(<g style="isolation:isolate">#{inside}</g>) if style[:tiles]
