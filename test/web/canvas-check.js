@@ -22,6 +22,8 @@
 //   moving.jsonl    the same from the moving reels
 //   values.jsonl    [passes, reel]: stage 3's fields at random, answered by
 //                   its rules written again in Ruby: check.js answers the same
+//   items.jsonl     the same of 0.5.0's items and tracks
+//   whole.json      moving-items.json with its items in whole frames: passes
 // and each MORE_DIR (tmp/canvas/corpus, kinds and moving: rake
 // canvas_fixtures) more reels asobi made, NAME.canvas.json, checked as
 // good/ is.
@@ -64,8 +66,8 @@ const answer = (value) => {
 
 // (a) the limits, as check.js tells them
 result.limits = {};
-for (const name of ["MAX_NODES", "MAX_DEPTH", "MAX_WORK", "MAX_CHARS", "MAX_TEXT", "MAX_FONT", "MAX_NAMES", "MAX_SONG",
-  "MAX_FRAMES", "MAX_ALL_FRAMES", "MAX_BANDS"]) {
+for (const name of ["MAX_NODES", "MAX_DEPTH", "MAX_WORK", "MAX_CHARS", "MAX_TEXT", "MAX_FONT", "MAX_NAMES", "MAX_SONG", "MAX_IMAGE",
+  "MAX_FRAMES", "MAX_ALL_FRAMES", "MAX_TRACKED", "MAX_BANDS"]) {
   result.limits[name] = Check[name];
 }
 result.frozen = Object.isFrozen(Check);
@@ -116,11 +118,14 @@ for (const other of more) {
 
 const baseText = fs.readFileSync(path.join(dir, "base.json"), "utf8");
 
+// The nodes of a frames part, whole frames or items.
+const partNodes = (part) => (Array.isArray(part) ? part.flat() : part.items.map((item) => item[2]));
+
 // Every node of reel r: the scene's, the shared parts', the frames parts'
 // and the windows'.
 function nodes(r) {
   const out = [];
-  const stack = [r.scene, ...r.shared, ...(r.frames || []).flat(2)];
+  const stack = [r.scene, ...r.shared, ...(r.frames || []).flatMap(partNodes)];
   while (stack.length) {
     const n = stack.pop();
     out.push(n);
@@ -160,6 +165,8 @@ const font = (r, names) => {
 };
 const song = (r, fields) => Object.assign(r.song, fields);
 const ID = "0123456789ab";
+const photo = (r, fields) => Object.assign(r.images[0], { id: ID, src: "/image/" + ID }, fields);
+const own = (r) => first(r.looks, (l) => l.own && !("width" in l), "own look");
 
 const ATTACKS = [
   // colours and numbers
@@ -235,7 +242,7 @@ const ATTACKS = [
   ["a node as an object", (r) => { r.scene = { draw: [0, 0] }; }],
   ["a node as a number", (r) => { r.scene = 0; }],
   ["a scene of null", (r) => { r.scene = null; }],
-  ["an unknown shape", (r) => { r.shapes.push(["image", 1]); }],
+  ["an unknown shape", (r) => { r.shapes.push(["photo", 0, 1, 1]); }],
   ["a shape of kind __proto__", (r) => { r.shapes.push(["__proto__", 1]); }],
   ["an unknown effect", (r) => { layer(r, "effects").effects[0] = ["noise", 1]; }],
   ["an effect of kind constructor", (r) => { layer(r, "effects").effects[0] = ["constructor", 1]; }],
@@ -333,6 +340,55 @@ const ATTACKS = [
   ["a song without a src", (r) => { delete r.song.src; }],
   ["a song as a string", (r) => { r.song = "/song/" + ID; }],
   ["a song's src over the cap", (r) => song(r, { src: "data:audio/mpeg;base64," + "A".repeat(Check.MAX_SONG) })],
+  // the photos
+  ...[
+    "javascript:alert(1)", "http://example.com/a.png", "https://example.com/a.png", "//example.com/a.png", "//image/" + ID,
+    "data:text/html;base64,PHNjcmlwdD4=", "data:text/html,<script>alert(1)</script>", "data:image/svg+xml,<svg onload='alert(1)'/>",
+    "data:image/svg+xml;charset=utf-8;base64,AAAA", "data:image/gif;base64,AAAA", "data:image/svg;base64,AAAA", "data:image/png,raw",
+    "data:image/png;base64,AA AA", "data:image/png;base64,AAAA\n", "data:image/png;base64,AA=A", "data:image/png;base64,A===", "data:image/png;base64,AA%41",
+    "data:audio/mpeg;base64,AAAA", "DATA:image/png;base64,AAAA", "blob:https://example.com/x", "file:///etc/passwd",
+    "/image/abcdefabcdef", "/image/../x", "/image/" + ID + "?x", "/image/" + ID + "#x", "/image/" + ID + "/", "/image/" + ID + "\n", " /image/" + ID,
+    "\n/image/" + ID, "/song/" + ID, "image/" + ID, "/user/" + ID, "user/abcdefabcdef", "user/../" + ID, "user/" + ID + ".png",
+    "assets/../x.png", "assets/a/b.png", "assets/.x.png", "assets/.png", "assets/x.gif", "assets/x.mp3", "assets/x.png.html", "assets/x.svg?x", "assets/x.png ",
+    "assets/x y.png", "assets/" + "x".repeat(300) + ".png", "assets/x", "assets/", "/assets/x.png", "x.png", ""
+  ].map((src) => [`a photo from ${JSON.stringify(src).slice(0, 40)}`, (r) => photo(r, { src })]),
+  ["a photo's id in capitals", (r) => photo(r, { id: ID.toUpperCase(), src: "/image/" + ID.toUpperCase() })],
+  ["a photo's id of 11", (r) => photo(r, { id: ID.slice(1), src: "/image/" + ID.slice(1) })],
+  ["a photo's id of a pattern", (r) => photo(r, { id: ".*..........", src: "/image/abcdefabcdef" })],
+  ["a photo's id as a number", (r) => photo(r, { id: 123456789012, src: "/image/123456789012" })],
+  ["a photo without an id", (r) => { delete r.images[0].id; }],
+  ["a photo without a src", (r) => { delete r.images[0].src; }],
+  ["a photo's src as a list", (r) => photo(r, { src: ["/image/" + ID] })],
+  ["a photo as a string", (r) => { r.images[0] = "/image/" + ID; }],
+  ["a photo's src over the cap", (r) => photo(r, { src: "data:image/png;base64," + "A".repeat(Check.MAX_IMAGE) })],
+  ...[0, 1, 9, -2, 2.5, "6", null, true, [6]].map((turn) => [`a photo's turn ${JSON.stringify(turn)}`, (r) => photo(r, { turn })]),
+  ["a photo with onload", (r) => photo(r, { onload: "alert(1)" })],
+  ["a photo with a volume", (r) => photo(r, { volume: 1 })],
+  ["a photo with __proto__", (r) => text(JSON.stringify(r).replace('"images":[{', '"images":[{"__proto__":{"polluted":1},'))],
+  ["an empty table of photos", (r) => { r.images = []; }],
+  ["17 photos", (r) => { r.images = Array.from({ length: 17 }, () => ({ ...r.images[0] })); }],
+  ["photos as an object", (r) => { r.images = { ...r.images }; }],
+  ["photos null", (r) => { r.images = null; }],
+  ["a hole in the photos", (r) => { r.images.length += 1; }],
+  ["a photo's shape and no photos", (r) => { delete r.images; }],
+  ["a photo out of the table", (r) => { shape(r, "image")[1] = r.images.length; }],
+  ["a photo below 0", (r) => { shape(r, "image")[1] = -1; }],
+  ["a photo 0.5", (r) => { shape(r, "image")[1] = 0.5; }],
+  ["a photo as a string", (r) => { shape(r, "image")[1] = "0"; }],
+  ["a photo by its src", (r) => { shape(r, "image")[1] = "/image/" + ID; }],
+  ["a photo 0 wide", (r) => { shape(r, "image")[2] = 0; }],
+  ["a photo below 0 high", (r) => { shape(r, "image")[3] = -1; }],
+  ["a photo infinitely wide", (r) => raw(r, (x) => { shape(r, "image")[2] = x; }, "1e999")],
+  ["a photo without its height", (r) => { shape(r, "image").pop(); }],
+  ["a photo with one more", (r) => { shape(r, "image").push(1); }],
+  ...[false, 1, "true", null, {}].map((v) => [`own ${JSON.stringify(v)}`, (r) => { own(r).own = v; }]),
+  ["own and a fill", (r) => { own(r).fill = 0; }],
+  ["own and a fill gradient", (r) => { own(r).fill_gradient = 0; }],
+  ["own and a width", (r) => { own(r).width = 1; }],
+  ["own and a line without its width", (r) => { own(r).stroke = 0; }],
+  ["own colours of a circle", (r) => { node(r, "draw", (n) => r.shapes[n[1]][0] === "circle")[2] = r.looks.indexOf(own(r)); }],
+  ["own colours of words, with a line", (r) => { node(r, "draw", (n) => r.shapes[n[1]][0] === "text")[2] = r.looks.push({ own: true, stroke: 0, width: 1 }) - 1; }],
+  ["own colours of a path in a shared part no one uses", (r) => { r.shared.push(["draw", r.shapes.indexOf(shape(r, "path")), r.looks.indexOf(own(r))]); }],
   // sizes
   ["a table 30,000,000 long", (r) => { r.colors = sparse(30000000); }],
   ["a table 2^32 - 1 long", (r) => { r.shapes = sparse(4294967295); }],
@@ -398,6 +454,14 @@ const ROOM = [0, 0, 1, 1];
 const wordOf = (r, is) => node(r, "word", (n) => n[1].is === is)[1];
 const reactOf = (r, turn, test = () => true) => node(r, "react", (n) => n[1].turn === turn && test(n[1]))[1];
 const framesOf = (r, test) => node(r, "frames", test);
+const unsent = (r) => { // without its sends, and what only they use
+  delete r.sends;
+  delete r.values.toggles;
+  delete r.values.bands;
+  r.values.sliders.pop();
+  r.values.osc.pop();
+  return r;
+};
 const push = (r, n) => { r.scene[1].push(n); };
 const fields = (base, what, get, values) => values.map(([name, value]) => [`${what} ${name}`, base, (r) => {
   const [o, key] = get(r);
@@ -406,6 +470,15 @@ const fields = (base, what, get, values) => values.map(([name, value]) => [`${wh
   else o[key] = value;
 }]);
 const INF = { raw: "1e999" };
+// Whole number n as a track writes one (docs/canvas-reel-v1.md, "Tracks"), and a track of list by its differences.
+const LETTERS = Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i)).filter((c) => !'"<>\\'.includes(c));
+const letters = (n) => {
+  let out = "";
+  for (; n >= 45; n = Math.floor(n / 45)) out += LETTERS[45 + n % 45];
+  return out + LETTERS[n];
+};
+const track = (list, unit = 1000) => (unit > 1 ? "1" : "4") + list.map((x, i) => Math.round((x - (list[i - 1] || 0)) * unit))
+  .map((d) => letters(d < 0 ? -2 * d - 1 : 2 * d)).join("");
 
 const MOVING_ATTACKS = [
   // the frames table, values and pending
@@ -514,6 +587,12 @@ const MOVING_ATTACKS = [
     .map(([key, v]) => [`a click with ${key}`, "react", (r) => { reactOf(r, "click")[key] = v; }]),
   ["a hover with what", "react", (r) => { reactOf(r, "hover").what = "low"; }],
   ["a hover with a band", "react", (r) => { reactOf(r, "hover").band = 0; }],
+  // once: a hover's only, and true only
+  ...[["false", false], ["1", 1], ["as a string", "true"], ["null", null]]
+    .map(([name, once]) => [`a hover once ${name}`, "react", (r) => push(r, ["react", { turn: "hover", once }, ["draw", 0, 0]])]),
+  ...[["click", {}], ["key", { key: "a" }], ["beat", { from: "mic" }], ["value", { from: "mouse_x" }], ["hover", { toggle: true }]]
+    .map(([turn, more]) => [`a ${turn} once${more.toggle ? ", toggled" : ""}`, "react", (r) => push(r, ["react", { turn, ...more, once: true }, ["draw", 0, 0]])]),
+  ["once on a word", "react", (r) => { wordOf(r, "pulse").once = true; }],
   ["a click with a sound and a note", "react", (r) => { reactOf(r, "click", (f) => "sound" in f).note = 60; }],
   ...fields("react", "a key", (r) => [reactOf(r, "key", (f) => f.key === "a"), "key"], [["''", ""], ["'ab-c'", "ab-c"],
     ["'1a'", "1a"], ["'Enter\\n'", "Enter\n"], ["of two emoji", "😀😀"], ["'a '", "a "], ["'é' in two", "é"],
@@ -722,8 +801,8 @@ const MOVING_ATTACKS = [
     .map(([k, v]) => [`an OSC value with a ${k}`, "osc", (r) => { reactOf(r, "value", (f) => f.osc === "/bass")[k] = v; }]),
   // turn "osc": osc, and a sound or a note, nothing else
   ["a turn osc without an address", "osc", (r) => { delete reactOf(r, "osc", (f) => f.osc === "/snare").osc; r.values.osc.splice(4, 1); }],
-  ...[["toggle", true], ["key", "1"], ["from", "mic"], ["slider", "size"], ["beat", "mic"], ["what", "low"], ["band", 0], ["lo", 0],
-    ["hi", 1], ["hit", true], ["peak", 1]]
+  ...[["toggle", true], ["once", true], ["key", "1"], ["from", "mic"], ["slider", "size"], ["beat", "mic"], ["what", "low"], ["band", 0],
+    ["lo", 0], ["hi", 1], ["hit", true], ["peak", 1]]
     .map(([k, v]) => [`a turn osc with a ${k}`, "osc", (r) => { reactOf(r, "osc", (f) => f.osc === "/snare")[k] = v; }]),
   ["a turn osc with lo and hi", "osc", (r) => Object.assign(reactOf(r, "osc", (f) => f.osc === "/snare"), { lo: 0, hi: 1 })],
   ...fields("osc", "a turn osc's note", (r) => [reactOf(r, "osc", (f) => f.osc === "/snare"), "note"], [["128", 128], ["-1", -1], ["60.5", 60.5]]),
@@ -743,6 +822,74 @@ const MOVING_ATTACKS = [
   ["a screen effect of an address not declared", "osc", (r) => { r.screen.crt.osc = "/crt2"; }],
   ["a screen effect of an address without /", "osc", (r) => { r.screen.crt.osc = "crt"; r.values.osc[6] = "crt"; }],
   ["a screen effect of an OSC address and a slider", "osc", (r) => { r.screen.crt.slider = "size"; }],
+  // 0.5.0's sends (DESIGN.md section 18): 1 to 16 lists, each an address and the heads of 0 to 8 values
+  ...[["null", null], ["as a string", "/note"], ["as a number", 1], ["true", true], ["empty", []], ["as an object", { 0: ["/note"] }],
+    ["of addresses", ["/note", "/at", "/step", "/cutoff"]]]
+    .flatMap(([name, v]) => [["sends", ""], ["words", ", of no react"]].map(([base, more]) => [`sends ${name}${more}`, base, (r) => { r.sends = v; }])),
+  ["no sends for a send", "sends", (r) => { unsent(r); }],
+  ["17 sends", "sends", (r) => { while (r.sends.length < 17) r.sends.push(["/more"]); }],
+  ["sends 30,000,000 long", "sends", (r) => { r.sends = sparse(30000000); }],
+  ["a hole in sends", "sends", (r) => { r.sends.length += 1; }],
+  ["sends with __proto__", "sends", (r) => text(JSON.stringify(r).replace('"sends":', '"__proto__":'))],
+  ["sends of its prototype", "sends", (r) => Object.setPrototypeOf(unsent(r), { sends: [["/note"], ["/at"]] })],
+  ["sends that keys do not show", "sends", (r) => Object.defineProperty(unsent(r), "sends", { value: [["/note"], ["/at"]], enumerable: false })],
+  ...[["null", null], ["empty", []], ["a string", "/note"], ["an object", { 0: "/note" }], ["of 9 values", ["/note", ...Array(9).fill({ turn: "value", slider: "size" })]],
+    ["of a value and no address", [{ turn: "value", slider: "size" }]], ["of its values first", [{ turn: "value", slider: "size" }, "/note"]],
+    ["of two addresses", ["/note", "/note"]], ["in a list", [["/note"]]], ["with a hole", sparse(1)]]
+    .map(([name, v]) => [`a send ${name}`, "sends", (r) => { r.sends[0] = v; }]),
+  ["a hole in a send", "sends", (r) => { r.sends[0].length += 1; }],
+  ...[["without /", "note"], ["/", "/"], ["of 65", "/" + "a".repeat(64)], ["with a space", "/no te"], ["with *", "/no*"], ["with ,", "/a,b"],
+    ["with a new line", "/note\n"], ["with é", "/noté"], ["''", ""], ["__proto__", "__proto__"], ["as a number", 1], ["null", null], ["true", true],
+    ["as an object", {}]]
+    .map(([name, v]) => [`a send's address ${name}`, "sends", (r) => { r.sends[0][0] = v; }]),
+  ...[["null", null], ["of 60", 60], ["of 0.5", 0.5], ["of a text", "piano"], ["of true", true], ["of nothing", {}], ["of a list", ["value"]],
+    ["of a click", { turn: "click" }], ["of an address's turn", { turn: "osc", osc: "/kick" }], ["of a beat's turn", { turn: "beat", from: "mic" }],
+    ["of a key's turn", { turn: "key", key: "c", toggle: true }], ["of __proto__", { turn: "__proto__" }], ["of no source", { turn: "value" }],
+    ["of two sources", { turn: "value", slider: "size", from: "mic" }], ["of a source not there", { turn: "value", from: "keyboard" }],
+    ["of a band not there", { turn: "value", from: "mic", band: 4 }], ["of an address with lo", { turn: "value", osc: "/fader", lo: 0 }],
+    ["with its number", { turn: "value", slider: "size", at: 0.5 }], ["with a sound", { turn: "value", slider: "size", sound: "pop" }],
+    ["with a send", { turn: "value", slider: "size", send: 0 }]]
+    .map(([name, v]) => [`a send's value ${name}`, "sends", (r) => { r.sends[1][1] = v; }]),
+  ["a send's value with __proto__", "sends", (r) => text(JSON.stringify(r).replace('{"turn":"value","from":"mouse_x"}',
+    '{"turn":"value","__proto__":{"from":"mouse_x"}}'))],
+  ["a slider only a send uses, not declared", "sends", (r) => { r.values.sliders.pop(); }],
+  ["a switch only a send uses, not declared", "sends", (r) => { delete r.values.toggles; }],
+  ["an OSC address only a send uses, not declared", "sends", (r) => { r.values.osc.pop(); }],
+  ["bands only a send uses, not declared", "sends", (r) => { delete r.values.bands; }],
+  ["the values of a send taken out", "sends", (r) => { r.sends.pop(); }],
+  ["a send's address declared", "sends", (r) => { r.values.osc.push("/note"); }],
+  // a react's send: the place of one of them, on any turn that happens
+  ...fields("sends", "a react's send", (r) => [reactOf(r, "click"), "send"], [["as big as sends", 4], ["99", 99], ["-1", -1], ["0.5", 0.5],
+    ["as a string", "0"], ["as an address", "/note"], ["null", null], ["true", true], ["in a list", [0]], ["Infinity", INF], ["1e20", 1e20]]),
+  ["a react's send with no sends in the reel", "react", (r) => { reactOf(r, "click").send = 0; }],
+  ["a value's send", "sends", (r) => { reactOf(r, "value").send = 0; }],
+  // 0.5.0's curves (DESIGN.md section 18): 2 to 61 numbers from 0 to 1, on a value only, and on none of a send's
+  ...fields("curves", "a curve", (r) => [reactOf(r, "value", (f) => f.slider === "size"), "curve"], [["empty", []], ["of 1", [1]],
+    ["of 62", Array(62).fill(0.5)], ["past 1", [0, 1.001]], ["below 0", [-0.001, 1]], ["of a NaN", [0, NaN]], ["of a text", [0, "1"]],
+    ["of a null", [null, 1]], ["of true", [true, 1]], ["in a list", [[0, 1]]], ["as an object", { 0: 0, 1: 1, length: 2 }], ["as a number", 1],
+    ["as 0", 0], ["as a string", "01"], ["''", ""], ["true", true], ["false", false], ["null", null], ["30,000,000 long", sparse(30000000)]]),
+  ["a curve to Infinity", "curves", (r) => raw(r, (x) => { reactOf(r, "value", (f) => f.slider === "size").curve[1] = x; }, "1e999")],
+  ["a hole in a curve", "curves", (r) => { reactOf(r, "value", (f) => f.slider === "size").curve.length += 1; }],
+  ["a curve of __proto__", "curves", (r) => text(JSON.stringify(r).replace('"curve":', '"__proto__":'))],
+  ...[["click", {}], ["hover", {}], ["key", { key: "1", toggle: true }], ["beat", { from: "mic" }], ["osc", { osc: "/kick" }]]
+    .map(([turn, more]) => [`a ${turn} with a curve`, "curves", (r) => { push(r, ["react", { turn, ...more, curve: [0, 1] }, ["draw", 0, 0]]); }]),
+  ["a curve on a word", "curves", (r) => { wordOf(r, "pulse").curve = [0, 1]; }],
+  ["a curve of no source", "curves", (r) => { push(r, ["react", { turn: "value", curve: [0, 1] }, ["draw", 0, 0]]); }],
+  ...[["of 1", [1]], ["past 1", [0, 2]], ["as a number", 0.5]]
+    .map(([name, v]) => [`a screen effect's curve ${name}`, "curves", (r) => { r.screen.glitch.curve = v; }]),
+  ["a send's value with a curve", "sends", (r) => { r.sends[1][2].curve = [0, 0.5]; }],
+  // where the sliders start (0.5.0): a number from 0 to 1 for each of them, and none without them
+  ...fields("curves", "starts", (r) => [r.values, "starts"], [["of 1 for 2 sliders", [0.5]], ["of 3 for 2 sliders", [0.5, 0, 0]], ["empty", []],
+    ["past 1", [0.5, 1.001]], ["below 0", [-0.001, 0]], ["of a NaN", [NaN, 0]], ["of a text", ["0.5", 0]], ["of a null", [0.5, null]],
+    ["of true", [true, 0]], ["in a list", [[0.5, 0]]], ["as an object", { 0: 0.5, 1: 0, length: 2 }], ["as a number", 0.5], ["as a string", "00"],
+    ["null", null], ["true", true], ["30,000,000 long", sparse(30000000)]]),
+  ["starts to Infinity", "curves", (r) => raw(r, (x) => { r.values.starts[0] = x; }, "1e999")],
+  ["a hole in the starts", "curves", (r) => { r.values.starts.length = 1; r.values.starts.length = 2; }],
+  ["starts of a slider gone", "curves", (r) => { r.values.sliders.pop(); }],
+  ...[["empty", []], ["of 1", [0.5]]].map(([name, v]) => [`starts ${name} without sliders`, "words", (r) => { r.values = { starts: v }; }]),
+  ["starts instead of sliders", "react", (r) => { push(r, ["react", { turn: "value", slider: "size" }, ["draw", 0, 0]]); (r.values ||= {}).starts = [0.5]; }],
+  ["a word's send", "sends", (r) => { wordOf(r, "bounce").send = 0; }],
+  ["a screen effect's send", "sends", (r) => { r.screen = { crt: { turn: "value", slider: "size", send: 0 } }; }],
   // laters
   ...[["0", 0], ["-1", -1], ["as a string", "1"], ["NaN", NaN], ["null", null]]
     .map(([name, v]) => [`later ${name}`, "react", (r) => { node(r, "later")[1] = v; }]),
@@ -804,6 +951,116 @@ const MOVING_ATTACKS = [
     r.shapes.push(["path", [0, 0, 0].concat(Array(9997).fill(4)), "nonzero"]);
     r.frames.push([Array(2000).fill(["hole"])]);
     r.scene = ["group", Array(2000).fill(["frames", 2, 1, 0, ROOM, ["draw", 4, 0]])];
+  }],
+  // 0.5.0's items and tracks (DESIGN.md section 18). The tracks table (12 and 13 are 3 numbers, 15 is one no item uses)
+  ...fields("items", "tracks", (r) => [r, "tracks"], [["left out", undefined], ["empty", []], ["null", null], ["as a string", "1! "],
+    ["as an object", { 0: "1!" }], ["a list too long to look at", sparse(4294967295)]]),
+  ...fields("items", "a track", (r) => [r.tracks, 15], [["''", ""], ["of no numbers", "1"], ["as a number", 1], ["null", null], ["as a list", [1, 2]],
+    ["of way 6", "6!"], ["of way 9", "9!"], ["of way a", "a!"], ["with \"", "1!\""], ["with <", "1<"], ["with >", "1>!"], ["with \\", "1\\"],
+    ["with DEL", "1\u007f"], ["with a new line", "1!\n"], ["with a new line first", "\n1!"], ["with a tab", "1!\t"], ["with é", "1é"], ["with 😀", "1😀"],
+    ["with \u0000", "1\u0000"], ["cut short", "1~"], ["cut short after a number", "1!Q"], ["cut short after a space", "1! "],
+    ["cut short in its times", "1! Q"], ["with two spaces", "1!  #"], ["with a space first", "1 !"], ["with a space first and times", "1 $"],
+    ["with a space first and no times", "1 !#"],
+    ["of only a space", "1 "], ["up to 2^31", "0" + letters(4294967296)], ["down to -2^31 - 1", "0" + letters(4294967297)],
+    ["past 2^31 by its differences", "1" + letters(4294967294) + "$"], ["past 2^31 by differences of differences", "2!" + letters(2e9) + " %"],
+    ["past -2^31 by its times", "1" + letters(1999999999) + " $"], ["of a number of 1,000 letters", "1" + "~".repeat(1000) + "!"],
+    ["of 1,000 letters that add nothing", "1" + "Q".repeat(1000) + "!"], ["8,000,001 long", "1! " + letters(8000000)],
+    ["a billion long", "1! " + letters(1e9)], ["2^60 long", "1! " + letters(2 ** 60)], ["past counting long", "1! " + "~".repeat(1000) + "!"]]),
+  // [k], where a number may be one: of a track there is
+  ...[["of two", [0, 1]], ["of none", []], ["-1", [-1]], ["0.5", [0.5]], ["as a string", ["0"]], ["out of range", [16]], ["null", [null]], ["in a list", [[0]]],
+    ["as an object", { 0: 0 }], ["as an object with a length", { 0: 0, length: 1 }], ["as a string itself", "0"], ["1e20", [1e20]], ["true", [true]]]
+    .flatMap(([name, v]) => [[`a track ${name} in a move`, (r) => [r.frames[0].items[2][2], 1]], [`a track ${name} in a circle`, (r) => [r.shapes[2], 1]],
+      [`a track ${name} in a path`, (r) => [r.shapes[5][1], 1]], [`a track ${name} in a colour`, (r) => [r.colors[5], 0]],
+      [`a track ${name} in a matrix`, (r) => [node(r, "place", (n) => n[2][0] === "group")[1], 0]]]
+      .map(([what, get]) => [what, "items", (r) => { const [o, key] = get(r); o[key] = v; }])),
+  // where a track may not be
+  ...[["in the view", (r) => [r.view, 0]], ["in the background", (r) => [r.background, 3]], ["as grain", (r) => [r, "grain"]], ["as fps", (r) => [r, "fps"]],
+    ["in a strength", (r) => [r.screen = {}, "crt"]], ["in a volume", (r) => [r.song = { id: ID, src: "/song/" + ID }, "volume"]],
+    ["in a word's every", (r) => [wordOf(r, "spin"), "every"]], ["in a word's to", (r) => [wordOf(r, "pulse"), "to"]], ["as a word's colour", (r) => [wordOf(r, "shift_color"), "from"]],
+    ["in a word's room", (r) => [node(r, "word")[3], 0]], ["as a word's room", (r) => [node(r, "word"), 3]], ["in a react", (r) => [reactOf(r, "click"), "note"], "sound"],
+    ["in a later", (r) => [node(r, "later"), 1]], ["in a frames node's part", (r) => [framesOf(r), 1]], ["in a frames node's every", (r) => [framesOf(r), 2]],
+    ["in a frames node's delay", (r) => [framesOf(r), 3]], ["in a frames node's room", (r) => [framesOf(r)[4], 0]], ["as a shape", (r) => [r.frames[0].items[0][2], 1]],
+    ["as a look", (r) => [r.frames[0].items[0][2], 2]], ["as a shared part", (r) => [node(r, "use"), 1]], ["as a fill", (r) => [r.looks[0], "fill"]],
+    ["as a fill gradient", (r) => [r.looks[7], "fill_gradient"]], ["as a gradient's colour", (r) => [r.gradients[1][5], 1]], ["as a gradient's colours", (r) => [r.gradients[1], 5]],
+    ["as a glow's colour", (r) => [r.frames[0].items[6][2][1].effects[1], 2]], ["as a sheet's gradient", (r) => [r.frames[0].items[6][2][1].sheet, 0]],
+    ["as a sheet", (r) => [r.frames[0].items[6][2][1], "sheet"]], ["as a region", (r) => [r.frames[0].items[6][2][1], "region"]], ["as a font", (r) => [r.shapes[6], 3]],
+    ["as a text's words", (r) => [r.shapes[6], 1]], ["as a path command", (r) => [r.shapes[5][1], 0]], ["as an origin", (r) => [r.shapes[6], 4]], ["as a matrix", (r) => [node(r, "place"), 1]],
+    ["as a colour", (r) => [r.colors, 5]], ["as a node", (r) => [r.frames[0].items[0], 2]], ["as an item's first frame", (r) => [r.frames[0].items[0], 0]],
+    ["as an item's last frame", (r) => [r.frames[0].items[0], 1]], ["as n", (r) => [r.frames[0], "n"]], ["as an item", (r) => [r.frames[0].items, 0]],
+    ["in the scene", (r) => { const n = ["move", 0, 0, ["draw", 0, 0]]; push(r, n); return [n, 1]; }],
+    ["in a whole frame", (r) => { const n = ["move", 0, 0, ["draw", 0, 0]]; r.frames[1][0].push(n); return [n, 1]; }],
+    ["in a frames node's child in the scene", (r) => { const n = ["move", 0, 0, ["draw", 0, 0]]; push(r, ["frames", 3, 4, 0, ROOM, n]); return [n, 1]; }]]
+    .flatMap(([what, get, out]) => [0, 11, 15].map((k) => [`track ${k} ${what}`, "items", (r) => {
+      const [o, key] = get(r);
+      if (out) delete o[out];
+      o[key] = [k];
+    }])),
+  ...[["a shape", ["draw", 2, 0]], ["a look", ["draw", 0, 4]], ["a look of its width", ["draw", 0, 6]], ["a look of its gradient's colours", ["draw", 0, 8]], ["a shared part", ["use", 1]],
+    ["a shared part that uses one", ["use", 2]], ["a sheet's gradient", ["look", { sheet: [1, 0, 0, 1, 1], region: ROOM }, ["draw", 0, 0]]],
+    ["a glow's colour", ["look", { effects: [["glow", 1, 5]], region: ROOM }, ["draw", 0, 0]]], ["a window's shape", ["look", { effects: [["clip", ["draw", 2, 0]]], region: ROOM }, ["draw", 0, 0]]],
+    ["a colour of shift_color", ["word", { is: "shift_color", every: 1, from: 5, to: 0 }, ["draw", 0, 0], ROOM]],
+    ["one of shift_color's more", ["word", { is: "shift_color", every: 1, from: 0, to: 1, more: [5] }, ["draw", 0, 0], ROOM]]]
+    .flatMap(([what, n]) => [[`${what} with tracks in the scene`, "items", (r) => push(r, n)], [`${what} with tracks in a whole frame`, "items", (r) => { r.frames[1][1].push(n); }]]),
+  ["a colour of shift_color with tracks in an item", "items", (r) => { wordOf(r, "shift_color").to = 5; }],
+  // lengths: a track as long as the item it is in, all in one entry alike
+  ...[["a 3 long track in an item of 4", (r) => { r.frames[0].items[8][2][2][1] = [12]; }], ["a 4 long track in an item of 3", (r) => { r.frames[0].items[2][2][1] = [0]; }],
+    ["a 1 long track in an item of 4", (r) => { r.frames[0].items[8][2][2][1] = [15]; }], ["an item one frame shorter than its tracks", (r) => { r.frames[0].items[0][1] = 2; }],
+    ["an item one frame longer than its tracks", (r) => { r.frames[0].items[2][0] = 0; }], ["tracks of two lengths in a shape", (r) => { r.shapes[3][2] = [13]; }],
+    ["tracks of two lengths in a colour", (r) => { r.colors[5][3] = [12]; }], ["a gradient's colours of another length", (r) => { r.gradients[1][1] = [12]; r.gradients[1][2] = [12]; r.gradients[1][3] = [12]; }],
+    ["a look's width of another length than its colours", (r) => { r.looks[5].width = [13]; }], ["a shared part's two lengths", (r) => { r.shared[1][1] = [12]; }],
+    ["a shared part of another length", (r) => { r.shared[3][1] = 2; }], ["a shape of another length than its look", (r) => { r.frames[0].items[1][2] = ["draw", 7, 5]; }],
+    ["a window of another length", (r) => { r.frames[0].items[7][2][1].effects[1][1] = ["draw", 7, 0]; }], ["a region of another length", (r) => { r.frames[0].items[7][2][1].region[1] = [12]; }],
+    ["a frames node's child of another length", (r) => { r.frames[4].items[0][2][5][1] = [12]; }]]
+    .map(([name, make]) => [name, "items", make]),
+  // numbers out of range, by their least and their most
+  ...[["a radius of 0", (r) => [r.shapes[2], 1], [4]], ["a radius below 0", (r) => [r.shapes[2], 1], [1]], ["a width of 0", (r) => [r.shapes[4], 3], [11]], ["a height below 0", (r) => [r.shapes[4], 4], [8]],
+    ["a text 0 big", (r) => [r.shapes[6], 2], [11]], ["a line 0 wide", (r) => [r.looks[5], "width"], [4]], ["a line below 0", (r) => [r.looks[5], "width"], [8]],
+    ["an alpha of 2", (r) => [r.colors[5], 3], [7]], ["an alpha below 0", (r) => [r.colors[5], 3], [1]], ["red 256 and more", (r) => [r.colors[5], 0], [16]], ["red -1", (r) => [r.colors[5], 0], [17]],
+    ["red in thousandths", (r) => [r.colors[5], 0], [0]], ["a look node's alpha at 0", (r) => [r.frames[0].items[6][2][1], "alpha"], [4]],
+    ["a look node's alpha at 1", (r) => [r.frames[0].items[6][2][1], "alpha"], [5]], ["a glow below 0", (r) => [r.frames[0].items[6][2][1].effects[0], 1], [1]],
+    ["a blur below 0", (r) => [r.frames[0].items[7][2][1].effects[0], 1], [8]], ["a shadow's blur below 0", (r) => [r.frames[0].items[6][2][1].effects[2], 3], [1]],
+    ["a radial gradient's radius below 0", (r) => [r.gradients[2], 3], [1]], ["a sheet 0 wide", (r) => [r.frames[0].items[6][2][1].sheet, 3], [4]], ["a region 0 high", (r) => [r.frames[0].items[6][2][1].region, 3], [11]]]
+    .map(([name, get, k]) => [`${name} by its track`, "items", (r) => {
+      r.tracks.push(track([255, 256, 0, 1], 1), track([1, 0, -1, 3], 1)); // 16, 17
+      const [o, key] = get(r);
+      o[key] = k;
+    }]),
+  // a part of items
+  ...fields("items", "a frames part's n", (r) => [r.frames[2], "n"], [["0", 0], ["-1", -1], ["1.5", 1.5], ["3,601", 3601], ["as a string", "3"], ["null", null], ["left out", undefined],
+    ["Infinity", INF], ["2^32", 2 ** 32], ["as a list", [3]], ["true", true]]),
+  ...fields("items", "a frames part's items", (r) => [r.frames[0], "items"], [["left out", undefined], ["null", null], ["as an object", { 0: [0, 3, ["draw", 0, 0]] }], ["as a number", 1], ["as a string", "items"],
+    ["with a hole", sparse(3)], ["2^32 - 1 long", sparse(4294967295)], ["with null", [null]], ["with an object", [{ 0: 0, 1: 3, 2: ["draw", 0, 0], length: 3 }]], ["of nodes", [["draw", 0, 0]]]]),
+  ...fields("items", "between", (r) => [r.frames[5], "between"], [["false", false], ["1", 1], ["null", null], ["as a string", "true"], ["0", 0]]),
+  ["a frames part with an unknown field", "items", (r) => { r.frames[0].every = 1; }],
+  ["a frames part with __proto__", "items", (r) => text(JSON.stringify(r).replace('{"n":3,"items":[]}', '{"n":3,"items":[],"__proto__":{"between":true}}'))],
+  ["a frames part with items by inheritance", "items", (r) => { r.frames[2] = Object.assign(Object.create({ items: [] }), { n: 3 }); }],
+  ["a list with an n", "items", (r) => { r.frames[1] = Object.assign(Array(3601).fill([]), { n: 1 }); }],
+  ["an empty list with an n", "items", (r) => { r.frames[1] = Object.assign([], { n: 3 }); }],
+  ["between on a list", "items", (r) => { r.frames[1] = { ...r.frames[1], between: true }; }],
+  ...[["of 2", (i) => { i.pop(); }], ["of 4", (i) => { i.push(1); }], ["that starts at -1", (i) => { i[0] = -1; }], ["that starts at 0.5", (i) => { i[0] = 0.5; }], ["that starts at '0'", (i) => { i[0] = "0"; }],
+    ["that starts at null", (i) => { i[0] = null; }], ["that ends before it starts", (i) => { i[0] = 3, i[1] = 2; }], ["that ends at n", (i) => { i[1] = 4; }], ["that ends at 1.5", (i) => { i[1] = 1.5; }],
+    ["that ends at 2^32", (i) => { i[1] = 2 ** 32; }], ["that ends at '3'", (i) => { i[1] = "3"; }], ["of no node", (i) => { i[2] = null; }], ["of a list of nodes", (i) => { i[2] = [["draw", 0, 0]]; }],
+    ["of nothing", (i) => { i[2] = ["group", []]; }]].map(([name, make]) => [`an item ${name}`, "items", (r) => { make(r.frames[0].items[4]); }]),
+  // as in whole frames: a hole's child, itself in itself, a shift look
+  ["a frames node without a child for its items' holes", "items", (r) => { r.frames[4].items[0][2].pop(); }],
+  ["a frames node with a child and no holes in its items", "items", (r) => push(r, ["frames", 0, 2, 0, ROOM, ["draw", 0, 0]])],
+  ["items with their own part in them", "items", (r) => { r.frames[0].items.push([0, 0, ["frames", 0, 1, 0, ROOM]]); }],
+  ["items with a later part in them", "items", (r) => { r.frames[0].items.push([0, 0, ["frames", 2, 1, 0, ROOM]]); }],
+  ["a shift look in an item outside shift_color", "items", (r) => { r.frames[0].items.push([0, 0, ["draw", 0, 3]]); }],
+  ["a hole in a shared part of tracks", "items", (r) => { r.shared[1][3][1].push(["hole"]); }],
+  // bombs
+  ["a photo's number by a track", "items", (r) => { first(r.shapes, (s) => s[0] === "image", "photo")[1] = [9]; }],
+  ["a photo's turn by a track", "items", (r) => { r.images[0].turn = [9]; }],
+  ["own colours by a track", "items", (r) => { first(r.looks, (l) => l.own, "own look").own = [9]; }],
+  ["own colours and a shift", "items", (r) => { first(r.looks, (l) => l.own, "own look").fill_shift = true; }],
+  ["7,201 frames in all, by items", "items", (r) => { r.frames.push({ n: 3600, items: [] }, { n: 3580, items: [] }); }],
+  ["200 items of 100,000 nodes in every frame", "items", (r) => {
+    r.shared.push(["group", Array(99999).fill(["draw", 0, 0])]);
+    r.frames.push({ n: 3600, items: Array(200).fill([0, 3599, ["use", 4]]) });
+  }],
+  ["frames parts of items in each other, doubling 20 times", "items", (r) => {
+    for (let k = 6; k < 26; k++) r.frames.push({ n: 1, items: [[0, 0, ["frames", k - 1, 1, 0, ROOM]], [0, 0, ["frames", k - 1, 1, 0, ROOM]]] });
+    push(r, ["frames", 25, 1, 0, ROOM]);
   }]
 ];
 result.moving = attack(MOVING_ATTACKS, moving);
@@ -846,6 +1103,9 @@ const widen = (r) => {
   r.scene[1].push(["draw", 0, 0]);
   return r;
 };
+const pictured = (count, src = "/image/" + ID, code = null) => Object.assign(tiny(["draw", 1, 1]), { // so many photos, the last one drawn
+  code, images: Array.from({ length: count }, () => ({ id: ID, src })), shapes: [["circle", 1], ["image", count - 1, 1, 1]], looks: [{ fill: 0 }, { own: true }]
+});
 result.edges = {
   "asobi's 200,000 nodes": answer(good("nodes-200000.json")),
   "asobi's 200,000 nodes and 1": answer(widen(good("nodes-200000.json"))),
@@ -877,7 +1137,12 @@ result.edges = {
   "a song of 20 MB inside": answer(Object.assign(tiny(["draw", 0, 0]), {
     code: "x".repeat(Check.MAX_CHARS - 1000),
     song: { id: ID, src: "data:audio/mpeg;base64," + "A".repeat(27962028) }
-  }))
+  })),
+  "4 photos of 10 MB inside": answer(pictured(4, "data:image/svg+xml;base64," + "A".repeat(13981013) + "===".slice(1), "x".repeat(Check.MAX_CHARS - 1000))),
+  "a photo of 14,000,000 characters": answer(pictured(1, "data:image/png;base64,".padEnd(14000000, "A"))),
+  "a photo of 14,000,001 characters": answer(pictured(1, "data:image/png;base64,".padEnd(14000001, "A"))),
+  "16 photos": answer(pictured(16)),
+  "17 photos": answer(pictured(17))
 };
 
 // The moving reels' limits: frames, and frames counted by their biggest
@@ -929,6 +1194,59 @@ Object.assign(result.edges, {
   "65 bands": answer(banded(65))
 });
 
+// 0.5.0's: numbers in tracks, and each frame counted by the items alive in it.
+const long = (n) => "1! " + letters(n - 1); // n times 0
+const items = (list, n = 2, scene = ["frames", 0, 1, 0, ROOM]) => framed([{ n, items: list }], scene);
+const holed = (more) => items([...Array(100).fill([0, 2, ["hole"]]), ...Array(99).fill([1, 1, ["hole"]]), ...Array(800 + more).fill([1, 2, ["draw", 0, 0]])],
+  3, ["frames", 0, 1, 0, ROOM, ["group", dots(999)]]);
+const weighty = (more, times = 1000, scene) => { // a path of 10,000 numbers drawn so often in both frames, and as often again in the second
+  const r = items([...Array(times).fill([0, 1, ["draw", 1, 0]]), ...Array(times).fill([1, 1, ["draw", 1, 0]]), ...more], 2, scene);
+  r.shapes.push(["path", [0, 0, 0].concat(Array(9997).fill(4)), "nonzero"], ["text", "x", 1, 0, "center", 0, 0]);
+  r.fonts = [["serif"]];
+  return r;
+};
+const beside = ["group", [["frames", 0, 1, 0, ROOM], ...Array(1000).fill(["draw", 1, 0])]]; // the frames, and the path 1,000 times
+Object.assign(result.edges, {
+  "8,000,000 numbers in tracks": answer(Object.assign(tiny(["draw", 0, 0]), { tracks: [long(1), long(4999999), long(3000000)] })),
+  "8,000,001 numbers in tracks": answer(Object.assign(tiny(["draw", 0, 0]), { tracks: [long(1), long(4999999), long(3000001)] })),
+  "an empty table of tracks": answer(Object.assign(tiny(["draw", 0, 0]), { tracks: [] })),
+  "whole reds in thousandths": answer(Object.assign(items([[0, 1, ["draw", 0, 1]]]),
+    { tracks: [track([255, 0])], colors: [[0, 0, 0, 1], [[0], 0, 0, 1]], looks: [{ fill: 0 }, { fill: 1 }] })),
+  "x from -2^31 to 2^31 - 1": answer(Object.assign(items([[0, 1, ["move", [0], 0, ["draw", 0, 0]]]]), { tracks: ["0" + letters(4294967295) + letters(4294967294)] })),
+  "items for 3,600 frames": answer(items([], 3600)),
+  "items for 3,601 frames": answer(items([], 3601)),
+  "items for 7,200 frames in all": answer(framed([{ n: 3600, items: [] }, Array(3599).fill([]), { n: 1, items: [] }], ["draw", 0, 0])),
+  "items for 7,201 frames in all": answer(framed([{ n: 3600, items: [] }, Array(3599).fill([]), { n: 2, items: [] }], ["draw", 0, 0])),
+  "200,000 nodes alive together": answer(items([[0, 0, ["group", dots(99999)]], [0, 1, ["group", dots(99999)]]], 2, ["draw", 0, 0])),
+  "200,001 nodes alive together": answer(items([[0, 0, ["group", dots(99999)]], [0, 1, ["group", dots(100000)]]], 2, ["draw", 0, 0])),
+  "150,000 nodes twice, not together": answer(items([[0, 0, ["group", dots(149999)]], [1, 1, ["group", dots(149999)]]])),
+  "items 1,000 deep": answer(items([[0, 1, moves(999)]])),
+  "items 1,001 deep": answer(items([[0, 1, moves(1000)]])),
+  "items with 200,000 nodes in holes": answer(holed(0)),
+  "items with 200,001 nodes in holes": answer(holed(1)),
+  "20,000,000 to draw alive together": answer(weighty([])),
+  "20,000,001 to draw alive together": answer(weighty([[1, 1, ["draw", 2, 0]]])),
+  "20,000,000 to draw beside items": answer(weighty([], 500, beside)),
+  "20,000,001 to draw beside items": answer(weighty([[1, 1, ["draw", 2, 0]]], 500, beside))
+});
+
+// Tracks too long, or that say they are, get no array: asked is the longest one
+// check.js made for them (read: for a track that passes).
+{
+  const Real = Int32Array, tracked = (tracks) => run(Object.assign(tiny(["draw", 0, 0]), { tracks }));
+  let asked = 0;
+  globalThis.Int32Array = function (n) {
+    asked = Math.max(asked, n);
+    return new Real(n);
+  };
+  const runs = [long(8000001), long(1e9), long(2 ** 60), "1! " + "~".repeat(300) + "!", "0" + "! ~~~~~!".repeat(1000)].map((t) => tracked([t]));
+  result.tracked = { answers: runs.map((r) => (r.ok ? "passed" : r.name === "AsobiCheckError" ? "refused" : r.name)), asked,
+    slowest: Math.max(...runs.map((r) => r.ms)), read: tracked([long(1000)]).ok && asked };
+  globalThis.Int32Array = Real;
+}
+result.numbers = Check.reel(good("moving-items.json")).T["#"].map((t) => Array.from(t, (x) => x / t.u));
+result.whole = answer(JSON.parse(fs.readFileSync(path.join(dir, "whole.json"), "utf8")));
+
 // Stage 3's: sliders and toggles' keys, 16 each (one key in two reacts counted once).
 const declared = (turns, names) => Object.assign(tiny(turns.length > 1 ? ["group", turns] : turns[0]), { values: names });
 const knobs = (n) => Array.from({ length: n }, (_, i) => `s${i}`);
@@ -957,6 +1275,19 @@ Object.assign(result.edges, {
     { sliders: knobs(16), toggles: switches(16), osc: addresses(17) })),
   "an OSC address of 64": answer(declared(hearing(["/" + "a".repeat(63)]), { osc: ["/" + "a".repeat(63)] })),
   "an OSC address of 65": answer(declared(hearing(["/" + "a".repeat(64)]), { osc: ["/" + "a".repeat(64)] }))
+});
+// 0.5.0's: 16 messages to send, each an address and up to 8 values (one slider in all of them declared once).
+const sending = (count, size) => {
+  const r = tiny(["group", Array.from({ length: count }, (_, send) => ["react", { turn: "click", send }, ["draw", 0, 0]]).concat(dots(1))]);
+  r.sends = Array.from({ length: count }, (_, i) => [`/send/${i}`, ...Array(size).fill({ turn: "value", slider: "size" })]);
+  return size ? Object.assign(r, { values: { sliders: ["size"] } }) : r;
+};
+Object.assign(result.edges, {
+  "16 sends": answer(sending(16, 8)),
+  "17 sends": answer(sending(17, 0)),
+  "a send of 0 values": answer(sending(1, 0)),
+  "a send of 8 values": answer(sending(1, 8)),
+  "a send of 9 values": answer(sending(1, 9))
 });
 
 // (d2) frames counted by the biggest frame for each child: parts of random
@@ -1009,9 +1340,14 @@ for (const [name, passes] of JSON.parse(fs.readFileSync(path.join(dir, "sliders.
 // sliders and toggles' keys declared exactly as the reacts (and the screen
 // effects, stage 4) use them, a value with one source, a strength from 0 to 1:
 // a second opinion, simpler than check.js (recursive: these are small; within
-// a budget).
+// a budget). Items (0.5.0) are looked at in whole frames, which pass by themselves.
 function wrong(r) {
   const problems = [];
+  if (r.tracks || (r.frames || []).some((p) => !Array.isArray(p))) {
+    r = whole(r, problems);
+    const again = run(JSON.parse(JSON.stringify(r)));
+    if (!again.ok) problems.push(`in whole frames: ${again.message}`);
+  }
   const values = r.values || {}, used = { sliders: new Set(), toggles: new Set(), osc: new Set() };
   const within = (i, size, what) => {
     if (!(Number.isInteger(i) && i >= 0 && i < size)) problems.push(`${what} ${i}`);
@@ -1033,7 +1369,17 @@ function wrong(r) {
     if (f.turn === "osc" && !("osc" in f)) problems.push("a turn osc of no address");
     if (("lo" in f || "hi" in f) && !(typeof f.lo === "number" && typeof f.hi === "number" && f.lo !== f.hi && "osc" in f)) problems.push("in: of an OSC value");
     if ("hit" in f && !(f.hit === true && "osc" in f && !("lo" in f))) problems.push(`a hit ${f.hit}`);
+    if ("curve" in f && !(f.turn === "value" && f.curve.length > 1 && f.curve.length <= 61 && f.curve.every((n) => n >= 0 && n <= 1))) problems.push("a curve");
+    if ("send" in f) f.turn === "value" ? problems.push("a value's send") : within(f.send, (r.sends || []).length, "send");
   };
+  if ("sends" in r) {
+    const sends = r.sends;
+    if (!Array.isArray(sends) || !sends.length || sends.length > 16) problems.push("sends");
+    else for (const [address, ...sent] of sends) {
+      if (typeof address !== "string" || !/^\/[A-Za-z0-9_.\/-]{1,63}$/.test(address) || sent.length > 8) problems.push(`a send ${address}`);
+      sent.forEach((f) => (f && f.turn === "value" && !("curve" in f) ? head(f) : problems.push(`a send's value ${JSON.stringify(f)}`)));
+    }
+  }
   if ("screen" in r) {
     const fx = r.screen;
     if (!fx || typeof fx !== "object" || Array.isArray(fx) || !Object.keys(fx).length) problems.push("a screen of no effects");
@@ -1051,8 +1397,16 @@ function wrong(r) {
     });
   });
   r.shapes.forEach((s) => {
-    if (!["circle", "ellipse", "rect", "path", "text"].includes(s[0])) problems.push(`a shape ${s[0]}`);
+    if (!["circle", "ellipse", "rect", "path", "text", "image"].includes(s[0])) problems.push(`a shape ${s[0]}`);
     if (s[0] === "text") within(s[3], r.fonts.length, "font");
+    if (s[0] === "image") within(s[1], (r.images || []).length, "photo");
+  });
+  if ("images" in r && !(Array.isArray(r.images) && r.images.length > 0 && r.images.length < 17)) problems.push("photos");
+  else (r.images || []).forEach(({ id, src, turn = 2 }) => {
+    const [where, kind, data] = src.split(/[;,]/); // not check.js's way
+    if (!([`/image/${id}`, `user/${id}`].includes(src) || /^assets\/[^./\s?#][^/\s?#]*\.(png|jpg|jpeg|svg)$/.test(src) ||
+      ["data:image/png", "data:image/jpeg", "data:image/svg+xml"].includes(where) && kind === "base64" && !/[^A-Za-z0-9+/=]/.test(data))) problems.push(`a photo from ${src.slice(0, 40)}`);
+    if (![2, 3, 4, 5, 6, 7, 8].includes(turn)) problems.push(`a turn ${turn}`);
   });
   const frames = r.frames || [];
   let budget = 1e6;
@@ -1065,6 +1419,7 @@ function wrong(r) {
       within(n[1], r.shapes.length, "shape");
       within(n[2], r.looks.length, "look");
       const look = r.looks[n[2]] || {};
+      if (look.own && (look.own !== true || Object.keys(look).some((k) => /^fill/.test(k)) || (r.shapes[n[1]] || [])[0] !== "image")) problems.push("own colours of no photo");
       if ((look.fill_shift || look.stroke_shift) && !shifted) problems.push("a shift look outside shift_color");
     } else if (n[0] === "group" || n[0] === "tiles") n[1].forEach((c) => go(c));
     else if (n[0] === "move") go(n[3]);
@@ -1100,6 +1455,8 @@ function wrong(r) {
   frames.forEach((part, m) => part.flat().forEach((c) => walk(c, r.shared.length, null, true, [`frames ${m}`])));
   walk(r.scene, r.shared.length, false, false, []);
   if (budget < 0) problems.push("too big to look through");
+  if ("starts" in values && !(Array.isArray(values.starts) && values.sliders && values.starts.length === values.sliders.length &&
+                              values.starts.every((n) => n >= 0 && n <= 1))) problems.push(`starts ${JSON.stringify(values.starts)}`);
   for (const k of ["sliders", "toggles", "osc"]) {
     const list = values[k] || [];
     if (list.length > 16 || new Set(list).size !== list.length || list.length !== used[k].size || !list.every((x) => used[k].has(x))) {
@@ -1107,6 +1464,96 @@ function wrong(r) {
     }
   }
   return problems;
+}
+
+// r with its items as whole frames, read by the page's rules again: a node with its tracks' numbers of each frame,
+// and a table's entry with tracks as a new one for each. Tracks not as long as their item go in problems.
+function whole(r, problems) {
+  const tables = { colors: r.colors.slice(), gradients: r.gradients.slice(), looks: r.looks.slice(), shapes: r.shapes.slice(), shared: r.shared.slice() };
+  const tracks = (r.tracks || []).map((text) => {
+    const out = [], way = +text[0] % 3;
+    let i = 1, a = 0, b = 0, d;
+    const number = () => {
+      let v = 0, m = 1, c;
+      for (; (c = LETTERS.indexOf(text[i++])) >= 45; m *= 45) v += (c - 45) * m;
+      return v + c * m;
+    };
+    while (i < text.length) {
+      let times = 1;
+      if (text[i] === " ") i++, times = number();
+      else d = number(), d = d % 2 ? -(d + 1) / 2 : d / 2;
+      for (; times > 0; times--) {
+        const x = [d, a + d, 2 * a - b + d][way];
+        out.push(text[0] < "3" ? x / 1000 : x), b = a, a = x;
+      }
+    }
+    return out;
+  });
+  // v with the numbers of frame t of an item n long (null: of any length); the lists and objects in it too
+  const plain = (v, t, n) => {
+    if (Array.isArray(v) && v.length === 1 && typeof v[0] === "number") {
+      const list = tracks[v[0]] || [];
+      if (n !== null && list.length !== n) problems.push(`track ${v[0]} in an item of ${n}`);
+      return list[t];
+    }
+    return Array.isArray(v) ? v.map((x) => plain(x, t, n)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x, t, n)])) : v;
+  };
+  const then = (table, i, t, n) => { // entry i of table with its numbers then
+    const old = r[table][i];
+    if (table === "shared") return node(old, t, n);
+    if (table === "gradients") return [...old.slice(0, -1).map((v) => plain(v, t, n)), old[old.length - 1].map((c) => entry("colors", c, t, n))];
+    const now = plain(old, t, n);
+    if (table === "looks") {
+      for (const k of ["fill", "stroke"]) {
+        if (k in now) now[k] = entry("colors", now[k], t, n);
+        if (`${k}_gradient` in now) now[`${k}_gradient`] = entry("gradients", now[`${k}_gradient`], t, n);
+      }
+    }
+    return now;
+  };
+  const made = {};
+  const entry = (table, i, t, n) => { // its place: i, or a new one
+    if (r[table][i] === undefined) return i;
+    const now = JSON.stringify(then(table, i, t, n));
+    return now === JSON.stringify(r[table][i]) ? i : (made[table + now] ??= tables[table].push(JSON.parse(now)) - 1);
+  };
+  const node = (x, t, n) => {
+    const go = (y) => node(y, t, n);
+    switch (x[0]) {
+      case "draw": return ["draw", entry("shapes", x[1], t, n), entry("looks", x[2], t, n)];
+      case "use": return ["use", entry("shared", x[1], t, n)];
+      case "group": case "tiles": return [x[0], x[1].map(go)];
+      case "move": return ["move", plain(x[1], t, n), plain(x[2], t, n), go(x[3])];
+      case "place": return ["place", plain(x[1], t, n), go(x[2])];
+      case "word": case "react": case "later": return [x[0], x[1], go(x[2]), ...x.slice(3)];
+      case "frames": return x.length > 5 ? [...x.slice(0, 5), go(x[5])] : x;
+      case "look": {
+        const { sheet, effects, ...rest } = x[1], o = plain(rest, t, n);
+        if (sheet) o.sheet = [entry("gradients", sheet[0], t, n), ...plain(sheet.slice(1), t, n)];
+        if (effects) o.effects = effects.map((e) => (e[0] === "clip" || e[0] === "tile" ? [e[0], go(e[1])]
+          : e[0] === "shadow" || (e[0] === "glow" && e.length === 3) ? [...plain(e.slice(0, -1), t, n), entry("colors", e[e.length - 1], t, n)] : plain(e, t, n)));
+        return ["look", o, go(x[2])];
+      }
+    }
+    return x;
+  };
+  const { tracks: _, ...out } = r;
+  if (r.frames) {
+    out.frames = r.frames.map((part) => {
+      if (Array.isArray(part)) return part;
+      const list = Array.from({ length: part.n }, () => []);
+      part.items.forEach(([a, z, x]) => { for (let t = a; t <= z; t++) list[t].push(node(x, t - a, z - a + 1)); });
+      return list;
+    });
+  }
+  // no frame names an entry with tracks now: its first numbers in its place (a shared part: any other, as those it uses may be after it)
+  for (const table of ["shared", "looks", "gradients", "shapes", "colors"]) {
+    r[table].forEach((old, i) => {
+      const now = then(table, i, 0, null);
+      if (JSON.stringify(now) !== JSON.stringify(old)) tables[table][i] = table === "shared" ? ["draw", 0, 0] : now;
+    });
+  }
+  return Object.assign(out, tables);
 }
 
 // A line of file: a reel, or [whether it passes, the reel] (differ: the
@@ -1137,6 +1584,7 @@ const fuzz = (file) => {
 result.fuzz = fuzz("cases.jsonl");
 result.movingFuzz = fuzz("moving.jsonl");
 result.valuesFuzz = fuzz("values.jsonl");
+result.itemsFuzz = fuzz("items.jsonl");
 
 // (g) how long the check takes
 const time = (value, times) => {
@@ -1148,7 +1596,8 @@ result.speed = {
   shapes: speed.scene[1].length,
   milliseconds: time(speed, 21),
   nodes200000: time(good("nodes-200000.json"), 5),
-  song20MB: time(Object.assign(tiny(["draw", 0, 0]), { song: { id: ID, src: "data:audio/mpeg;base64," + "A".repeat(27962028) } }), 3)
+  song20MB: time(Object.assign(tiny(["draw", 0, 0]), { song: { id: ID, src: "data:audio/mpeg;base64," + "A".repeat(27962028) } }), 3),
+  photos40MB: time(pictured(4, "data:image/png;base64," + "A".repeat(13981012)), 3)
 };
 
 result.polluted = prototypes() !== before || ({}).polluted !== undefined || [].polluted !== undefined;

@@ -36,7 +36,8 @@ class ViewTest < Minitest::Test
       html = read(file)
       assert_includes html, %(<html lang="#{lang}" data-root="#{root}" data-page="view">), file
       assert_includes html, "<title>#{title}</title>", file
-      assert_empty html.scan("<button"), file
+      # (one button waits for a sketch whose photo or song is not here: test/playground_test.rb)
+      assert_equal [%(<button type="button" id="choose" class="btn" hidden>#{AsobiSite::UI[lang.to_sym][:choose_file]}</button>)], html.scan(%r{<button.*?</button>}m), file
       assert_equal [home, "remix"], html.scan(/<a\b[^>]*\shref="([^"]*)"/).flatten, file
       assert_match(%r{<a id="remix"[^>]* title="[^"]+" hidden>Remix</a>}, html, file)
       assert_equal %w[check.js code-url.js paint.js player.js safe-reel.js site.js sketch-engine.js steps.js tint.js view.js],
@@ -74,11 +75,15 @@ class ViewTest < Minitest::Test
     end
   end
 
-  # How far Ruby has come down is told from the size of the pinned file: a new
-  # version needs its new size (curl it and count the unpacked bytes).
-  def test_the_size_of_ruby_belongs_to_the_pinned_version
-    assert_equal ["2.10.1", "@ruby/3.4-wasm-wasi", 30_635_497],
+  # How far Ruby has come down is told from the size of the pinned file, and two
+  # of its bytes are changed on the way: a new version needs its new size (curl
+  # it and count the unpacked bytes) and its new place, or no patch at all.
+  def test_the_size_and_the_patch_of_ruby_belong_to_the_pinned_version
+    assert_equal ["2.10.1", "@ruby/4.0-wasm-wasi", 32_555_374],
                  [AsobiSite::RUBY_WASM_VERSION, AsobiSite::RUBY_WASM_RUBY, AsobiSite::RUBY_WASM["bytes"]]
+    at, was, now = AsobiSite::RUBY_WASM["patch"].values_at("at", "was", "now")
+    assert_equal [6_126_286, "41 00 20 03 41 03 41 22 41 7f 42 00 10 f6 4e"], [at, was]
+    assert_equal was.sub("20 03", "41 00"), now, "mmap(0, 0, ...), which always fails, for mmap(0, size, ...)"
   end
 
   # ---- in Chrome, with a pretend worker (test/web/view-check.mjs) --------------

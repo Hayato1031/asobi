@@ -11,9 +11,11 @@ require "timeout"
 require "digest"
 require "open3"
 require "rbconfig"
+require_relative "photo_files"
 
 class LiveTest < Minitest::Test
   include OscPackets
+  include PhotoFiles
 
   # The live view's tests read the SVG of the frames it sends: every reel
   # here is an SVG reel, whatever the default renderer.
@@ -388,6 +390,40 @@ class LiveTest < Minitest::Test
     Asobi::Sketch.forget
   end
 
+  # A room that is needed first has every frame made in one slice (what goes
+  # one by one). A newer save stops that at the next frame.
+  FRAMES = Queue.new # one for each frame the block is asked for
+  GATE = Queue.new # the block takes one before it answers
+
+  def test_a_newer_save_stops_the_frames_of_one_long_slice
+    server = Asobi::Live.start(port: 0, open: false)
+    @server = server
+    120.times { GATE << true } # (the preview's)
+    first = Asobi::Sketch.run(<<~RUBY, preview: true)
+      show circle(3).repeat(2).in_row.animate(2) { |c, t|
+        LiveTest::GATE.pop
+        LiveTest::FRAMES << t
+        c.scale(1 + t)
+      }.one_by_one, renderer: :canvas
+    RUBY
+    assert first["pending"], first["error"]
+    GATE.clear
+    FRAMES.clear
+    helper = Asobi::Live.finish_later(server, code: first["code"])
+    3.times { GATE << true }
+    3.times { FRAMES.pop }
+    stopping = Thread.new { helper.stop } # while the block waits at the gate for its fourth
+    Thread.pass until helper.send(:cancelled?)
+    200.times { GATE << true } # enough for all of them
+    stopping.join
+    assert_operator FRAMES.size, :<=, 1, "no frame after the one that was being made"
+    refute Asobi::Sketch.waiting?
+  ensure
+    GATE.clear
+    FRAMES.clear
+    Asobi::Sketch.forget
+  end
+
   def test_irb_show_pushes_a_preview_then_the_whole_reel
     server = Asobi::Live.start(port: 0, open: false)
     @server = server
@@ -420,7 +456,7 @@ class LiveTest < Minitest::Test
   def test_another_host_name_is_forbidden
     write "show circle\n"
     start_run
-    ["/", "/events", "/song/0123456789ab"].each do |path|
+    ["/", "/events", "/song/0123456789ab", "/image/0123456789ab"].each do |path|
       reply = get_as("evil.example:#{@server.port}", path)
       assert_match(%r{\AHTTP/1.1 403 Forbidden}, reply, path)
       assert_equal "forbidden\n", reply.split("\r\n\r\n", 2).last
@@ -458,6 +494,48 @@ class LiveTest < Minitest::Test
     ensure
       socket&.close
     end
+  end
+
+  # A line longer than we read does not become two: what follows in it is no
+  # Host line. One as long as the cookies of others on this computer is fine.
+  def test_the_rest_of_a_long_line_is_no_line_of_its_own
+    write "show circle\n"
+    start_run
+    host = "Host: 127.0.0.1:#{@server.port}"
+    ask = lambda do |*lines|
+      socket = TCPSocket.new("127.0.0.1", @server.port)
+      socket.write "GET / HTTP/1.1\r\n#{lines.join("\r\n")}\r\n\r\n"
+      Timeout.timeout(5) { socket.read(12) }
+    ensure
+      socket&.close
+    end
+    [8192, 65_536].each { |size| assert_equal "HTTP/1.1 403", ask.("Cookie: ".ljust(size, "a") + host), size }
+    assert_equal "HTTP/1.1 200", ask.("Cookie: ".ljust(40_000, "a"), host)
+    assert_equal "HTTP/1.1 403", ask.(host, "Cookie: ".ljust(70_000, "a")), "nobody has that many"
+  end
+
+  # Half a request holds a thread and a socket: not for longer than this.
+  def test_half_a_request_is_not_waited_for_forever
+    @server = Asobi::Live::Server.new(port: 0)
+    ["", "GET / HTT", "GET / HTTP/1.1\r\nHost: 127"].each do |half|
+      there, here = UNIXSocket.pair
+      waits = []
+      here.define_singleton_method(:timeout=) { |seconds| waits << seconds and super(seconds && 0.02) }
+      there.write half
+      Timeout.timeout(5) { assert_raises(IO::TimeoutError, half) { @server.send(:read_request, here) } }
+      assert_equal [5], waits
+    ensure
+      [there, here].each(&:close)
+    end
+  end
+
+  # When a caller cannot be let in (too many files are open), the next one can.
+  def test_the_server_goes_on_after_a_caller_it_could_not_take
+    @server = Asobi::Live::Server.new(port: 0)
+    errors = [Errno::EMFILE, Errno::ECONNABORTED, Errno::ENFILE]
+    @server.instance_variable_get(:@listener).define_singleton_method(:accept) { (e = errors.shift) ? raise(e) : super() }
+    2.times { assert_match(%r{\AHTTP/1.1 200}, get("/")) } # (the first was waited for already)
+    assert_empty errors
   end
 
   def test_two_host_lines_are_forbidden_in_either_order
@@ -517,6 +595,7 @@ class LiveTest < Minitest::Test
     assert_equal "audio/mpeg", headers["Content-Type"]
     assert_equal SONG.bytesize.to_s, headers["Content-Length"]
     assert_equal "bytes", headers["Accept-Ranges"]
+    assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], "not for a page of another site"
     refute headers.key?("Content-Range")
     assert_equal SONG, body
   end
@@ -540,6 +619,7 @@ class LiveTest < Minitest::Test
       assert_equal "bytes #{from}-#{to}/#{size}", headers["Content-Range"], range
       assert_equal (to - from + 1).to_s, headers["Content-Length"], range
       assert_equal "bytes", headers["Accept-Ranges"]
+      assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], range
       assert_equal SONG.byteslice(from..to), body, range
     end
   end
@@ -550,6 +630,7 @@ class LiveTest < Minitest::Test
       status, headers, body = request(song["src"], "range: #{range}")
       assert_equal "HTTP/1.1 416 Range Not Satisfiable", status, range
       assert_equal "bytes */#{SONG.bytesize}", headers["Content-Range"]
+      assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], range
       assert_equal "", body.to_s
     end
   end
@@ -598,6 +679,128 @@ class LiveTest < Minitest::Test
     refute broken.key?("song"), "an error says nothing about the song: the player keeps it"
   end
 
+  # --- photos and logos (image "cat.jpg") --------------------------------------
+
+  # What a camera writes down about you.
+  RECORD = "35.6586N 139.7454E taken by Mei"
+
+  # Writes the picture file +name+ next to the sketch; answers the id asobi
+  # gives it.
+  def picture_file(name, bytes)
+    File.binwrite(File.join(@dir, name), bytes)
+    Digest::SHA256.hexdigest(bytes)[0, 12]
+  end
+
+  def with_record(jpg) = jpg.sub("\xFF\xDB".b) { jpg_segment(0xFE, RECORD) + _1 }
+
+  def test_photos_are_served_as_copies_with_their_type
+    photo = with_record(jpg(QUARTERS, turn: 6))
+    logo = svg_file("<!-- #{RECORD} --><script>alert(1)</script><rect width=\"9\" height=\"9\"/>")
+    ids = { "cat.jpg" => photo, "clear.png" => png([[RED, CLEAR]]), "logo.svg" => logo }.map { |name, bytes| picture_file(name, bytes) }
+    write "show image(\"cat.jpg\") + image(\"clear.png\") + image(\"logo.svg\")\n"
+    start_run
+    refute events.next_event["error"]
+    %w[image/jpeg image/png image/svg+xml].zip(ids).each do |type, id|
+      status, headers, body = request("/image/#{id}")
+      assert_equal "HTTP/1.1 200 OK", status
+      assert_equal type, headers["Content-Type"]
+      assert_equal body.bytesize.to_s, headers["Content-Length"]
+      # An SVG opened by itself is a page: nothing in it may run or ask for anything.
+      assert_equal "nosniff", headers["X-Content-Type-Options"]
+      assert_equal "default-src 'none'; style-src 'unsafe-inline'; sandbox", headers["Content-Security-Policy"]
+      assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], "not for a page of another site"
+      # The same address is always the same picture.
+      assert_equal "private, max-age=3600", headers["Cache-Control"]
+      assert_equal Asobi::ImageFile.find(id).data, body
+      [RECORD, "Exif", "script", @dir].each { refute_includes body, _1.b, "#{type}: #{_1}" }
+    end
+    assert_includes photo, "Exif".b, "it was there"
+    assert_equal "no-store", request("/")[1]["Cache-Control"], "the page itself is asked for every time"
+  end
+
+  # A page of another site asks for an address without seeing the answer, but
+  # its browser says whether it may: always the same, whatever is there.
+  def test_no_answer_tells_another_site_what_is_here
+    photo = picture_file("cat.png", png([[RED]]))
+    write "show image(\"cat.png\")\n"
+    start_run
+    refute events.next_event["error"]
+    { "/" => 200, "/stage" => 200, "/words" => 200, "/web/flat.js" => 200, "/image/#{photo}" => 200, "/image/#{"0" * 12}" => 404,
+      "/song/#{"0" * 12}" => 404, "/web/none.js" => 404, "/none" => 404 }.each do |path, code|
+      status, headers, = request(path)
+      assert_equal [code, "same-origin"], [status[/ (\d+)/, 1].to_i, headers["Cross-Origin-Resource-Policy"]], path
+      # Newer browsers also say who asks: such a page may open ours, and that is all.
+      %w[cross-site same-site].each do |asker|
+        assert_equal path.match?(%r{\A/(stage)?\z}) ? 200 : 403, request(path, "Sec-Fetch-Site: #{asker}").first[/ (\d+)/, 1].to_i, "#{path} #{asker}"
+      end
+      %w[same-origin none].each { |asker| assert_equal status, request(path, "sec-fetch-site: #{asker}").first, "#{path} #{asker}" }
+    end
+    refused = get_as("example.com")
+    assert_match(%r{\AHTTP/1.1 403.*^Cross-Origin-Resource-Policy: same-origin\r$}m, refused)
+    socket = TCPSocket.new("127.0.0.1", @server.port)
+    socket.write "GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+    assert_includes Timeout.timeout(5) { Array.new(3) { socket.gets } }, "Cross-Origin-Resource-Policy: same-origin\r\n"
+  ensure
+    socket&.close
+  end
+
+  def test_only_photos_a_sketch_named_are_served
+    song = picture_file("song.mp3", SONG)
+    photo = picture_file("cat.png", png([[RED]]))
+    secret = picture_file("secret.png", png([[[1, 2, 3]]])) # a colour no other test shows: asobi remembers those it showed
+    write "play \"song.mp3\"\nshow image(\"cat.png\")\n"
+    start_run
+    events.next_event
+    assert_match(%r{\AHTTP/1.1 200}, get("/image/#{photo}"))
+    not_there = [secret, "0" * 12, song, photo.upcase, photo[0, 11], "#{photo}0", "#{photo}.png", "#{photo}/", "../cat.png", "cat.png", "", File.join(@dir, "cat.png")]
+    not_there.each { |address| assert_match(%r{\AHTTP/1.1 404}, get("/image/#{address}"), address) }
+    assert_match(%r{\AHTTP/1.1 404}, get("/song/#{photo}"))
+  end
+
+  def test_the_photos_of_the_last_good_picture_stay_after_a_mistake
+    cat = picture_file("cat.png", png([[RED]]))
+    dog = picture_file("dog.png", png([[BLUE]]))
+    write "show image(\"cat.png\")\n"
+    start_run
+    stream = events
+    stream.next_event
+    write "show image(\"dgo.png\")\n"
+    assert_includes stream.next_event["error"], "dgo.png"
+    assert_match(%r{\AHTTP/1.1 200}, get("/image/#{cat}"))
+    write "show image(\"dog.png\")\n"
+    refute stream.next_event["error"]
+    assert_match(%r{\AHTTP/1.1 200}, get("/image/#{dog}"))
+  end
+
+  # In headless Chrome (test/web/photos-pixels.mjs): the photo of a Canvas reel
+  # in the live view, its side view and its stage window, turned the right way
+  # up; nothing for a page of another address; and a saved page with the
+  # network cut.
+  def test_photos_show_in_our_own_windows_and_nowhere_else
+    node = node_with_chrome
+    Asobi::Reel.default_renderer = :canvas
+    photo = picture_file("cat.jpg", jpg(QUARTERS, each: 4, turn: 6))
+    song = picture_file("beat.wav", "RIFF#{[836].pack("V")}WAVEfmt #{[16, 1, 1, 8000, 8000, 1, 8].pack("VvvVVvv")}data#{[800].pack("V")}#{"\x80" * 800}")
+    write "play \"beat.wav\"\nshow image(\"cat.jpg\", 60), on: \"#102030\", paper: [100, 100]\n"
+    start_run
+    saved = File.join(@dir, "saved.html")
+    Asobi.image(File.join(@dir, "cat.jpg"), 60).save(saved, on: "#102030", paper: [100, 100])
+    refute_includes File.binread(saved), "cat.jpg"
+    out, err, status = capture3_utf8(node, File.expand_path("web/photos-pixels.mjs", __dir__), @server.url, photo, song, saved)
+    skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
+    assert status.success?, err
+
+    r = JSON.parse(out)
+    turned = [BLUE, RED, WHITE, GREEN] # QUARTERS, a quarter turn to the right
+    %w[flat side stage saved].each do |window|
+      assert r[window], "#{window}: the photo shows"
+      r[window].zip(turned) { |seen, color| seen.zip(color) { |a, b| assert_in_delta b, a, 6, "#{window}: #{r[window]}" } }
+    end
+    assert_empty r["asked"], "a saved page asks the network for nothing"
+    assert_equal({ "photo" => "shown", "song" => "shown", "object" => "shown" }, r["own"])
+    assert_equal({ "photo" => "refused", "song" => "refused", "object" => "refused" }, r["other"], "a page of another address")
+  end
+
   def test_byte_range_reads_the_header
     assert_nil Asobi::Live.byte_range(nil, 10)
     assert_equal [2, 5], Asobi::Live.byte_range("bytes=2-5", 10)
@@ -606,6 +809,27 @@ class LiveTest < Minitest::Test
     assert_equal [:unsatisfiable, nil], Asobi::Live.byte_range("bytes=0-", 0)
     assert_equal [:unsatisfiable, nil], Asobi::Live.byte_range("bytes=-5", 0)
     assert_equal [:unsatisfiable, nil], Asobi::Live.byte_range("bytes=10-12", 10)
+  end
+
+  # A tab its browser has put to sleep takes nothing in. The pictures saved
+  # meanwhile are not all kept for it: it is let go, and asks for the newest.
+  def test_a_tab_that_sleeps_does_not_pile_up_pictures
+    @server = Asobi::Live::Server.new(port: 0)
+    asleep = TCPSocket.new("127.0.0.1", @server.port)
+    asleep.write "GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+    awake = events
+    waiting = -> { @server.instance_variable_get(:@clients).map { _1.queue.size }.max }
+    most = 0
+    50.times do |n|
+      @server.push({ "frames" => ["#{n} #{"a" * 500_000}"] })
+      assert_equal n, awake.next_event["frames"][0].to_i
+      most = [most, waiting.call].max
+    end
+    assert_operator most, :<=, Asobi::Live::LATE
+    Timeout.timeout(10) { asleep.read } # it wakes up: what was on its way, and the end
+    assert_equal 49, events.next_event["frames"][0].to_i
+  ensure
+    asleep&.close
   end
 
   def test_stop_closes_event_streams
@@ -823,10 +1047,10 @@ class LiveTest < Minitest::Test
   # counted the way 0.3.0 counted its own (it added 48,831 bytes to 0.2.2):
   # a new file whole, and a file 0.3.0 had by how much it grew since. These
   # are their sizes in 0.3.0 (git show v0.3.0:lib/asobi/web/player.js | wc -c).
-  # The everyday parts stay under 85,000 bytes (50,000 until the end of stage 1,
-  # then 75,000 until stage 3, raised each time the plan needed more); the screen
-  # effects, a file of their own that only the pages using them load, under
-  # 20,000 apart.
+  # The everyday parts stay under 98,000 bytes (0.4.0 and 0.4.1: 85,000; 0.5.0 adds
+  # numbers as tracks, images, sums of live values and sending OSC: section 18);
+  # the screen effects, a file of their own that only the pages using them load,
+  # under 20,000 apart.
   SIZES_0_3_0 = { "player.js" => 64_788, "live.html" => 9_296, "side.js" => 8_757, "flat.css" => 7_146,
                   "grain.js" => 6_869, "code.js" => 4_583, "flat.js" => 4_125, "subtitles.js" => 3_929,
                   "tint.js" => 2_055 }.freeze
@@ -839,10 +1063,10 @@ class LiveTest < Minitest::Test
     [added.reject { SCREEN_EFFECTS.include?(_1) }, added.slice(*SCREEN_EFFECTS)]
   end
 
-  def test_what_v040_adds_to_lib_web_stays_under_85_kb_and_screen_effects_under_20_kb
+  def test_what_v040_and_v050_add_to_lib_web_stays_under_98_kb_and_screen_effects_under_20_kb
     everyday, screen = added_since_0_3_0
     say = ->(sizes) { "#{sizes.values.sum} bytes (#{sizes.reject { _2.zero? }.map { |name, n| "#{name} #{n}" }.join(", ")})" }
-    assert_operator everyday.values.sum, :<, 85_000, "D7: ふだんの部品は 85 KB 未満 / everyday parts under 85 KB: now #{say[everyday]}"
+    assert_operator everyday.values.sum, :<, 98_000, "D7: ふだんの部品は 98 KB 未満 / everyday parts under 98 KB: now #{say[everyday]}"
     assert_operator screen.values.sum, :<, 20_000, "D7: 画面効果は別枠 20 KB 未満 / screen effects under 20 KB: now #{say[screen]}"
     assert_equal SIZES_0_3_0.keys.sort, (SIZES_0_3_0.keys & Dir.children(WEB)).sort, "every file 0.3.0 had is still there"
   end
@@ -946,9 +1170,9 @@ class LiveTest < Minitest::Test
     assert_equal "word", words["scene"][0]
     write "show circle(radius: 3).animate(1) { |c, t| c.scale(1 + t) }\n"
     first = stream.next_event
-    assert_equal ["canvas", true, [1]], [first["asobi"], first["pending"], first["frames"].map(&:size)]
+    assert_equal ["canvas", true, [1]], [first["asobi"], first["pending"], frame_counts(first)]
     whole = stream.next_event
-    assert_equal ["canvas", nil, [60]], [whole["asobi"], whole["pending"], whole["frames"].map(&:size)]
+    assert_equal ["canvas", nil, [60]], [whole["asobi"], whole["pending"], frame_counts(whole)]
     write "show circle(radius: 9)\n"
     back = stream.next_event
     assert_equal ["canvas", [["circle", 9]]], back.values_at("asobi", "shapes")
@@ -980,14 +1204,15 @@ class LiveTest < Minitest::Test
     assert_equal Asobi::Live.words, words
     assert_equal words.sort, words
     %w[circle petal star ring repeat in_ring in_fan colored glowing spin pulse orbit trail animate when_clicked
-       while_hovered on_beat by sounding show play save to_art].each { assert_includes words, _1 }
+       while_hovered when_hovered on_beat by sounding show play save to_art].each { assert_includes words, _1 }
     %w[box items style frames every peak flashes at_end inspect to_s object_id send fit points evaluate finish_some
        reel shown song language escape fmt].each { refute_includes words, _1 }
     assert(words.all? { _1.match?(/\A[a-z_][a-z0-9_]*[?!]?\z/) }, words.inspect)
   end
 
   # The tint list and the site's reference must not drift apart. The only
-  # difference allowed: +beat+ is an alias of +beats+ (the reference lists one).
+  # differences allowed: +beat+ is an alias of +beats+ (the reference lists
+  # one).
   def test_the_live_words_match_the_sites_reference
     require "yaml"
     file = File.expand_path("../site/data/words.yml", __dir__)
@@ -1137,6 +1362,7 @@ class LiveTest < Minitest::Test
 
     assert_equal({ "answer" => true, "dot" => true, "error" => false, "canvas" => "", "content" => "", "draws" => 0 },
                  c["whileHeld"], "a motion's first look waits over the Canvas picture")
+    assert_equal({ "answer" => true, "prepared" => 0, "refused" => true }, c["heldCanvas"], "a first look not shown is checked only")
     motion = c["motionOn"]
     assert_operator motion["moving"].size, :>=, 2
     assert(motion["moving"].all? { _1.start_with?("<m-") })
@@ -1219,6 +1445,25 @@ class LiveTest < Minitest::Test
     assert_in_delta 61, rec["frames"], 1, "a frame when it starts, then 60 a second"
     assert_in_delta 60, rec["fast"], 1, "60 a second at 120 Hz too"
     assert_equal({ "frames" => 30, "prepared" => 2 }, rec["renewed"], "a new reel while recording: its own picture again")
+  end
+
+  # Photos in the same pretend page, with pictures that come when told
+  # (DESIGN.md section 18): read where the page's image: says, drawn once
+  # more when they are there, also in a still or a paused picture and in a
+  # recording. [how often the picture was drawn, how often its photo] each.
+  def test_a_photo_is_drawn_when_it_comes
+    r = pending_check["photos"]
+    still = r["still"]
+    assert_equal ["user/000000000001"], still["asked"], "the function is given the checked src"
+    assert_equal "blob:user/000000000001", still["src"], "and what it answers is read"
+    assert_equal [[1, 0], [1, 0], [2, 1]], still.values_at("before", "waiting", "after"), "a still picture: without it, then once with it"
+    assert_equal({ "read" => 1, "after" => [3, 2] }, r["saved"], "the sketch saved again: not read again, and there at once")
+    draws, = r["paused"]["before"]
+    assert_equal({ "src" => "user/000000000002", "before" => [draws, 0], "after" => [draws + 1, 1] }, r["paused"], "paused, without a function, without sound")
+    assert_equal({ "asked" => false, "seen" => [1, 0], "error" => false }, r["none"], "null: nothing is read, and the rest is drawn")
+    shown = { "early" => true, "late" => true, "read" => 0 }
+    assert_equal({ "still" => shown, "moving" => shown, "comes" => shown.merge("early" => false) }, r["films"],
+                 "a recording shows the photo of the screen without reading it again, also one that comes while it runs")
   end
 
   # The bands of a Canvas reel's values (DESIGN.md section 16, 値) and its

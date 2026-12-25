@@ -58,12 +58,12 @@ show silk.glowing, on: :black, paper: [832, 624]
 <td align="center"><b><a href="examples/showcase/lace.rb">レース</a></b><br>髪の毛ほど細い楕円132本が波打つ · 6行</td>
 </tr>
 <tr>
-<td align="center" width="50%"><a href="examples/showcase/spectrum.rb"><img src="docs/readme/media/spectrum.gif" alt="水色からすみれ色、ピンクへ移る細い棒240本の輪が、音楽ビジュアライザーのように跳ね、外側に薄いこだまが広がる。" width="100%"></a></td>
-<td align="center" width="50%"><a href="examples/showcase/galaxy.rb"><img src="docs/readme/media/galaxy.gif" alt="金からすみれ色へ移る1,100粒の種がひまわりのらせんに並び、瞬く白い星の上で銀河の腕のように巻いて回る。" width="100%"></a></td>
+<td align="center" width="50%"><a href="examples/reactions/bloom.rb"><img src="docs/readme/media/bloom.gif" alt="細い輪郭130枚が、芯のオレンジからピンク・すみれ色・青へ移りながら重なり、奥行きのある6枚花びらの花になる。動くマウスのほうへ曲がり、音楽に合わせてねじれる。" width="100%"></a></td>
+<td align="center" width="50%"><a href="examples/reactions/marbles.rb"><img src="docs/readme/media/marbles.gif" alt="ガラス玉の写真が8方向に映り、赤と青の花のような模様になる。写真がすべるにつれて形が変わる。" width="100%"></a></td>
 </tr>
 <tr>
-<td align="center"><b><a href="examples/showcase/spectrum.rb">曲のないスペクトラム</a></b><br>240本の棒を <code>in_fan</code> で輪に、1本ずつ別の拍で · 10行</td>
-<td align="center"><b><a href="examples/showcase/galaxy.rb">銀河</a></b><br>1,100粒の種を <code>in_spiral</code> に並べ、腕に巻く · 10行</td>
+<td align="center"><b><a href="examples/reactions/bloom.rb">花の奥へ</a></b><br>平らな輪郭130枚を、<code>by(:mouse_x)</code> の計算で動かす · 22行</td>
+<td align="center"><b><a href="examples/reactions/marbles.rb">ビー玉の万華鏡</a></b><br>写真を <code>image("marbles.jpg")</code> で読み、8枚の鏡で折りたたむ · 8行</td>
 </tr>
 <tr>
 <td align="center" width="50%"><a href="examples/showcase/poster.rb"><img src="docs/readme/media/poster.gif" alt="RUBY IS PLAY・ASOBI・あそび と読める水色とピンクの文字の輪が8重に、光る「あそび」を囲み、明るさの波が輪を回る。" width="100%"></a></td>
@@ -141,7 +141,7 @@ show flower.spin(every: 8)
 <details>
 <summary>ほかのスケッチを開く・ポートを指定する</summary>
 
-ほかの作品を開くには、`asobi sketch.rb` のようにファイルを指定します。`require "asobi"` と `show` を書いたスケッチは `ruby sketch.rb` でも開けます。ブラウザを自分で開く場合は `asobi` コマンドに `--no-open` を付けて、ターミナルに表示された URL にアクセスしてください。`--port 5000` を付けると、5000 番から空いているポートを探します（既定は 4567 番）。OSC を受けるスケッチは 4568 番を使います。`--osc 9000` で番号を変えられ、`--osc-lan` を付けると、同じネットワークのほかの機器からの OSC も受けます。
+ほかの作品を開くには、`asobi sketch.rb` のようにファイルを指定します。`require "asobi"` と `show` を書いたスケッチは `ruby sketch.rb` でも開けます。ブラウザを自分で開く場合は `asobi` コマンドに `--no-open` を付けて、ターミナルに表示された URL にアクセスしてください。`--port 5000` を付けると、5000 番から空いているポートを探します（既定は 4567 番）。OSC を受けるスケッチは 4568 番を使います。`--osc 9000` で番号を変えられ、`--osc-lan` を付けると、同じネットワークのほかの機器からの OSC も受けます。OSC を送るスケッチは 4560 番へ送ります。`--osc-to 9000` で番号を変えられます。
 
 </details>
 
@@ -317,6 +317,17 @@ show glow, on: :black, grain: true
 </tr>
 </table>
 
+### 写真とロゴを使う
+
+`image("marbles.jpg")` は、ほかの絵と同じ「絵」です。動かす、並べる、回す、万華鏡にする、どれもできます。PNG・JPG・SVG のファイル（10 MB まで）を、スケッチのあるフォルダから探します。大きさは、長い辺が 100 です。`image("marbles.jpg", 200)` や `width:`、`height:` で変えられます。`image("logo.png").colored(:hotpink)` は、ロゴの見えている所を全部塗ります。
+
+```ruby
+marbles = image("marbles.jpg", 200).rotate(by(:mouse_x) * 90).move(right: 40, up: 50)
+show marbles.kaleidoscope(8).spin(every: 30), on: :black
+```
+
+`marbles.jpg` は [examples/reactions](examples/reactions/) にあります。スケッチの隣にコピーするか、自分の写真を使ってください。保存した `.html` や `.svg` には、写真も一緒に入ります。写真には、撮った場所や時刻が記録されていることがあります。asobi が表示や保存に使う写しには、その記録を入れません。遊び場では、**ファイルを選ぶ**で自分の写真を選ぶか、画面にドロップします。写真の名前はコードに自動で入ります。写真はそのタブの中だけにあり、共有リンクには入りません。
+
 ### 画面全体に効果をかける
 
 `show` に1語足すだけで、背景も含めた画面全体に効果がかかります。`crt:` は古いテレビ、`chromatic:` は赤・緑・青のずれ、`glitch:` は画面の乱れ、`pixelated:` は大きな四角い画素、`feedback:` は前の画面を少し大きく回して重ねる残像です。`true` はその効果にちょうどよい強さ、0 から 1 の数は自分で決めた強さです。値を渡すと、再生しながら強さが動きます。この例では、曲の低い音で花がふくらみ、拍ごとに色がずれます。
@@ -352,7 +363,7 @@ show lace.kaleidoscope(6).colored(from: :cyan, to: :hotpink, around: true).glowi
 
 ### クリック、マウス、音に反応する
 
-動きのあとに「だれが動かすか」を書くと、時計の代わりに、クリックやマウスや音がその動きを進めます。`when_clicked` はクリックで1回、`while_hovered` はマウスが乗っている間、`when_pressed("a")` はキーを押すと1回動きます。`by` は値に合わせて動きの途中を選びます。`by(:mouse_x)` ならマウスの左右です。
+動きのあとに「だれが動かすか」を書くと、時計の代わりに、クリックやマウスや音がその動きを進めます。`when_clicked` はクリックで1回、`when_pressed("a")` はキーを押すと1回動きます。`when_hovered` はマウスが上に来るたびに1回動き、離れても最後まで動きます。`while_hovered` はマウスが乗っている間だけ動き、離れると止まります。タッチの画面では、なぞる指がマウスの代わりになります。`by` は値に合わせて動きの途中を選びます。`by(:mouse_x)` ならマウスの左右です。
 
 ```ruby
 dot = circle(8).colored(:deeppink)
@@ -374,9 +385,27 @@ show bass.on(kick).glowing, on: :black, controls: false
 
 `by(:mic, :low)` は低音の強さで星を膨らませます。`:mid` と `:high` は中音と高音、`:pitch` は音の高さ、何も付けなければ音量です。`on_beat` は拍が聞こえるたびに1回動きます。ブラウザの決まりで、マイクは画面を1回クリックしてから開きます。`controls: false` を付けると録画とコードのボタンが出なくなり、**F** キーで全画面になります。
 
+### 値で計算する
+
+動きの後ろではなく単独で書いた `by` は「値」です。0 から 1 の数で、再生しながら変わります。単独で書いた `on_beat`、`on_osc("/kick")`、`when_pressed("1")` も値です。値は計算でき、絵の言葉が数を取る所なら、どこにでも書けます。たとえば `circle(10 + low * 40)` です。使える計算は `+ - * / **` と `abs`、`clamp(0, 30)` です。ブラウザが再生しながら計算するので、Ruby は動き直しません。
+
+```ruby
+x = by(:mouse_x) - 0.5
+y = by(:mouse_y) - 0.5
+rings = (1..20).map do |i|
+  color = hsl(180 + i * 8, 80, 65)
+  circle(104 - i * 5).outlined(color, width: 0.6).move(right: x * i * 6, down: y * i * 6)
+end
+show rings.reduce(:+), on: :black
+```
+
+マウスを動かすと、20本の細い輪がずれて、トンネルになります。値は画面効果の強さ（`glitch: by(:music, :low) * 0.5`）にも、動きの `by`（`flower.pulse.by(low * 2)`）にも渡せます。この2つでは、値は 0 から 1 の間におさまります。値は変数に入れておくと、いくつものものを一緒に動かせます。
+
+値を書けない所もあります。個数（`repeat(low * 10)`）、時間（`spin(every: low)`）、動きの言葉の数（`pulse(to: low)`）、背景の色です。1つの数が追える値は1つだけですが、`move` は横と縦で別の値を書けます。`Math.sin(low)`、`low.round`、`low > 0.5` のような Ruby の書き方にも、値は使えません。どの場合も、エラーが代わりの書き方を教えます。黙って通るのは `if low`（いつも真）と `"#{low}"`（コードの文字になる）だけです。
+
 ### 曲を帯に分ける
 
-動きの後ろではなく単独で書いた `by` は「値」です。0 から 1 の数で、再生しながら変わります。`bands:` を付けると、音を低い音から高い音までの帯に分けて、帯ごとに1つずつ値をくれるので、スペクトラムが4行で書けます。`map` で棒ごとに帯を渡し、`pulse(height: 4, from: :bottom)` で棒を足もとから伸ばし、`to_art(align: :bottom, gap: 2)` で棒を1本の線の上に立てます。
+`by` の値に `bands:` を付けると、音を低い音から高い音までの帯に分けて、帯ごとに1つずつ値をくれるので、スペクトラムが4行で書けます。`map` で棒ごとに帯を渡し、`pulse(height: 4, from: :bottom)` で棒を足もとから伸ばし、`to_art(align: :bottom, gap: 2)` で棒を1本の線の上に立てます。
 
 ```ruby
 play "beat.wav"
@@ -385,7 +414,7 @@ bars = by(:music, bands: 32).map { |band| bar.by(band) }
 show bars.to_art(align: :bottom, gap: 2).colored(from: :cyan, to: :hotpink), on: :black, crt: true
 ```
 
-`:mic` にすれば部屋の音のスペクトラムになり、帯は64本まで分けられます。値は1つで、いくつものものを動かせます。変数に入れて、どの動きの `by` にも、画面効果にも渡せます。たとえば `glitch: by(:music, bands: 32).first`。
+`:mic` にすれば部屋の音のスペクトラムになり、帯は64本まで分けられます。帯の1つ1つもふつうの値なので、動きの `by` にも画面効果にも渡せます。たとえば `glitch: by(:music, bands: 32).first`。
 
 ### 音を鳴らす
 
@@ -407,7 +436,7 @@ show keys.to_art.in_row(gap: 16).on(beat), on: :black
 
 ### 手元で操る：つまみ、スイッチ、メーター
 
-`by(:slider, :size)` と書くと、絵の右下に size という名前のつまみ（0 から 1）が出ます。`when_pressed("1", toggle: true)` は、押すたびに動きを入れたり切ったりします。切ったときは、いまの1回転を終えてから休みます。単独で書いたスイッチは値になるので、画面効果も入れたり切ったりできます。
+`by(:slider, :size)` と書くと、絵の右下に size という名前のつまみ（0 から 1）が出ます。つまみは 0 から始まります。`by(:slider, :size, start: 0.5)` なら真ん中から始まります。`when_pressed("1", toggle: true)` は、押すたびに動きを入れたり切ったりします。切ったときは、いまの1回転を終えてから休みます。単独で書いたスイッチは値になるので、画面効果も入れたり切ったりできます。
 
 ```ruby
 size = by(:slider, :size)
@@ -418,9 +447,9 @@ show flower.spin(every: 2).when_pressed("1", toggle: true), on: :black,
 
 つまみを動かすと花がふくらみ、**1** キーで回る・止まる、**G** キーで画面が乱れます。つまみは、ライブ表示・遊び場・保存した HTML・サイトのページに出て、`controls: false` でも消えません。**P** キーは曲ごと絵を一時停止し（つまみは効いたまま）、**L** キーは絵が聞いている音のメーターを出します。本番の前に、マイクを確かめるのに使います。別ウィンドウにはつまみは出ませんが、手元のつまみに合わせて動きます。
 
-### ほかの音の道具から受ける：OSC
+### ほかの音の道具とつなぐ：OSC
 
-Sonic Pi、TidalCycles、Strudel、TouchOSC、Ableton（Max for Live か TouchOSC を通して）が、OSC のメッセージを送れます。`by(:osc, "/bass")` は、アドレス `/bass` に届いた最初の数（0 から 1）の値です。`on_osc("/kick")` は、`/kick` にメッセージが届くたびに 1 になり、半秒で 0 に戻ります。どちらも画面効果に渡せます。`ring.flash.on_osc("/kick")` は、メッセージが届くたびに動きを1回再生します。
+OSC は、音の道具どうしが短いメッセージを送り合う決まりです。メッセージは、`/kick` のようなアドレス（宛名）と、数や文字でできています。Sonic Pi、TidalCycles、Strudel、TouchOSC、Ableton（Max for Live か TouchOSC を通して）が送れます。`by(:osc, "/bass")` は、アドレス `/bass` に届いた最初の数（0 から 1）の値です。`on_osc("/kick")` は、`/kick` にメッセージが届くたびに 1 になり、半秒で 0 に戻ります。どちらも画面効果に渡せます。`ring.flash.on_osc("/kick")` は、メッセージが届くたびに動きを1回再生します。
 
 ```ruby
 bass = by(:osc, "/bass")
@@ -442,6 +471,33 @@ end
 
 `by(:osc, "/note", in: 0..127)` は、ノート番号を 0 から 1 にします。**L** キーで、どのアドレスにどんな数が届いているか見えます。スケッチが使っていないアドレスが届くと、ターミナルが教えます。同じネットワークのスマホやタブレットから受けたいときは `--osc-lan` を付けます（信頼できるネットワークでだけ）。遊び場と保存した HTML は OSC を受けないので、値は 0 のままです。大きめの作例は [examples/reactions/sonic_pi.rb](examples/reactions/sonic_pi.rb) にあります。
 
+asobi から OSC を送ることもできます。動きのあとに `.sending("/step")` を書くと、くり返しが始まるたびに `/step` を送ります。`one_by_one` があれば、写しがそれぞれ自分の番で、何番目か（0 から）を付けて送ります。`when_clicked` や `when_hovered` などの反応のあとに書くと、反応した瞬間に送ります（`.when_clicked.sending("/note", 60)`）。`send_osc "/cutoff", by(:slider, :cutoff) * 70 + 60` は、値が変わるたびに送ります。
+
+送り先は、同じパソコンの Sonic Pi（127.0.0.1 の 4560 番）です。変えるときは `asobi sketch.rb --osc-to 9000`、ほかの機器なら `--osc-to 192.168.1.5:9000` と打ちます。送り先を決められるのはコマンドだけで、スケッチには書けません。もらったスケッチが、知らないうちに家の中の機器へ送らないようにするためです。遊び場と保存した HTML は何も送りませんが、絵はふつうに動きます。**L** キーで、送り先と、送っているアドレスが見えます。
+
+行って帰る例です。輪の点が1つ光るたびに Sonic Pi で音が鳴り、Sonic Pi のキックで外側の輪がふくらみます。スケッチを `asobi` で動かしてから、2つめのコードを Sonic Pi に貼って Run を押してください。
+
+```ruby
+dots = circle(5).colored(:hotpink).repeat(16).in_ring(70)
+kick = ring(radius: 90, thickness: 3).colored(:cyan)
+show dots.flash(beats: 4).one_by_one.sending("/step") + kick.scale(1 + on_osc("/kick") * 0.4), on: :black
+```
+
+```ruby
+use_bpm 120
+use_osc "127.0.0.1", 4568
+live_loop :steps do
+  use_real_time
+  i, = sync "/osc*/step"
+  synth :pluck, note: scale(:e3, :minor_pentatonic, num_octaves: 3)[i]
+  osc "/kick" if i % 4 == 0
+end
+```
+
+<p align="center"><a href="examples/reactions/harp.rb"><img src="docs/readme/media/harp.gif" alt="黒の上に、琥珀色から水色へ移る光の弦が15本並ぶ。ポインタが通ると、弦が1本ずつ大きく揺れ、ゆっくり静まる。" width="480"></a></p>
+
+この[光のハープ](examples/reactions/harp.rb)は、`when_hovered` と `sending` を合わせたものです。マウスで弦をなぞると、Sonic Pi が1本ずつ鳴らします。
+
 ### 保存するたびに、絵が変わる
 
 スケッチを実行している間、asobi はファイルを見張っています。エディタで保存すると、ページを読み込み直さなくても絵が差し替わります。アニメーションの時計は止まらないので、動きを見ながら数字を調整できます。新しい動きを作っている間は前の動きが流れ続け、隅に小さな点が灯ります。できあがった瞬間に、曲ごと新しい動きに入れ替わります。
@@ -455,7 +511,7 @@ end
 | **F** キーを押す | 全画面に切り替えます。もう一度押すと戻ります。 |
 | **M** キーを押す | asobi が鳴らす音を消します。もう一度押すと戻ります。 |
 | **P** キーを押す | 曲や音の値も含めて、絵ごと一時停止します。つまみは効いたままです。もう一度押すと、止めたところから続きます。 |
-| **L** キーを押す | 絵が聞いている音の小さなメーター（低い音・中くらいの音・高い音と、拍のランプ。OSC を使う絵では、アドレスごとの行も）を出したり消したりします。 |
+| **L** キーを押す | 絵が聞いている音の小さなメーター（低い音・中くらいの音・高い音と、拍のランプ。OSC を使う絵では、受けるアドレス・送るアドレスごとの行も）を出したり消したりします。 |
 | マウスを動かす | 数秒だけ上に小さなバーが出て、同じ操作と「別ウィンドウ」のボタンが並びます。 |
 | 「別ウィンドウ」を選ぶ | プロジェクター用のきれいな2つ目のウィンドウが開きます。同じ絵とコードを映し、ボタンも音も出さないので、曲は自分のウィンドウから1回だけ流れます。反応する絵は別ウィンドウでもそのまま動きます。つまみは出ませんが、手元のつまみに合わせて動きます。 |
 | エラーのあるスケッチを保存する | 直前に描けた絵が残り、その下にエラーメッセージが表示されます。メッセージには、直し方の例も書かれています。 |
@@ -490,6 +546,8 @@ end
 </tr>
 </table>
 
+ほかに、1,100粒の種が腕に巻く[銀河](examples/showcase/galaxy.rb)と、240本の棒が1本ずつ別の拍で跳ねる[曲のないスペクトラム](examples/showcase/spectrum.rb)があります。
+
 公式サイトの作例は、ブラウザの中でそのまま書き換えられます。画像を選び、「遊び場で開く」を押してください。
 
 | 花 | ハートの窓 |
@@ -510,6 +568,7 @@ end
 | --- | --- |
 | **形を作る** | `circle` `ellipse` `rect` `square` `triangle` `polygon` `star` `line` `text` |
 | **遊びの形** | `heart` `petal` |
+| **写真とロゴ** | `image("cat.jpg")`（PNG・JPG・SVG）。大きさは数か `width:` `height:` |
 | **線を描く** | `arc` `wave` `ring` `path` |
 | **重ねる・並べる** | `+` `on` `under` `beside` `above` `repeat`（`*`）、辺でそろえる `align:` |
 | **配置する** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each`、棒グラフは `in_row(align: :bottom)` か `to_art(align: :bottom, gap: 2)` |
@@ -520,9 +579,11 @@ end
 | **動かす** | `spin` `pulse` `sway` `orbit` `fade` `flash` `bounce` `drift` `shift_color` `animate` `one_by_one`、拍で数える `bpm` と `beats:`（`beats(4)`） |
 | **動き方を整える** | 速さの付け方 `ease:`（`:smooth` `:linear` `:snap` `:bounce`）、3色以上を巡る `shift_color(:magenta, :cyan, :gold)`、点から一方向に伸ばす `pulse(height: 4, from: :bottom)` |
 | **なめらかに変える** | 0 から 1 のなめらかな乱数 `noise(x, y)`、`animate` の中で継ぎ目なくループする `noise(x, loop: t)` |
-| **反応させる** | `when_clicked` `while_hovered` `when_pressed` `on_beat`、値に合わせる `by`（`:mouse_x` `:mouse_y` `:mic` `:music`）、帯ごとの値 `by(:music, bands: 32)` |
+| **反応させる** | `when_clicked` `while_hovered` `when_hovered` `when_pressed` `on_beat`、値に合わせる `by`（`:mouse_x` `:mouse_y` `:mic` `:music`）、帯ごとの値 `by(:music, bands: 32)` |
 | **OSC を受ける** | 値は `by(:osc, "/bass")` と `by(:osc, "/note", in: 0..127)`、跳ねる値は `on_osc("/kick")`（動きの後ろに書くと、届くたびに1回再生）。`asobi --osc N` と `--osc-lan`。**L** で届いたものが見える |
-| **手元で操る** | つまみ `by(:slider, :size)`、スイッチは `when_pressed` と `when_clicked` の `toggle: true`、使い回す値は単独で書いた `by(...)` `on_beat` `when_pressed("1")`。**P** で一時停止、**L** で音のメーター |
+| **値で計算する** | `by(...)` `on_beat` `on_osc` `when_pressed` の値に `+ - * / **` `abs` `clamp`。数を書く所にそのまま書ける |
+| **手元で操る** | つまみ `by(:slider, :size)`（始まりは `start:`）、スイッチは `when_pressed` と `when_clicked` の `toggle: true`、使い回す値は単独で書いた `by(...)` `on_beat` `when_pressed("1")`。**P** で一時停止、**L** で音のメーター |
+| **OSC を送る** | 動きや反応のあとに `sending("/step")`、値は `send_osc`。`asobi --osc-to N`。**L** で送り先とアドレスが見える |
 | **音を鳴らす** | `play` で曲、`sounding` で効果音と音階 |
 | **値を絵にする** | 数値・配列・範囲・ハッシュ・文字列・シンボルの `to_art`、自作クラスに定義する `to_art` |
 | **画面に効果をかける** | `show` の `crt:` `chromatic:` `glitch:` `pixelated:` `feedback:`。強さは `true`、0 から 1 の数、値 |

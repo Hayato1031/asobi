@@ -499,6 +499,50 @@ const hand = {};
   hand.sliders = { first, swapped, labels, back, kept, forgotten };
 }
 
+// ---- where the sliders start (0.5.0, DESIGN.md section 18): as each new Reel says, but one that
+// was moved stays where it is; forgotten, it starts anew. A stage window shows the same at each step
+{
+  const pg = page(1e12), h = pg.mount(), sp = page(1e12), st = sp.mount({ controls: false, keys: false, sound: false }), apart = [];
+  const save = (names, starts) => {
+    const reel = canvasReel(names.map((n) => ({ turn: "value", slider: n })), Object.assign({ sliders: names }, starts && { starts }));
+    [h, st].forEach((one) => one.player.update(reel));
+    return places();
+  };
+  const places = () => {
+    [pg, sp].forEach((one) => one.frame(one.now + 20));
+    const drive = pg.last().drive.slice(), inputs = h.knobs.children.map((l) => +l.children[0].value);
+    if (String(drive) !== String(sp.last().drive)) apart.push([drive, sp.last().drive.slice()]);
+    return String(drive) === String(inputs) ? drive : { drive, inputs };
+  };
+  save(["a", "b"], [0.5, 0]);
+  const alone = [pg, sp].map((one) => one.last().drive.slice()); // the stage window has no lead yet
+  h.player.lead((m) => st.player.follow(structuredClone(m)));
+  const opened = places(), changed = save(["a", "b"], [0.7, 0.2]);
+  h.knob(0, 0.9);
+  const moved = save(["a", "b"], [0.1, 0.4]), without = save(["a", "b"]);
+  h.knob(1, 0); // moved to where it is
+  const same = save(["a", "b"], [0.1, 0.6]), other = save(["c"], [1]), back = save(["a", "c"], [0.3, 0.8]);
+  for (let i = 1; i <= 65; i++) save(["z" + i], [0.5]);
+  const forgotten = save(["a"], [0.3]), again = save(["a"], [0.6]);
+  hand.starts = { alone, opened, changed, moved, without, same, other, back, forgotten, again, apart };
+}
+
+// ---- a value read along its curve (0.5.0, DESIGN.md section 18): a line of 2 numbers, of 3
+// and of 61, none; of a slider (paused too), and of a key, which falls the other way round
+{
+  const pg = page(1e12), h = pg.mount();
+  const curves = [[0, 0.5], [1, 0], [0.25, 0.25], [0, 1, 0.5], Array.from({ length: 61 }, (_, i) => Math.pow(i / 60, 2)), undefined];
+  const of = (source, curve) => Object.assign({ turn: "value" }, source, curve && { curve });
+  h.player.update(canvasReel(curves.map((curve) => of({ slider: "s" }, curve)).concat(of({ key: "v" }, [1, 0])), { sliders: ["s"] }));
+  pg.frame(0);
+  const at = (v) => (h.knob(0, v), pg.frame(pg.now + 20), pg.last().drive.slice(0, -1));
+  const slid = [0, 0.125, 0.5, 0.75, 0.999, 1].map((v) => [v, at(v)]);
+  pg.now = 1000; pg.key("v");
+  const pressed = [0, 250, 500, 600].map((ms) => (pg.frame(1000 + ms), pg.last().drive[curves.length]));
+  pg.key("p");
+  hand.curves = { curves, slid, pressed, paused: at(0.5) };
+}
+
 // ---- sliders on show: the Reel's controls: false keeps them, the page's hides them
 {
   const pg = page(1e12);
@@ -881,6 +925,13 @@ const fx = {};
   fx.redraw.pausedAt = { draws: pg.fx.length - n, t: pg.fx.slice(n).map((d) => d.t), crt: pg.lastFx().L.crt };
 }
 
+// ---- a strength read along its curve (0.5.0) ---------------------------------
+{
+  const pg = screenPage(1e12), h = pg.mount();
+  h.player.update(fxReel({ chromatic: { turn: "value", slider: "k", curve: [1, 0.5] } }, { sliders: ["k"] }));
+  fx.curve = [0, 0.5, 1].map((v) => (h.knob(0, v), pg.frame(pg.now + 20), pg.lastFx().L.chromatic));
+}
+
 // ---- the size the effects work at: at most 1920 x 1080's pixels ----------------
 {
   const pg = screenPage(1e12), S = pg.sb.AsobiScreen;
@@ -1253,26 +1304,34 @@ const osc = {};
 }
 
 // ---- live.html (beside player.js): /events' "osc" messages to flat.player.osc only, on / and
-// /stage alike; one not JSON, or before there is a player, dropped. Its module script run with
-// stand-ins for the page (a ghost: any field, any call).
-{
+// /stage alike; one not JSON, or before there is a player, dropped.
+// Its module script run with stand-ins for the page (a ghost: any field, any call): its Flat,
+// its EventSources, what it was given to play, its requests but /words, and a page to set (now,
+// Date.now(); focus, whether the window has it). framed: it is in a frame of another page.
+function livePage(pathname, framed) {
   const html = fs.readFileSync(path.join(path.dirname(process.argv[2]), "live.html"), "utf8");
   const code = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import .*$/gm, "");
   const ghost = () => new Proxy(function () {}, {
     get: (t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" ? undefined : k in t ? t[k] : (t[k] = ghost())),
     apply: () => ghost(), construct: () => ghost()
   });
+  const sources = [], played = [], posts = [], flat = { player: null, options: {} }, page = { now: 1e12, focus: true, plays: true };
+  class Flat { constructor() { Object.assign(this, ghost()); this.reel = null; return Object.assign(flat, { play: (r) => (played.push(r), page.plays), side() {} }); } }
+  class EventSource { constructor(url) { this.url = url; this.on = {}; sources.push(this); } addEventListener(t, f) { (this.on[t] ||= []).push(f); } }
+  const document = ghost();
+  document.hasFocus = () => page.focus;
+  const fetch = (url, options) => { if (url !== "/words") posts.push({ url, ...options }); return page.down && url !== "/words" ? Promise.reject(new Error("down")) : new Promise(() => {}); };
+  const ctx = vm.createContext({ Flat, Subtitles: function () { return ghost(); }, SideCode: function () { return ghost(); }, EventSource, fetch, document,
+    location: { pathname, hash: "" }, navigator: { language: "en" }, history: ghost(), Date: { now: () => page.now },
+    requestAnimationFrame() {}, setInterval() {}, addEventListener() {}, open() {}, performance, MutationObserver: function () { return ghost(); },
+    BroadcastChannel: function () { return ghost(); }, JSON, Object, String, Error, self: page, top: framed ? null : page });
+  vm.runInContext(code, ctx);
+  return { flat, sources, played, posts, page, events: sources.find((x) => /^\/events\?w=/.test(x.url)) };
+}
+{
   const live = (pathname) => {
-    const sources = [], calls = [], played = [];
-    const flat = { player: null };
-    class Flat { constructor() { Object.assign(this, ghost()); this.reel = null; return Object.assign(flat, { play: (r) => played.push(r), side() {} }); } }
-    class EventSource { constructor(url) { this.url = url; this.on = {}; sources.push(this); } addEventListener(t, f) { (this.on[t] ||= []).push(f); } }
-    const ctx = vm.createContext({ Flat, Subtitles: function () { return ghost(); }, SideCode: function () { return ghost(); }, EventSource,
-      document: ghost(), location: { pathname, hash: "" }, navigator: { language: "en" }, history: ghost(), fetch: () => new Promise(() => {}),
-      requestAnimationFrame() {}, setInterval() {}, addEventListener() {}, open() {}, performance, MutationObserver: function () { return ghost(); },
-      BroadcastChannel: function () { return ghost(); }, JSON, Object, String, Error });
-    vm.runInContext(code, ctx);
-    const s = sources.find((x) => x.url === "/events"), send = (data) => { try { s.on.osc.forEach((f) => f({ data })); return "ok"; } catch (e) { return "threw " + e.message; } };
+    const { flat, sources, played, events: s } = livePage(pathname), calls = [];
+    const send = (data) => { try { s.on.osc.forEach((f) => f({ data })); return "ok"; } catch (e) { return "threw " + e.message; } };
     const tries = [send('{"a":"/bass","v":0.62}')]; // before a player: dropped
     flat.player = { osc: (m) => calls.push(m) };
     tries.push(send('{"on":4568}'), send('{"a":"/bass","v":0.62}'), send('{"a":"/kick"}'), send('{"a":"/bass","v":0.62,"was":1}'),
@@ -1286,4 +1345,129 @@ const osc = {};
 }
 
 out.osc = osc;
+
+// ==== 0.5.0: what a picture sends over OSC (DESIGN.md section 18) ===================
+// options.send(hit, rows, seconds, stands), each frame and as a react with "send" starts.
+// 0 /click (the pointer), 1 /hover, 2 /key, 3 /pad (a toggle), 4 /beat, 5 /heard (on_osc), 6 a
+// loop, 7 a send_osc (a slider, a number from OSC)
+const X = { turn: "value", from: "mouse_x" }, Y = { turn: "value", from: "mouse_y" };
+const SENDS = [["/click", X, Y], ["/hover"], ["/key", X], ["/pad"], ["/beat"], ["/heard"], ["/step"],
+               ["/x", { turn: "value", slider: "s" }, { turn: "value", osc: "/in", lo: 0, hi: 10 }]];
+const SEND_REACTS = [{ turn: "click", send: 0 }, { turn: "hover", send: 1 }, { turn: "key", key: "k", send: 2 }, { turn: "key", key: "k", send: 2 },
+                     { turn: "key", key: "k" }, { turn: "key", key: "t", toggle: true, everys: [1], send: 3 }, { turn: "beat", from: "mic", send: 4 },
+                     { turn: "osc", osc: "/in", send: 5 }, { turn: "osc", osc: "/in", send: 5 }, { turn: "click", toggle: true, everys: [1], send: 3 }];
+const sendReel = (extra) => canvasReel(SEND_REACTS, { sliders: ["s"], toggles: ["t"], osc: ["/in"] },
+                                       Object.assign({ sends: SENDS, hit: (x) => (x < 400 ? [0, 1] : x < 600 ? [9] : []) }, extra));
+const sends = {};
+{
+  // sound: false, as on a stage: what is sent does not wait for a click, as sounds do
+  const pg = page(1e12), told = [], h = pg.mount({ sound: false, send: (hit, rows, c, still) => told.push({ hit, rows, c: round([c])[0], still }) });
+  const hits = () => told.splice(0).filter((m) => m.hit !== undefined).map((m) => m.rows[m.hit]);
+  const state = () => { const all = told.splice(0).filter((m) => m.hit === undefined); return all[all.length - 1]; };
+  pg.frame(0);
+  const before = told.length; // no picture yet
+  h.player.update(sendReel());
+  pg.frame(20);
+  const first = told.splice(0);
+  pg.frame(40); pg.frame(60);
+  const frames = told.splice(0).map((m) => m.c);
+  // a finger: the press comes with no move before it (the view is 600 px wide, 100 px in)
+  pg.now = 70; h.click(250);
+  const click = hits();
+  pg.frame(80); pg.frame(100); // the pointer is over react 1 since
+  const hover = hits();
+  pg.now = 110; pg.key("k"); pg.key("k", { repeat: true });
+  const key = hits();
+  pg.now = 120; pg.key("t");
+  const on = hits();
+  pg.frame(1000); hits(); pg.key("t");
+  const off = hits();
+  h.click(500); const pad = [hits()]; h.click(500); pad.push(hits());
+  pg.sb.AsobiPlayer._internals.feed("mic", { volume: 0.5, beat: true }); pg.frame(1100); pg.frame(1120);
+  const beat = hits();
+  pg.now = 1130; h.player.osc({ a: "/in", v: 5 });
+  const heard = hits();
+  h.knob(0, 0.25); pg.frame(1140);
+  const changed = state();
+  // P: the clock stands, keys and OSC start nothing, a slider still moves
+  pg.now = 1150; pg.key("p"); pg.key("k"); h.player.osc({ a: "/in", v: 10 }); h.knob(0, 1); pg.frame(1160); pg.frame(1300);
+  const pausedHits = told.filter((m) => m.hit !== undefined).length, paused = state();
+  pg.now = 1310; pg.key("p"); pg.frame(1320);
+  const again = state();
+  // a picture that sends nothing, an SVG reel, destroyed: not a word
+  const quiet = [];
+  h.player.update(canvasReel([{ turn: "key", key: "k" }])); pg.frame(1340); pg.key("k"); quiet.push(told.splice(0).length);
+  h.player.update(sendReel()); pg.frame(1360); quiet.push(told.splice(0).length > 0);
+  h.player.update({ frames: ["<g/>"], fps: 1, view: [0, 0, 10, 10], background: "#000" }); pg.frame(1380); quiet.push(told.splice(0).length);
+  sends.player = { before, first: first.length, state: first[0], frames, click, hover, key, on, off, pad, beat, heard, changed, pausedHits, paused, again, quiet };
+}
+// ---- no options.send (the playground, a saved .html): the picture plays, nothing else ----
+{
+  const pg = page(1e12), h = pg.mount();
+  h.player.update(sendReel()); pg.frame(0); h.click(250); pg.key("k"); pg.frame(20); pg.frame(40);
+  sends.nowhere = round(pg.last().drive);
+}
+// ---- a stage by its lead: what the lead's picture did, never the stage's own ----------
+{
+  const pg = page(1e12), told = [], st = pg.mount({ controls: false, keys: false, sound: false, send: (hit) => told.push(hit) });
+  st.player.update(sendReel()); pg.frame(1000);
+  st.player.follow({ type: "clock", id: "a", origin: 1e12, paused: null, hidden: false });
+  st.player.follow({ type: "react", id: "a", n: SEND_REACTS.length, plays: [[2, 1, null, false]], hovers: [[1, 1]], switches: {}, presses: {} });
+  pg.key("k"); st.click(250); pg.frame(1020); pg.frame(1040);
+  sends.follows = { hits: told.filter((x) => x !== undefined).length, told: told.length > 0 };
+}
+// ---- the meter (L) ------------------------------------------------------------
+{
+  const texts = (h) => h.meter.children.map((r) => r.textContent);
+  const rows = (reel, options, to) => {
+    const pg = page(1e12), h = pg.mount(options);
+    h.player.update(reel); pg.frame(0); pg.key("l"); pg.frame(20);
+    const first = texts(h);
+    pg.now = 30; h.player.osc({ to: "127.0.0.1:4560" }); pg.frame(40);
+    return to ? texts(h) : first;
+  };
+  const out = [["/a"], ["/b", X], ["/a", Y]];
+  sends.meter = { before: rows(canvasReel([], {}, { sends: out })), after: rows(canvasReel([], {}, { sends: out }), {}, true),
+                  ja: rows(canvasReel([], {}, { sends: out }), { language: "ja" }), none: rows(canvasReel([]), {}, true),
+                  both: rows(canvasReel([{ turn: "value", from: "mic" }, { turn: "value", osc: "/in" }], { osc: ["/in"] }, { sends: out }), {}, true) };
+}
+// ---- live.html: what its player says, to POST /send -----------------------------------
+{
+  const run = (pathname) => {
+    const { flat, posts, page, events, played } = livePage(pathname), say = flat.options.send, t0 = page.now;
+    const said = () => posts.splice(0).map((p) => ({ at: page.now - t0, ...JSON.parse(p.body) }));
+    say(undefined, [[0], [1, 0.5]], 1, false); // before a reel has come: none to name
+    const requests = posts.map(({ body, ...rest }) => rest), first = said();
+    events.onmessage({ data: '{"asobi":"canvas"}', lastEventId: "3" });
+    page.now += 16; say(undefined, [[0], [1, 0.5]], 1.016, false); // too soon
+    const soon = said();
+    page.now += 17; say(undefined, [[0], [1, 0.5]], 1.033, false);
+    const reel = said();
+    // 60 frames a second, the value moving for a second; then the last one, then still
+    const moving = [];
+    for (let i = 1; i <= 60; i++) { page.now += i % 3 ? 17 : 16; say(undefined, [[0], [1, i / 60]], 2, false); moving.push(...said()); }
+    for (let i = 0; i < 180; i++) { page.now += i % 3 ? 17 : 16; say(undefined, [[0], [1, 1]], 3, false); moving.push(...said()); }
+    // a reaction at once, however soon; the state as often as before
+    say(0, [[0, 0.1], [1, 1]], 4, false); say(0, [[0, 0.2], [1, 1]], 4, false);
+    const hits = said();
+    page.now += 40; page.focus = false; say(undefined, [[0], [1, 1]], 5, false); // another window is in use
+    page.now += 40; say(undefined, [[0], [1, 1]], 5, true); // P
+    const told = said();
+    page.now -= 3600e3; say(undefined, [[0], [1, 1]], 5, true); // the computer's clock is put back
+    const back = said().length;
+    page.plays = false; events.onmessage({ data: '{"asobi":"canvas"}', lastEventId: "4" }); // the player kept its picture
+    page.now += 1000; say(undefined, [[0], [1, 1]], 6, true);
+    page.down = true; page.now += 1000; say(undefined, [[0], [1, 1]], 7, true); // no answer: quiet
+    const kept = said().map((m) => m.reel);
+    return { w: events.url.slice("/events?w=".length), requests, first, soon, reel, moving: moving.map((m) => [m.at, m.sends[1][1]]), hits, told, back, kept, played: played.length };
+  };
+  sends.live = run("/"); sends.stage = run("/stage");
+  sends.framed = ["/", "/stage"].map((pathname) => {
+    const { flat, sources, played, events } = livePage(pathname, true);
+    events.onmessage({ data: '{"asobi":"canvas"}', lastEventId: "3" });
+    return { events: sources.map((x) => x.url), tells: !!flat.options.send, played: played.length };
+  });
+}
+
+out.sends = sends;
 console.log(JSON.stringify(out));

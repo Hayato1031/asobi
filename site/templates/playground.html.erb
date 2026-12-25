@@ -6,8 +6,8 @@
     <span class="fc" id="play-fc" aria-hidden="true"></span>
     <a class="small" href="#words-title"><%= ui(:words_jump) %></a>
     <button type="button" id="reset" class="small"><%= ui(:reset) %></button>
-    <button type="button" id="song" class="small" title="<%= h(ui(:choose_song_hint)) %>"><%= ui(:choose_song) %></button>
-    <input type="file" id="song-file" accept="<%= h((Asobi::Song::KINDS.keys + ["audio/*"]).join(",")) %>" hidden>
+    <button type="button" id="choose" class="small" title="<%= h(ui(:choose_file_hint)) %>"><%= ui(:choose_file) %></button>
+    <input type="file" id="file" accept="<%= h(chosen_kinds) %>" hidden>
     <div class="share">
       <button type="button" id="share" class="small" aria-haspopup="menu" aria-expanded="false" aria-controls="share-menu"><%= ui(:share) %></button>
       <div id="share-menu" class="share-menu" role="menu" aria-labelledby="share" hidden>
@@ -60,5 +60,6 @@
 <script src="<%= asset("tint.js") %>" defer></script>
 <script src="<%= asset("safe-reel.js") %>" defer></script>
 <script src="<%= asset("sketch-engine.js") %>" defer></script>
+<script src="<%= asset("files.js") %>" defer></script>
 <script src="<%= asset("steps.js") %>" data-site="<%= SITE_URL %>" defer></script>
 <script src="<%= asset("playground.js") %>" defer></script>

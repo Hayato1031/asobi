@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/web/flat.css">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
-  #offline { position: fixed; left: 10px; bottom: 10px; display: none; font: 12px system-ui, sans-serif; color: #fff;
+  #offline { position: fixed; left: 10px; bottom: 10px; font: 12px system-ui, sans-serif; color: #fff;
     background: rgba(20,20,24,.7); padding: 5px 9px; border-radius: 6px; }
   #bar { position: fixed; left: 50%; top: 12px; transform: translate(-50%, -6px); display: flex; gap: 2px; padding: 4px;
     border-radius: 99px; background: rgba(20,20,24,.6); box-shadow: 0 0 0 1px rgba(255,255,255,.14); opacity: 0;
@@ -32,16 +32,15 @@
   <div id="beside" class="beside" aria-hidden="true"><div class="lines"></div><div class="err" hidden></div></div>
 </div>
 <div id="bar"></div>
-<div id="offline"></div>
+<div id="offline" hidden></div>
 <script>/*ASOBI_PLAYER_JS*/</script>
 <script src="/web/tint.js"></script>
 <script src="/web/check.js"></script>
 <script src="/web/paint.js"></script>
 <script type="module">
-  // The live view (/) and its stage window (/stage), see lib/asobi/live.rb:
-  // the picture flat (0) or beside its code (1, 3); C shows or hides the code.
-  // The stage has no buttons, sliders, hints or sound; it plays on the live
-  // view's clock, values and reactions (BroadcastChannel) while that window is open.
+  // The live view (/) and its stage window (/stage; live.rb): the picture flat (0) or beside
+  // its code (1, 3); C shows or hides the code. The stage has no buttons, sliders, hints or
+  // sound; it plays as the live view does while that is open.
   import { Flat } from "/web/flat.js";
   import { Subtitles } from "/web/subtitles.js";
   import { SideCode } from "/web/side.js";
@@ -49,24 +48,37 @@
   const stage = location.pathname === "/stage", ja = /^ja/i.test(navigator.language || "");
   const T = ja ? ["平面", "並べる", "コード", "全画面", "別ウィンドウ", "接続が切れました。再接続を待っています…"]
                : ["Flat", "Side", "Code", "Full screen", "Stage window", "Disconnected. Waiting to reconnect..."];
-  const $ = (id) => document.getElementById(id), root = $("flat"), bar = $("bar"), offline = $("offline");
-  const flat = new Flat(root, stage ? undefined : { code: false, screen: document.documentElement });
+  const $ = (id) => document.getElementById(id), root = $("flat"), bar = $("bar"), offline = $("offline"), page = document.documentElement;
+  const flat = new Flat(root, stage ? undefined : { code: false, screen: page });
   const subs = new Subtitles($("subs")), beside = new SideCode($("beside"));
   const codeOn = { flat: false, side: true }; // C, per mode
-  let mode = location.hash === "#side" ? "side" : "flat", fresh = true, bare = false, idle = 0;
-  document.documentElement.lang = ja ? "ja" : "en";
+  let mode = location.hash === "#side" ? "side" : "flat", fresh = true, bare, idle;
+  const lang = page.lang = ja ? "ja" : "en";
   if (stage) { document.title = "asobi stage"; document.body.classList.add("stage"); }
   else root.querySelector(".live").style.pointerEvents = "auto"; // its parts react here
   offline.textContent = T[5];
   flat.onBackground = () => flat.side(mode === "side", beside);
   fetch("/words").then((r) => r.json()).then((w) => { subs.setWords(w); beside.setWords(w); }, () => {});
 
-  const source = new EventSource("/events"); // it reconnects by itself
-  source.onopen = () => { offline.style.display = "none"; };
-  source.onerror = () => { if (!stage) offline.style.display = "block"; };
+  // What the picture sends (player.js, out) goes to Ruby (live.rb, OSCOut): what happens at once,
+  // what changes every 33 ms, all of it each second. In a frame of another page: nothing.
+  const w = top === self ? Math.random().toString(36).slice(2) : "";
+  let reel, last, at = 0;
+  if (w) flat.options.send = (hit, sends, c, still) => {
+    const now = Date.now(), used = document.hasFocus(), k = "" + [reel, used, still, sends];
+    if (hit === undefined) {
+      if (Math.abs(now - at) < (k === last ? 1e3 : 33)) return;
+      last = k; at = now;
+    }
+    fetch("/send", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ w, stage, used, reel, clock: [c, now, still], hit, sends }) }).catch(() => {});
+  };
+
+  const source = new EventSource("/events?w=" + w); // it reconnects by itself
+  source.onopen = () => { offline.hidden = true; };
+  source.onerror = () => { offline.hidden = stage; };
   source.onmessage = (e) => {
-    offline.style.display = "none";
-    const r = JSON.parse(e.data), error = r.error || null;
+    const r = JSON.parse(e.data), error = r.error;
     if (typeof r.code === "string") { subs.setCode(r.code, fresh); beside.setCode(r.code, fresh); fresh = false; }
     if (stage) { // the error under the code, the picture going on, silent
       subs.setError(error); beside.setError(error);
@@ -74,8 +86,8 @@
       delete r.song;
     }
     if (r.screen) import("/web/screen.js"); // once
-    flat.play(r, ja ? "ja" : "en");
-    bare = !!flat.reel && flat.reel.controls === false;
+    if (flat.play(r, lang)) reel = e.lastEventId;
+    bare = flat.reel?.controls === false;
     if (bare) bar.classList.remove("on");
   };
   source.addEventListener("osc", (e) => { try { flat.player.osc(JSON.parse(e.data)); } catch { /* not JSON, no player yet */ } });
@@ -88,10 +100,7 @@
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("still")));
   }
   function toggleCode() { codeOn[mode] = !codeOn[mode]; render(); }
-  function full() {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else document.documentElement.requestFullscreen().catch(() => {});
-  }
+  function full() { (document.fullscreenElement ? document.exitFullscreen() : page.requestFullscreen()).catch(() => {}); }
   function render() {
     $("subs").classList.toggle("off", !codeOn.flat);
     root.classList.toggle("nocode", !codeOn.side); // the art glides to the middle
@@ -99,7 +108,6 @@
     if (stage) return;
     const item = (key, label, now, act) => {
       const b = document.createElement("button");
-      b.type = "button";
       if (now) b.className = "now";
       if (key) b.append(Object.assign(document.createElement("b"), { textContent: key }));
       b.append(label);
@@ -110,12 +118,11 @@
       item("C", T[2], codeOn[mode], toggleCode), item("F", T[3], false, full),
       item("", T[4], false, () => open("/stage" + location.hash, "_blank", "popup,noopener,width=1280,height=720")));
   }
-  // Caught first. A key a reacting part names stays the part's; the stage's
-  // player gets no keys at all.
+  // Caught first. A key that a part names is the part's; the stage's player gets none.
   addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (stage) e.stopPropagation();
-    if (e.repeat || (!stage && flat.player && flat.player.takes(e.key))) return;
+    if (e.repeat || (!stage && flat.player?.takes(e.key))) return;
     const k = e.key.toLowerCase();
     if (k === "0") setMode("flat");
     else if (k === "1" || k === "3") setMode("side");
@@ -129,48 +136,47 @@
     document.body.classList.remove("idle");
     clearTimeout(idle);
     idle = setTimeout(function hide() {
-      if (bar.matches(":hover")) { idle = setTimeout(hide, 2500); return; }
+      if (bar.matches(":hover")) return void (idle = setTimeout(hide, 2500));
       bar.classList.remove("on");
-      if (stage) document.body.classList.add("idle");
+      document.body.classList.toggle("idle", stage);
     }, 2500);
   });
 
-  // The stage says hello every 2 s. The live view answers through its player
-  // (player.lead: clock, values, sound, react) and, for an SVG reel's parts,
-  // with the picture; the stage hands everything it hears to player.follow.
-  // Nothing that arrives is put into the page: the player checks it, and the
-  // SVG picture goes through hold().
-  let channel = null;
-  try { channel = new BroadcastChannel("asobi-live"); } catch { /* none: the stage plays on its own */ }
+  // The stage says hello every 2 s. The live view answers through its player (player.lead) and,
+  // for an SVG reel's parts, with the picture. The stage gives all it hears to player.follow,
+  // which checks it: nothing is put into the page here (the picture: hold()).
+  let channel;
+  try { channel = new BroadcastChannel("asobi-live"); } catch { /* none: the stage plays alone */ }
   const say = (m) => { try { channel.postMessage(m); } catch { /* closed */ } };
   if (channel && stage) {
     let upTo = 0, hidden = true;
-    const mirroring = () => performance.now() < upTo && !hidden && !!(flat.reel && flat.reel.parts);
-    const letGo = () => { if (!mirroring() && flat.player) flat.player.hold(null); };
+    const mirroring = () => performance.now() < upTo && !hidden && flat.reel?.parts;
+    const letGo = () => { if (!mirroring()) flat.player?.hold(null); };
     channel.onmessage = ({ data: m }) => {
-      if (!m || typeof m !== "object") return;
-      if (flat.player) flat.player.follow(m);
+      if (!m) return;
+      flat.player?.follow(m);
       if (m.type === "clock") { upTo = performance.now() + 5000; hidden = m.hidden !== false; }
       else if (m.type === "bye") upTo = 0;
       else if (m.type === "picture" && mirroring() && typeof m.markup === "string" && String(m.view) === String(flat.reel.view)) flat.player.hold(m.markup);
       letGo();
     };
-    say({ type: "hello" });
-    setInterval(() => { say({ type: "hello" }); letGo(); }, 2000);
+    const hello = () => { say({ type: "hello" }); letGo(); };
+    hello();
+    setInterval(hello, 2000);
   } else if (channel) {
-    let stageUntil = 0, queued = false, watched = null;
+    let stageUntil = 0, queued, watched;
     const content = () => root.querySelector(".live svg.asobi-svg > g");
     const watcher = new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(picture); } });
     function picture() { // at most once per animation frame
       queued = false;
       if (performance.now() > stageUntil) { watcher.disconnect(); watched = null; return; }
       const g = content();
-      if (g && flat.reel && flat.reel.parts) say({ type: "picture", markup: g.innerHTML, view: flat.reel.view });
+      if (g && flat.reel?.parts) say({ type: "picture", markup: g.innerHTML, view: flat.reel.view });
     }
     channel.onmessage = ({ data: m }) => {
-      if (!m || m.type !== "hello") return;
+      if (m?.type !== "hello") return;
       stageUntil = performance.now() + 5000;
-      if (flat.player) flat.player.lead(say); // it says bye itself when the page goes
+      flat.player?.lead(say); // it says bye itself when the page goes
       const g = content();
       if (g && g !== watched) { watcher.disconnect(); watcher.observe(g, { subtree: true, childList: true, characterData: true }); watched = g; }
       picture();

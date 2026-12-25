@@ -58,12 +58,12 @@ Every piece below is one Ruby file that runs as it is. Select a picture to read 
 <td align="center"><b><a href="examples/showcase/lace.rb">Lace</a></b><br>132 hairline ellipses folding in waves · 6 lines</td>
 </tr>
 <tr>
-<td align="center" width="50%"><a href="examples/showcase/spectrum.rb"><img src="docs/readme/media/spectrum.gif" alt="A ring of 240 thin bars, cyan to violet to pink, leaps like a music visualiser, with a faint echo of itself around it." width="100%"></a></td>
-<td align="center" width="50%"><a href="examples/showcase/galaxy.rb"><img src="docs/readme/media/galaxy.gif" alt="Eleven hundred gold-to-violet seeds on a sunflower spiral wind into turning galaxy arms over twinkling white stars." width="100%"></a></td>
+<td align="center" width="50%"><a href="examples/reactions/bloom.rb"><img src="docs/readme/media/bloom.gif" alt="A hundred and thirty thin outlines, orange at the heart through pink and violet to blue, make a deep flower with six petals. It bends toward the moving mouse and twists with the music." width="100%"></a></td>
+<td align="center" width="50%"><a href="examples/reactions/marbles.rb"><img src="docs/readme/media/marbles.gif" alt="A photo of glass marbles, mirrored eight ways, makes red and blue flowers that change shape as the photo slides." width="100%"></a></td>
 </tr>
 <tr>
-<td align="center"><b><a href="examples/showcase/spectrum.rb">Spectrum without a song</a></b><br>240 bars <code>in_fan</code>, each on its own beat · 10 lines</td>
-<td align="center"><b><a href="examples/showcase/galaxy.rb">Galaxy</a></b><br>1,100 seeds <code>in_spiral</code>, winding into arms · 10 lines</td>
+<td align="center"><b><a href="examples/reactions/bloom.rb">Into the flower</a></b><br>130 flat outlines, moved by sums with <code>by(:mouse_x)</code> · 22 lines</td>
+<td align="center"><b><a href="examples/reactions/marbles.rb">Marbles in a kaleidoscope</a></b><br>a photo, <code>image("marbles.jpg")</code>, folded by eight mirrors · 8 lines</td>
 </tr>
 <tr>
 <td align="center" width="50%"><a href="examples/showcase/poster.rb"><img src="docs/readme/media/poster.gif" alt="Eight rings of cyan and pink letters reading RUBY IS PLAY, ASOBI and あそび surround a glowing あそび; waves of light run round them." width="100%"></a></td>
@@ -141,7 +141,7 @@ show flower.spin(every: 8)
 <details>
 <summary>Open another sketch or choose a port</summary>
 
-To open another sketch, pass its path to `asobi`, for example `asobi sketch.rb`. A file that contains `require "asobi"` and calls `show` also runs with `ruby sketch.rb`. Add `--no-open` to the `asobi` command to open the URL printed in the terminal yourself. The server looks for a free port starting at 4567. Use `--port 5000` to start the search at 5000. A sketch that listens for OSC uses port 4568; `--osc 9000` picks another, and `--osc-lan` also takes OSC from other devices on your network.
+To open another sketch, pass its path to `asobi`, for example `asobi sketch.rb`. A file that contains `require "asobi"` and calls `show` also runs with `ruby sketch.rb`. Add `--no-open` to the `asobi` command to open the URL printed in the terminal yourself. The server looks for a free port starting at 4567. Use `--port 5000` to start the search at 5000. A sketch that listens for OSC uses port 4568; `--osc 9000` picks another, and `--osc-lan` also takes OSC from other devices on your network. A sketch that sends OSC sends to port 4560; `--osc-to 9000` picks another.
 
 </details>
 
@@ -317,6 +317,17 @@ show glow, on: :black, grain: true
 </tr>
 </table>
 
+### Photos and logos
+
+`image("marbles.jpg")` is a picture like any other. Move it, repeat it, spin it, or put it in a kaleidoscope. It takes a PNG, JPG or SVG file of up to 10 MB, looked for from the folder of the sketch. The longer side is 100; give `image("marbles.jpg", 200)`, `width:` or `height:` for another size. `image("logo.png").colored(:hotpink)` paints every part of a logo that you can see.
+
+```ruby
+marbles = image("marbles.jpg", 200).rotate(by(:mouse_x) * 90).move(right: 40, up: 50)
+show marbles.kaleidoscope(8).spin(every: 30), on: :black
+```
+
+`marbles.jpg` is in [examples/reactions](examples/reactions/). Copy it next to your sketch, or use a photo of your own. A saved `.html` or `.svg` file carries the photo inside. Cameras write notes into a photo, such as where and when it was taken. asobi leaves them out of the copy it shows and saves. In the playground, pick your own photo with **Choose file**, or drop it on the page, and its name goes into the code. The photo stays in that tab and does not go into a share link.
+
 ### Put an effect on the whole screen
 
 One word in `show` lays an effect over the whole screen, background and all: `crt:` turns it into an old TV, `chromatic:` pulls red, green and blue apart, `glitch:` breaks it up, `pixelated:` draws it in big square pixels, and `feedback:` lays each frame over a bigger, turned copy of the one before. `true` picks a strength that suits the effect, a number from 0 to 1 sets your own, and a value moves it while the picture plays. Here the bass of the song swells the flower, and every beat pulls the colours apart.
@@ -352,7 +363,7 @@ The gradient from cyan to hot pink is mixed in the Oklab colour space, so its mi
 
 ### React to clicks, the pointer and sound
 
-Write who drives a motion after it, and a click, the pointer or sound turns it instead of the clock. `when_clicked` plays the motion once on a click, `while_hovered` plays it while the pointer is over the picture, and `when_pressed("a")` plays it once when the key is pressed. `by` picks a moment of the motion from a value: `by(:mouse_x)` follows the pointer from left to right.
+Write who drives a motion after it, and a click, the pointer or sound turns it instead of the clock. `when_clicked` plays the motion once on a click, and `when_pressed("a")` once when the key is pressed. `when_hovered` plays it once each time the pointer comes over the picture, and goes on to the end after the pointer leaves. `while_hovered` plays it only while the pointer is there, and stops when it leaves. On a touch screen, a sliding finger works as the pointer. `by` picks a moment of the motion from a value: `by(:mouse_x)` follows the pointer from left to right.
 
 ```ruby
 dot = circle(8).colored(:deeppink)
@@ -374,9 +385,27 @@ show bass.on(kick).glowing, on: :black, controls: false
 
 `by(:mic, :low)` swells the star with the strength of the bass. `:mid` and `:high` follow the middle and high sounds, `:pitch` follows how high the sound is, and with no second word it follows the volume. `on_beat` plays the motion once on every beat. Browsers open the microphone only after a click, so click the page once. `controls: false` hides the record and code buttons, and **F** switches to full screen.
 
+### Sums with what moves
+
+Written on its own, not after a motion, `by` is a value: a number from 0 to 1 that changes as the picture plays. `on_beat`, `on_osc("/kick")` and `when_pressed("1")` on their own are values too. You can do sums with a value, and write the result where a picture word takes a number, as in `circle(10 + low * 40)`. The sums are `+ - * / **`, `abs` and `clamp(0, 30)`. The browser does them while the picture plays, so Ruby does not run again.
+
+```ruby
+x = by(:mouse_x) - 0.5
+y = by(:mouse_y) - 0.5
+rings = (1..20).map do |i|
+  color = hsl(180 + i * 8, 80, 65)
+  circle(104 - i * 5).outlined(color, width: 0.6).move(right: x * i * 6, down: y * i * 6)
+end
+show rings.reduce(:+), on: :black
+```
+
+Move the mouse, and twenty thin rings slide into a tunnel. A value can also set a screen effect (`glitch: by(:music, :low) * 0.5`) or drive a motion (`flower.pulse.by(low * 2)`). There it stays between 0 and 1. One value can move many things, so keep it in a variable.
+
+Some places need something that stays the same: a count (`repeat(low * 10)`), a time (`spin(every: low)`), the numbers of a motion word (`pulse(to: low)`) and the background. One number follows one value; only `move` can take one value for right and another for down. Ruby's own words cannot use a value either: `Math.sin(low)`, `low.round` and `low > 0.5` stop. In each case the error says what to write instead. Only `if low` (always true) and `"#{low}"` (the text of the code) pass without a word.
+
 ### Split a song into bands
 
-Written on its own, not after a motion, `by` is a value: a number from 0 to 1 that changes as the picture plays. With `bands:`, it splits the sound into bands, from the lowest notes to the highest, and gives one value for each, so a spectrum takes four lines. `map` hands each bar its band, `pulse(height: 4, from: :bottom)` grows a bar up from its foot, and `to_art(align: :bottom, gap: 2)` stands the bars on one line.
+With `bands:`, a `by` value splits the sound into bands, from the lowest notes to the highest, and gives one value for each, so a spectrum takes four lines. `map` hands each bar its band, `pulse(height: 4, from: :bottom)` grows a bar up from its foot, and `to_art(align: :bottom, gap: 2)` stands the bars on one line.
 
 ```ruby
 play "beat.wav"
@@ -385,7 +414,7 @@ bars = by(:music, bands: 32).map { |band| bar.by(band) }
 show bars.to_art(align: :bottom, gap: 2).colored(from: :cyan, to: :hotpink), on: :black, crt: true
 ```
 
-`:mic` works too, for a spectrum of the room, with up to 64 bands. A value can drive more than one thing: keep it in a variable and give it to any motion with `by`, or to a screen effect, as in `glitch: by(:music, bands: 32).first`.
+`:mic` works too, for a spectrum of the room, with up to 64 bands. Each band is a value like any other: give it to a motion with `by`, or to a screen effect, as in `glitch: by(:music, bands: 32).first`.
 
 ### Make sound
 
@@ -407,7 +436,7 @@ Click the gold circles to hear C, E, G and C. Write a note as `:c4` or `"C#4"`. 
 
 ### Play it by hand: knobs, switches and a meter
 
-`by(:slider, :size)` puts a knob named size at the bottom right of the picture, from 0 to 1. `when_pressed("1", toggle: true)` switches a motion on and off with each press; switched off, it finishes the turn it is in, then rests. Written on its own, a switch is a value, so it can switch a screen effect too.
+`by(:slider, :size)` puts a knob named size at the bottom right of the picture, from 0 to 1. It starts at 0; `by(:slider, :size, start: 0.5)` starts it halfway. `when_pressed("1", toggle: true)` switches a motion on and off with each press; switched off, it finishes the turn it is in, then rests. Written on its own, a switch is a value, so it can switch a screen effect too.
 
 ```ruby
 size = by(:slider, :size)
@@ -418,9 +447,9 @@ show flower.spin(every: 2).when_pressed("1", toggle: true), on: :black,
 
 Drag the knob to swell the flower, press **1** to start and stop the spin, and press **G** for the glitch. Knobs show in the live view, the playground, a saved HTML page and the website's pages, even with `controls: false`. **P** pauses the whole picture and its song while the knobs still work, and **L** shows a meter of the sound the picture hears, to check the microphone before a set. The Stage window shows no knobs, but follows yours.
 
-### Listen to other music tools: OSC
+### Play together with other music tools: OSC
 
-Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton (through Max for Live or TouchOSC) can send OSC messages. `by(:osc, "/bass")` is a value from 0 to 1, the first number sent to the address `/bass`; `on_osc("/kick")` jumps to 1 on every message to `/kick` and falls back in half a second. Both work in a screen effect too, and `ring.flash.on_osc("/kick")` plays a motion once for every message.
+OSC is a simple way for music tools to send each other short messages: an address such as `/kick`, with numbers or words. Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton (through Max for Live or TouchOSC) can send them. `by(:osc, "/bass")` is a value from 0 to 1, the first number sent to the address `/bass`; `on_osc("/kick")` jumps to 1 on every message to `/kick` and falls back in half a second. Both work in a screen effect too, and `ring.flash.on_osc("/kick")` plays a motion once for every message.
 
 ```ruby
 bass = by(:osc, "/bass")
@@ -442,6 +471,33 @@ end
 
 `by(:osc, "/note", in: 0..127)` turns a note number into 0 to 1. Press **L** to see which addresses arrive, and with what number. A message the sketch does not use is named in the terminal. Add `--osc-lan` to take OSC from a phone or a tablet on the same network, on a network you trust. The playground and a saved HTML page take no OSC, so there the values stay at 0. A bigger piece is in [examples/reactions/sonic_pi.rb](examples/reactions/sonic_pi.rb).
 
+asobi can send OSC too. Write `.sending("/step")` after a motion, and `/step` goes out each time the loop starts. With `one_by_one`, every copy sends when its own turn starts, with its number, counting from 0. After a reaction such as `when_clicked` or `when_hovered`, it sends at that moment: `.when_clicked.sending("/note", 60)`. `send_osc "/cutoff", by(:slider, :cutoff) * 70 + 60` sends a value each time it changes.
+
+Messages go to Sonic Pi on the same computer (127.0.0.1, port 4560). To send them elsewhere, run `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another device. Only the command can choose this, not the sketch, so a sketch someone gave you cannot quietly send messages around your network. The playground and a saved HTML page send nothing, and the picture still moves. Press **L** to see where the messages go, and to which addresses.
+
+Both ways at once: each step of the ring plays a note in Sonic Pi, and Sonic Pi's kick swells the outer ring. Run the sketch with `asobi`, then paste the second code into Sonic Pi and press Run.
+
+```ruby
+dots = circle(5).colored(:hotpink).repeat(16).in_ring(70)
+kick = ring(radius: 90, thickness: 3).colored(:cyan)
+show dots.flash(beats: 4).one_by_one.sending("/step") + kick.scale(1 + on_osc("/kick") * 0.4), on: :black
+```
+
+```ruby
+use_bpm 120
+use_osc "127.0.0.1", 4568
+live_loop :steps do
+  use_real_time
+  i, = sync "/osc*/step"
+  synth :pluck, note: scale(:e3, :minor_pentatonic, num_octaves: 3)[i]
+  osc "/kick" if i % 4 == 0
+end
+```
+
+<p align="center"><a href="examples/reactions/harp.rb"><img src="docs/readme/media/harp.gif" alt="Fifteen strings of light, from amber to cyan, stand side by side on black. As the pointer passes, each string swings open and slowly comes to rest." width="480"></a></p>
+
+This [harp of light](examples/reactions/harp.rb) is `when_hovered` and `sending` together: draw the pointer across the strings, and Sonic Pi plays each one.
+
 ### Save the file, see the change
 
 While a sketch runs, asobi watches its file. Save it in your editor and the picture in the browser is replaced without a page reload. The animation clock keeps running, so you can tune a number while watching the motion. While a new motion is being built, the old one keeps playing and a small dot lights up in the corner; the new one, with its song, takes over the moment it is ready.
@@ -455,7 +511,7 @@ While a sketch runs, asobi watches its file. Save it in your editor and the pict
 | Press **F** | Switch to full screen. Press again to go back. |
 | Press **M** | Mute the sound asobi plays. Press again to hear it. |
 | Press **P** | Pause the whole picture, its song and the sound it follows; the knobs still work. Press again to go on from there. |
-| Press **L** | Show or hide a small meter of the sound the picture hears: low, mid and high, and a lamp for the beat, and a line for each OSC address the picture listens to. |
+| Press **L** | Show or hide a small meter of the sound the picture hears: low, mid and high, and a lamp for the beat, and a line for each OSC address the picture listens to or sends to. |
 | Move the mouse | A small bar appears at the top for a few seconds, with the same choices and a **Stage window** button. |
 | Select **Stage window** | A second, clean window for a projector: the same picture and code, no buttons, and no sound, so the song plays once, from your own window. Pictures that react still move on the stage. It shows no knobs, but follows yours. |
 | Save a sketch with an error | The last picture stays visible, with the error message underneath. The message includes an example of how to fix it. |
@@ -490,6 +546,8 @@ Each piece is a single Ruby file. Select a picture to read its code. From a chec
 </tr>
 </table>
 
+Two more: [Galaxy](examples/showcase/galaxy.rb), 1,100 seeds that wind into arms, and [Spectrum without a song](examples/showcase/spectrum.rb), 240 bars that leap, each on its own beat.
+
 The examples on the website can be edited right in the browser. Select an animation, then **Open in playground**.
 
 | Flower | Through a heart |
@@ -510,6 +568,7 @@ Look up arguments and defaults in the [method reference](https://asobi.myura.me/
 | --- | --- |
 | **Start with a shape** | `circle` `ellipse` `rect` `square` `triangle` `polygon` `star` `line` `text` |
 | **Playful shapes** | `heart` `petal` |
+| **Photos and logos** | `image("cat.jpg")` (PNG, JPG, SVG), with a size, `width:` or `height:` |
 | **Draw lines** | `arc` `wave` `ring` `path` |
 | **Layer and combine** | `+` `on` `under` `beside` `above` `repeat` (`*`), and `align:` to line two pictures up by an edge |
 | **Arrange** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each`, and `in_row(align: :bottom)` or `to_art(align: :bottom, gap: 2)` for a bar chart |
@@ -520,9 +579,11 @@ Look up arguments and defaults in the [method reference](https://asobi.myura.me/
 | **Set in motion** | `spin` `pulse` `sway` `orbit` `fade` `flash` `bounce` `drift` `shift_color` `animate` `one_by_one`, and `bpm` with `beats:` (or `beats(4)`) to count in beats |
 | **Shape a motion** | `ease:` (`:smooth` `:linear` `:snap` `:bounce`) for how it speeds up and slows down, `shift_color(:magenta, :cyan, :gold)` to go round three colours or more, and `pulse(height: 4, from: :bottom)` to grow one way from a point |
 | **Vary smoothly** | `noise(x, y)` for a smooth random number from 0 to 1, and `noise(x, loop: t)` inside `animate` for a loop with no seam |
-| **React** | `when_clicked` `while_hovered` `when_pressed` `on_beat`, and `by` to follow a value (`:mouse_x` `:mouse_y` `:mic` `:music`), with `by(:music, bands: 32)` for a value per band |
-| **Play by hand** | `by(:slider, :size)` for a knob, `toggle: true` on `when_pressed` and `when_clicked` for a switch, and `by(...)`, `on_beat` or `when_pressed("1")` on their own for a value to share; **P** to pause and **L** for a sound meter |
+| **React** | `when_clicked` `while_hovered` `when_hovered` `when_pressed` `on_beat`, and `by` to follow a value (`:mouse_x` `:mouse_y` `:mic` `:music`), with `by(:music, bands: 32)` for a value per band |
+| **Sums with values** | `+ - * / **`, `abs` and `clamp` on `by(...)`, `on_beat`, `on_osc` and `when_pressed` values, written where a number goes |
+| **Play by hand** | `by(:slider, :size)` for a knob (`start:` for where it begins), `toggle: true` on `when_pressed` and `when_clicked` for a switch, and `by(...)`, `on_beat` or `when_pressed("1")` on their own for a value to share; **P** to pause and **L** for a sound meter |
 | **Listen to OSC** | `by(:osc, "/bass")` and `by(:osc, "/note", in: 0..127)` for a value, `on_osc("/kick")` for a jump (or after a motion, to play it once); `asobi --osc N` and `--osc-lan`; **L** to see what arrives |
+| **Send OSC** | `sending("/step")` after a motion or a reaction, `send_osc` for a value; `asobi --osc-to N`; **L** to see where it goes |
 | **Make sound** | `play` for a song, `sounding` for effect sounds and notes |
 | **Turn values into pictures** | `to_art` on numbers, arrays, ranges, hashes, strings and symbols, and the `to_art` you define in your own class |
 | **Effects on the screen** | `crt:` `chromatic:` `glitch:` `pixelated:` `feedback:` in `show`, each `true`, a strength from 0 to 1, or a value |

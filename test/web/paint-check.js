@@ -12,13 +12,28 @@
 //
 // As a module (test/web/clock-check.mjs, formula-check.mjs): load(paint,
 // check) gives a page of these canvases with AsobiPaint in it, and
-// Recorder() a quicker canvas that keeps each shape it is asked to draw.
+// Recorder() a quicker canvas that keeps each shape it is asked to draw;
+// record(f) what f draws on these canvases (test/web/same-check.js).
 "use strict";
 const fs = require("fs");
 const vm = require("vm");
 
-let canvases = 0, log = [];
+let canvases = 0, log = [], drawn = null;
 const plain = (v) => (v && v.id !== undefined ? `canvas${v.id}` : v && v.kind ? v.kind : v);
+
+// Every call that draws or cuts, in order, with what it is drawn with: a path
+// as its commands, a gradient with its stops, the transform and its fields.
+function record(f) {
+  drawn = [];
+  f();
+  const calls = drawn;
+  drawn = null;
+  return calls;
+}
+const whole = (v) => (v && v.id !== undefined ? { canvas: v.id } : v && v.kind ? [v.kind, ...(v.ops || v.stops || [])] : v);
+const FIELDS = [[/^fill/, ["fillStyle", "globalAlpha", "globalCompositeOperation"]], [/^stroke/, ["strokeStyle", "lineWidth", "globalAlpha", "globalCompositeOperation"]],
+  [/Text$/, ["font", "textAlign"]], [/^drawImage$/, ["globalAlpha", "globalCompositeOperation", "filter"]]];
+const SHADOW = ["shadowColor", "shadowBlur", "shadowOffsetX", "shadowOffsetY"]; // (what is left of the last one says nothing)
 
 // A path that keeps what it is made of; as points, each part a list of
 // [x, y] (curves and arcs in short lines) and whether it was closed.
@@ -109,8 +124,8 @@ function Canvas() {
     // A dot drawn blurred shows next to itself only where filters blur.
     getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(/blur/.test(state.filter) ? 255 : 0), width: w, height: h }),
     createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
-    createLinearGradient: (...a) => ({ kind: "linear:" + a.join(","), addColorStop() {} }),
-    createRadialGradient: (...a) => ({ kind: "radial:" + a.join(","), addColorStop() {} }),
+    createLinearGradient: (...a) => ({ kind: "linear:" + a.join(","), stops: [], addColorStop(...s) { this.stops.push(s); } }),
+    createRadialGradient: (...a) => ({ kind: "radial:" + a.join(","), stops: [], addColorStop(...s) { this.stops.push(s); } }),
     createPattern: () => ({ kind: "pattern" }),
     isPointInPath: (path, x, y, rule) => inside(path, ...back(m, x, y), rule),
     isPointInStroke: (path, x, y) => onLine(path, ...back(m, x, y), state.lineWidth),
@@ -119,6 +134,10 @@ function Canvas() {
     "fillText", "strokeText", "drawImage", "clip", "putImageData"]) {
     ctx[name] = (...args) => {
       log.push([id, name, ...args.map(plain)]);
+      if (drawn && !/^(save|restore|setTransform)$/.test(name)) {
+        const fields = FIELDS.flatMap(([re, names]) => (re.test(name) ? names : [])).concat(name === "drawImage" && state.shadowColor !== "rgba(0,0,0,0)" ? SHADOW : []);
+        drawn.push([{ canvas: id }, name, args.map(whole), m, Object.fromEntries(fields.map((k) => [k, whole(state[k])]))]);
+      }
       if (name === "setTransform") m = args;
       if (name === "drawImage" && state.shadowColor !== "rgba(0,0,0,0)") {
         // Where the shadow lands, from where the picture itself goes.
@@ -130,7 +149,7 @@ function Canvas() {
     get: (t, k) => (k in t ? t[k] : state[k]),
     set: (t, k, v) => { state[k] = v; log.push([id, "=" + k, plain(v)]); return true; },
   });
-  return { id, width: 300, height: 150, getContext: () => proxy };
+  return (ctx.canvas = { id, width: 300, height: 150, getContext: () => proxy });
 }
 
 // A quicker canvas that keeps, in .shapes, each shape drawn on it since it was
@@ -145,6 +164,7 @@ function Recorder(width = 300, height = 150) {
     canvas: c, fillStyle: "#000", strokeStyle: "#000", globalAlpha: 1, lineWidth: 1, filter: "none", font: "10px sans-serif",
     globalCompositeOperation: "source-over", shadowColor: "rgba(0,0,0,0)", shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0,
     getContextAttributes: () => ({ willReadFrequently: false }),
+    matrix: () => m,
     save() { stack.push([m, ctx.globalAlpha, ctx.fillStyle, ctx.strokeStyle, ctx.lineWidth]); },
     restore() { if (stack.length) [m, ctx.globalAlpha, ctx.fillStyle, ctx.strokeStyle, ctx.lineWidth] = stack.pop(); },
     setTransform(a, b, cc, d, e, f) { m = [a, b, cc, d, e, f]; },
@@ -159,7 +179,7 @@ function Recorder(width = 300, height = 150) {
     strokeText(s, x, y) { c.shapes.push({ style: ctx.strokeStyle, alpha: ctx.globalAlpha, m, path: "text", text: s, at: [x, y] }); },
     drawImage(src, sx, sy, sw, sh, dx, dy) {
       if (!src.shapes) return;
-      for (const s of src.shapes) {
+      for (const s of [...src.shapes]) { // (a glow draws a canvas on itself)
         const q = s.m;
         c.shapes.push({ ...s, alpha: s.alpha * ctx.globalAlpha, m: [q[0], q[1], q[2], q[3], q[4] + dx - sx, q[5] + dy - sy] });
       }
@@ -175,9 +195,16 @@ function Recorder(width = 300, height = 150) {
   return c;
 }
 
-// A page with paint.js (and check.js) in it, its canvases made by make.
-function load(paint, check, make = Canvas) {
-  const sandbox = { Path2D, document: { createElement: () => make() } };
+// A photo that is there as soon as it is asked for (photo-check.js has slower ones).
+class Image {
+  constructor() { this.kind = "photo"; this.width = 80; this.height = 40; }
+  addEventListener() {}
+  set src(url) { this.onload(); }
+}
+
+// A page with paint.js (and check.js) in it, its canvases made by make, its fonts (document.fonts) if any.
+function load(paint, check, make = Canvas, fonts = undefined) {
+  const sandbox = { Path2D, Image, document: { createElement: () => make(), fonts } };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(paint, "utf8"), sandbox);
@@ -185,7 +212,7 @@ function load(paint, check, make = Canvas) {
   return sandbox;
 }
 
-module.exports = { Canvas, Recorder, Path2D, load, inside, onLine };
+module.exports = { Canvas, Recorder, Path2D, load, record, inside, onLine };
 
 // --- toggles (DESIGN.md section 16, "トグル"): a toggle's parts go round
 // while it is on; switched off (halt: its seconds then), each finishes its
@@ -357,8 +384,108 @@ function toggles(paintJs, checkJs, file) {
   return out;
 }
 
+// --- still letters (DESIGN.md section 18): a picture of many letters, each
+// at an angle of its own, copies those that stay from a sheet.
+//
+//   node test/web/paint-check.js --letters lib/asobi/web/paint.js lib/asobi/web/check.js CASES.json
+//
+// CASES.json: { name: { reels: [reel, ...], steps: [step, ...], round } }. A
+// step draws reel "of" (0) on canvas "on" (0) at "size", "t" and "drive";
+// before that, do: "hit" asks for a hit, "font" brings another font (letters
+// wider, lines higher) and says so, "lost" takes the GPU away (each canvas
+// there is empty and stays so) and "back" gives it back, each said to the
+// canvases that ask, "text" puts another text in the picture's tables from
+// there on (a new array for its shape: what drops all that is kept of it).
+// round: a font under 8 pixels has whole widths, as in some browsers. Prints
+// for each case how many sheets were made, and for each step the words then on
+// the canvas, how many of them were copied, how many were put on a sheet, and
+// whether the canvas holds what a picture that never drew before draws there
+// (and each copy was one whole letter and nothing else, where a sheet can copy
+// to), or, itself without the GPU, nothing.
+function letters(paintJs, checkJs, file) {
+  const SIDE = 2048, page = [], arrived = [], fonts = { addEventListener: (type, f) => { if (type === "loadingdone") arrived.push(f); } };
+  let face = 0, round = false, now = {};
+  const measure = (text, font, align) => {
+    const size = parseFloat(font), wide = text.length * size * (0.5 + 0.05 * face), width = round && size < 8 ? Math.round(wide) : wide;
+    const left = align === "left" ? 0 : align === "right" ? width : width / 2;
+    return { width, fontBoundingBoxAscent: (0.9 + 0.1 * face) * size, fontBoundingBoxDescent: 0.25 * size, actualBoundingBoxLeft: left - 0.05 * size,
+      actualBoundingBoxRight: width - left - 0.05 * size, actualBoundingBoxAscent: 0.7 * size, actualBoundingBoxDescent: 0.2 * size };
+  };
+  // A Recorder whose words keep their font and the box of their ink, and which copies of a sheet only what lies in the part copied.
+  const make = (list) => {
+    const c = Recorder(), ctx = c.getContext();
+    list.push(c);
+    ctx.measureText = (text) => measure(text, ctx.font, ctx.textAlign);
+    const clear = ctx.clearRect;
+    ctx.clearRect = (x, y, w, h) => { clear(x, y, w, h); if (w === SIDE && h === SIDE) now.sheets++; };
+    for (const name of ["fillText", "strokeText"]) {
+      const draw = ctx[name];
+      ctx[name] = (text, x, y) => {
+        draw(text, x, y);
+        const s = c.shapes[c.shapes.length - 1], m = s.m, q = measure(text, ctx.font, ctx.textAlign), xs = [], ys = [];
+        for (const u of [x - q.actualBoundingBoxLeft, x + q.actualBoundingBoxRight]) for (const v of [y - q.actualBoundingBoxAscent, y + q.actualBoundingBoxDescent]) {
+          xs.push(m[0] * u + m[2] * v + m[4]); ys.push(m[1] * u + m[3] * v + m[5]);
+        }
+        Object.assign(s, { font: ctx.font, align: ctx.textAlign, face, line: name === "strokeText", box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
+        if (c.width >= SIDE) now.kept++;
+      };
+    }
+    ctx.drawImage = (src, sx, sy, sw, sh, dx, dy) => {
+      const sheet = src.width >= SIDE, x = dx - sx, y = dy - sy;
+      let found = 0;
+      for (const s of [...src.shapes]) {
+        const b = s.box, m = s.m;
+        if (sheet) {
+          if (b[2] <= sx || b[0] >= sx + sw || b[3] <= sy || b[1] >= sy + sh) continue;
+          found += b[0] >= sx + 1 && b[1] >= sy + 1 && b[2] <= sx + sw - 1 && b[3] <= sy + sh - 1 ? 1 : NaN; // whole, and a pixel around it
+        }
+        c.shapes.push({ ...s, alpha: s.alpha * ctx.globalAlpha, m: [m[0], m[1], m[2], m[3], m[4] + x, m[5] + y], box: b && [b[0] + x, b[1] + y, b[2] + x, b[3] + y] });
+      }
+      if (sheet) { now.copied++; if (found !== 1 || sx < 0 || sy < 0 || sx + sw > SIDE || sy + sh > SIDE || `${ctx.matrix()}` !== "1,0,0,1,0,0" || dx % 1 || dy % 1) now.torn++; }
+    };
+    return c;
+  };
+  const alike = (s, r) => ["style", "text", "font", "align", "face", "line"].every((k) => `${s[k]}` === `${r[k]}`) && typeof s.path === typeof r.path && `${s.at || s.rect}` === `${r.at || r.rect}` &&
+    Math.abs(s.alpha - r.alpha) < 1e-9 && s.m.every((v, i) => Math.abs(v - r.m[i]) < 1e-6);
+  const live = load(paintJs, checkJs, () => make(page), fonts), other = load(paintJs, checkJs, () => make([])), out = {};
+  const prepare = (box, reel) => box.AsobiPaint.prepare(box.AsobiCheck.reel(vm.runInContext("JSON.parse", box)(JSON.stringify(reel))));
+  for (const [name, { reels, steps, round: whole }] of Object.entries(JSON.parse(fs.readFileSync(file, "utf8")))) {
+    const pictures = reels.map((reel) => prepare(live, reel)), canvases = [];
+    let sheets = 0;
+    round = !!whole;
+    out[name] = { steps: steps.map((step) => {
+      const { of = 0, on = 0, size = [800, 600], t = 0, drive } = step, c = canvases[on] ||= make(page), fresh = make([]);
+      if (step.do === "hit") pictures[of].hit(size[0] / 2, size[1] / 2);
+      if (step.do === "font") { face++; arrived.forEach((f) => f({ type: "loadingdone" })); }
+      if (step.do === "text") {
+        for (const list of [pictures[of].shapes, reels[of].shapes]) list.forEach((sh, i) => { if (sh[0] === "text") list[i] = [sh[0], "xy", ...sh.slice(2)]; });
+        pictures[of].words = [];
+      }
+      if (step.do === "lost" || step.do === "back") for (const x of page) {
+        x.lost = step.do === "lost";
+        x.shapes = [];
+        const say = x.lost ? x.oncontextlost : x.oncontextrestored;
+        if (say) say({ type: x.lost ? "contextlost" : "contextrestored" });
+      }
+      [c.width, c.height] = [fresh.width, fresh.height] = size;
+      const mine = now = { copied: 0, torn: 0, kept: 0, sheets: 0 };
+      pictures[of].draw(c.getContext(), ...size, { t, drive });
+      for (const x of page) if (x.lost) x.shapes = [];
+      now = { copied: 0, torn: 0, kept: 0, sheets: 0 };
+      prepare(other, reels[of]).draw(fresh.getContext(), ...size, { t, drive });
+      if (now.copied || now.kept || now.sheets) throw new Error(`${name}: a first draw copies nothing`);
+      sheets += mine.sheets;
+      return { words: c.shapes.filter((s) => s.path === "text").length, copied: mine.copied, kept: mine.kept,
+        same: c.lost ? !c.shapes.length : !mine.torn && c.shapes.length === fresh.shapes.length && c.shapes.every((s, i) => alike(s, fresh.shapes[i])) };
+    }), sheets };
+  }
+  return out;
+}
+
 if (require.main === module && process.argv[2] === "--toggles") {
   process.stdout.write(JSON.stringify(toggles(process.argv[3], process.argv[4], process.argv[5])));
+} else if (require.main === module && process.argv[2] === "--letters") {
+  process.stdout.write(JSON.stringify(letters(process.argv[3], process.argv[4], process.argv[5])));
 } else if (require.main === module) {
   const sandbox = load(process.argv[2], process.argv[4]);
   const { AsobiPaint, AsobiCheck } = sandbox;

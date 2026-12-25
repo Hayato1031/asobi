@@ -109,6 +109,20 @@ export function localSource(seq, reel) {
 // is picked so; that check decides.
 export const CANVAS_JSON = /^\{"asobi":"canvas",/;
 
+// The photos chosen in the playground that a checked reel shows, from those
+// that came with it: { "user/ID": Blob }. Only what is a picture's Blob, and
+// only for the ids the reel names: this window makes the addresses itself, so
+// none from elsewhere can come in.
+const PHOTO = /^image\/(?:png|jpeg|svg\+xml)$/;
+export function photosOf(reel, sent) {
+  const out = {};
+  for (const { id, src } of reel.images || []) {
+    const photo = src === `user/${id}` && sent ? sent[id] : null;
+    if (photo instanceof Blob && PHOTO.test(photo.type)) out[src] = photo;
+  }
+  return out;
+}
+
 // The copy the 3D art's player draws (canvas-art.js): the checked reel with
 // only numbers changed, its view the extent (extent.js) and, with B off, its
 // background [0, 0, 0, 0]. The player checks it again.

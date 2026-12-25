@@ -152,6 +152,10 @@ module AsobiSite
   # Reel is from the site's root; the page's script puts its root in front.
   SONG = File.join(ROOT, "examples", "reactions", "beat.wav")
   SONG_SRC = "assets/beat.wav"
+  # The photo the site ships (as assets/marbles.jpg), and next to it a logo, the
+  # site's own flower (assets/logo.svg, Decor): image "marbles.jpg" and image
+  # "logo.svg" are for the examples, like the song (AsobiSite.images).
+  PHOTO = File.join(ROOT, "examples", "reactions", "marbles.jpg")
 
   class BuildError < StandardError; end
 
@@ -159,12 +163,23 @@ module AsobiSite
   # playground, from the jsDelivr CDN, at a pinned version.
   # Docs: https://github.com/ruby/ruby.wasm/blob/main/docs/cheat_sheet.md
   RUBY_WASM_VERSION = "2.10.1"
-  RUBY_WASM_RUBY = "@ruby/3.4-wasm-wasi" # Ruby 3.4 with the standard library (json, Data)
+  RUBY_WASM_RUBY = "@ruby/4.0-wasm-wasi" # Ruby 4.0 with the standard library (json, Data)
   RUBY_WASM_API = "@ruby/wasm-wasi"
   RUBY_WASM = {
     "api" => "https://cdn.jsdelivr.net/npm/#{RUBY_WASM_API}@#{RUBY_WASM_VERSION}/dist/browser.umd.js",
     "wasm" => "https://cdn.jsdelivr.net/npm/#{RUBY_WASM_RUBY}@#{RUBY_WASM_VERSION}/dist/ruby+stdlib.wasm",
-    "bytes" => 30_635_497 # of the wasm file, unpacked: how far its download has come (view.js). It changes with the version
+    # About that one file, unpacked: both change with the version.
+    "bytes" => 32_555_374, # how far its download has come (view.js)
+    # What the browser changes in it on its way in (patcher in ruby-engine.js):
+    # the bytes from byte "at" on, as they are and as they become. As Ruby 4.0
+    # starts, it asks for 256 MB for a cache that it also does without when it
+    # does not get them (Init_default_shapes in its shape.c). In WebAssembly all
+    # of it would really be taken, so here it asks for 0 bytes, which always
+    # fails: the second of the two mmap(0, size, 3, 0x22, -1, 0) in there. (The
+    # first, 144 bytes before it, is for the shapes themselves.)
+    "patch" => { "at" => 6_126_286,
+                 "was" => "41 00 20 03 41 03 41 22 41 7f 42 00 10 f6 4e",
+                 "now" => "41 00 41 00 41 03 41 22 41 7f 42 00 10 f6 4e" }
   }.freeze
   # Cloudflare puts its Web Analytics script into the pages on the real
   # domain; it sends what it counts to cloudflareinsights.com.
@@ -225,12 +240,14 @@ module AsobiSite
       beside_swap: "Swap: edit this one", beside_drop: "Remove this one",
       stage_window: "Stage window",
       stage_window_hint: "Opens a window that mirrors the code and the picture, to put on a projector.",
-      choose_song: "Choose song",
-      choose_song_hint: "Play a song file from your computer: choose it here or drop it on the playground, and the code plays it " \
-                        "with play \"…\". The file stays in this browser tab; nothing is uploaded.",
+      choose_file: "Choose file",
+      choose_file_hint: "Use a photo or a song from your computer: choose it here or drop it on the playground, and the code shows it " \
+                        "with image \"…\" or plays it with play \"…\". The file stays in this browser tab; nothing is uploaded.",
+      photo_ready: "%s is here now: write image \"%s\"",
+      photo_reading: "Reading %s…",
       song_ready: "Playing %s (click the picture if you hear nothing)",
-      song_kind: "play can't play %s. Choose a file of one of these kinds: #{Asobi::Song::KINDS.keys.join(" ")}",
-      song_unread: "Could not read %s.",
+      file_kind: "%s can't be used here. Choose a picture (#{Asobi::ImageFile::KINDS.keys.join(" ")}) or a song (#{Asobi::Song::KINDS.keys.join(" ")}).",
+      file_unread: "Could not read %s.",
       song_too_big: "%s is %s MB, too big to save inside the page (#{Asobi::Song::EMBED_LIMIT / 1024 / 1024} MB at most). " \
                     "Use a shorter or more compressed file.",
       remix: "Remix", remix_hint: "Opens this code in the playground, to change it. The link you were given stays as it is.",
@@ -363,12 +380,14 @@ module AsobiSite
       beside_swap: "大きい絵と入れ替えて、こっちを編集", beside_drop: "この絵を消す",
       stage_window: "別ウィンドウ",
       stage_window_hint: "コードと絵をそのまま映すウィンドウを開きます。プロジェクター用です。",
-      choose_song: "曲を選ぶ",
-      choose_song_hint: "パソコンにある曲のファイルを流します。ここで選ぶか遊び場にドロップすると、コードの play \"…\" で流れます。" \
-                        "ファイルはこのタブの中だけで使い、アップロードはしません。",
+      choose_file: "ファイルを選ぶ",
+      choose_file_hint: "パソコンにある写真や曲を使います。ここで選ぶか遊び場にドロップすると、写真はコードの image \"…\" で出て、" \
+                        "曲は play \"…\" で流れます。ファイルはこのタブの中だけで使い、アップロードはしません。",
+      photo_ready: "%s を使えます。コードに image \"%s\" と書いてください",
+      photo_reading: "%s を読み込み中…",
       song_ready: "%s を流します（聞こえないときは絵をクリックしてください）",
-      song_kind: "%s は流せません。play で流せるファイルの種類は #{Asobi::Song::KINDS.keys.join(" ")} です。",
-      song_unread: "%s を読み込めませんでした。",
+      file_kind: "%s は使えません。写真（#{Asobi::ImageFile::KINDS.keys.join(" ")}）か曲（#{Asobi::Song::KINDS.keys.join(" ")}）を選んでください。",
+      file_unread: "%s を読み込めませんでした。",
       song_too_big: "%s は %s MB あり、ページに入れて保存するには大きすぎます（#{Asobi::Song::EMBED_LIMIT / 1024 / 1024} MB まで）。" \
                     "短いファイルか、もっと圧縮したファイルにしてください。",
       remix: "Remix", remix_hint: "このコードを遊び場で開いて、書き換えます。受け取ったリンクはそのまま残ります。",
@@ -599,9 +618,15 @@ module AsobiSite
     end
   end
 
+  # A program a step of the Sonic Pi page shows: "art" and "sound" are the drums',
+  # "back_art" and "back_sound" are the page's own (asobi sends, Sonic Pi listens).
+  def program(name) = name.start_with?("back_") ? sonic_pi_words.dig("back", "programs", name.delete_prefix("back_")) : drums[name.to_sym]
+
   # The words of the Sonic Pi page, and the ones of the install steps.
   def sonic_pi_words
-    @sonic_pi_words ||= read_words(SONIC_PI_WORDS).tap { check_steps(_1.dig("connect", "steps"), "site/data/sonic_pi.yml, connect") }
+    @sonic_pi_words ||= read_words(SONIC_PI_WORDS).tap do |words|
+      %w[connect back].each { check_steps(words.dig(_1, "steps"), "site/data/sonic_pi.yml, #{_1}") }
+    end
   end
 
   def install_words = @install_words ||= check_install(read_words(INSTALL_WORDS))
@@ -640,7 +665,7 @@ module AsobiSite
     list: ["a list with something in it", ->(v) { v.is_a?(Array) && !v.empty? }],
     id: ["lowercase letters and underscores", ->(v) { v.is_a?(String) && v.match?(/\A[a-z_]+\z/) }],
     page: ["sonic_pi", ->(v) { v == "sonic_pi" }],
-    program: ["art or sound", ->(v) { %w[art sound].include?(v) }]
+    program: ["art, sound, back_art or back_sound", ->(v) { %w[art sound back_art back_sound].include?(v) }]
   }.freeze
   STEP_NEEDS = { "id" => :id, "title" => :words, "text" => :words }.freeze
   STEP_MAY = { "command" => :text, "code" => :program, "after" => :words, "see" => :text, "done" => :words, "note" => :words,
@@ -707,6 +732,20 @@ module AsobiSite
 
   # The id of the site's song (the same as play gives it: Asobi::Song).
   def song_id = @song_id ||= Digest::SHA256.file(SONG).hexdigest[0, 12]
+
+  # The files of the pictures the site ships: name => bytes. The examples run
+  # next to them.
+  def image_files = @image_files ||= { "marbles.jpg" => File.binread(PHOTO), "logo.svg" => Decor.logo }.freeze
+
+  # The same as image sees them (Asobi::ImageFile), by name. What the site
+  # serves is their copies, as everywhere, and their src in a Reel is from the
+  # site's root.
+  def images
+    @images ||= image_files.to_h { |name, bytes| [name, Asobi::ImageFile.read(bytes, name:).with(src: "assets/#{name}")] }.freeze
+  end
+
+  # For an error: image "marbles.jpg" or image "logo.svg".
+  def images_to_write = images.keys.map { "image #{_1.inspect}" }.join(" or ")
 
   # FNV-1a (32 bit) of the UTF-8 bytes: names a reel file. The playground
   # computes the same in JavaScript to find a pre-rendered picture.
@@ -901,7 +940,8 @@ module AsobiSite
   #
   #   - in Ruby: its size, its JSON, its keys and their types, its id, the
   #     SHA-256 of the piece's code (a stale file stops the build), the
-  #     reel's code, REEL_BUDGET, and the site's one song (beat.wav);
+  #     reel's code, REEL_BUDGET, the site's one song (beat.wav), and no
+  #     picture files (image);
   #   - in node, once for all pieces (site/community_check.cjs), with the
   #     checkers the pages themselves use: AsobiCheck.reel
   #     (lib/asobi/web/check.js) for a Canvas reel, AsobiSafeReel.reel
@@ -1032,6 +1072,8 @@ module AsobiSite
         raise Invalid, "its reel plays a song other than the site's own (beat.wav): the site has only one song; " \
                        "the piece must use play \"beat.wav\""
       end
+      # (check.js lets a photo through that is inside the reel: nobody here has looked at it.)
+      raise Invalid, "its reel shows a picture file (image): the pieces people send have none for now" if reel.key?("images")
 
       size = Asobi::Reel.json(reel).bytesize
       if size > REEL_BUDGET
@@ -1765,17 +1807,29 @@ module AsobiSite
         raise BuildError, "site/playground/runner.rb must offer beat.wav with its id #{AsobiSite.song_id} and src #{SONG_SRC} " \
                           "(the id is the first 12 characters of the SHA-256 of #{SONG.delete_prefix("#{ROOT}/")})"
       end
-      # Its message for a song the playground does not have names the button that adds one.
+      # The messages for a song and for a picture the playground does not have name the button that adds one.
       { en: "“%s”", ja: "「%s」" }.each do |lang, quoted|
-        button = format(quoted, UI.fetch(lang).fetch(:choose_song))
-        next if runner.include?(button)
+        button = format(quoted, UI.fetch(lang).fetch(:choose_file))
+        { "site/playground/runner.rb: the :play_choose_song message" => runner,
+          "lib/asobi/messages.rb: :image_in_playground" => Asobi::Messages::TEXTS.dig(:image_in_playground, lang) }.each do |where, words|
+          next if words.include?(button)
 
-        raise BuildError, "site/playground/runner.rb: the :play_choose_song message (#{lang}) must name the button " \
-                          "as #{button} (UI[:#{lang}][:choose_song])"
+          raise BuildError, "#{where} (#{lang}) must name the button as #{button} (UI[:#{lang}][:choose_file])"
+        end
       end
-      text = prelude + parts.join("\n") + "\n" + epilogue + "\n" + runner
+      text = prelude + parts.join("\n") + "\n" + epilogue + "\n" + runner + "\n" + shipped
       check(text)
       text
+    end
+
+    # The pictures the site ships, offered as the page offers yours: what
+    # image has to know of a file is worked out here, once.
+    def shipped
+      "# ---- the site's own pictures " + "-" * 40 + "\n" + AsobiSite.images.map do |name, file|
+        photo = { "id" => file.id, "kind" => file.kind.to_s, "width" => file.width, "height" => file.height, "turn" => file.turn,
+                  "size" => file.data.bytesize }
+        "Asobi::Web.offer_photo(#{name.inspect}, #{photo.inspect}, src: #{file.src.inspect})\n"
+      end.join
     end
 
     def transform(code, rel)
@@ -1802,12 +1856,15 @@ module AsobiSite
   module Decor
     module_function
 
+    # A fan of petals: the browser-tab icon, and the logo for image "logo.svg".
+    def flower = Asobi.petal(length: 20, width: 9).repeat(6).in_fan.colored(:deeppink, :cyan)
+    def logo = Asobi::SVG.document(flower, margin: 2, background: nil).freeze
+
     def pictures
       a = Asobi
       plus = a.line(length: 5).outlined("#ffffff", width: 0.6) + a.line(length: 5).rotate(90).outlined("#ffffff", width: 0.6)
       {
-        # a fan of petals: the browser-tab icon
-        "favicon.svg" => [a.petal(length: 20, width: 9).repeat(6).in_fan.colored(:deeppink, :cyan), { margin: 2, background: :black }],
+        "favicon.svg" => [flower, { margin: 2, background: :black }],
         # the registration mark pinned to the corners of paper cards
         "mark.svg" => [a.ring(radius: 5, thickness: 0.8).colored("#9a9aa6") + a.line(length: 18).outlined("#9a9aa6", width: 0.8) +
                        a.line(length: 18).rotate(90).outlined("#9a9aa6", width: 0.8), { margin: 0, background: nil }],
@@ -1935,6 +1992,7 @@ module AsobiSite
       Asobi.language = :en
       scratch = Dir.mktmpdir("asobi-site") # a sketch that saves a file saves it here, not in the project
       FileUtils.cp(SONG, scratch)           # so play "beat.wav" finds the site's song
+      AsobiSite.image_files.each { |file, bytes| File.binwrite(File.join(scratch, file), bytes) } # and image its pictures
       snippets.group_by(&:code).each do |code, same|
         first = same.first
         name = first.label.to_s.gsub(/[^\w]+/, "_") + ".rb"
@@ -1944,10 +2002,10 @@ module AsobiSite
           Asobi::Reel.error("took longer than #{RUN_TIMEOUT} seconds")
         end
         if reel["error"]
-          same.each { failures << [_1, reel["error"]] }
+          same.each { failures << [_1, reel["error"] + other_image(code)] }
           next
         end
-        reel = site_song(lighter(reel, code, same.first), same.first)
+        reel = site_images(site_song(lighter(reel, code, same.first), same.first), same.first)
         key = AsobiSite.code_key(code)
         if (other = @results.values.find { _1.key == key })
           raise BuildError, "two different examples have the same picture key #{key}; change one of them slightly (#{other.reel["code"].lines.first})"
@@ -1982,6 +2040,33 @@ module AsobiSite
       end
 
       reel.merge("song" => song.merge("src" => SONG_SRC))
+    end
+
+    # The pictures of image come from the site itself, too (assets/marbles.jpg),
+    # and it has only two. Not in a SVG reel (renderer: :svg): there the picture
+    # is inside every frame, and the playground does not draw it.
+    def site_images(reel, snippet)
+      where = "#{snippet.file}, #{snippet.entry}"
+      if reel["asobi"] != "canvas"
+        return reel unless reel["frames"].any? { _1.include?("<image ") }
+
+        raise BuildError, "#{where}: the playground does not draw image with renderer: :svg; leave renderer: :svg out"
+      end
+      return reel unless reel["images"]
+
+      reel.merge("images" => reel["images"].map do |image|
+        file = AsobiSite.images.each_value.find { _1.id == image["id"] }
+        raise BuildError, "#{where}: the site has only two pictures; use #{AsobiSite.images_to_write}" unless file
+
+        image.merge("src" => file.src)
+      end)
+    end
+
+    # What to add to the error of an example that names a picture the site does
+    # not have, else "".
+    def other_image(code)
+      names = code.scan(/\bimage[ (]+["']([^"'\n]+)["']/).flatten - AsobiSite.images.keys
+      names.empty? ? "" : "\nThe site has only two pictures; use #{AsobiSite.images_to_write}"
     end
 
     # Pages must stay light. A Canvas reel heavier than REEL_BUDGET stops the
@@ -2066,6 +2151,7 @@ module AsobiSite
       assets = File.join(@out, "assets")
       Dir.glob(File.join(ASSETS, "*")).reject { part?(_1) }.each { FileUtils.cp(_1, assets) }
       FileUtils.cp(SONG, File.join(@out, SONG_SRC))
+      AsobiSite.images.each_value { File.binwrite(File.join(@out, _1.src), _1.data) }
       cards = (@content.examples.map { _1["id"] } + ["sonic_pi"] + @content.articles.map { "learn-#{_1.slug}" }).map { File.join(CARDS, "#{_1}.png") }.select { File.file?(_1) }
       FileUtils.mkdir_p(File.join(@out, "cards"))
       FileUtils.cp(cards, File.join(@out, "cards"))
@@ -2112,7 +2198,7 @@ module AsobiSite
     # file with the old ones.
     def digest_parts(dir)
       digest = Digest::SHA256.new
-      all_pages_headers.each { digest << "#{_1}\n" }
+      [*all_pages_headers, worker_policy].each { digest << "#{_1}\n" }
       Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).sort.each do |rel|
         file = File.join(dir, rel)
         digest << "#{rel}\n#{File.size(file)}\n" << File.binread(file) if File.file?(file)
@@ -2202,6 +2288,15 @@ module AsobiSite
         ["Content-Security-Policy: #{csp}", "Strict-Transport-Security: max-age=31536000",
          "Permissions-Policy: camera=(), geolocation=()"].freeze
       end
+    end
+
+    # Ruby's worker runs sketches of anybody's (a shared link). On top of the
+    # policy every file has (with two, only what both allow is allowed), its
+    # own lets it load Ruby and nothing else: not even this site's own pages.
+    # The worker gives up the rest by itself (shut in ruby-worker.js).
+    def worker_policy
+      ["default-src 'none'", "script-src 'self' 'wasm-unsafe-eval' #{RUBY_WASM.fetch("api")}",
+       "connect-src #{RUBY_WASM.fetch("wasm")}", "worker-src 'none'"].join("; ")
     end
 
     # One small script per picture: it registers itself when loaded, so it
@@ -2446,7 +2541,8 @@ module AsobiSite
       ].join(", ")
       # Cloudflare applies EVERY rule whose pattern matches and joins equal
       # header names with ", ", and a * matches slashes too. So the rules must
-      # stay disjoint (test/site_test.rb checks every file). Markdown gets one
+      # stay disjoint (test/site_test.rb checks every file), but for the second
+      # policy of Ruby's worker: policies may be joined. Markdown gets one
       # exact rule per real file, not /*.md: headers also go on 404 responses,
       # and a wildcard would label the HTML 404 page of /nope.md as Markdown.
       markdown_rules = AsobiSite.markdown_paths(pages).map do |path|
@@ -2459,6 +2555,8 @@ module AsobiSite
           Link: #{link_header}, </index.md>; rel="alternate"; type="text/markdown"
         /ja/
           Link: #{link_header}, </ja/index.md>; rel="alternate"; type="text/markdown"
+        /#{part("ruby-worker.js")}
+          Content-Security-Policy: #{worker_policy}
         /.well-known/api-catalog
           Content-Type: application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"
           Access-Control-Allow-Origin: *
@@ -2524,21 +2622,48 @@ module AsobiSite
 
         - Count motions in beats: `bpm 128` on its own line before the motion words, then `flower.spin(beats: 16).pulse(beats: 1)`. `beats(4)` (alias `beat`) answers seconds, for `one_by_one(gap: beats(0.25))` or `trail(gap: beats(0.125))`. Give a motion word `every:` or `beats:`, never both. The tempo is 120 at the start of every run.
         - `noise(x = 0, y = 0, z = 0, loop: nil, radius: 1, seed: nil)` answers a Float from 0 to 1 (a number, not a picture) that changes smoothly. Inside `animate { |pic, t| ... }`, `noise(i * 0.2, loop: t)` loops without a seam; a bigger `radius:` changes more per loop. Without `seed:` it follows the run's seed (stable while editing, new each start), like `scattered`.
-        - `art.kaleidoscope(6)` (or `kaleidoscope(slices, mirror: false)`) shows only the wedge just right of straight up from the origin, laid round in mirrored pairs: move the content into that wedge first (`.move(up: 40)`). It works on motions (`star.orbit(30).kaleidoscope(8)`). The picture is written once per frame and every slice reuses it (`<use>`), so a reel stays about the size of the picture plus a small window per slice; the browser still paints every slice.
+        - `art.kaleidoscope(6)` (or `kaleidoscope(slices, mirror: false)`) shows only the wedge just right of straight up from the origin, laid round in mirrored pairs: move the content into that wedge first (`.move(up: 40)`); if nothing of the picture is there, it looks from the side the picture is on. It works on motions (`star.orbit(30).kaleidoscope(8)`). The picture is written once per frame and every slice reuses it (`<use>`), so a reel stays about the size of the picture plus a small window per slice; the browser still paints every slice.
         - Anchors: `rotate(30, around: :bottom)` and `scale(height: 2, from: :bottom)` take `:center`, `:top`, `:bottom`, `:left`, `:right`, the four corners (`:top_left` ...), `:origin` (the default) or `[x, y]`. `in_row(gap: 4, align: :bottom)` / `beside(..., align:)` take `:top`, `:center`, `:bottom`; `in_column(align: :left)` / `above(..., align:)` take `:left`, `:center`, `:right`.
         - Picking from a group keeps it a picture: `dots.take(5)`, `drop`, `first(3)`, `last(3)`, `dots[2..5]`, `select { }`, `reject { }` answer a Many with the same places and group style; `dots[0]`, `first` and `last` answer one picture.
         - Colours between two ends (gradients, `shift_color`) are mixed in Oklab, so the middle stays vivid (blue to yellow passes turquoise). An array of arrays `to_art` is a table with aligned columns; a hash is two aligned columns.
 
         ## Reactions & Sound
 
-        - A reaction word comes right after a motion and says who turns its frames instead of the clock: `flower.pulse.when_clicked`, `flower.spin.while_hovered`, `flower.spin.when_pressed("a")`, `ring.pulse.on_beat` (the microphone) or `on_beat(:music)`.
+        - A reaction word comes right after a motion and says who turns its frames instead of the clock: `flower.pulse.when_clicked`, `flower.spin.while_hovered`, `string.pulse.when_hovered` (once each time the pointer comes over it, to its end), `flower.spin.when_pressed("a")`, `ring.pulse.on_beat` (the microphone) or `on_beat(:music)`.
         - `by` picks the frame from a value: `by(:mouse_x)`, `by(:mouse_y)`, `by(:mic)`, `by(:mic, :low)` (also `:mid`, `:high`, `:pitch`), `by(:music)`, `by(:music, :low)`.
         - The answer is still a picture: `dot.pulse.when_clicked.repeat(12).in_ring(60)` gives twelve dots that each react on their own.
         - `play "song.mp3"` is a top-level word like `show`: one song per sketch, looped, read from the sketch's folder (`volume: 0.5` to turn it down). `:music` means the sound asobi itself plays.
-        - `sounding(sound)` comes right after `when_clicked`, `while_hovered`, `when_pressed` or `on_beat`, never after `by(...)` or a plain motion. Sounds: `:pop`, `:kick`, `:snare`, `:hat`, `:clap`, `:bell`, or a note such as `:c4`, `:cs4`, `"Bb3"`.
+        - `sounding(sound)` comes right after `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed` or `on_beat`, never after `by(...)` or a plain motion. Sounds: `:pop`, `:kick`, `:snare`, `:hat`, `:clap`, `:bell`, or a note such as `:c4`, `:cs4`, `"Bb3"`.
         - Browsers start sound and the microphone only after a click or key press on the picture. A saved `.html` still reacts and carries its song (up to 20 MB); a saved `.svg` shows the picture at rest.
         - `show art, controls: false` hides the buttons for projecting; in the player, `f` is full screen and `m` mutes.
         - The local live view (`asobi sketch.rb`): `0` shows the picture alone, `1` or `3` puts the code beside it, `c` shows or hides the code (as subtitles over the picture), `r` records. A Stage window (`/stage`, `/stage#side`) mirrors the picture and code for a projector and makes no sound. A moving sketch keeps playing while an edit is being built.
+
+        ## Sums with live values
+
+        - `by(...)`, `on_beat`, `on_osc(...)` and `when_pressed(...)` on their own are values from 0 to 1. Do sums with them (`+ - * / **`, `.abs`, `.clamp(0, 30)`) and write the result wherever a picture word takes a number: `circle(10 + by(:music, :low) * 40)`, `move(right: x * 50, down: y * 50)`, `colored(hsl(x * 360, 90, 60))`, `glowing(low * 8)`, `show art, glitch: low * 0.5`, `flower.pulse.by(low * 2)` (`by` and effects hold it to 0..1). The browser does the sums; Ruby does not run again. The Canvas renderer (the default) only.
+        - NOT allowed: counts (`repeat(n)`, polygon and star points, `kaleidoscope(n)`, grid columns), times (`every:`, `beats:`, `animate(n)`, a gap in seconds), numbers of motion words (`pulse(to: low)`; write `flower.pulse(to: 3).by(low)` or `flower.scale(1 + low)`), `noise(low)`, the colours of `shift_color`, the background and other `show`/`save` settings (`on:`, `paper:`, `grain:`) and `volume:` (the error says what to write instead).
+        - One number follows one value: `low * 10 + high * 10` is an error; only `move` can take a different value for each direction. A value cannot be compared (`low > 0.5`; use `clamp` or `fade(from: 0, to: 1).by(low)`), and Ruby's own words (`Math.sin(low)`, `low.round`) are errors too. Only `if low` and `"\#{low}"` run silently, once, and do not follow it.
+        - To scatter or arrange several groups together, put them in an array: `[a, b].to_art.scattered(over: 300)` (`(a + b).scattered` scatters just the two groups).
+        - A sum that leaves a word's range is an error at that line: `circle((low * 40 - 10).clamp(0, 30))`.
+        - A knob can start anywhere: `by(:slider, :size, start: 0.5)`; give one knob only one start (make it once and reuse it).
+
+        ## Photos and logos
+
+        - `image("cat.jpg")` makes a photo or logo a picture (PNG, JPG, SVG; 10 MB each; 16 per picture), with the longer side 100; `image("cat.jpg", 80)`, `width:`, `height:` (both stretch it). All picture words work on it: `image("cat.jpg", 200).spin(every: 20).kaleidoscope(8)`.
+        - The file lies next to the sketch. `.colored(:hotpink)` on the image itself paints what can be seen (on a group, `colored(..., all: true)`).
+        - The copies asobi shows or saves leave out the camera's records, such as the place. A saved `.html` or `.svg` holds the photo. In the playground, "Choose file" or a drop puts the file's name in the code; a shared link does not carry the file.
+        - `renderer: :svg` cannot draw a moving picture with a photo.
+
+        ## OSC: Sonic Pi and other music tools
+
+        - Receiving: `ring.flash.on_osc("/kick")` plays once per message; `by(:osc, "/bass")` follows the first number (0 to 1; `in: 0..127` for another range). The live view listens on port 4568 (`asobi sketch.rb --osc 9000`).
+        - Sending: `sending("/step")` comes after a motion (sends each time it starts over; with `one_by_one` each copy sends with its index last) or after a reaction word (`dot.pulse.when_clicked.sending("/note", 60)`; a value is allowed there). `send_osc "/cutoff", by(:slider, :cutoff)` is a line of its own, like `show`, and needs at least one value. A still picture cannot `sending`, and `by(...)` cannot be followed by it. Up to 8 numbers or strings per message, 16 addresses per picture.
+        - Where it goes: Sonic Pi on this computer (`127.0.0.1:4560`). Only the command changes it: `asobi sketch.rb --osc-to 9000` or `--osc-to 192.168.1.5:9000`; a sketch cannot. The playground and a saved `.html` send nothing.
+        - In Sonic Pi always write `use_real_time` and wait with `sync "/osc*/step"`, start with `use_bpm 120`, and send back with `use_osc "127.0.0.1", 4568` (not `localhost`).
+
+        ## Limits
+
+        - A huge count stops with an error at once: `repeat` 1,000,000; `polygon` sides and `star` points 100,000; `kaleidoscope` slices, `trail` count and `wave` waves 10,000; an `arc` 1,000 turns.
 
         ## Vocabulary (#{@content.words.size} Words in #{GROUPS.size} Groups)
 
@@ -2594,7 +2719,7 @@ module AsobiSite
            - Custom classes: define `def to_art` (optionally `include Asobi::Art` to chain words like `spin`, `colored`, `move`).
         2. **Art to Object**: Every picture is an immutable Ruby value (`Data` / `Asobi::Art`). Calling `.colored(:crimson)` or `.rotate(45)` returns a new picture without mutating the original—never mutating a global canvas.
         3. **Pure-Function Motion**: Animations (`Asobi::Motion`) are pure functions of `seconds -> art`, allowing live browser reload without resetting motion phase and clean `.trail` afterimages.
-        4. **Reactions and Sound**: A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_pressed("a")`, `on_beat`, or `by(:mouse_x)` / `by(:mic, :low)` / `by(:music)`. `play "song.mp3"` loops a song, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a synthesized drum sound or note. Editing the code does not restart the song, for live coding and VJ sets.
+        4. **Reactions and Sound**: A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed("a")`, `on_beat`, or `by(:mouse_x)` / `by(:mic, :low)` / `by(:music)`. On its own, `by(...)` is a value you can do sums with and write where a number goes: `circle(10 + by(:music, :low) * 40)` (not for counts or times). `play "song.mp3"` loops a song, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a synthesized drum sound or note. `image("cat.jpg")` is a photo or logo as a picture (PNG, JPG, SVG). Editing the code does not restart the song, for live coding and VJ sets. In the live view a picture also talks OSC both ways: `on_osc("/kick")` receives, `sending("/step")` and `send_osc` send (to Sonic Pi on port 4560; `asobi sketch.rb --osc-to N` changes it).
         5. **Live Coding to a Tempo**: `bpm 128` sets the tempo and every motion word takes `beats:` (`spin(beats: 8)`); `noise(x, loop: t)` gives smooth numbers that loop seamlessly inside `animate`; `kaleidoscope(6)` lays mirrored slices round the centre; gradients and `shift_color` mix colours in Oklab so their middles stay vivid. The local live view shows the picture alone (`0`) or beside its code (`1`), and opens a silent Stage window for a projector.
 
         ## Quick Example
@@ -2765,7 +2890,7 @@ module AsobiSite
       steps.each.with_index(1).flat_map do |step, n|
         lines = ["#{n}. **#{say[step["title"]]}**#{lang == :ja ? "：" : ": "}#{say[step["text"]]}", ""]
         lines.concat(markdown_code(step["command"], "sh")) if step["command"]
-        lines.concat(markdown_code(AsobiSite.drums[step["code"].to_sym], "ruby")) if step["code"]
+        lines.concat(markdown_code(AsobiSite.program(step["code"]), "ruby")) if step["code"]
         done = step["done"] ? say[step["done"]] : step["see"] && format(UI.fetch(lang)[:step_see], "`#{step["see"]}`")
         [step["after"] && say[step["after"]], done && "✓ #{done}", step["note"] && say[step["note"]]].compact.each { lines.push(_1, "") }
         lines.concat(markdown_trouble(step["trouble"], lang)) if step["trouble"]
@@ -2796,11 +2921,12 @@ module AsobiSite
     def markdown_sonic_pi_lines(lang)
       words = AsobiSite.sonic_pi_words
       say = ->(text) { markdown_words(text, lang) }
-      connect, own, help = words.values_at("connect", "own", "help")
+      connect, back, own, help = words.values_at("connect", "back", "own", "help")
       lines = ["# #{say[words["title"]]}", "", say[words["lead"]], "", say[words["note"]], ""]
       words["drums"].each { |drum| lines << "- `osc \"#{drum["address"]}\"`: #{say[drum["does"]]}" }
       lines.push("", "## #{say[words["ready"]]}", "", say[words["skip"]], "", *markdown_install_lines(lang, heading_level: 3, only: "sonic_pi"))
       lines.push("## #{say[connect["title"]]}", "", *markdown_steps(connect["steps"], lang))
+      lines.push("## #{say[back["title"]]}", "", say[back["lead"]], "", *markdown_steps(back["steps"], lang))
       lines.push("## #{say[own["title"]]}", "", say[own["text"]].sub(UI.fetch(lang)[:sp_same_colour], UI.fetch(lang)[:sp_same_name]), "")
       own["lines"].each { |line| lines << "- #{say[line["where"]]}#{lang == :ja ? "：" : ": "}`#{line["code"]}`" }
       lines.push("", say[own["names"]], "", "### #{say[own["numbers"]]}", "", "| #{UI.fetch(lang)[:sp_means]} | Sonic Pi | asobi |", "| --- | --- | --- |")
@@ -3324,7 +3450,7 @@ module AsobiSite
       ratio = (w.to_f / [hgt.to_f, 1e-9].max).clamp(0.6, 2.4).round(3)
       bg = r.background
       still = if file then %(<img class="pic-still" src="#{root}reels/#{r.key}.svg" alt="" loading="lazy">)
-              else r.still('class="pic-still"', ' aria-hidden="true" focusable="false"')
+              else from_assets(r.still('class="pic-still"', ' aria-hidden="true" focusable="false"'))
               end
       player = ""
       if live && r.live?
@@ -3337,6 +3463,14 @@ module AsobiSite
       kind = AsobiSite.light?(bg) ? "paper" : "screen"
       pic = %(<div class="pic" role="img" aria-label="#{h(ui(:picture_of, label))}" style="background:#{h(bg)};--r:#{ratio}"#{player}>#{still}</div>)
       %(<div class="shot #{kind} #{css}" style="--r:#{ratio}">#{pic}#{readout ? readout_for(r) : ""}</div>)
+    end
+
+    # Inline SVG that shows the site's own pictures by their address, not with the
+    # whole file inside (as asobi writes it): a page can have many.
+    def from_assets(svg)
+      return svg unless svg.include?("<image ")
+
+      AsobiSite.images.each_value.reduce(svg) { |text, file| text.gsub(file.data_uri) { "#{root}#{file.src}" } }
     end
 
     # Does this page show a picture with screen effects (so it loads screen.js)?
@@ -3466,14 +3600,13 @@ module AsobiSite
       ui_keys = %i[loading_ruby ruby_ready running ruby_failed effects_failed crashed blocked copied copy_failed
                    share_text art_code_copied art_code_copy_failed art_code_note reset_confirm
                    save_svg save_html saved_svg saved_html wait_to_save save_failed every still reacts saving_svg
-                   song_ready song_kind song_unread song_too_big]
+                   song_ready song_too_big photo_ready photo_reading]
       engine_config(ui_keys).merge(
         "stage" => stage_href,
         "view" => href("view"), # the page Share's links open
         "reels" => "#{root}reels/",
         "defaultCode" => default_play_code,
         "defaultKey" => result_for(default_play_code).key,
-        "songKinds" => Asobi::Song::KINDS,            # the files "Choose song" takes, and their MIME types
         "songEmbedLimit" => Asobi::Song::EMBED_LIMIT, # the biggest song a saved asobi.html takes inside it
         # Share → Post on X and Send to Made with asobi (the issue form)
         "postOnX" => X_POST_URL,
@@ -3487,12 +3620,26 @@ module AsobiSite
       engine_config(%i[loading_ruby running ruby_failed blocked view_crashed]).merge("playground" => href("playground"))
     end
 
-    # What a page needs to run a sketch (sketch-engine.js), with these UI texts.
+    # What the button that chooses a file takes. (By MIME type, too: then a
+    # phone turns its own kind of photo into a JPG.)
+    def chosen_kinds
+      (Asobi::ImageFile::KINDS.to_a.flatten + Asobi::Song::KINDS.keys + ["audio/*"]).uniq.join(",")
+    end
+
+    # What a page needs to run a sketch (sketch-engine.js) and to take the
+    # files it names (files.js), with these UI texts.
     def engine_config(ui_keys)
+      photo_too_big = format(Asobi::Messages::TEXTS.dig(:image_too_big, @lang), file: '"%s"', size: "%s MB")
       {
         "lang" => @lang.to_s,
-        "ui" => ui_keys.to_h { [_1.to_s, ui(_1)] }.merge("too_slow" => ui(:too_slow, PLAY_TIMEOUT),
-                                                         "too_slow_whole" => ui(:too_slow, PLAY_WHOLE_TIMEOUT)),
+        "ui" => (ui_keys + %i[file_kind file_unread]).to_h { [_1.to_s, ui(_1)] }
+                                                     .merge("too_slow" => ui(:too_slow, PLAY_TIMEOUT),
+                                                            "too_slow_whole" => ui(:too_slow, PLAY_WHOLE_TIMEOUT),
+                                                            "photo_too_big" => photo_too_big),
+        "songKinds" => Asobi::Song::KINDS, # ending => MIME type
+        "photoKinds" => Asobi::ImageFile::KINDS,
+        "photoLimit" => Asobi::ImageFile::LIMIT,
+        "photos" => AsobiSite.images.keys, # image knows these without a file
         "timeout" => PLAY_TIMEOUT * 1000,
         "finishTimeout" => PLAY_WHOLE_TIMEOUT * 1000,
         "assets" => "#{root}assets/",
@@ -3579,8 +3726,9 @@ module AsobiSite
     # One of the two programs of the Sonic Pi page (AsobiSite.drums) to paste, under the name of where it goes.
     def program_box(name)
       id = "#{name}-code"
-      %(<div class="cmd program"><p><b>#{name == "art" ? "drums.rb" : "Sonic Pi"}</b>#{copy_button(id)}</p>) +
-        %(<pre><code id="#{id}">#{joined(code_lines(AsobiSite.drums[name.to_sym]))}</code></pre></div>)
+      file = { "art" => "drums.rb", "back_art" => "steps.rb" }.fetch(name, "Sonic Pi")
+      %(<div class="cmd program"><p><b>#{file}</b>#{copy_button(id)}</p>) +
+        %(<pre><code id="#{id}">#{joined(code_lines(AsobiSite.program(name)))}</code></pre></div>)
     end
 
     # The names of the drums in both programs, each in its own colour.

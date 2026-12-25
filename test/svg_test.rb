@@ -123,6 +123,69 @@ class SvgTest < Minitest::Test
     ["", "<g/>", "あそび", circle.glowing.svg, "\xff\x00".b].each { assert_equal fnv.(_1), Asobi::SVG.id_for(_1) }
   end
 
+  # A repeat of a repeat of a repeat is a small string a billion times: the
+  # words come before the memory is gone, and before a file is there.
+  def test_a_picture_too_long_to_write_teaches
+    many = circle.repeat(1000).repeat(1000).repeat(1000)
+    message = Asobi::Messages.text(:svg_too_long)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "many.svg")
+      [-> { many.to_svg }, -> { many.svg }, -> { many.save(path) }, -> { star(100_000).repeat(10_000).svg }].each do |write|
+        assert_equal message, assert_raises(ArgumentError, &write).message
+      end
+      refute File.exist?(path)
+    end
+    assert_equal 1000, circle.repeat(100).repeat(10).svg.scan("<circle").size # as the words say
+  end
+
+  # All frames of a reel count together: each is kept until the reel is done.
+  # Each is written before the next picture is made, or the pictures alone
+  # could fill the memory before anything is counted.
+  def test_the_frames_of_a_reel_count_together
+    frame = star.svg.bytesize
+    made = 0
+    turning = Asobi.motion(1) { |t| star.rotate(t * 90).tap { made += 1 } }
+    [turning, turning.when_clicked].each do |picture|
+      Asobi::Reel.of(picture, renderer: :svg) # (its room is measured once)
+      made = 0
+      Asobi::Memo.during do
+        Asobi::Memo.shelf(:written).store(:all, Asobi::SVG::MAX_CHARS - frame * 20)
+        e = assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }
+        assert_equal Asobi::Messages.text(:svg_too_long), e.message
+      end
+      assert_includes 2..15, made, "of 30"
+    end
+  end
+
+  # a + b + c ... is a group in a group in a group. Each has the SVG of all in
+  # it, but is not kept once the one around it is written: so the page of
+  # 5,000 dots does not take a gigabyte, nor count as one.
+  def test_a_long_sum_is_not_kept_step_by_step
+    dots = (0...2000).map { |i| circle(2).move(right: i) }.reduce(:+)
+    Asobi::Memo.during do
+      svg = dots.svg
+      assert_equal 2000, svg.scan("<circle").size
+      assert_operator Asobi::Memo.shelf(:written)[:all], :<, svg.bytesize * 4
+    end
+  end
+
+  # What a second picture asks for again stays, and what is in it does not.
+  def test_a_sum_in_many_places_is_written_twice_and_then_kept
+    base = (0...30).map { |i| circle(i + 1).glowing(i % 3 + 1) }.reduce(:+)
+    pictures = [base + star, star + base, base.colored(:red), base.move(up: 3) + base, (base + star) + (base + circle)]
+    alone = pictures.map(&:svg) # each with notes of its own
+    Asobi::Memo.during do
+      notes = Asobi::Memo.shelf(:svg)
+      assert_equal alone[0], pictures[0].svg
+      refute notes.key?(base)
+      assert_equal alone[1], pictures[1].svg
+      assert notes.key?(base)
+      refute notes.key?(base.items.first), "only the sum around it ever asked"
+      assert_equal alone, pictures.map(&:svg)
+      assert_equal notes.values.uniq(&:object_id).sum(&:bytesize), Asobi::Memo.shelf(:written)[:all]
+    end
+  end
+
   # The writer puts down the colours the drawing gives, evenly spaced, one
   # <stop> each (the drawing chose them: see Drawing.colors).
   def stops(svg) = svg.scan(/<stop offset="([^"]+)" stop-color="([^"]+)"\/>/)

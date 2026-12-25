@@ -5,6 +5,7 @@ require "json"
 require "tmpdir"
 require "fileutils"
 require_relative "web/canvas-fuzz"
+require_relative "../tools/canvas/whole"
 
 # The check every Canvas reel passes before the browser draws it
 # (lib/asobi/web/check.js; DESIGN.md section 16, "安全の境界"), in plain
@@ -12,7 +13,8 @@ require_relative "web/canvas-fuzz"
 # none of a long list of broken ones does, the limits are canvas.rb's,
 # counted its way, reels broken a little at random
 # (test/web/canvas-fuzz.rb) are refused cleanly or pass whole, and stage 3's
-# sliders and toggles, by a table and at random, are answered as its rules say.
+# sliders and toggles, by a table and at random, and 0.5.0's items and tracks
+# at random, are answered as their rules say.
 #
 # One Node run answers every test here. ASOBI_CHECK_CASES=DIR writes the
 # reels into DIR and keeps them (for a look, or for the painter's tests).
@@ -44,6 +46,7 @@ class CanvasCheckTest < Minitest::Test
                   ["e\u0301", true], ["ｓｉｚｅ", true], ["a  b", true], ["x٣", true], ["Ünïcödé", true], [" size", false], ["a\tb", false],
                   ["a\nb", false], ["😀", false], ["٣x", false], ["a/b", false], ["a'b", false], ["a&b", false]].freeze
   VALUES_FUZZ = 3000
+  ITEMS_FUZZ = 3000
 
   def reel(picture, **options) = Asobi::Reel.of(picture, renderer: :canvas, **options)
 
@@ -104,13 +107,16 @@ class CanvasCheckTest < Minitest::Test
     end)
   end
 
-  # Reels asobi makes, every kind of thing in them, and the songs as the
-  # live view, a saved .html, the site and the playground give them.
+  # Reels asobi makes, every kind of thing in them, and the songs and photos as
+  # the live view, a saved .html, the site and the playground give them.
   def good_reels(dir)
     wav = File.join(dir, "song.wav")
     File.binwrite(wav, "RIFF#{[40].pack("V")}WAVEfmt #{[16, 1, 1, 8000, 16_000, 2, 16].pack("VvvVVvv")}data#{[4].pack("V")}\0\0\0\0")
     song = Asobi::Song.new(path: wav, id: ID, volume: 0.5)
     live = reel(circle, song:)
+    photos = CanvasFuzz.with_photos { |lying, clear, logo| [lying.(20), logo.(9).colored(:gold).stroke(:navy, width: 1), clear.(5)] }
+    shown = reel(photos.to_art.in_row)
+    from = ->(&src) { shown.merge("images" => photos.map { |photo| photo.art.file.then { |file| file.with(src: src.(file)).entry } }) }
     pictures.transform_values { reel(_1) }.merge(
       "page" => reel(circle, grain: true, paper: [800, 600], controls: false, code: CODE),
       "song-live" => live,
@@ -119,6 +125,10 @@ class CanvasCheckTest < Minitest::Test
       "song-saved" => live.merge("song" => song.entry(song.data_uri)),
       "song-site" => live.merge("song" => song.entry("assets/beat.wav")),
       "song-playground" => live.merge("song" => song.entry("user/#{ID}")),
+      "photos-live" => shown,
+      "photos-saved" => from.call(&:data_uri),
+      "photos-site" => from.call { |file| "assets/a-1.b_c.#{file.kind}" },
+      "photos-playground" => from.call { |file| "user/#{file.id}" },
       "nodes-200000" => reel(circle.repeat(199_999)),
       "depth-1000" => reel(deepest),
       "speed-20000" => reel(twenty_thousand),
@@ -135,7 +145,7 @@ class CanvasCheckTest < Minitest::Test
     dot = circle(3)
     red = circle(6).colored(:crimson)
     gold = square(8).colored(:gold)
-    values = [red.pulse(every: 1, to: 3).by(Asobi.by(:slider, :size)), red.fade(every: 1, from: 0, to: 1).by(Asobi.by(:slider, "大きさ")),
+    values = [red.pulse(every: 1, to: 3).by(Asobi.by(:slider, :size, start: 0.5)), red.fade(every: 1, from: 0, to: 1).by(Asobi.by(:slider, "大きさ")),
               red.orbit(radius: 10, every: 4).by(Asobi.by(:slider, "trail length")),
               red.move(right: 20).spin(every: 4).when_pressed("1", toggle: true), red.bounce(every: 1, height: 20).when_pressed("1").sounding(:kick),
               red.move(right: 20).spin(every: 7).pulse(every: 1, to: 1.5).when_pressed("ArrowUp", toggle: true).sounding(:e4),
@@ -164,18 +174,30 @@ class CanvasCheckTest < Minitest::Test
                                      gold.flash(every: 0.5).on_osc("/kick").sounding(:kick),
                                      red.spin(every: 2).by(Asobi.by(:osc, "/dirt/play.1_x-Y", in: 1..0.5)),
                                      red.fade(every: 1, from: 0, to: 1).by(Asobi.on_osc("/hat"))].to_art.in_row(gap: 4),
-                                    glitch: Asobi.on_osc("/kick"), crt: Asobi.by(:osc, "/note", in: 0..127)) }
+                                    glitch: Asobi.on_osc("/kick"), crt: Asobi.by(:osc, "/note", in: 0..127)),
+               # what a picture sends over OSC (DESIGN.md section 18): reactions, loops and send_osc
+               "sends" => reel([red.pulse.when_clicked.sending("/note", 60), gold.pulse.when_pressed("a").sounding(:kick).sending("/note", 60),
+                                red.spin.when_clicked(toggle: true).sending("/on", Asobi.by(:mouse_x), "piano", Asobi.by(:slider, :size)),
+                                dot.repeat(4).in_row.flash(every: 2).one_by_one.sending("/step")].to_art.in_row(gap: 4),
+                               sends: [Asobi::Sending.of(:change, "/cutoff", [Asobi.by(:slider, :cutoff), Asobi.on_osc("/hat")])]),
+               # sums with a value (DESIGN.md section 18): curves in by and in the effects, and where words take numbers
+               "sums" => reel([red.pulse(every: 1, to: 3).by(Asobi.by(:mic, :low) * 0.5), gold.spin(every: 2).by(1 - Asobi.by(:slider, :size)),
+                               red.fade(every: 1, from: 0, to: 1).by((Asobi.by(:osc, "/note", in: 0..127)**2).clamp(0.1, 1)),
+                               red.move(right: 10 + (Asobi.when_pressed("s", toggle: true) * 20)),
+                               circle(4 + (Asobi.by(:mouse_x) * 8)).colored(hsl(Asobi.on_beat * 360, 90, 60)).spin.when_clicked].to_art.in_row(gap: 4),
+                              glitch: Asobi.by(:mic, :low) * 0.5, crt: 1 - Asobi.on_osc("/kick"), feedback: Asobi.by(:slider, :size) * 2) }
     CanvasFuzz.moving_bases.merge("moving-clock-test" => reel(clock_test), "moving-values" => reel(values), **screen).transform_keys { "built-#{_1}" }
   end
 
   # A reel with every kind of thing in it, for test/web/canvas-check.js to break.
   def base_reel
     song = Asobi::Song.new(path: "song.wav", id: ID, volume: 0.5)
+    photos = CanvasFuzz.with_photos { |lying, clear, logo| [lying.(20), logo.(9).colored(:gold), clear.(9).stroke(:navy, width: 1)] }
     reel([circle(8), rect(16, 10).rotate(20), ring(12, 4), text("hi", font: "Menlo, monospace"), line(20).outlined(:navy, width: 2),
           circle(6).colored(from: :white, to: :navy, around: true),
           [circle(8), square(12).move(right: 10)].to_art.colored(from: :blue, to: :yellow).opacity(0.7).glowing(3)
                                                  .shadowed(2).blended(:multiply),
-          circle(6).glowing(6, color: :gold).blurred(1), star(5, 8).colored(:gold).move(right: 10).kaleidoscope(3)].to_art.in_row(gap: 4),
+          circle(6).glowing(6, color: :gold).blurred(1), star(5, 8).colored(:gold).move(right: 10).kaleidoscope(3), *photos].to_art.in_row(gap: 4),
          grain: 0.2, code: "show it\n", controls: false, song:)
   end
 
@@ -267,6 +289,7 @@ class CanvasCheckTest < Minitest::Test
        ["react", {"turn": "value", "from": "music", "what": "pitch"}, ["word", {"is": "orbit", "every": 4, "peak": 4, "radius": 10}, ["draw", 0, 0], [-16, -16, 32, 32]]],
        ["react", {"turn": "value", "from": "music", "band": 7}, ["word", {"is": "fade", "every": 1, "peak": 0.5, "to": 0.1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
        ["react", {"turn": "value", "from": "mic", "band": 0}, ["word", {"is": "bounce", "every": 1, "height": 5}, ["draw", 0, 0], [-6, -11, 12, 17]]],
+       ["react", {"turn": "hover", "once": true, "sound": "hat"}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
        ["react", {"turn": "click", "sound": "bell"}, ["later", 0.25, ["use", 0]]],
        ["look", {"alpha": 0.5}, ["later", 0.5, ["use", 0]]]]],
      "values": {"bands": 8}}
@@ -357,6 +380,43 @@ class CanvasCheckTest < Minitest::Test
                 "chromatic": {"turn": "value", "key": "c", "toggle": true}, "crt": {"turn": "value", "from": "mic", "what": "low"}}}
   JSON
 
+  # 0.5.0's curves (DESIGN.md section 18): what a sum makes of a value, after
+  # its source's fields and before a toggle, for a value of every source, in a
+  # frame's react and in screen effects. Straight, it is 2 numbers; else 61
+  # (built-sums has some). And where its sliders start.
+  MOVING_CURVES = JSON.parse(<<~JSON)
+    {"frames": [[[["move", 0, -1, ["react", {"turn": "value", "from": "mouse_y", "curve": [0.5, 1]}, ["hole"]]]], [["move", 0, -2, ["draw", 0, 0]]]]],
+     "scene": ["group", [
+       ["react", {"turn": "value", "slider": "size", "curve": [1, 0]}, ["word", {"is": "pulse", "every": 1, "to": 3}, ["draw", 0, 0], [-18, -18, 36, 36]]],
+       ["react", {"turn": "value", "from": "mic", "what": "low", "curve": [0, 0.25, 1]}, ["word", {"is": "spin", "every": 4}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "value", "from": "music", "band": 1, "curve": [0.25, 0.25]}, ["word", {"is": "fade", "every": 1, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "value", "key": "1", "curve": [0.2, 0.8], "toggle": true}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
+       ["react", {"turn": "value", "beat": "mic", "curve": [0, 0, 1]}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["react", {"turn": "value", "osc": "/note", "lo": 0, "hi": 127, "curve": [1, 0.5]}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["react", {"turn": "value", "osc": "/kick", "hit": true, "curve": [0, 1, 0]}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["frames", 0, 2, 0, [-6, -8, 12, 14], ["word", {"is": "spin", "every": 7}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]]]],
+     "values": {"sliders": ["size", "dirt"], "starts": [0.5, 0], "toggles": ["1"], "bands": 4, "osc": ["/note", "/kick"]},
+     "screen": {"glitch": {"turn": "value", "slider": "dirt", "curve": [0, 0.5]}, "crt": {"turn": "value", "from": "mouse_x", "curve": [1, 0.75, 0.5]}}}
+  JSON
+
+  # 0.5.0's sends (DESIGN.md section 18): what a click, a key, an address and
+  # a switch send (the message two of them share, one with values of the
+  # mouse and of a slider), a loop's, and a send_osc's, with a slider, a
+  # switch, a band and an address only it uses. A send comes last in a react.
+  MOVING_SENDS = JSON.parse(<<~JSON)
+    {"scene": ["group", [
+       ["react", {"turn": "click", "send": 0}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["react", {"turn": "key", "key": "a", "sound": "kick", "send": 1}, ["word", {"is": "spin", "every": 4}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "osc", "osc": "/kick", "note": 60, "send": 0}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
+       ["react", {"turn": "click", "toggle": true, "send": 1}, ["word", {"is": "fade", "every": 1, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "value", "slider": "size"}, ["word", {"is": "pulse", "every": 1, "to": 3}, ["draw", 0, 0], [-18, -18, 36, 36]]],
+       ["word", {"is": "spin", "every": 2}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]]],
+     "sends": [["/note"], ["/at.2_x-Y", {"turn": "value", "from": "mouse_x"}, {"turn": "value", "slider": "size"}], ["/step"],
+               ["/cutoff", {"turn": "value", "slider": "cutoff"}, {"turn": "value", "key": "c", "toggle": true},
+                {"turn": "value", "from": "mic", "band": 3}, {"turn": "value", "osc": "/fader", "lo": 0, "hi": 127}]],
+     "values": {"sliders": ["size", "cutoff"], "toggles": ["c"], "bands": 4, "osc": ["/kick", "/fader"]}}
+  JSON
+
   # 0.4.1's OSC (DESIGN.md section 17): by(:osc) with and without in: (127..0
   # the other way, numbers of a Float), on_osc as a value and as a screen
   # effect, turn "osc" reacts with a sound, a note and none, an address of every
@@ -378,16 +438,67 @@ class CanvasCheckTest < Minitest::Test
      "screen": {"glitch": {"turn": "value", "osc": "/kick", "hit": true}, "crt": {"turn": "value", "osc": "/crt", "lo": -1.5, "hi": 1.5}}}
   JSON
 
+  # 0.5.0's items (DESIGN.md section 18, "コマの新しい書き方:リール"): a track wherever one may be (a node, every table,
+  # a shared part), items born and gone in turn, and everything else a frame may hold among them; a part of whole
+  # frames, one with nothing in it and one its numbers go between. Tracks 0 to 11 are 4 numbers, 12 and 13 are 3,
+  # 14 is 2, and no item uses the last.
+  def self.track(*numbers, way: 1, unit: 1000) = WholeReel.text(numbers.map { (_1 * unit).round }, way:, unit:)
+
+  MOVING_ITEMS = {
+    "tracks" => [track(10, 10.5, 11, 11.5), track(-3, 0, 3.25, 2, way: 0), track(220, 221, 0, 255, unit: 1), track(0.2, 0.4, 0.6, 0.8),
+                 track(0, 0.5, 1, 0.5), track(1, 1, 1, 1, way: 2), track(255, 255, 255, 255, unit: 1, way: 0), track(6, 5, 4, 3, way: 2),
+                 track(-30, -31, -32, -40), track(60, 62, 64, 80), track(0.001, 2_147_483.647, 0.001, 3), track(0, 0, 0, 0),
+                 track(0, 0.25, 0.5, way: 2), track(4, 2, 8), track(-2_147_483.648, 2_147_483.647, way: 0), track(7)]
+  }.merge(JSON.parse(<<~JSON)).freeze
+    {"colors": [[220, 20, 60, 1], [255, 215, 0, 1], [0, 0, 128, 1], [0, 128, 128, 1], [0, 0, 0, 1], [[2], 0, [6], [4]], [1, 2, 3, [3]]],
+     "gradients": [["linear", -10, 0, 10, 0, [0, 1]], ["linear", [1], [8], [9], 0, [0, 5, 1]], ["radial", [1], 0, [7], [0, 1]], ["linear", 0, 0, 9, 9, [6, 6]]],
+     "looks": [{"fill": 0}, {"fill": 1}, {"stroke": 2, "width": 2}, {"fill_shift": true}, {"fill": 5}, {"fill": 5, "stroke": 6, "width": [7]},
+               {"stroke_gradient": 1, "width": [0]}, {"fill_gradient": 2, "stroke_shift": true, "width": [5]}, {"fill_gradient": 3},
+               {"own": true, "stroke": 5, "width": [7]}],
+     "images": [{"id": "0123456789ab", "src": "/image/0123456789ab", "turn": 6}],
+     "shapes": [["circle", 6], ["rect", -4, -4, 8, 8], ["circle", [0]], ["ellipse", [7], 3], ["rect", [1], [8], [9], [9]],
+                ["path", [0, [1], [8], 1, 10, [0], 2, [1], 1, 2, [1], 3, [7], 3, [1], [1], 0, [11], 4], "evenodd"],
+                ["text", "hi", [7], 0, "center", [1], [8]], ["circle", [13]], ["image", 0, [9], [7]]],
+     "fonts": [["serif"]],
+     "shared": [["group", [["draw", 0, 0], ["draw", 1, 1]]], ["move", [1], 0, ["group", [["draw", 2, 4], ["draw", 0, 0]]]], ["use", 1], ["draw", 7, 0]],
+     "frames": [
+       {"n": 4, "items": [
+         [0, 3, ["draw", 2, 0]], [0, 3, ["draw", 0, 5]], [1, 3, ["move", [12], -2, ["draw", 7, 1]]], [0, 0, ["draw", 0, 0]], [3, 3, ["draw", 0, 1]],
+         [0, 3, ["place", [[4], [1], 0, [5], [8], 5], ["group", [["draw", 3, 6], ["move", [1], [8], ["draw", 4, 2]], ["draw", 6, 8]]]]],
+         [0, 3, ["look", {"alpha": [3], "sheet": [1, [8], [8], [9], [9]], "effects": [["glow", [7]], ["glow", [4], 5], ["shadow", [1], [1], [7], 6], ["clip", ["draw", 5, 4]]],
+                          "blend": "screen", "region": [[8], [8], [9], [9]]}, ["draw", 5, 1]]],
+         [0, 3, ["look", {"effects": [["blur", [7]], ["tile", ["move", [1], 0, ["draw", 2, 0]]]], "region": [-20, [8], 40, 60]}, ["tiles", [["draw", 2, 4], ["draw", 0, 0]]]]],
+         [0, 3, ["word", {"is": "spin", "every": 2}, ["move", [1], 0, ["draw", 2, 4]], [-20, -20, 40, 40]]],
+         [0, 3, ["word", {"is": "shift_color", "every": 4, "from": 0, "to": 1}, ["draw", 2, 7], [-20, -20, 40, 40]]],
+         [0, 3, ["react", {"turn": "click", "sound": "pop"}, ["word", {"is": "pulse", "every": 1, "to": 1.5}, ["draw", 2, 0], [-20, -20, 40, 40]]]],
+         [0, 3, ["later", 0.1, ["use", 2]]], [0, 3, ["use", 1]], [1, 3, ["use", 3]], [2, 3, ["use", 0]], [1, 2, ["move", [14], 0, ["draw", 0, 0]]],
+         [0, 3, ["draw", 8, 9]], [0, 3, ["look", {"effects": [["clip", ["draw", 8, 5]]], "region": [-40, -3, 80, 6]}, ["draw", 2, 0]]]]},
+       [[["draw", 0, 0]], [], [["draw", 1, 1], ["draw", 0, 0]]],
+       {"n": 3, "items": []},
+       {"n": 4, "items": [
+         [0, 3, ["move", [1], 0, ["hole"]]], [0, 1, ["hole"]], [2, 3, ["place", [0.5, 0, 0, 0.5, [14], 0], ["hole"]]],
+         [0, 3, ["frames", 0, 2, 0, [-60, -60, 120, 120]]]]},
+       {"n": 5, "items": [
+         [1, 4, ["frames", 3, 4, 0.5, [-90, -90, 180, 180], ["move", [1], 0, ["draw", 2, 4]]]], [0, 4, ["frames", 1, 1, 0, [-6, -6, 12, 12]]]]},
+       {"n": 2, "items": [[0, 1, ["move", [14], 0, ["draw", 0, 0]]]], "between": true}],
+     "scene": ["group", [
+       ["frames", 4, 6, 0, [-99, -99, 198, 198]],
+       ["frames", 0, 2, 0.5, [-60, -60, 120, 120]],
+       ["frames", 2, 1, 0, [0, 0, 1, 1]],
+       ["react", {"turn": "value", "from": "music", "what": "low"}, ["frames", 5, 1, 0, [-50, -50, 100, 100]]]]]}
+  JSON
+
   # A moving reel in the order canvas.rb writes it: { name => reel }.
   def moving_reels
     { "words" => MOVING_WORDS, "react" => MOVING_REACT, "frames" => MOVING_FRAMES, "template" => MOVING_TEMPLATE,
-      "values" => MOVING_VALUES, "screen" => MOVING_SCREEN, "osc" => MOVING_OSC }.transform_values do |parts|
+      "values" => MOVING_VALUES, "screen" => MOVING_SCREEN, "osc" => MOVING_OSC, "sends" => MOVING_SENDS,
+      "curves" => MOVING_CURVES, "items" => MOVING_ITEMS }.transform_values do |parts|
       reel = { "asobi" => "canvas", "v" => 1, "view" => [-40, -40, 80, 80], "background" => [255, 255, 255, 1], "fps" => 60 }
-      reel.merge!(MOVING_TABLES, "shared" => parts.fetch("shared", []))
+      %w[tracks images].each { reel[_1] = parts[_1] if parts[_1] }
+      reel.merge!(MOVING_TABLES, parts.slice(*MOVING_TABLES.keys), "shared" => parts.fetch("shared", []))
       reel["frames"] = parts["frames"] if parts["frames"]
       reel["scene"] = parts["scene"]
-      reel["values"] = parts["values"] if parts["values"]
-      reel["screen"] = parts["screen"] if parts["screen"]
+      %w[sends values screen].each { reel[_1] = parts[_1] if parts[_1] }
       reel.merge!("code" => nil, "error" => nil)
       reel["pending"] = true if parts["pending"]
       reel
@@ -402,13 +513,20 @@ class CanvasCheckTest < Minitest::Test
                 { "turn" => "value", "from" => "mic", "band" => 0 }, { "bands" => 8 },
                 true, "size", "大きさ", "1", ["size"], ["1", "ArrowUp"], { "turn" => "value", "slider" => "size" },
                 { "turn" => "key", "key" => "1", "toggle" => true }, { "turn" => "click", "toggle" => true },
-                { "turn" => "value", "beat" => "music" }, { "sliders" => ["size"] }, { "toggles" => ["1"] },
+                { "turn" => "hover", "once" => true }, { "turn" => "value", "beat" => "music" }, { "sliders" => ["size"] },
+                { "toggles" => ["1"] },
                 { "crt" => 0.6 }, { "glitch" => { "turn" => "value", "beat" => "mic" } }, 0.5, 1.5, -0.5,
                 "osc", "/kick", "/bass", ["/kick"], { "turn" => "osc", "osc" => "/kick" }, { "turn" => "value", "osc" => "/bass" },
                 { "turn" => "value", "osc" => "/note", "lo" => 0, "hi" => 127 }, { "turn" => "value", "osc" => "/kick", "hit" => true },
-                { "osc" => ["/kick"] }, { "glitch" => { "turn" => "value", "osc" => "/kick", "hit" => true } }].freeze
+                { "osc" => ["/kick"] }, { "glitch" => { "turn" => "value", "osc" => "/kick", "hit" => true } },
+                [["/note"]], ["/note", { "turn" => "value", "slider" => "size" }], { "turn" => "click", "send" => 0 },
+                [1, 0], Array.new(61, 0.5), { "turn" => "value", "slider" => "size", "curve" => [0, 0.5] },
+                [0.5], [0, 1, 0.33333], { "sliders" => ["size"], "starts" => [0.5] },
+                [0], [1], [12], [15], "1fy+[8[8[8", "2!V-!", "4a-! $", "1! ", "1f", "0\"", { "n" => 1, "items" => [] }, [0, 0, ["draw", 0, 0]],
+                { "n" => 4, "items" => [[0, 3, ["draw", 2, 0]]], "between" => true }, ["move", [1], 0, ["draw", 0, 0]]].freeze
   MOVING_KEYS = %w[fill_shift stroke_shift is every delay peak clockwise turn key from what band sound note values pending
-                   frames slider toggle beat sliders toggles screen feedback pixelated glitch chromatic crt osc lo hi hit].freeze
+                   frames slider toggle beat sliders toggles screen feedback pixelated glitch chromatic crt osc lo hi hit
+                   sends send curve starts tracks n items between].freeze
 
   # Moving reels broken at random: half by CanvasFuzz, half with one of the
   # above put in somewhere (and now and then one of CanvasFuzz's changes).
@@ -433,12 +551,14 @@ class CanvasCheckTest < Minitest::Test
     FileUtils.mkdir_p(File.join(dir, "good"))
     good_reels(dir).each { |name, r| File.write(File.join(dir, "good", "#{name}.json"), Asobi::Reel.json(r)) }
     moving_reels.each { |name, r| File.write(File.join(dir, "good", "moving-#{name}.json"), JSON.generate(r)) }
+    File.write(File.join(dir, "whole.json"), JSON.generate(WholeReel.of(moving_reels.fetch("items"))))
     File.write(File.join(dir, "base.json"), Asobi::Reel.json(base_reel))
     File.write(File.join(dir, "fonts.json"), JSON.generate(FONT_NAMES.map { [_1, font_name?(_1)] }))
     File.write(File.join(dir, "sliders.json"), JSON.generate(SLIDER_NAMES))
     File.write(File.join(dir, "cases.jsonl"), "#{CanvasFuzz.cases(CanvasFuzz.bases).join("\n")}\n")
     File.write(File.join(dir, "moving.jsonl"), "#{moving_cases.join("\n")}\n")
     File.write(File.join(dir, "values.jsonl"), "#{CanvasFuzz.values_cases(count: VALUES_FUZZ).join("\n")}\n")
+    File.write(File.join(dir, "items.jsonl"), "#{CanvasFuzz.items_cases(count: ITEMS_FUZZ).join("\n")}\n")
   end
 
   def run_check(node_path)
@@ -478,15 +598,18 @@ class CanvasCheckTest < Minitest::Test
     assert_equal Asobi::Canvas::MAX_NAMES, limits["MAX_NAMES"]
     biggest_song = "data:audio/mpeg;base64,".size + ((Asobi::Song::EMBED_LIMIT + 2) / 3 * 4)
     assert_operator limits["MAX_SONG"], :>=, biggest_song, "a song as big as a saved page takes fits"
+    biggest_photo = "data:image/svg+xml;base64,".size + ((Asobi::ImageFile::LIMIT + 2) / 3 * 4)
+    assert_operator limits["MAX_IMAGE"], :>=, biggest_photo, "a photo as big as image takes fits"
     assert_equal Asobi::Canvas::MAX_FRAMES, limits["MAX_FRAMES"]
     assert_equal Asobi::Canvas::MAX_ALL_FRAMES, limits["MAX_ALL_FRAMES"]
+    assert_equal Asobi::Canvas::MAX_TRACKED, limits["MAX_TRACKED"]
     assert_equal Asobi::Canvas::MAX_BANDS, limits["MAX_BANDS"]
     assert answers["frozen"], "AsobiCheck cannot be changed"
   end
 
   def test_every_reel_asobi_makes_passes_as_it_is
     good = answers["good"]
-    assert_equal pictures.size + 12 + built_moving_reels.size + moving_reels.size, good["count"]
+    assert_equal pictures.size + 16 + built_moving_reels.size + moving_reels.size, good["count"]
     assert_empty good["refused"]
     assert_empty good["changed"], "the copy is the same reel"
     assert_empty good["shared"], "the copy is made of fresh plain objects"
@@ -516,15 +639,44 @@ class CanvasCheckTest < Minitest::Test
               "1,000 deep", "a part 999 deep, used", "windows 1,000 deep", "20,000,000 to draw",
               "an unused part drawing 20,000,000", "a heavy path in 1,024 copies", "a text of 10,000", "a font name of 100",
               "32 names in a font",
-              "20,000,000 characters", "a song of 20 MB inside",
+              "20,000,000 characters", "a song of 20 MB inside", "4 photos of 10 MB inside", "a photo of 14,000,000 characters", "16 photos",
               "a frames part of 3,600", "7,200 frames in all", "200,000 nodes by the biggest frame", "200,000 nodes with holes",
               "199,999 nodes in frames used twice", "an unused frame of 200,000 nodes", "frames 1,000 deep",
               "a hole's child 1,000 deep", "words, reacts and laters 1,000 deep", "200,000 nodes with laters",
+              "16 sends", "a send of 8 values", "a send of 0 values",
               "20,000,000 to draw with holes", "64 bands", "16 sliders", "16 toggles", "16 sliders and 16 toggles",
-              "16 OSC addresses", "16 sliders, 16 toggles and 16 OSC addresses", "an OSC address of 64"]
+              "16 OSC addresses", "16 sliders, 16 toggles and 16 OSC addresses", "an OSC address of 64",
+              "8,000,000 numbers in tracks", "items for 3,600 frames", "items for 7,200 frames in all", "200,000 nodes alive together",
+              "150,000 nodes twice, not together", "items 1,000 deep", "items with 200,000 nodes in holes", "20,000,000 to draw alive together",
+              "20,000,000 to draw beside items", "an empty table of tracks", "whole reds in thousandths", "x from -2^31 to 2^31 - 1"]
     edges = answers["edges"]
     assert_equal passed.sort, edges.select { |_, a| a == "passed" }.keys.sort
     assert_equal ["refused"], (edges.values - ["passed"]).uniq, edges.inspect
+  end
+
+  # A track's length is counted before its numbers take memory: one that says
+  # it is a billion long, or eight million and one, never gets an array.
+  def test_a_track_too_long_takes_no_memory
+    tracked = answers["tracked"]
+    assert_equal ["refused"], tracked["answers"].uniq, tracked.inspect
+    assert_equal 0, tracked["asked"], "numbers asked for by the refused reels"
+    assert_operator tracked["slowest"], :<, 200, "ms"
+  end
+
+  # The numbers check.js reads for paint.js are the ones the page's rules give (tools/canvas/whole.rb).
+  def test_the_numbers_of_tracks_are_the_page_s
+    moving_reels.fetch("items")["tracks"].zip(answers["numbers"]) { |text, numbers| assert_equal WholeReel.numbers(text), numbers, text }
+  end
+
+  # The same picture in whole frames, as canvas.rb wrote it before, passes too (and has no tracks).
+  def test_items_read_back_into_whole_frames
+    items = moving_reels.fetch("items")
+    whole = WholeReel.of(items)
+    refute_includes JSON.generate(whole), '"items"'
+    refute whole.key?("tracks")
+    assert_equal [4, 3, 3, 4, 5, 2], whole["frames"].map(&:size)
+    assert_equal WholeReel.pictures(items, book = {}), WholeReel.pictures(whole, book)
+    assert_equal "passed", answers["whole"]
   end
 
   # A frames node counts its biggest frame, each hole drawing its child:
@@ -576,6 +728,7 @@ class CanvasCheckTest < Minitest::Test
       ["react", 3] => red.bounce(every: 1, height: 20).when_pressed("a").sounding(:kick),
       ["react", 8] => red.flash(every: 0.25).on_beat(:mic), ["react", 11] => red.pulse(every: 1, to: 2).by(:mouse_y),
       ["react", 14] => music.with(fields: music.fields.merge(band: 7)),
+      ["react", 16] => red.bounce(every: 1, height: 20).when_hovered.sounding(:hat),
       ["values", 3] => red.move(right: 20).spin(every: 4).when_pressed("1", toggle: true),
       ["values", 5] => red.move(right: 20).spin(every: 7).pulse(every: 1, to: 1.5).when_pressed("ArrowUp", toggle: true).sounding(:e4) }
       .each do |(name, at), picture|
@@ -610,6 +763,19 @@ class CanvasCheckTest < Minitest::Test
     assert_empty fuzz["wrong"], "what passes declares exactly what it uses"
     assert_operator fuzz["passed"], :>, VALUES_FUZZ / 5
     assert_operator fuzz["refused"], :>, VALUES_FUZZ / 5
+    assert_operator fuzz["slowest"], :<, 200, "ms"
+  end
+
+  # 0.5.0's items and tracks at random (CanvasFuzz.items_cases), as above.
+  def test_items_at_random_answer_as_the_rules
+    fuzz = answers["itemsFuzz"]
+    assert_equal ITEMS_FUZZ, fuzz["count"]
+    assert_empty fuzz["differ"].first(5), "check.js answers as the rules in canvas-fuzz.rb"
+    assert_empty fuzz["odd"], "refused with AsobiCheckError, nothing else"
+    assert_empty fuzz["again"], "what passes passes again, the same"
+    assert_empty fuzz["wrong"], "what passes draws as the painter draws it"
+    assert_operator fuzz["passed"], :>, ITEMS_FUZZ / 5
+    assert_operator fuzz["refused"], :>, ITEMS_FUZZ / 5
     assert_operator fuzz["slowest"], :<, 200, "ms"
   end
 

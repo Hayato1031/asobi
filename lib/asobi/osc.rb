@@ -3,11 +3,13 @@
 module Asobi
   # Reads OSC packets (Open Sound Control) as far as asobi needs them: for
   # each message, its address and its first number, and when a bundle's
-  # time tag asks it to wait (DESIGN.md section 17). Only reading: no
-  # sockets here (Live::OSCIn has the socket). Not loaded by require
-  # "asobi"; asobi/live loads it.
+  # time tag asks it to wait (DESIGN.md section 17). And writes the one kind
+  # asobi sends, a message (section 18). Only bytes: no sockets here
+  # (Live::OSCIn and Live::OSCOut have them). Not loaded by require "asobi";
+  # asobi/live loads it.
   #
   #   Asobi::OSC.read(bytes)   # => [#<data Asobi::OSC::Message address="/bass", number=0.62, at=nil>]
+  #   Asobi::OSC.write("/note", [60, 0.5, "piano"])   # => "/note\0\0\0,ifs\0\0\0\0 ..."
   #
   # Whatever the bytes, read never raises: anything it cannot read is left
   # out, and a message keeps what was read before the place it could not.
@@ -33,6 +35,8 @@ module Asobi
     FIXED = { "c" => 4, "r" => 4, "m" => 4, "t" => 8, "N" => 0, "I" => 0, "[" => 0, "]" => 0 }.freeze
     # The numbers: unpack format and size.
     NUMBERS = { "i" => ["l>", 4], "f" => ["g", 4], "d" => ["G", 8], "h" => ["q>", 8] }.freeze
+    # What write sends a number as: its type tag. Anything else is a string (s).
+    WRITTEN = { Integer => "i", Float => "f" }.freeze
 
     module_function
 
@@ -43,6 +47,21 @@ module Asobi
       found = []
       item(bytes.b, 0, bytes.bytesize, nil, 0, now, found)
       found
+    end
+
+    # The bytes of one message to +address+: +args+ are Integers (sent as 32
+    # bits), Floats (32 bits) and Strings (UTF-8), as Asobi::Sending checked
+    # them.
+    def write(address, args = [])
+      tags = args.map { WRITTEN.fetch(_1.class, "s") }
+      values = args.zip(tags).map { |arg, tag| tag == "s" ? text(arg) : [arg].pack(NUMBERS[tag].first) }
+      [text(address), text(",#{tags.join}"), *values].join
+    end
+
+    # +string+ as OSC writes it: its bytes, a NUL, and NULs up to 4 bytes.
+    def text(string)
+      bytes = "#{string}\0".b
+      bytes.ljust(align(bytes.bytesize), "\0")
     end
 
     # One packet, or one element of a bundle: data[from...to].

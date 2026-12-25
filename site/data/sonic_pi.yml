@@ -87,6 +87,91 @@ connect:
         en: "Next, try the number in `pulse(to: 2)`. [Getting started](guide) has more shapes and screen effects."
         ja: "次は、`pulse(to: 2)` の数も変えてみてください。ほかの図形や画面の効果は、[はじめかた](guide)にあります。"
 
+# The other way round: asobi sends, Sonic Pi listens. A step's `code: back_art` or `back_sound`
+# is one of the two programs below (test/docs_test.rb runs the sketch).
+back:
+  title: { en: "Ring Sonic Pi from your picture", ja: "絵から Sonic Pi を鳴らす" }
+  lead:
+    en: "This time the picture keeps time. Each dot sends a note to Sonic Pi, and every fourth one brings back a kick that moves the picture."
+    ja: "今度は、絵がテンポを刻みます。点が1つ光るたびに Sonic Pi が音を鳴らし、4つに1回、キックが返ってきて絵がゆれます。"
+  programs:
+    art: |
+      require "asobi"
+
+      dots = circle(5).colored(:hotpink).repeat(16).in_ring(70)
+      kick = ring(radius: 90, thickness: 3).colored(:cyan).pulse(every: 0.4, to: 1.2).on_osc("/kick")
+      show dots.flash(beats: 4).one_by_one.sending("/step") + kick, on: :black
+    sound: |
+      use_bpm 120
+      use_osc "127.0.0.1", 4568
+
+      live_loop :steps do
+        use_real_time
+        i, = sync "/osc*/step"
+        synth :pluck, note: scale(:e3, :minor_pentatonic, num_octaves: 3)[i]
+        if i % 4 == 0
+          sample :bd_haus
+          osc "/kick"
+        end
+      end
+  steps:
+    - id: stop
+      title: { en: "Stop the drums", ja: "ドラムを止める" }
+      text:
+        en: "In Sonic Pi, press Stop. Then click the terminal where `drums.rb` is running, and press Ctrl-C."
+        ja: "Sonic Pi で Stop（停止）を押します。それから、`drums.rb` を動かしているターミナルをクリックして、Ctrl-C を押します。"
+      done: { en: "It worked if the terminal takes what you type again", ja: "ターミナルに、また文字を打てるようになったら成功" }
+    - id: save
+      title: { en: "Save the new picture", ja: "新しい絵のコードを保存する" }
+      text:
+        en: "In your editor, make a new file with ⌘N (Ctrl+N), and paste this."
+        ja: "エディタで ⌘N（Windows と Linux は Ctrl+N）を押して新しいファイルを作り、これを貼ります。"
+      code: back_art
+      after:
+        en: "Press ⌘S (Ctrl+S), choose the desktop, and save it as `steps.rb`."
+        ja: "⌘S（Ctrl+S）を押して、場所はデスクトップ、名前は `steps.rb` にして保存します。"
+    - id: run
+      title: { en: "Show the picture", ja: "絵を出す" }
+      text:
+        en: "In the terminal, type this and press return (Enter). Leave the browser page and the terminal open: they are what sends."
+        ja: "ターミナルにこれを貼って、return（Enter）を押します。ブラウザのページとターミナルは、開いたままにします。この2つが音の合図を送ります。"
+      command: ruby steps.rb
+      done:
+        en: "It worked if pink dots flash one after another in your browser, and the terminal says `sending OSC to 127.0.0.1:4560`"
+        ja: "ブラウザでピンクの点が順に光り、ターミナルに「OSC を 127.0.0.1:4560 へ送ります」と出たら成功"
+      trouble:
+        - says: "No such file or directory -- steps.rb"
+          fix:
+            en: "The terminal is not in the folder where you saved the file. Type `cd ~/Desktop`, press return (Enter), and try again."
+            ja: "ターミナルが、保存したフォルダにいません。`cd ~/Desktop` と打って return（Enter）を押し、もう一度試します。"
+    - id: play
+      title: { en: "Let Sonic Pi listen", ja: "Sonic Pi で受ける" }
+      text:
+        en: "In Sonic Pi, click an empty buffer (the numbered tabs under the editor), paste this, and press Run."
+        ja: "Sonic Pi で、空いているバッファ（エディタの下の、番号のタブ）を選んで、これを貼り、Run を押します。"
+      code: back_sound
+      done:
+        en: "It worked if a note plays with each dot, and the cyan ring swells with each kick"
+        ja: "点が光るたびに音が鳴り、キックのたびに水色の輪がふくらんだら成功"
+    - id: silent
+      title: { en: "If you hear nothing", ja: "音が鳴らないとき" }
+      text:
+        en: "Look at the Cues panel in Sonic Pi. Lines like `/osc:127.0.0.1:…/step` should keep coming."
+        ja: "Sonic Pi の Cues（キュー）の欄を見ます。`/osc:127.0.0.1:…/step` のような行が、次々に出てくるはずです。"
+      trouble:
+        - says: { en: "No lines in the Cues panel", ja: "Cues の欄に何も出ない" }
+          fix:
+            en: "Check that the picture is the page `ruby steps.rb` opened (the playground and this page send nothing). In Sonic Pi's settings, “Allow incoming OSC” must be on."
+            ja: "見ている絵が、`ruby steps.rb` で開いたページか確かめます（遊び場やこのページからは送りません）。Sonic Pi の設定の「Allow incoming OSC」がオンになっているかも見ます。"
+        - says: { en: "Lines come, but no sound", ja: "行は出るのに、鳴らない" }
+          fix:
+            en: "Check `sync \"/osc*/step\"`, letter for letter, and press Stop, then Run."
+            ja: "`sync \"/osc*/step\"` が1文字も違わないか確かめて、Stop してから Run します。"
+        - says: { en: "Notes play, but the ring does not move", ja: "音は鳴るのに、輪が動かない" }
+          fix:
+            en: "Check `use_osc \"127.0.0.1\", 4568`, then click the picture and press `L`. The dot next to `/kick` lights up when the kick arrives."
+            ja: "`use_osc \"127.0.0.1\", 4568` を確かめます。絵をクリックして `L` キーを押すと、キックが届くたびに `/kick` の横の丸が ● になります。"
+
 own:
   title: { en: "Use it with your own music", ja: "自分の曲につなぐ" }
   text:
@@ -132,8 +217,8 @@ help:
       tries:
         - en: "Is it the page that `ruby drums.rb` opened? This page and the playground can't hear Sonic Pi."
           ja: "見ているのは、`ruby drums.rb` で開いたページですか。このページや遊び場には届きません。"
-        - en: "Does the Sonic Pi code say `use_osc \"127.0.0.1\", 4568`? With `\"localhost\"`, signals may not reach asobi 0.4.1. `gem update asobi` brings 0.4.2, which hears both."
-          ja: "Sonic Pi のコードは `use_osc \"127.0.0.1\", 4568` ですか。`\"localhost\"` と書くと、asobi 0.4.1 には届かないことがあります。`gem update asobi` で 0.4.2 にすると、どちらでも届きます。"
+        - en: "Does the Sonic Pi code say `use_osc \"127.0.0.1\", 4568`? With `\"localhost\"`, signals may not reach asobi 0.4.1. `gem update asobi` brings a newer one, which hears both."
+          ja: "Sonic Pi のコードは `use_osc \"127.0.0.1\", 4568` ですか。`\"localhost\"` と書くと、asobi 0.4.1 には届かないことがあります。`gem update asobi` で新しくすると、どちらでも届きます。"
         - en: "Did you change `use_osc`? Press Stop, then Run."
           ja: "`use_osc` を直したら、Stop してから Run します。"
         - en: "Does the terminal say `listening for OSC at 127.0.0.1:4568`? If it says `couldn't listen for OSC`, `ruby drums.rb` may still be running in another terminal. Stop both with `Ctrl-C`, and start it once."

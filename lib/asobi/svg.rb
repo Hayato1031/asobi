@@ -13,6 +13,11 @@ module Asobi
   module SVG
     NAMESPACE = "http://www.w3.org/2000/svg"
     PIXELS = 512 # the larger side of a saved picture, when no paper is given
+    PHOTO = "asobi-image-" # the id of a photo's definition: this and the id of its file
+    # The characters kept while one page is written, or all the frames of one
+    # reel: those of every picture in it (fragment). They take about 1.2 GB. The
+    # heaviest example, as a reel of SVG frames, keeps 200,000,000.
+    MAX_CHARS = 400_000_000
 
     module_function
 
@@ -32,8 +37,9 @@ module Asobi
     # The document for a page from Drawing.page.
     def page(page)
       view = page[:view]
-      open_tag(view, size: page[:paper]) + background(view, page[:background]) + fragment(page[:picture]) +
-        (page[:grain] ? grain(view, page[:grain]) : "") + "</svg>\n"
+      # (Written at once: with photos in it, it is megabytes long.)
+      "#{open_tag(view, size: page[:paper])}#{background(view, page[:background])}#{with_photos(fragment(page[:picture]))}" \
+        "#{grain(view, page[:grain]) if page[:grain]}</svg>\n"
     end
 
     # The SVG of one picture, without the <svg> tag around it (what a frame
@@ -44,7 +50,83 @@ module Asobi
     # trail draws the same pictures frame after frame, and a firework
     # repeats one spark a thousand times. The string is frozen, because the
     # same one is handed out every time.
-    def fragment(node) = Memo.recall(:svg, node) { Drawing.draw(node, Writer).freeze }
+    #
+    # A photo in it is only referred to: with_photos puts the photos in.
+    def fragment(node)
+      notes = Memo.shelf(:svg) or return Drawing.draw(node, Writer).freeze
+
+      notes.fetch(node) do
+        written = Memo.shelf(:written)
+        around, written[:now] = written[:now], node
+        svg = Drawing.draw(node, Writer).freeze
+        written[:now] = around
+        written[:all] = room_for!([svg])
+        notes[node] = svg
+      end
+    end
+
+    # How many characters are kept with +parts+ (SVG) on top of what there
+    # is; a teaching error when that is too much. A group asks before it puts
+    # its parts together: a repeat of a repeat of a repeat is a small string a
+    # billion times.
+    def room_for!(parts)
+      all = parts.sum(Memo.shelf(:written)&.fetch(:all, 0) || 0, &:bytesize)
+      raise Messages.error(ArgumentError, :svg_too_long) if all > MAX_CHARS
+
+      all
+    end
+
+    # a + b + c ... is a group in a group in a group, and each has all the SVG
+    # of the one in it: 5,000 dots, 400 KB on the page, would keep 1.2 GB. So
+    # the group being written, once it has its own, lets go of the plain groups
+    # in it (+parts+). If another picture asks for one of them (another frame,
+    # or a group beside it), it is written again, and then it stays.
+    def let_go(parts)
+      notes = Memo.shelf(:svg) or return
+
+      written = Memo.shelf(:written)
+      askers = Memo.shelf(:askers) # a plain group => the first that let go of it
+      parts.each do |part|
+        next unless Many.plain?(part) && notes.key?(part) && (askers[part] ||= written[:now]).equal?(written[:now])
+
+        written[:all] -= notes.delete(part).bytesize
+      end
+    end
+
+    # +svg+ (a whole fragment) with the photos it shows, each one once however
+    # often it shows it, or a teaching error when they are too many or too
+    # big. They go in last: a fragment is copied into every group around it,
+    # and a photo is megabytes.
+    def with_photos(svg)
+      files = Memo.shelf(:photos)&.keys
+      return svg if files.nil? || files.empty?
+
+      ids = svg.scan(/"##{PHOTO}(\w+)"/o).flatten.uniq
+      files = files.uniq.select { ids.include?(_1.id) }
+      return svg if files.empty?
+
+      ImageFile.check_together(files)
+      "<defs>#{files.map { definition_of(_1) }.join}</defs>#{svg}"
+    end
+
+    # A photo's definition: as big as photo_size says, around the origin,
+    # and not turned yet. How a drawing (an SVG file) stands in that size,
+    # when the two are shaped differently, some browsers ask the file and
+    # others this <image>: so it says what the file says.
+    def definition_of(file)
+      w, h = photo_size(file)
+      fit = file.kind == :svg ? file.data[/\A<svg [^>]*?preserveAspectRatio="([\w ]*)"/n, 1] : "none"
+      %(<image id="#{PHOTO}#{file.id}" x="#{Asobi.fmt(-w / 2.0)}" y="#{Asobi.fmt(-h / 2.0)}" ) +
+        %(width="#{Asobi.fmt(w)}" height="#{Asobi.fmt(h)}" #{%(preserveAspectRatio="#{fit}" ) if fit}href="#{file.data_uri}"/>)
+    end
+
+    # [width, height] of that definition: the pixels in the file. A drawing
+    # has none and may be of any size, so its long side is 1,000 here.
+    def photo_size(file)
+      size = [file.width, file.height]
+      size.reverse! if file.turn > 4 # it lies on its side
+      file.kind == :svg ? size.map { _1 * 1000.0 / size.max } : size
+    end
 
     # The viewBox [x, y, width, height] for a box (or a picture): the box
     # plus a margin, or the paper centred on the origin (see Drawing.view).
@@ -88,7 +170,8 @@ module Asobi
     # the picture's own SVG as <defs>, with an id made from its content, so
     # a fragment is complete by itself, equal pictures give equal SVG, and
     # the same definition twice on one page is harmless. A group gathers
-    # the <defs> of everything inside it to its start, once each.
+    # the <defs> of everything inside it to its start, once each. (Only the
+    # photos themselves come later, to a whole fragment: SVG.with_photos.)
     module Writer
       DEFS = %r{<defs>(.*?)</defs>}m
       LETTERS = { move: "M", line: "L", cubic: "C", close: "Z" }.freeze
@@ -100,6 +183,12 @@ module Asobi
         top: %w[middle text-before-edge], bottom: %w[middle alphabetic],
         top_left: %w[start text-before-edge], top_right: %w[end text-before-edge],
         bottom_left: %w[start alphabetic], bottom_right: %w[end alphabetic]
+      }.freeze
+      # The numbers a, b, c and d of the matrix that brings a photo the right
+      # way up, by its turn (EXIF's 1..8; 6: the camera's top is on the right).
+      TURNS = {
+        1 => [1, 0, 0, 1], 2 => [-1, 0, 0, 1], 3 => [-1, 0, 0, -1], 4 => [1, 0, 0, -1],
+        5 => [0, 1, 1, 0], 6 => [0, 1, -1, 0], 7 => [0, -1, -1, 0], 8 => [0, -1, 1, 0]
       }.freeze
 
       module_function
@@ -130,6 +219,37 @@ module Asobi
           "#{Asobi.escape(string)}</text>"
       end
 
+      # A photo painted in the colour around it: a sheet of that colour, and a
+      # mask that lets through as much of it as you can see of the photo: the
+      # photo in white. (A mask made of its alpha would need no white, but not
+      # every program knows those.) Of a JPG you can see everything.
+      def image(file, width, height)
+        return rect(-width / 2.0, -height / 2.0, width, height) if file.kind == :jpg
+
+        white = %(<filter color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0"/></filter>)
+        white_id = SVG.id_for(white)
+        # A little bigger than the photo, whose own edges are the only ones to see.
+        sheet = region(Box.of_rect(width, height, IDENTITY).grow([width, height].max * 0.01 + 0.5))
+        mask = %(<mask maskUnits="userSpaceOnUse" #{sheet}><g filter="url(##{white_id})">#{photo(file, width, height)}</g></mask>)
+        mask_id = SVG.id_for(mask)
+        %(<defs>#{SVG.with_id(white, white_id)}</defs><defs>#{SVG.with_id(mask, mask_id)}</defs>) +
+          %(<rect #{sheet} stroke="none" mask="url(##{mask_id})"/>#{frame(width, height)})
+      end
+
+      # A photo in its own colours: its definition (SVG.definition_of), turned
+      # the right way up and made as big as it should be. (Six digits: a big
+      # photo is made much smaller, and three decimals would miss its size.)
+      def photo(file, width, height)
+        id = Memo.recall(:photos, file) { "#{PHOTO}#{file.id}" }
+        w, h = SVG.photo_size(file)
+        a, b, c, d = TURNS.fetch(file.turn)
+        numbers = [a * width / w, b * height / w, c * width / h, d * height / h].map { format("%.6g", _1) }
+        %(<use href="##{id}" transform="matrix(#{numbers.join(" ")} 0 0)"/>)
+      end
+
+      # The rectangle of a photo, where a line goes round it, if there is one.
+      def frame(width, height) = rect(-width / 2.0, -height / 2.0, width, height).sub("/>", ' fill="none"/>')
+
       def nothing = ""
 
       # --- putting together ------------------------------------------------------
@@ -147,7 +267,29 @@ module Asobi
         %(<g transform="#{t}">#{inner}</g>)
       end
 
-      def styled(style, part) = render(style, SVG.fragment(part))
+      # Around a photo the fill says how to draw it: in its own colours
+      # (Style::OWN, which is nothing to write), not at all (outlined: only
+      # the line around it is left, so the file need not go in) or painted.
+      def styled(style, part)
+        return render(style, SVG.fragment(part)) unless part.is_a?(Image)
+
+        case style[:fill]
+        when Style::OWN
+          style = style.except(:fill)
+          inside = Drawing.draw(part, OwnColours)
+          style.empty? ? inside : render(style, inside)
+        when "none" then render(style, frame(part.w, part.h))
+        else render(style, SVG.fragment(part))
+        end
+      end
+
+      # The painter of a photo in its own colours, as Drawing hands it over.
+      module OwnColours
+        module_function
+
+        def image(file, width, height) = Writer.photo(file, width, height) + Writer.frame(width, height)
+        def nothing = ""
+      end
 
       # Inside a reel, a marker where the part goes (the reel carries its
       # frames, and the player puts the right one in). Anywhere else, the
@@ -193,8 +335,10 @@ module Asobi
           Many.inside_out(parts, written) { SVG.fragment(_1) }
         end
         inside = parts.map { SVG.fragment(_1) }
+        SVG.room_for!(inside)
         inside = inside.map { added(_1) } if style[:tiles]
         inside = inside.join
+        SVG.let_go(parts)
         return "" if inside.empty?
 
         inside = %(<g style="isolation:isolate">#{inside}</g>) if style[:tiles]
@@ -237,7 +381,7 @@ module Asobi
           end
 
         style[:effects]&.each do |effect|
-          body, attribute, extra = definition(effect)
+          body, attribute, extra = definition(effect, inside)
           defs.concat(extra) if extra
           id = SVG.id_for(body)
           defs << SVG.with_id(body, id)
@@ -315,13 +459,17 @@ module Asobi
       end
 
       # [definition without id, the attribute that uses it, other <defs> it
-      # needs] for one effect from the drawing.
-      def definition(effect)
+      # needs] for one effect from the drawing on +inside+ (SVG).
+      def definition(effect, inside)
         # A window object always makes the same mask (its box and whether it
         # tiles come from it too), so inside Memo.during it is written once:
         # a kaleidoscope's windows are the same in every frame of a reel.
+        # (One that shows a photo is written in its own way: see tile.)
         if effect[:effect] == "clip"
-          return Memo.recall(:mask, effect[:window]) { effect[:tile] ? tile(effect) : mask(effect) }
+          return Memo.recall(:mask, effect[:window]) { mask(effect) } unless effect[:tile]
+
+          photo = Memo.shelf(:photos)&.any? && inside.include?(PHOTO)
+          return Memo.recall(photo ? :photo_mask : :mask, effect[:window]) { tile(effect, photo:) }
         end
 
         area = effect[:area]
@@ -372,10 +520,19 @@ module Asobi
       # exact ones, and WebKit cuts a glowing picture's glow short inside
       # it.) A window that is not one plain shape (never so for a
       # kaleidoscope) stays a mask, drawn with exact edges.
-      def tile(effect)
+      #
+      # Chrome cuts with the box around the window too, and smooths its edges
+      # as well. Where the box ends on a seam (the window's tip is on the
+      # origin, so on the seams straight up, down, left and right) and the
+      # whole is turned, that is one time too many: a line showed there. A
+      # point beyond the tip, which covers nothing, keeps the box off the
+      # seams. Only for a photo: other pictures stay as asobi 0.4 wrote them.
+      def tile(effect, photo: false)
         window = SVG.fragment(effect[:window])
         return mask(effect) unless window.match?(%r{\A<(?:path|circle|ellipse|rect) [^<>]*/>\z})
 
+        b = effect[:window_box]
+        window = window.sub('Z"/>') { %(Z M #{Asobi.fmt(-b.x0 - b.x1)} #{Asobi.fmt(-b.y0 - b.y1)} Z"/>) } if photo
         [%(<clipPath>#{window}</clipPath>), "clip-path", [].freeze].freeze
       end
 
@@ -481,4 +638,10 @@ module Asobi
       end
     end
   end
+
+  Messages.add(:svg_too_long,
+               en: "This picture is more than 400,000,000 characters of SVG, too many to write. A repeat of a repeat " \
+                   "multiplies its copies: use fewer, like circle.repeat(100).repeat(10)",
+               ja: "この絵は SVG で 4 億文字を超え、書ききれません。repeat した物をまた repeat すると、写しは掛け算で" \
+                   "増えます。数を減らしてください。例：circle.repeat(100).repeat(10)")
 end

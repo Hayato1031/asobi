@@ -13,12 +13,16 @@
 #
 # writes OUT_DIR/bases/NAME.json (the reels the cases come from),
 # OUT_DIR/cases.jsonl (a case's JSON on each line), OUT_DIR/moving.jsonl
-# (the same from the moving reels, with SEED + 1) and OUT_DIR/values.jsonl
-# (stage 3's sliders and toggles and 0.4.1's OSC at random, with SEED + 3:
-# [whether the check passes it, the reel]). test/canvas_check_test.rb runs the same kind
-# of cases through check.js (test/web/canvas-check.js); a test of the
-# painter can draw the ones check.js lets through.
+# (the same from the moving reels, with SEED + 1), OUT_DIR/values.jsonl
+# (stage 3's sliders and toggles, 0.4.1's OSC and 0.5.0's curves at random,
+# with SEED + 3: [whether the check passes it, the reel]) and
+# OUT_DIR/items.jsonl (the same of 0.5.0's items and tracks, with SEED + 5).
+# test/canvas_check_test.rb runs the same kind of cases through check.js
+# (test/web/canvas-check.js); a test of the painter can draw the ones
+# check.js lets through.
 require "json"
+require_relative "../../tools/canvas/whole"
+require_relative "../photo_files"
 
 module CanvasFuzz
   SEED = 20_261_211
@@ -32,14 +36,23 @@ module CanvasFuzz
   # What a change puts in.
   ODD = [0, 1, -1, 0.5, 2, 255, 256, 1001, -0.001, 1e308, -1e308, 10**20, Raw.new("1e999"), Raw.new("-1e999"),
          Raw.new("-0"), Raw.new("1e-400"), "0", "1", "", "red", "center", "group", "draw", "use", "glow", "nonzero",
-         "screen", "serif", "javascript:alert(1)", "/song/../x", nil, true, false, [], {}, [0], [0, 0, 0, 1],
-         ["use", 0], ["draw", 0, 0], ["group", []], { "fill" => 0 }].freeze
-  KEYS = %w[__proto__ constructor prototype toString fill width alpha region effects src volume x].freeze
+         "screen", "serif", "javascript:alert(1)", "/song/../x", "/image/../x", nil, true, false, [], {}, [0], [0, 0, 0, 1],
+         ["use", 0], ["draw", 0, 0], ["group", []], ["image", 0, 1, 1], { "fill" => 0 }, { "own" => true }].freeze
+  KEYS = %w[__proto__ constructor prototype toString fill own width alpha region effects src turn volume x].freeze
 
   module_function
 
-  # Small reels with every kind of node, shape, look and effect, a song,
-  # grain and code: { name => reel }. Needs asobi loaded.
+  # The block's answer, given image of three small files, each by its size:
+  # a photo that lies on its side, one half clear, and a logo.
+  def with_photos
+    files = Object.new.extend(PhotoFiles)
+    all = { "lying.jpg" => files.jpg([[PhotoFiles::RED, PhotoFiles::GREEN]], turn: 6), "clear.png" => files.png([[PhotoFiles::RED, PhotoFiles::CLEAR]]),
+            "logo.svg" => files.svg_file('<circle cx="5" cy="5" r="5"/>') }
+    files.in_folder(all) { |dir| yield(*all.keys.map { |name| ->(size) { Asobi.image(File.join(dir, name), size) } }) }
+  end
+
+  # Small reels with every kind of node, shape, look and effect, photos, a
+  # song, grain and code: { name => reel }. Needs asobi loaded.
   def bases
     song = Asobi::Song.new(path: "song.wav", id: "0123456789ab", volume: 0.5)
     reel = ->(art, **options) { Asobi::Reel.of(art, renderer: :canvas, **options) }
@@ -55,14 +68,21 @@ module CanvasFuzz
       "effects" => reel.([circle(6).glowing(4), circle(6).glowing(6, color: :gold).blurred(1),
                           circle(3).repeat(4).in_grid(2, gap: 1).clipped_by(heart(12)).blended(:screen)].to_art)
                        .merge("song" => song.entry("data:audio/wav;base64,UklGRiQAAABXQVZF")),
-      "kaleidoscope" => reel.(star(5, 8).colored(:gold).move(right: 10).kaleidoscope(3).move(right: 12).kaleidoscope(2))
+      "kaleidoscope" => reel.(star(5, 8).colored(:gold).move(right: 10).kaleidoscope(3).move(right: 12).kaleidoscope(2)),
+      "photos" => with_photos do |lying, clear, logo|
+        made = reel.([lying.(20), lying.(9).stroke(:navy, width: 2).opacity(0.5), logo.(20).colored(:gold), clear.(20).colored(from: :gold, to: :navy),
+                      clear.(9).glowing(3), logo.(9).shadowed(2), circle(9).clipped_by(logo.(12)), lying.(9).clipped_by(circle(3)),
+                      clear.(9).move(right: 9).kaleidoscope(3)].to_art.in_grid(3, gap: 4))
+        # as the live view, a site and a saved page give them
+        made.merge("images" => made["images"].zip([nil, "assets/logo.svg", "data:image/png;base64,iVBORw0KGgo="]).map { |i, src| src ? i.merge("src" => src) : i })
+      end
     }
   end
 
   # Small moving reels asobi made, with every kind of clock part: every
   # motion word, every turn of a react, a trail (laters of a shared part),
   # frames parts with holes and without, a template (one_by_one), frames
-  # in a shared part, under a value, and a preview: { name => reel }.
+  # in a shared part, under a value, photos, and a preview: { name => reel }.
   # Needs asobi loaded.
   def moving_bases
     reel = ->(art) { Asobi::Reel.of(art, renderer: :canvas) }
@@ -83,13 +103,18 @@ module CanvasFuzz
                                [red, gold.outlined(:teal, width: 1)].to_art.in_row.shift_color(:navy, :teal, every: 3, all: true),
                                star(5, 8).repeat(4).in_row.spin(every: 2).one_by_one].to_art.in_grid(4, gap: 8)),
       "moving-reacts" => reel.([red.move(right: 20).spin(every: 7).pulse(every: 1, to: 1.5).when_clicked.sounding(:pop),
-                                gold.pulse(every: 1, to: 1.2).while_hovered,
+                                gold.pulse(every: 1, to: 1.2).while_hovered, gold.sway(every: 1).when_hovered.sounding(:c4),
                                 red.bounce(every: 1, height: 20).when_pressed("a").sounding(:kick),
                                 red.flash(every: 0.25).on_beat(:mic), gold.spin(every: 4).by(:mouse_x),
                                 red.pulse(every: 1, to: 1.5).by(:mic, :low), heart(12).spin.pulse.when_clicked,
                                 (red.spin(every: 2) + gold.pulse(every: 3)).when_clicked,
                                 [red, gold].to_art.in_row.spin(every: 2).trail(3)].to_art.in_grid(3, gap: 8)),
       "moving-frames" => reel.(frames),
+      "moving-photos" => with_photos do |lying, clear, logo|
+        reel.([lying.(20).animate(0.25) { |c, t| c.move(right: 9 * t).rotate(90 * t) }, red.animate(0.25) { |_, t| clear.(5 + (9 * t)) },
+               logo.(9).animate(0.25) { |c, t| c.colored(Asobi.hsl(360 * t, 80, 50)).opacity(0.2 + (t / 2)) },
+               logo.(9).shift_color(:navy, :gold, every: 2), lying.(9).spin(every: 2).when_clicked].to_art.in_row(gap: 4))
+      end,
       "moving-preview" => Asobi::Reel.preview(frames, renderer: :canvas)
     }
   end
@@ -162,10 +187,10 @@ module CanvasFuzz
   # twice), each with the answer of the rules written again here.
 
   # A react's fields by its turn, as check.js copies them.
-  TURNS = { "click" => %w[toggle sound note], "hover" => %w[sound note], "key" => %w[key toggle sound note],
+  TURNS = { "click" => %w[toggle sound note], "hover" => %w[once sound note], "key" => %w[key toggle sound note],
             "beat" => %w[from sound note], "osc" => %w[osc sound note],
-            "value" => %w[key from slider beat what band osc lo hi hit toggle] }.freeze
-  ORDER = %w[turn key from slider beat what band osc lo hi hit toggle sound note].freeze
+            "value" => %w[key from slider beat what band osc lo hi hit curve toggle] }.freeze
+  ORDER = %w[turn once key from slider beat what band osc lo hi hit curve toggle sound note].freeze
   SOURCES = %w[key from slider beat osc].freeze
   # [good, bad] for each field.
   FIELDS = {
@@ -175,6 +200,7 @@ module CanvasFuzz
                  ["", "1size", "_size", "-size", "size ", " size", "a<b", "a.b", "__proto__", "a" * 33, "𠀋" * 17, 1, ["size"]]],
     "beat" => [%w[mic music], ["mouse_x", "MIC", true]],
     "toggle" => [[true], [false, "true", 1, nil]],
+    "once" => [[true], [false, "true", 1, nil]],
     "what" => [%w[low mid high pitch], %w[bass]],
     "band" => [[0, 1, 3], [4, -1, 1.5, "0"]],
     "sound" => [%w[pop kick bell], %w[boom]],
@@ -183,7 +209,9 @@ module CanvasFuzz
               ["bass", "/", "/" + ("a" * 64), "/ba ss", "/a*", "/bass\n", "/bassé", "__proto__", "constructor", "", 1, nil, ["/bass"]]],
     "lo" => [[0, -1.5, 0.25, 127], ["0", nil, true, {}]], # (Infinity: canvas-check.js's attacks; these are parsed again in Ruby)
     "hi" => [[1, 0.5, -2, 64], ["1", nil, [1], false]],
-    "hit" => [[true], [false, "true", 1, nil]]
+    "hit" => [[true], [false, "true", 1, nil]],
+    "curve" => [[[0, 0.5], [1, 0], [0.25, 0.25], [0, 1, 0.5], Array.new(61) { (_1 / 60.0)**2 }],
+                [[], [1], Array.new(62, 0.5), [0, 1.5], [-0.1, 1], [0, "1"], [nil, 1], [[0, 1]], { "0" => 0, "1" => 1 }, 1, 0, "", "01", true, nil]]
   }.freeze
   KEY = /\A(?:.|[A-Za-z][A-Za-z0-9]+)\z/m
   SLIDER = /\A\p{L}[\p{L}\p{M}\p{Nd} _-]*\z/
@@ -226,8 +254,8 @@ module CanvasFuzz
     sources = ["osc"] if osc && turn == "value" && random.rand(12).positive?
     sources.each { react[_1] = field(_1, random) }
     heard = %w[mic music].include?(react["from"])
-    chance = { "key" => 14, "from" => 18, "osc" => 19, "toggle" => react.key?("key") || turn == "click" ? 10 : 1, "sound" => 4, "note" => 4,
-               "what" => heard ? 6 : 1, "band" => heard ? 5 : 1 } # in 20
+    chance = { "key" => 14, "from" => 18, "osc" => 19, "toggle" => react.key?("key") || turn == "click" ? 10 : 1, "once" => 10, "sound" => 4, "note" => 4,
+               "what" => heard ? 6 : 1, "band" => heard ? 5 : 1, "curve" => 5 } # in 20
     ((turn == "key" ? ["key"] : []) + (turn == "beat" ? ["from"] : []) + (turn == "osc" ? ["osc"] : []) + (allowed - SOURCES - %w[lo hi hit])).each do |name|
       react[name] = field(name, random) if random.rand(20) < chance.fetch(name)
     end
@@ -266,9 +294,17 @@ module CanvasFuzz
       values[name] = list
     end
     values["bands"] = [4, 8, 4, 8, 4, 8, 0, 65].sample(random:) if reacts.any? { _1.key?("band") } ? random.rand(12).positive? : random.rand(12).zero?
-    values = values.sort_by { %w[sliders toggles bands osc].index(_1.first) }.to_h # as Ruby writes them
+    sliders = values["sliders"].is_a?(Array) ? values["sliders"].size : 0
+    case random.rand(sliders.zero? ? 30 : 6)
+    when 0, 1 then values["starts"] = Array.new(sliders) { [0, 0.5, 1, 0.33333].sample(random:) }
+    when 2 then values["starts"] = copy(ODD_STARTS.sample(random:))
+    end
+    values = values.sort_by { %w[sliders starts toggles bands osc].index(_1.first) }.to_h # as Ruby writes them
     values.empty? && random.rand(20).positive? ? nil : values
   end
+
+  # (some are right for one slider, or two)
+  ODD_STARTS = [[], [0.5], [1, 0], [0, 0, 0], [1.5], [-0.1, 0.2], ["1"], [nil], [[0.5]], 0.5, nil, true, "0", { "0" => 0.5 }].freeze
 
   # A small reel of the reacts, now and then one in a shared part, used or not.
   def values_reel(reacts, values, random)
@@ -302,12 +338,13 @@ module CanvasFuzz
 
   def react_pass?(react, bands)
     turn = react["turn"]
-    good = { "key" => method(:key?), "slider" => method(:slider?), "toggle" => true.method(:equal?),
+    good = { "key" => method(:key?), "slider" => method(:slider?), "toggle" => true.method(:equal?), "once" => true.method(:equal?),
              "from" => (turn == "beat" ? %w[mic music] : %w[mouse_x mouse_y mic music]).method(:include?),
              "beat" => %w[mic music].method(:include?), "what" => %w[low mid high pitch].method(:include?),
              "band" => ->(v) { v.is_a?(Integer) && v >= 0 && v < bands }, "sound" => %w[pop kick snare hat clap bell].method(:include?),
              "note" => ->(v) { v.is_a?(Integer) && v.between?(0, 127) }, "osc" => method(:address?),
-             "lo" => method(:number?), "hi" => method(:number?), "hit" => true.method(:equal?) }
+             "lo" => method(:number?), "hi" => method(:number?), "hit" => true.method(:equal?),
+             "curve" => ->(v) { v.is_a?(Array) && v.size.between?(2, 61) && v.all? { |n| number?(n) && n.between?(0, 1) } } }
     return false unless TURNS.key?(turn) && (react.keys - ["turn"] - TURNS[turn]).empty?
     return false unless react.all? { |name, v| name == "turn" || good.fetch(name).call(v) }
 
@@ -320,12 +357,18 @@ module CanvasFuzz
       (!react.key?("hit") || react.key?("osc"))
   end
 
+  # Where the sliders start: a number from 0 to 1 for each of them.
+  def starts_pass?(starts, sliders)
+    starts.is_a?(Array) && sliders.is_a?(Array) && starts.size == sliders.size && starts.all? { number?(_1) && _1.between?(0, 1) }
+  end
+
   def values_declared?(reacts, values)
     used = { "sliders" => reacts.filter_map { _1["slider"] }.uniq, "toggles" => reacts.filter_map { _1["key"] if _1["toggle"] }.uniq,
              "osc" => reacts.filter_map { _1["osc"] }.uniq }
     banded = reacts.any? { _1.key?("band") }
     return used.values.all?(&:empty?) && !banded if values.nil?
     return false if values.empty? || banded != values.key?("bands")
+    return false unless !values.key?("starts") || starts_pass?(values["starts"], values["sliders"])
 
     used.all? do |name, names|
       list = values[name]
@@ -333,6 +376,245 @@ module CanvasFuzz
 
       list.is_a?(Array) && list.size.between?(1, 16) && list.all? { { "sliders" => method(:slider?), "toggles" => method(:key?) }.fetch(name, method(:address?)).call(_1) } &&
         list.uniq.size == list.size && list.sort == names.sort
+    end
+  end
+
+  # --- 0.5.0's items and tracks (DESIGN.md section 18, "コマの新しい書き方:リール"):
+  # small reels of one part of items (and one of whole frames), drawing shapes,
+  # colours, looks, moves and shared parts of tracks; now and then a number
+  # out of range, a text cut short, a track of another length or where none
+  # may be, an item the wrong way round. Few frames, items and numbers.
+  def items_cases(count: COUNT, seed: SEED + 5)
+    random = Random.new(seed)
+    Array.new(count) do
+      reel = Items.new(random).reel
+      JSON.generate([ItemRules.new(reel).pass?, reel])
+    end
+  end
+
+  # Makes such a reel. A length of nil: where no track may be.
+  class Items
+    NUMBERS = { "n" => -> { _1.rand(-50.0..50.0).round(3) }, "p" => -> { _1.rand(0.001..50.0).round(3) }, "z" => -> { [0, _1.rand(0.0..9.0).round(3)].sample(random: _1) },
+                "a" => -> { [0, 1, _1.rand(0.0..1.0).round(3)].sample(random: _1) }, "A" => -> { _1.rand(0.001..0.999).round(3) },
+                "b" => -> { _1.rand(0..255) } }.freeze
+
+    def initialize(random)
+      @random = random
+      @tracks = []
+      @tables = { "colors" => [[0, 0, 0, 1]], "gradients" => [["linear", 0, 0, 9, 9, [0, 0]]], "looks" => [{ "fill" => 0 }], "shapes" => [["circle", 1]], "shared" => [["draw", 0, 0]] }
+      @images = Array.new(2) { |i| { "id" => i.to_s * 12, "src" => "/image/#{i.to_s * 12}" } }
+    end
+
+    def slip?(one_in = 60) = @random.rand(one_in).zero?
+
+    def reel
+      n = @random.rand(1..6)
+      items = Array.new(@random.rand(0..5)) do
+        first, last = Array.new(2) { @random.rand(n) }.minmax
+        node = node(last - first + 1, 0)
+        first, last = [[last, first], [first - 1, last], [first, n], [first + 0.5, last]].sample(random: @random) if slip?
+        [first, last, node]
+      end
+      part = { "n" => slip? ? [0, -1, 3601, 2.5].sample(random: @random) : n, "items" => items }
+      part["between"] = slip?(20) ? false : true if @random.rand(4).zero?
+      frames = [part, Array.new(2) { [node(nil, 1)] }]
+      scene = ["group", [["frames", 0, 1, 0, [0, 0, 9, 9]], ["frames", 1, 2, 0, [0, 0, 9, 9]], node(nil, 1)]]
+      reel = { "asobi" => "canvas", "v" => 1, "view" => [0, 0, 10, 10], "background" => [255, 255, 255, 1], "fps" => 60 }
+      reel["tracks"] = @tracks if @tracks.any? || slip?
+      reel["images"] = @images
+      reel.merge(@tables.slice("colors", "gradients", "looks", "shapes"), "fonts" => [], "shared" => @tables["shared"], "frames" => frames,
+                 "scene" => scene, "code" => nil, "error" => nil)
+    end
+
+    # A number of +kind+ (check.js's letters), or a track of them +length+ long.
+    def number(kind, length)
+      kind = NUMBERS.keys.sample(random: @random) if slip?(200)
+      length = @random.rand(1..6) if slip?(length ? 200 : 400)
+      return NUMBERS[kind].call(@random) if !length || @random.rand(3).zero?
+
+      used = @tracks.each_index.select { |i| @made && @made[i] == [kind, length] }
+      return [used.sample(random: @random)] if used.any? && @random.rand(3).zero?
+
+      (@made ||= [])[@tracks.size] = [kind, length]
+      unit = (kind == "b") ^ slip?(200) ? 1 : 1000
+      numbers = Array.new(length) { NUMBERS[kind].call(@random) }
+      numbers = Array.new(length, numbers[0]) if @random.rand(4).zero?
+      @tracks << broken(WholeReel.text(numbers.map { (_1 * unit).round }, way: @random.rand(3), unit:))
+      [@tracks.size - 1]
+    end
+
+    def broken(text)
+      return text unless slip?(100)
+
+      at = @random.rand(text.size)
+      odd = @random.rand(31..127).chr
+      [text[0, at], text + odd, text[0, at] + odd + text[at + 1..], text[0, at] + text[at + 1..]].sample(random: @random)
+    end
+
+    def numbers(kinds, length) = kinds.chars.map { number(_1, length) }
+
+    # The place in table +name+ of a plain entry, or of a new one made by the block.
+    def entry(name, length)
+      return @random.rand(@tables[name].size) if slip?(150)
+      return 0 if @random.rand(3).zero?
+
+      made = yield
+      @tables[name].push(made).size - 1
+    end
+
+    def colour(length) = entry("colors", length) { numbers("bbba", length) }
+
+    def gradient(length)
+      entry("gradients", length) { @random.rand(2).zero? ? ["linear", *numbers("nnnn", length), [colour(length), 0]] : ["radial", *numbers("nnz", length), [0, colour(length), 0]] }
+    end
+
+    # own: a photo's own colours, now and then on another shape.
+    def look(length, own: false)
+      entry("looks", length) do
+        fill = @random.rand(3).zero? ? { "fill_gradient" => gradient(length) } : { "fill" => colour(length) }
+        fill = { "own" => true } if own ^ slip?
+        @random.rand(2).zero? ? fill : fill.merge("stroke" => colour(length), "width" => number("p", length))
+      end
+    end
+
+    # A shape in a look.
+    def draw(length)
+      shape = shape(length)
+      own = @tables["shapes"][shape][0] == "image" && @random.rand(2).zero?
+      ["draw", shape, look(length, own:)]
+    end
+
+    def shape(length)
+      entry("shapes", length) do
+        case @random.rand(5)
+        when 4 then ["image", slip? ? 2 : @random.rand(2), *numbers("pp", length)]
+        when 0 then ["circle", number("p", length)]
+        when 1 then ["ellipse", *numbers("pp", length)]
+        when 2 then ["rect", *numbers("nnpp", length)]
+        else ["path", [0, *numbers("nn", length), 2, *numbers("nnnnnn", length), 4], "nonzero"]
+        end
+      end
+    end
+
+    def node(length, depth)
+      case depth > 3 ? 0 : @random.rand(9)
+      when 0, 1 then draw(length)
+      when 2, 3 then ["move", *numbers("nn", length), node(length, depth + 1)]
+      when 4 then ["place", numbers("nnnnnn", length), node(length, depth + 1)]
+      when 5 then ["group", Array.new(2) { node(length, depth + 1) }]
+      when 6 then ["look", { "alpha" => number("A", length), "effects" => [["glow", number("z", length), colour(length)]], "region" => numbers("nnpp", length) }, node(length, depth + 1)]
+      when 7 then ["react", { "turn" => "click" }, node(length, depth + 1)]
+      else ["use", entry("shared", length) { node(length, depth + 1) }]
+      end
+    end
+  end
+
+  # The rules, once more: does check.js pass one of Items' reels? A look at a
+  # thing answers how long the tracks in it are (none: []), each one's
+  # numbers as their place asks, and all in one thing alike.
+  class ItemRules
+    KINDS = { "n" => ->(_) { true }, "p" => ->(v) { v.positive? }, "z" => ->(v) { v >= 0 }, "a" => ->(v) { v.between?(0, 1) },
+              "A" => ->(v) { v.positive? && v < 1 }, "b" => ->(v) { v == v.to_i && v.between?(0, 255) } }.freeze
+
+    def initialize(reel) = @reel = reel
+
+    def pass?
+      catch(:refused) do
+        @tracks = @reel.fetch("tracks", []).map { |text| read(text) }
+        @lives = {}
+        %w[colors gradients looks shapes shared].each { |name| @reel[name].each_index { |i| life(name, i) } }
+        part, whole = @reel["frames"]
+        refused unless part["n"].is_a?(Integer) && part["n"].between?(1, 3600) && part.fetch("between", true) == true
+        part["items"].each do |first, last, node|
+          refused unless first.is_a?(Integer) && last.is_a?(Integer) && first >= 0 && first <= last && last < part["n"]
+          refused unless (node(node) - [last - first + 1]).empty?
+        end
+        refused unless (whole.flatten(1) + [@reel["scene"]]).all? { node(_1).empty? }
+        true
+      end
+    end
+
+    def refused = throw(:refused, false)
+
+    def read(text)
+      refused unless text.match?(/\A[0-5][ !\#-;=?-\[\]-~]+\z/)
+      WholeReel.read(text)
+    rescue ArgumentError
+      refused
+    end
+
+    def one(lengths) = lengths.uniq.then { _1.size > 1 ? refused : _1 }
+
+    def number(value, kind)
+      return KINDS[kind].call(value) ? [] : refused unless value.is_a?(Array)
+
+      all, unit = @tracks[value[0]]
+      all.each { refused unless KINDS[kind].call(unit == 1 ? _1 : _1 / 1000.0) }
+      [all.size]
+    end
+
+    def numbers(values, kinds) = one(values.zip(kinds.chars).flat_map { |v, kind| number(v, kind) })
+
+    def life(name, index)
+      @lives[[name, index]] ||=
+        begin
+          entry = @reel[name][index]
+          case name
+          when "colors" then numbers(entry, "bbba")
+          when "gradients" then one(numbers(entry[1..-2], entry[0] == "linear" ? "nnnn" : "nnz") + entry[-1].flat_map { life("colors", _1) })
+          when "looks" then one(look(entry))
+          when "shapes" then shape(entry)
+          else
+            refused if uses(entry).any? { _1 >= index } # only the parts before it
+            node(entry)
+          end
+        end
+    end
+
+    def look(look)
+      look.flat_map do |field, value|
+        case field
+        when "own" then []
+        when "fill_gradient" then life("gradients", value)
+        when "width" then number(value, "p")
+        else life("colors", value)
+        end
+      end
+    end
+
+    def shape(shape)
+      kind, *rest = shape
+      return numbers(rest[0][1, 2] + rest[0][4, 6], "nnnnnnnn") if kind == "path"
+      return rest.shift < @reel["images"].size ? numbers(rest, "pp") : refused if kind == "image"
+
+      numbers(rest, { "circle" => "p", "ellipse" => "pp", "rect" => "nnpp" }.fetch(kind))
+    end
+
+    def uses(node)
+      case node[0]
+      when "use" then [node[1]]
+      when "group" then node[1].flat_map { uses(_1) }
+      when "draw", "frames" then []
+      else uses(node[-1])
+      end
+    end
+
+    def node(node)
+      kind, *rest = node
+      one(case kind
+          when "draw"
+            refused if @reel["looks"][rest[1]].key?("own") && @reel["shapes"][rest[0]][0] != "image"
+            life("shapes", rest[0]) + life("looks", rest[1])
+          when "move" then numbers(rest[0, 2], "nn") + node(rest[2])
+          when "place" then numbers(rest[0], "nnnnnn") + node(rest[1])
+          when "group" then rest[0].flat_map { node(_1) }
+          when "react" then node(rest[1])
+          when "use" then life("shared", rest[0])
+          when "frames" then []
+          else
+            glow = rest[0]["effects"][0]
+            number(rest[0]["alpha"], "A") + number(glow[1], "z") + life("colors", glow[2]) + numbers(rest[0]["region"], "nnpp") + node(rest[1])
+          end)
     end
   end
 end
@@ -351,7 +633,8 @@ if $PROGRAM_NAME == __FILE__
   seed = Integer(ARGV[2] || CanvasFuzz::SEED)
   { "cases.jsonl" => CanvasFuzz.cases(bases, count:, seed:),
     "moving.jsonl" => CanvasFuzz.cases(moving, count:, seed: seed + 1),
-    "values.jsonl" => CanvasFuzz.values_cases(count:, seed: seed + 3) }.each do |file, cases|
+    "values.jsonl" => CanvasFuzz.values_cases(count:, seed: seed + 3),
+    "items.jsonl" => CanvasFuzz.items_cases(count:, seed: seed + 5) }.each do |file, cases|
     File.write(File.join(out, file), cases.join("\n") << "\n")
     puts "#{cases.size} cases in #{File.join(out, file)}"
   end

@@ -9,6 +9,15 @@ class ColorTest < Minitest::Test
     assert_equal [102, 51, 153], Asobi::Color.rgb("RebeccaPurple")
   end
 
+  # Looking for a name like it takes longer with every letter, and longer: a
+  # hundred thousand of them took seconds.
+  def test_a_name_far_too_long_teaches_at_once
+    started = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
+    assert_raises(ArgumentError) { Asobi::Color.css("#" + "f" * 200_000) }
+    assert_operator Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - started, :<, 1
+    assert_includes assert_raises(ArgumentError) { Asobi::Color.css("lightgoldenrodyelow") }.message, "lightgoldenrodyellow"
+  end
+
   def test_codes
     assert_equal [255, 0, 102], Asobi::Color.rgb("#ff0066")
     assert_equal [255, 0, 102], Asobi::Color.rgb("#f06")
@@ -22,6 +31,21 @@ class ColorTest < Minitest::Test
     assert_equal "crimson", Asobi::Color.css(:crimson)
     assert_equal "none", Asobi::Color.css(nil)
     assert_raises(ArgumentError) { Asobi::Color.css("#ggg") }
+  end
+
+  def test_hsl_writes_a_colour
+    assert_equal "hsl(200, 70%, 50%)", Asobi::Color.hsl(200)
+    assert_equal "hsl(350, 0%, 100%)", Asobi::Color.hsl(-10, -5, 120)
+    assert_equal "hsl(20.123, 33.3%, 0%)", Asobi::Color.hsl(380.1234, 33.3, -0.0)
+    assert_equal "hsl(0.5, 12.5%, 0.1%)", Asobi::Color.hsl(Rational(1, 2), Rational(25, 2), Rational(1, 10))
+    [[200], [359.9999], [0.0004, 0.001, 1e-9], [-1e-9, 99.9996, 1e300], [2**70, -2**70, 0.5]].each do |numbers|
+      color = Asobi::Color.hsl(*numbers)
+      assert_equal color, Asobi::Color.checked(color), numbers.inspect
+      assert_equal color, Asobi::Color.css(color), numbers.inspect
+    end
+    error = assert_raises(TypeError) { Asobi::Color.hsl(1, "2", 3) }
+    assert_equal "hsl needs a number for saturation, like hsl(200, 70, 50). You gave \"2\".", error.message
+    assert_raises(TypeError) { Asobi::Color.hsl(Float::NAN) }
   end
 
   def test_mix

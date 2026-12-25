@@ -1,6 +1,6 @@
 # Canvas Reel v1
 
-A Canvas Reel is a picture written as JSON. It can move, react to clicks, keys and sound, and listen to OSC. asobi's Ruby writes one for every sketch, and asobi's player draws it in the browser. No Ruby runs while it plays.
+A Canvas Reel is a picture written as JSON. It can move, react to clicks, keys and sound, listen to OSC, and send it. asobi's Ruby writes one for every sketch, and asobi's player draws it in the browser. No Ruby runs while it plays.
 
 This page is for people who want to write Reels themselves: a port to another language, an editor, an exporter. It says what the player accepts, what each part means, and which parts you can depend on.
 
@@ -51,7 +51,7 @@ All 14 fields are required, even when a table is empty.
 
 ## Play it
 
-Take these files from [`lib/asobi/web/`](../lib/asobi/web) of one asobi release (a tag, such as `v0.4.1`). They are plain scripts with no dependencies, under the [MIT licence](../LICENSE): keep its notice with them.
+Take these files from [`lib/asobi/web/`](../lib/asobi/web) of one asobi release (a tag, such as `v0.5.0`). They are plain scripts with no dependencies, under the [MIT licence](../LICENSE): keep its notice with them.
 
 | File | What it does | Needed |
 |---|---|---|
@@ -93,6 +93,7 @@ Options of `mount`, all optional:
 | `code` | `true` | `false` leaves out the button that shows `code` |
 | `language` | `"auto"` | `"en"` or `"ja"`, for the player's own words |
 | `song` | none | a function from the Reel's `song.src` to the URL to play ([Song](#song)) |
+| `image` | none | a function from a photo's `src` to the URL to read, or `null` for no picture ([Photos](#photos)). Since 0.5.0 |
 
 To show an error where the picture is, call `update({ error: "what went wrong", code: null })`. The last good picture stays behind it. This is a message to the player and not a Reel, so `AsobiCheck.reel` refuses it.
 
@@ -159,7 +160,10 @@ A Reel holds these fields and no others. An unknown field is an error, never ign
 | `code` | yes | source code to show over the picture when someone asks for it, or `null` | |
 | `error` | yes | `null` | |
 | `frames` | no | table of [frames parts](#frames). Never empty | no frames parts |
+| `tracks` | no | table of [tracks](#tracks): numbers that change from frame to frame. Since 0.5.0 | no tracks |
+| `images` | no | table of [photos and logos](#photos). 1 to 16. Since 0.5.0 | no photos |
 | `values` | no | what the reactions use: [sliders, switches, bands and OSC addresses](#values) | none are used |
+| `sends` | no | the [OSC messages it sends](#sending). 1 to 16. Since 0.5.0 | it sends nothing |
 | `grain` | no | film grain, 0 to 1. asobi's `grain: true` is 0.12 | no grain |
 | `screen` | no | [screen effects](#screen-effects) | none |
 | `controls` | no | `false`: hide the player's buttons for this Reel | the buttons show |
@@ -174,7 +178,7 @@ Numbers are any finite JSON numbers. asobi's Ruby rounds positions and sizes to 
 - Units are your own. The player scales `view` to fit inside its element without stretching it, and centres it, like SVG's `xMidYMid meet`.
 - `background` covers the whole element. Things outside `view` can show where the element is wider or taller than `view`.
 - Angles are in degrees. A positive angle turns clockwise on the screen.
-- A circle and an ellipse have their centre at (0, 0). Put them somewhere else with `move` or `place`.
+- A circle, an ellipse and a photo have their centre at (0, 0). Put them somewhere else with `move` or `place`.
 
 ## Tables: colours, shapes and looks
 
@@ -202,6 +206,7 @@ Numbers are any finite JSON numbers. asobi's Ruby rounds positions and sizes to 
 | `["rect", x, y, width, height]` | (x, y) is the top left corner |
 | `["path", [number, ...], rule]` | any outline. `rule` is `"nonzero"` or `"evenodd"` |
 | `["text", words, size, font, origin, x, y]` | words, in font number `font` |
+| `["image", photo, width, height]` | [photo](#photos) number `photo`, around (0, 0). Since 0.5.0 |
 
 Radii, widths, heights and sizes are greater than 0.
 
@@ -240,6 +245,7 @@ A look says how to paint a shape: a fill, a line or both. The fill is painted fi
 
 | Field | Value |
 |---|---|
+| `own` | `true`: a [photo](#photos)'s own colours. For an `image` only. Since 0.5.0 |
 | `fill` | a colour |
 | `fill_gradient` | a gradient |
 | `fill_shift` | `true`: the colour of the nearest [`shift_color`](#motion) above |
@@ -248,11 +254,39 @@ A look says how to paint a shape: a fill, a line or both. The fill is painted fi
 | `stroke_shift` | `true`, like `fill_shift` |
 | `width` | the line's width, greater than 0. Required with a line, refused without one |
 
-Use at most one `fill…` and one `stroke…`. Line ends and corners are round.
+Use at most one `fill…` (or `own`) and one `stroke…`. Line ends and corners are round.
 
 ```json
 { "looks": [{ "fill": 0, "stroke": 1, "width": 3 }], "colors": [[255, 210, 60, 1], [30, 30, 60, 1]] }
 ```
+
+### Photos
+
+Since asobi 0.5.0. `images` lists the picture files a Reel shows, 1 to 16 of them, each as `{ "id": ..., "src": ..., "turn": ... }`. The shape `["image", 0, 60, 40]` is the first one, 60 wide and 40 high.
+
+```json
+{
+  "images": [{ "id": "0123456789ab", "src": "assets/cat.jpg" }],
+  "shapes": [["image", 0, 60, 40]],
+  "looks": [{ "own": true, "stroke": 0, "width": 2 }]
+}
+```
+
+With `"own": true` the photo keeps its colours. With a `fill…` instead, all that shows of it is painted in that colour or gradient, and what is see-through stays see-through: a black logo can be gold.
+
+- `id` is 12 characters from `0` to `9` and `a` to `f`, another one for each file.
+- `src` is one of these four and nothing else, because a Reel can come from a stranger:
+  - `assets/` and a file name that ends in `.png`, `.jpg`, `.jpeg` or `.svg`
+  - `user/` and the `id`
+  - `/image/` and the `id`
+  - a `data:image/…;base64,…` URI (`png`, `jpeg` or `svg+xml`)
+- `turn` can be left out. It is one of EXIF's numbers for how the camera was held, from 2 to 8, and the player turns the photo by it. Browsers already turn a photo whose EXIF says so. So write `turn` only for a file without EXIF: asobi's Ruby takes it out of the file, with the place and the date in it. The width and height of the shape are those after the turn.
+
+Until the file is there, nothing is drawn in its place. When a file cannot be read, its place stays empty and the console says so. A click hits the whole rectangle.
+
+To read a photo from anywhere else, write one of the first three and let your page choose the URL: `mount(element, { image: (src) => "/pictures/cat.jpg" })`. Take one on your own site, or a `blob:` or `data:` URL: browsers do not let a page record or change pictures of another site.
+
+An SVG file is only a picture: nothing in it runs, and it loads no other files. It needs a `width` and a `height`. The player makes pixels of it once, as many as they say and at most 2,048 a side, so write large ones there (asobi's Ruby does).
 
 ## Nodes: the scene
 
@@ -378,9 +412,54 @@ A colour that changes:
 
 ### Frames
 
-Use frames for a motion that no word can say. `frames` is a table of parts. A part is a list of 1 to 3,600 frames, and a frame is a list of nodes, which can be empty.
+Use frames for a motion that no word can say. `frames` is a table of parts, and a part has 1 to 3,600 frames.
 
 `["frames", part, every, delay, room]` plays a part once every `every` seconds: at `phase` it shows frame `floor(phase × number of frames)`. Here `delay` is always written, and can be 0.
+
+A part is written in one of two ways. The short way, since 0.5.0, writes each thing once, with the frames it is there for:
+
+```json
+{
+  "tracks": ["1fy+[8[8[8", "2!V-!"],
+  "shapes": [["circle", [0]], ["circle", 4]],
+  "frames": [{ "n": 4, "items": [
+    [0, 3, ["draw", 0, 0]],
+    [1, 3, ["move", [1], 0, ["draw", 1, 0]]]
+  ] }],
+  "scene": ["frames", 0, 1, 0, [-12, -12, 24, 24]]
+}
+```
+
+Four frames. The first circle's radius is 10, 10.5, 11 and 11.5. The second circle comes in the second frame, and its x is 0, 0.25 and 0.5.
+
+| Field of a part | Required | Value |
+|---|---|---|
+| `n` | yes | the number of frames, 1 to 3,600 |
+| `items` | yes | a list of items, `[first, last, node]`. It can be empty |
+| `between` | no | `true`: a [value](#values) also shows what is between two frames |
+
+- An item is there from frame `first` to frame `last`, both included. Frames count from 0, so `0 ≤ first ≤ last < n`.
+- A frame draws the items that are there, in the order of the list, the last on top. With none there, it draws nothing.
+- `[k]` in the place of a number means "the number of [track](#tracks) `k` now": its first number in the item's first frame, then the next one in each frame after it.
+
+`[k]` can stand here:
+
+| Where | In the place of |
+|---|---|
+| nodes of an item | the x and y of a `move`; the six numbers of a `place`; in a `look`, its `alpha`, the four numbers of its `sheet`, any number of its `effects` and of its `region` |
+| `shapes` | any number: a radius, a size, a place, the width and height of a photo, the numbers of a path (not its commands) |
+| `colors` | `r`, `g`, `b` and `a` |
+| `gradients` | the numbers before the list of colours |
+| `looks` | `width` |
+| `shared` | the same as in the nodes of an item |
+
+And nowhere else: not in the place of an entry's number in a table, not in the fields of a `word`, a `react`, a `later` or a `frames` node, not in a `room`, not in `scene` and not in whole frames.
+
+**A track is exactly as long as the item it is in:** `last − first + 1` numbers. So are all the tracks in the colours, gradients, looks, shapes and shared parts that the item uses. An entry with tracks can be used by many items of that length, and by nothing else.
+
+The numbers of a track keep the rules of their place. A radius is greater than 0 in every frame, an `alpha` never passes 1, and `r`, `g` and `b` are whole numbers.
+
+The long way writes every frame whole. A part is then a list of frames, and a frame is a list of nodes, which can be empty. It means the same, and every release that plays version 1 reads it:
 
 ```json
 {
@@ -407,24 +486,82 @@ A `["hole"]` in a frame draws the node given at the end of the `frames` node. Th
 
 A frame can use frames parts before its own. When a shared part uses frames part `k`, frames parts up to `k` can use only the shared parts before that one. Writing each part after the parts it uses is enough.
 
+Reactions in a part are told apart by their order. In each frame the `react` nodes count from 0 as they are written, an outer one before those inside it and those in a `look` before those in its `effects`, and the same number in another frame is the same reaction: a click on it goes on from frame to frame. In an item, a `react` keeps the number it has in the item's first frame for as long as the item is there.
+
+### Tracks
+
+A track is a list of numbers, one for each frame, written as a short string. Read it like this:
+
+1. The first character is a digit from `0` to `5`. The digit modulo 3 is the *way*, 0, 1 or 2. With `0`, `1` and `2` the numbers are in thousandths; with `3`, `4` and `5` they are whole, for `r`, `g` and `b`.
+2. After it come whole numbers, 0 or more. Each character is worth 0 to 89: take the characters from `!` (33) to `~` (126) in the order of ASCII, without `"`, `<`, `>` and `\`. So `!` is 0, `#` is 1 and `~` is 89.
+3. A whole number is in base 45, its lowest digit first. A character worth 45 or more is a digit plus 45, and more digits follow. A character worth less than 45 is the last digit.
+4. A whole number `n` stands for a difference `d`: `n / 2` when `n` is even, `−(n + 1) / 2` when it is odd. So 0, 1, 2, 3, 4 stand for 0, −1, 1, −2, 2.
+5. The whole number after a space is not a difference. It says how many more times the last difference comes.
+6. Each difference makes one `x`. In way 0, `x = d`. In way 1, `x = a + d`. In way 2, `x = 2a − b + d`. Here `a` is the `x` before this one and `b` the one before that, both 0 at the start. The number is `x / 1000`, or `x` when they are whole.
+
+| Track | Numbers |
+|---|---|
+| `1fy+[8[8[8` | 10, 10.5, 11, 11.5 |
+| `2!V-! '` | 0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75 |
+| `4a-! &` | 255, 255, 255, 255, 255, 255 |
+| `0!#$` | 0, -0.001, 0.001 |
+
+The same in JavaScript:
+
+```js
+function readTrack(text) {
+  const digit = Number(text[0]), numbers = [];
+  let i = 1, a = 0, b = 0, d = 0;
+  const whole = () => {
+    for (let n = 0, place = 1; ; place *= 45) {
+      const c = text.charCodeAt(i++), v = c - 33 - (c > 34) - (c > 60) - (c > 62) - (c > 92);
+      if (v < 45) return n + v * place;
+      n += (v - 45) * place;
+    }
+  };
+  while (i < text.length) {
+    let times = 1;
+    if (text[i] === " ") {
+      i++;
+      times = whole();
+    } else {
+      const n = whole();
+      d = n % 2 ? -(n + 1) / 2 : n / 2;
+    }
+    for (; times > 0; times--) {
+      const x = [d, a + d, 2 * a - b + d][digit % 3];
+      numbers.push(digit < 3 ? x / 1000 : x);
+      [a, b] = [x, a];
+    }
+  }
+  return numbers;
+}
+```
+
+This reads tracks that `AsobiCheck` has passed. It refuses a track with any other character, one cut short in the middle of a whole number, a space with no difference before it, and an `x` outside −2,147,483,648 to 2,147,483,647.
+
+To write a track, take any way: it changes the length of the string and not the numbers. Way 1 without spaces is always right. Way 2 is shorter for smooth curves, and way 0 for numbers that jump about. Write no more characters than a number needs.
+
 ## Reactions
 
 `["react", {...}, node]` takes the motion right below it off the page's clock. "Right below" is the first `word` or `frames` on each way down, through `group`, `move`, `place`, `look`, `later`, `use` and `tiles`. Motions inside that one stay on the page's clock, so a flower can keep turning while a click makes it swell. A `react` inside another takes care of its own part.
 
 | `turn` | Required | Optional | What the motion does |
 |---|---|---|---|
-| `click` | | `toggle`, `sound`, `note` | plays once when someone clicks or touches the node |
-| `hover` | | `sound`, `note` | loops while the pointer is over the node |
-| `key` | | `key`, `toggle`, `sound`, `note` | plays once when the key goes down. Without `key`, any key |
-| `beat` | `from` | `sound`, `note` | plays once on each beat of `"mic"` or `"music"` |
-| `osc` | `osc` | `sound`, `note` | plays once for each message to this [OSC](#osc) address. Since 0.4.1 |
+| `click` | | `toggle`, `sound`, `note`, `send` | plays once when someone clicks or touches the node |
+| `hover` | | `once`, `sound`, `note`, `send` | loops while the pointer is over the node. With `once`, plays once each time the pointer comes over it |
+| `key` | | `key`, `toggle`, `sound`, `note`, `send` | plays once when the key goes down. Without `key`, any key |
+| `beat` | `from` | `sound`, `note`, `send` | plays once on each beat of `"mic"` or `"music"` |
+| `osc` | `osc` | `sound`, `note`, `send` | plays once for each message to this [OSC](#osc) address. Since 0.4.1 |
 | `value` | one source | see [Values](#values) | follows a value from 0 to 1 |
 
 - Before and after it plays, the node rests as it is at time 0.
-- A click hits what is drawn: the fill or the line of the topmost shape, or the box of a text. Being see-through does not matter.
+- A click hits what is drawn: the fill or the line of the topmost shape, or the box of a text or a photo. Being see-through does not matter.
 - `key` is one character (`"a"`, `" "`) or a name from `KeyboardEvent.key` (`"Enter"`, `"ArrowUp"`). Capitals do not matter. `"space"` is the space bar.
 - `"toggle": true` is a switch: on with one press, off with the next. On, the motion loops. Off, it finishes its loop and rests. A toggle on `key` needs its `key`, and the key must be in `values.toggles`. `false` is refused, leave it out.
+- `"once": true` is for `hover` only. The motion plays to its end when the pointer leaves, and starts again when the pointer comes back, also while it plays (but not within 0.06 s, so a bundle of thin lines plays once). The pointer has to be over the node as it is at rest, wherever its motion has brought it: a string that swings does not play itself. A fast pointer plays all it passes: the player looks at every pixel of its way, at up to 32 places a frame, so only a very fast pointer can miss a thin line. `false` is refused, leave it out. Since 0.5.0.
 - `sound` is `"pop"`, `"kick"`, `"snare"`, `"hat"`, `"clap"` or `"bell"`. `note` is a MIDI number from 0 to 127. Use one or the other. Browsers allow sound and the microphone only after a first click or key.
+- `send` is the place of a message in [`sends`](#sending), from 0. The message goes out at the moment the sound would play. Since 0.5.0.
 
 ```json
 {
@@ -437,6 +574,8 @@ A frame can use frames parts before its own. When a shared part uses frames part
 
 `"turn": "value"` puts the motion at a place in its loop: at value `v`, time `v × peak` (`peak` is `every` if left out). A frames part shows frame `round(v × (number of frames − 1))`.
 
+A part with `"between": true` draws the items of that same frame, but with numbers in between: those of the frames on both sides of `v × (number of frames − 1)`, mixed in proportion. Before its first frame and after its last, an item stays at the numbers it has there. `between` does nothing to a part that the clock plays.
+
 For a word that goes out and back, such as `pulse`, set `peak` to half of `every`. Then 1 is the far end, not back at the start.
 
 Exactly one source:
@@ -444,19 +583,22 @@ Exactly one source:
 | Source | Value | Goes with |
 |---|---|---|
 | `from` | `"mouse_x"` or `"mouse_y"`: the pointer, from the left or top edge of `view` to the other. `"mic"` or `"music"`: how loud it is | for sound, `what` or `band` |
-| `slider` | the slider of this name, from 0. The player draws it | |
+| `slider` | the slider of this name, from 0, or from its place in `starts`. The player draws it | |
 | `key` | 1 when the key goes down, back to 0 in half a second | `toggle`: 0 and 1 in turn, gliding for half a second |
 | `beat` | `"mic"` or `"music"`: 1 on each beat, back to 0 in half a second | |
 | `osc` | the last number sent to this [OSC](#osc) address. Since 0.4.1 | `lo` and `hi`, or `hit` |
+| any of these | | `curve` |
 
 - `what` listens to one side of the sound: `"low"`, `"mid"`, `"high"` or `"pitch"`.
 - `band` listens to one of `values.bands` narrow bands, counted from 0, the lowest first.
+- `curve` reads the value along a line: 2 to 61 numbers from 0 to 1, evenly spaced. The first is for the value 0 and the last for 1; between two of them the line is straight. `[1, 0]` turns the value around, and with `[0, 0.5]` it goes half the way. A player does no sums, so asobi's Ruby writes `by(low * 0.5)` like this. Since 0.5.0.
 
-**Whatever the reactions use must be declared in `values`, and nothing else.** The player makes its sliders from this list.
+**Whatever the reactions use must be declared in `values`, and nothing else.** What [`screen`](#screen-effects) and [`sends`](#sending) use counts too. The player makes its sliders from this list.
 
 | Field of `values` | Value |
 |---|---|
 | `sliders` | the names of all sliders in use, in the order to show them. 1 to 16 |
+| `starts` | where each of these sliders starts, from 0 to 1, in the same order: one number for each. Only with `sliders`; leave it out when all start at 0. A slider follows it until someone moves it. Since 0.5.0 |
 | `toggles` | the keys of all switches in use. 1 to 16 |
 | `bands` | how many bands the sound is split into, 1 to 64. Exactly when a `band` is in use |
 | `osc` | the OSC addresses in use. 1 to 16. Since 0.4.1 |
@@ -466,6 +608,26 @@ A slider's name starts with a letter, then has letters, digits, spaces, `_` and 
 ```json
 {
   "scene": ["react", { "turn": "value", "slider": "size" },
+    ["word", { "is": "pulse", "every": 1, "peak": 0.5, "to": 2 }, ["draw", 0, 0], [-40, -40, 80, 80]]],
+  "values": { "sliders": ["size"] }
+}
+```
+
+The same slider, half way when the picture opens:
+
+```json
+{
+  "scene": ["react", { "turn": "value", "slider": "size" },
+    ["word", { "is": "pulse", "every": 1, "peak": 0.5, "to": 2 }, ["draw", 0, 0], [-40, -40, 80, 80]]],
+  "values": { "sliders": ["size"], "starts": [0.5] }
+}
+```
+
+The other way round, big at the left end and small at the right:
+
+```json
+{
+  "scene": ["react", { "turn": "value", "slider": "size", "curve": [1, 0] },
     ["word", { "is": "pulse", "every": 1, "peak": 0.5, "to": 2 }, ["draw", 0, 0], [-40, -40, 80, 80]]],
   "values": { "sliders": ["size"] }
 }
@@ -492,6 +654,27 @@ Since asobi 0.4.1. A Reel says which addresses it listens to, in `values.osc`. A
 
 A browser cannot receive OSC. asobi's live view (`asobi sketch.rb`) receives it and hands it to the page. If you host the player yourself, your page has to hand it over, today with `player.osc({ a: "/note", v: 64 })`, or without `v` for a message with no number. This call is [not covered](#what-you-can-depend-on) yet.
 
+### Sending
+
+Since asobi 0.5.0. `sends` lists the messages a picture sends, 1 to 16 of them. Each is a list: an address, then 0 to 8 values, each written as the fields of a `value` reaction, without a `curve`.
+
+| Message | When it goes out |
+|---|---|
+| a reaction has its place as `send` | each time the reaction happens, with its values as they are at that moment |
+| no reaction does, and it has values | when its values change |
+| no reaction does, and it has no values | at the starts of a loop. asobi's Ruby keeps the times, so the player only shows the address |
+
+```json
+{
+  "scene": ["react", { "turn": "click", "send": 0 },
+    ["word", { "is": "pulse", "every": 0.6, "to": 1.6 }, ["draw", 0, 0], [-32, -32, 64, 64]]],
+  "sends": [["/note", { "turn": "value", "from": "mouse_x" }], ["/cutoff", { "turn": "value", "slider": "cutoff" }]],
+  "values": { "sliders": ["cutoff"] }
+}
+```
+
+A browser cannot send OSC either. In asobi's live view the page tells Ruby the place in `sends` and the values, each from 0 to 1, and Ruby sends the message. The rest is not in the Reel: the numbers and texts that go with it, the sums done with the values, and where it goes. Everywhere else the picture plays as it is and nothing is sent.
+
 ## Screen effects, grain and song
 
 ### Screen effects
@@ -506,7 +689,7 @@ A browser cannot receive OSC. asobi's live view (`asobi sketch.rb`) receives it 
 | `chromatic` | red and blue drift apart towards the edges |
 | `crt` | an old TV: curved glass and scan lines |
 
-Each is a strength from 0 to 1, or the fields of a `value` reaction. They always apply in the order of this table. At least one is needed.
+Each is a strength from 0 to 1, or the fields of a `value` reaction (its `curve` too). They always apply in the order of this table. At least one is needed.
 
 ```json
 {
@@ -541,14 +724,16 @@ A Reel past any of these is refused. The names are the constants of `AsobiCheck`
 | `MAX_NODES` | 200,000 | nodes drawn in one frame. A shared part counts each time it is used; a frames part counts as its largest frame |
 | `MAX_DEPTH` | 1,000 | nodes inside nodes |
 | `MAX_WORK` | 20,000,000 | numbers of paths and characters of texts drawn in one frame, every copy counted |
-| `MAX_CHARS` | 20,000,000 | about the length of the JSON. The song's `src` is not counted here |
+| `MAX_CHARS` | 20,000,000 | about the length of the JSON. The `src` of the song and of the photos is not counted here |
 | `MAX_TEXT` | 10,000 | characters in one text |
 | `MAX_FONT` | 100 | characters in one font name |
 | `MAX_NAMES` | 32 | names in one font |
 | `MAX_FRAMES` | 3,600 | frames in one frames part |
 | `MAX_ALL_FRAMES` | 7,200 | frames in all parts together |
+| `MAX_TRACKED` | 8,000,000 | numbers in all tracks together. Counted before they are read |
 | `MAX_BANDS` | 64 | bands |
 | `MAX_SONG` | 28,000,000 | characters of `song.src` |
+| `MAX_IMAGE` | 14,000,000 | characters of one photo's `src` |
 
 Characters are counted as JavaScript counts them (`"…".length`), so most emoji are 2.
 
@@ -574,7 +759,7 @@ The messages are short and do not say where. When a big Reel is refused, try its
 | `bad v` | `{ "v": 2 }` | `v`, `asobi`, `fps`, `error`, `controls` and `pending` each have one allowed value |
 | `bad list` | `{ "colors": ["red"] }` | a list was expected, of a certain length. Colours are `[r, g, b, a]` |
 | `bad value (a)` | `{ "colors": [[220, 20, 60, 255]] }` | the letter is the kind of value, see below. Here: alpha is 0 to 1 |
-| `bad draw` | `{ "scene": ["draw", 1, 0] }` | the shape or the look is not in its table |
+| `bad draw` | `{ "scene": ["draw", 1, 0] }` | the shape or the look is not in its table, or a look with `own` is on a shape that is no photo |
 | `bad node` | `{ "scene": ["rotate", 45, ["draw", 0, 0]] }` | no such node |
 | `bad group` | `{ "scene": ["group", [["draw", 0, 0]]] }` | a group has two or more nodes |
 | `bad look` | `{ "looks": [{ "stroke": 0 }] }` | a line needs a `width`, and a `width` needs a line |
@@ -585,13 +770,19 @@ The messages are short and do not say where. When a big Reel is refused, try its
 | `no to in a word` | `{ "scene": ["word", { "is": "pulse", "every": 1 }, ["draw", 0, 0], [-20, -20, 40, 40]] }` | give the word its required fields |
 | `a shift look outside shift_color` | `{ "looks": [{ "fill_shift": true }] }` | put the shape inside a `shift_color` |
 | `bad frames` | `{ "frames": [] }` | leave `frames` out when there are none |
+| `bad item` | `{ "frames": [{ "n": 2, "items": [[0, 2, ["draw", 0, 0]]] }] }` | the first and last frame count from 0, so the last is less than `n` |
+| `a track out of place` | `{ "tracks": ["1!!"], "scene": ["move", [0], 0, ["draw", 0, 0]] }` | tracks go in items, each exactly as long as its item |
 | `bad frames node` | `{ "frames": [[[["hole"]]]], "scene": ["frames", 0, 1, 0, [0, 0, 9, 9]] }` | the part is not in the table, or a node is given without holes, or the other way round |
 | `bad hole` | `{ "scene": ["hole"] }` | holes go inside frames |
-| `bad react` | `{ "scene": ["react", { "turn": "value" }, ["draw", 0, 0]] }` | a value has exactly one source. `sound` and `note`, or `what` and `band`, do not go together |
+| `bad react` | `{ "scene": ["react", { "turn": "value" }, ["draw", 0, 0]] }` | a value has exactly one source, and a `curve` 2 to 61 numbers. `sound` and `note`, or `what` and `band`, do not go together |
 | `an unknown field in a react` | `{ "scene": ["react", { "turn": "hover", "key": "a" }, ["draw", 0, 0]] }` | that `turn` does not take the field, or `check.js` is older than the field |
 | `bad values` | `{ "scene": ["react", { "turn": "value", "slider": "size" }, ["draw", 0, 0]] }` | declare what the reactions use in `values`, and only that |
+| `bad starts` | `{ "values": { "starts": [0.5] } }` | `starts` has one number for each of the `sliders` |
 | `bad screen` | `{ "screen": { "crt": { "turn": "click" } } }` | a strength is 0 to 1 or a `value` |
+| `bad sends` | `{ "sends": ["/note"] }` | 1 to 16 lists, each an address and up to 8 `value`s |
 | `bad song` | `{ "song": { "id": "0123456789ab", "src": "https://example.com/a.mp3" } }` | see [Song](#song) |
+| `bad image` | `{ "images": [{ "id": "0123456789ab", "src": "https://example.com/cat.jpg" }] }` | see [Photos](#photos) |
+| `bad images` | `{ "images": [] }` | 1 to 16 photos. Leave `images` out when there are none |
 | `an error reel` | `{ "error": "oops" }` | `error` is `null` in a picture |
 
 The letter in `bad value (…)`:
@@ -604,17 +795,20 @@ The letter in `bad value (…)`:
 | `a` | a number from 0 to 1 |
 | `A` | a number between 0 and 1, neither of the two |
 | `b` | a whole number from 0 to 255 (red, green or blue) |
+| `l` | a number of seconds greater than 0 (`later`) |
 | `c` | a colour: its place in `colors` |
 | `g` | a gradient: its place in `gradients` |
 | `f` | a font: its place in `fonts` |
+| `s` | a photo: its place in `images` |
 | `O` | a text's origin |
 | `R` | `"nonzero"` or `"evenodd"` |
 | `B` | a blend |
 | `W` | words, 1 to 10,000 characters |
 | `m` | a font's name, without quotes |
 | `Z` | a string or `null` (`code`) |
-| `I` | a song's `id` |
-| `Y` | a song's `src` |
+| `I` | the `id` of a song or a photo |
+| `Y` | the `src` of a song or a photo |
+| `+` | a photo's `turn`, 2 to 8 |
 | `t` | `true`, or the field left out |
 | `x` | `false`, or the field left out (`clockwise`) |
 | `k` | a key |
@@ -627,7 +821,9 @@ The letter in `bad value (…)`:
 | `j` | a number of bands, 1 to 64 |
 | `r` | a slider's name |
 | `v` | an ease |
+| `&` | a message: its place in `sends` |
 | `/` | an OSC address |
+| `#` | a [track](#tracks) |
 
 ## What you can depend on
 
@@ -660,5 +856,6 @@ asobi's Ruby writes Reels too, but how it writes them is not covered: which shap
 |---|---|
 | 0.4.0 | the first Canvas Reel |
 | 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
+| 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover`; `curve` in a `value`; `values.starts`; photos: `images`, the shape `image`, `own` in a look, and the player's option `image` |
 
 The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.

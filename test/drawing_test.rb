@@ -393,10 +393,10 @@ class DrawingTest < Minitest::Test
   def test_a_reacting_part_carries_its_sound_in_the_data_form
     pulse = circle(radius: 2).pulse(every: 0.1)
     page = Asobi::Drawing.of([pulse.when_clicked.sounding(:snare), pulse.when_pressed("x").sounding(:db4),
-                              pulse.while_hovered].to_art)
+                              pulse.while_hovered, pulse.when_hovered].to_art)
     reacting = JSON.generate(page).scan(/"reacting":(\{[^}]*\})/).flatten.map { JSON.parse(_1) }
     assert_equal [{ "turn" => "click", "sound" => "snare" }, { "turn" => "key", "key" => "x", "note" => 61 },
-                  { "turn" => "hover" }], reacting
+                  { "turn" => "hover" }, { "turn" => "hover", "once" => true }], reacting
     assert_equal page, JSON.parse(JSON.generate(page))
   end
 

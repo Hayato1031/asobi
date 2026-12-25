@@ -117,6 +117,28 @@ class NoiseTest < Minitest::Test
     assert_in_delta 0.3563273504265897, noise(0.5, seed: 7), 1e-12, "a seed does not care about the session"
   end
 
+  # Which corners of the grid a point is worked out from depends on the
+  # order of its coordinates: 6 ways in 3-D, 24 in 4-D. Fixed numbers for
+  # each of them (added up, so that no two can change places).
+  def test_every_order_of_the_coordinates_stays_the_same
+    three = [0.7, 0.4, 0.1].permutation.map { |xyz| noise(*xyz, seed: 7) }
+    assert_in_delta 6.853447738426701, three.each_with_index.sum { |n, i| n * (i + 1) }, 1e-12
+    perm = Asobi::Noise.pattern(7).perm
+    four = [0.7, 0.5, 0.3, 0.1].permutation.map { |xyzw| Asobi::Noise.noise4(perm, *xyzw) }
+    assert_in_delta 0.04379658781558906, four.each_with_index.sum { |n, i| n * (i + 1) }, 1e-12
+  end
+
+  # The gradients are the middles of a cube's edges, each of them once.
+  def test_the_gradients
+    three = (0...12).map { |h| [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map { Asobi::Noise.grad3(h, *_1) } }
+    assert_equal [[0.0, 1.0, 1.0]], three.map { |g| g.map(&:abs).sort }.uniq
+    assert_equal 12, three.uniq.size
+    axes = Array.new(4) { |i| Array.new(4) { |k| i == k ? 1.0 : 0.0 } }
+    four = (0...32).map { |h| axes.map { Asobi::Noise.grad4(h, *_1) } }
+    assert_equal [[0.0, 1.0, 1.0, 1.0]], four.map { |g| g.map(&:abs).sort }.uniq
+    assert_equal 32, four.uniq.size
+  end
+
   def test_other_seeds_give_other_patterns
     seven = (0...20).map { |i| noise(i * 0.31, seed: 7) }
     eight = (0...20).map { |i| noise(i * 0.31, seed: 8) }

@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.5.0
+
+Numbers can move now: do sums with a value and write the result where a number goes. asobi also takes photos and logos, sends OSC to Sonic Pi and other tools, and draws heavy pictures faster. The design is in DESIGN.md, section 18.
+
+- New words:
+  - Sums with values. `by(...)`, `on_beat`, `on_osc(...)` and `when_pressed(...)` written on their own are values from 0 to 1. With `+ - * / **`, `abs` and `clamp` you can write them where a picture word takes a number: `circle(10 + low * 40)`, `hsl(low * 360, 90, 60)`, `glitch: low * 0.5`, `flower.pulse.by(low * 2)`. The browser does the sums as the picture plays, without running Ruby again. Counts, times, the numbers of a motion word, the colours of `shift_color` and the background still take what stays the same, and one number follows one value (`move` can take one for right and another for down).
+  - `by(:slider, :size, start: 0.5)` sets where a knob begins. A shared link keeps only the knobs someone has moved.
+  - `image("cat.jpg")` is a PNG, JPG or SVG file as a picture, with the same words as any other: `image("cat.jpg", 80)`, `width:` and `height:`, and `colored` to paint a logo. Up to 10 MB a file. asobi leaves what a camera wrote into the photo, such as where and when it was taken, out of every copy it shows or saves. An SVG that draws its own parts more often than a browser can take is an error, and not a tab that dies.
+  - `.sending("/note", 60)` after a motion or a reaction sends OSC: each time the loop starts (with `one_by_one`, every copy, with its number), or each time the picture reacts. `send_osc "/cutoff", by(:slider, :cutoff)` sends a value when it changes.
+  - `when_hovered` plays a motion once, to its end, each time the pointer comes over the picture, so strings can be plucked by moving across them. `while_hovered` is unchanged.
+- Writings whose meaning changes:
+  - Sums with a value, and a value where a number goes, were teaching errors. Now they work.
+  - Where Ruby has to know the number (`Math.sin(low)`, `low > 0.5`, `low.round`, `repeat(low * 10)`), the error says why and what to write. `if low` is always true, and `"#{low}"` is the text of the code.
+  - A number so large that it would fill the computer's memory, such as `repeat(100_000_000)` or `arc(to: 1e300)`, is an error right away. So is a repeat of a repeat of a repeat that makes more than 400,000,000 characters of SVG.
+- Live view:
+  - OSC goes to Sonic Pi on this computer (127.0.0.1, port 4560). `asobi sketch.rb --osc-to 9000` or `--osc-to 192.168.1.5:9000` sends it elsewhere. A sketch cannot choose this, so one you were given cannot send into your network by itself. The playground and a saved `.html` page send nothing.
+  - Key `L` also shows where OSC goes, and the addresses the picture sends to.
+  - A saved file is noticed sooner, and a new save stops the work on the old one.
+  - A page of another site cannot show your sketch's photos or play its songs, nor find out which are there. When it shows the live view itself in a frame, no OSC goes out from there.
+  - Nothing that connects to it and falls silent can stop it from answering, and a browser tab that sleeps no longer has every picture saved meanwhile kept for it.
+- Playground:
+  - "Choose song" is now "Choose file": pick a photo, a logo or a song, or drop it on the page, and its name goes into the code. The file stays in that tab. A share link does not carry it, and asks whoever opens it to choose a photo.
+  - It runs Ruby 4.0 (it was 3.4), which builds a picture about a fifth faster.
+- Security: on the website, a sketch from a shared link reaches nothing but the picture it makes. Its Ruby could use the browser's JavaScript, and so ask a playground open in another tab for the code in it.
+- Faster, on one Mac, against 0.4.2:
+  - 300 dots moved by hand in `animate` for 12 seconds: after a save, the first picture shows in 0.17 seconds (it was 0.44) and the whole motion in 1.4 (it was 4.6). The Reel is 0.4 MB (it was 8.3).
+  - In a 1440 × 900 window at twice the resolution, a frame of `poster.rb` takes 12 ms (it was 118) and one of `tunnel.rb` 12 (it was 85). Every example keeps up with 60 frames a second; four did not.
+  - `galaxy.rb` has 60 frames a second. It was too big for that, and had 30.
+  - `animate` is lighter: your block runs once a frame, and not more, so a block that counts its own calls sees fewer of them.
+  - Motions you draw yourself and pictures with many points are built and sent to the browser in less time and space.
+  - Saving a picture of many added together (`dots.reduce(:+)`) as `.svg` takes little memory: 0.12 GB for 5,000 dots (it was 1.4).
+  - Many see-through shapes, and many letters that stay still, draw faster. The pictures look the same (a few edges differ too little to see).
+- Fixed: in an `animate` block, a second look on a moving picture (`f.stroke(:white).colored(:red)`) was lost on screen, and `all: true` with two colours painted everything in the first one.
+- Fixed: one moving picture used twice in two colours, each with a glow, came out in the first colour both times; a second `glowing` on a moving group added to the first instead of taking its place.
+- Fixed: after `animate`, colours, lines and opacity were lost with `.by(…)`, and copies of one moving picture in a row, in different colours, all got the same colour.
+- Fixed: glows, blurs and shadows put on a moving picture inside an `animate` block did not show in the browser.
+- Fixed: a moving, glowing group put into a row or a ring (`dots.spin.glowing.in_row`) stayed one picture and was not arranged.
+- Fixed: a `kaleidoscope` of a picture beside the middle showed only crumbs, or nothing. It now looks toward the picture; one over the middle looks as before.
+- Fixed: a mistyped count or size stops with an error that shows what to write, instead of using up the memory.
+- Saved pages carry a bigger drawer: one circle is 162 KB (it was 149). The browser files stay under their size limit, now 98,000 bytes. Still no dependencies.
+- The Reel format (see [docs/canvas-reel-v1.md](docs/canvas-reel-v1.md)): `v` stays 1 and every Reel that played before still plays. It gains parts written once with the numbers that move as lists (`items`, `tracks`, `between`), values that move numbers (`curve`, `values.starts`), photos (`images`, the `image` shape, `own`), OSC to send (`sends`, `send`) and `once` for `when_hovered`.
+- New examples, in the gallery and in `examples/`: `bloom.rb`, a flower that opens into a deep shape under the mouse; `marbles.rb`, a photo of marbles in a kaleidoscope; and `harp.rb`, a harp of light to play with the mouse. `examples/reactions/` has a finer version of each, and there Sonic Pi plays the harp.
+
 ## 0.4.2
 
 Fixes only: no new words, and every picture 0.4.1 could draw looks the same. The live view hears Sonic Pi 5.1 however you write its address, and three kinds of sketch that stopped with an error now run.

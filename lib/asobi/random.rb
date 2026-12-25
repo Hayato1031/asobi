@@ -58,11 +58,14 @@ module Asobi
         @calls = saved_calls
       end
 
+      # Does a motion draw a moment right now (drawing_from)?
+      def drawing? = @drawing != @session_seed
+
       # A generator: from the explicit seed when there is one, otherwise
       # from the session seed and the call count.
       def generator(seed = nil)
         return ::Random.new(next_seed) if seed.nil?
-        raise Messages.error(ArgumentError, :bad_seed, got: seed.inspect) unless seed.is_a?(Integer)
+        raise Messages.error(ArgumentError, :bad_seed, got: Check.shown(seed)) unless seed.is_a?(Integer)
 
         ::Random.new(seed)
       end

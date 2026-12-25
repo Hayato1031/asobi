@@ -119,6 +119,19 @@ module Asobi
     def box(m) = Asobi::Box.of_rect(w, h, m)
   end
 
+  # A photo or a logo from a file (an ImageFile), +w+ by +h+ whatever its
+  # own shape. Like any shape it is painted in the colour around it, where
+  # you can see something of it; in its own colours, as the word image
+  # makes it, it has a style that says so (see Style::OWN).
+  Image = Picture.define(:file, :w, :h) do
+    def box(m) = Asobi::Box.of_rect(w, h, m)
+
+    # The file by its name only: its folder is nobody else's business.
+    def inspect = "#<Asobi::Image #{file.name} #{Asobi.fmt(w)}x#{Asobi.fmt(h)}>"
+    alias_method :to_s, :inspect
+    def pretty_print(q) = q.text(inspect)
+  end
+
   # Any outline made of straight and curved pieces, possibly several of them
   # (a ring is two circles with fill_rule: :evenodd, so the hole is clear).
   #
@@ -133,47 +146,93 @@ module Asobi
   # A Path is filled (black) unless styled; open lines are given
   # outlined(:black) by the shape words.
   Path = Picture.define(:commands, :fill_rule) do
+    alias_method :keep, :initialize # Data's own, which keeps what it is given
+
     def initialize(commands:, fill_rule: :nonzero)
-      clean = commands.map do |command|
-        name, *numbers = command
-        name = name.to_sym
-        unless Asobi::Path::ARITY[name] == numbers.size && numbers.all?(Numeric)
-          raise ArgumentError, "Path command #{command.inspect} is not one of " \
-                               "[:move, x, y], [:line, x, y], [:cubic, x1, y1, x2, y2, x, y], [:close]"
-        end
-        [name, *numbers.map(&:to_f)].freeze
-      end
+      clean = commands.map { |command| Asobi::Path.clean?(command) ? command : Asobi::Path.clean(command) }
       unless %i[nonzero evenodd].include?(fill_rule.to_sym)
         raise ArgumentError, "fill_rule is :nonzero or :evenodd (got #{fill_rule.inspect})"
       end
 
-      super(commands: clean.freeze, fill_rule: fill_rule.to_sym)
+      keep(commands: clean.freeze, fill_rule: fill_rule.to_sym)
+    end
+
+    # A command as a Path keeps it: a Symbol and Floats, frozen.
+    def self.clean(command)
+      name, *numbers = command
+      name = name.to_sym
+      unless Asobi::Path::ARITY[name] == numbers.size && numbers.all?(Numeric)
+        raise ArgumentError, "Path command #{command.inspect} is not one of " \
+                             "[:move, x, y], [:line, x, y], [:cubic, x1, y1, x2, y2, x, y], [:close]"
+      end
+
+      [name, *numbers.map(&:to_f)].freeze
+    end
+
+    # Is it one already? (Those of the shape words are.)
+    def self.clean?(command)
+      return false unless command.instance_of?(Array) && command.frozen?
+
+      name, x1, y1, x2, y2, x, y = command
+      case name
+      when :move, :line then command.size == 3 && x1.is_a?(Float) && y1.is_a?(Float)
+      when :cubic
+        command.size == 7 && x1.is_a?(Float) && y1.is_a?(Float) && x2.is_a?(Float) && y2.is_a?(Float) &&
+          x.is_a?(Float) && y.is_a?(Float)
+      else name == :close && command.size == 1
+      end
     end
 
     # Straight lines through [x, y] points.
     def self.polyline(points, closed: false, fill_rule: :nonzero)
-      first, *rest = points
-      commands = [[:move, *first], *rest.map { [:line, *_1] }]
-      commands << [:close] if closed
-      new(commands:, fill_rule:)
+      new(commands: lines(points, closed), fill_rule:)
     end
 
     # A smooth curve through every point (Catmull-Rom, drawn as cubic
     # Béziers). Closed curves wrap around smoothly too.
     def self.smooth(points, closed: false, fill_rule: :nonzero)
-      return polyline(points, closed:, fill_rule:) if points.size < 3
+      new(commands: curves(points, closed), fill_rule:)
+    end
+
+    # polyline, or smooth, for points that are known to be two Floats each:
+    # nothing is left to check.
+    def self.through(points, closed: false, smooth: false)
+      allocate.__send__(:through, (smooth ? curves(points, closed) : lines(points, closed)).freeze)
+    end
+
+    def through(commands)
+      keep(commands:, fill_rule: :nonzero)
+      self
+    end
+    private :through
+
+    # The commands of polyline ...
+    def self.lines(points, closed)
+      first, *rest = points
+      commands = [[:move, *first].freeze, *rest.map { [:line, *_1].freeze }]
+      commands << Asobi::Path::CLOSE if closed
+      commands
+    end
+
+    # ... and of smooth. Each piece goes from p1 to p2, and the points before
+    # and after say in which direction it leaves and arrives.
+    def self.curves(points, closed)
+      return lines(points, closed) if points.size < 3
 
       n = points.size
       at = closed ? ->(i) { points[i % n] } : ->(i) { points[i.clamp(0, n - 1)] }
-      commands = [[:move, *points[0]]]
+      commands = [[:move, *points[0]].freeze]
+      p0, p1, p2 = at.(-1), at.(0), at.(1)
       (closed ? n : n - 1).times do |i|
-        p0, p1, p2, p3 = at.(i - 1), at.(i), at.(i + 1), at.(i + 2)
-        c1 = [p1[0] + (p2[0] - p0[0]) / 6.0, p1[1] + (p2[1] - p0[1]) / 6.0]
-        c2 = [p2[0] - (p3[0] - p1[0]) / 6.0, p2[1] - (p3[1] - p1[1]) / 6.0]
-        commands << [:cubic, *c1, *c2, *p2]
+        p3 = at.(i + 2)
+        commands << [:cubic, p1[0] + (p2[0] - p0[0]) / 6.0, p1[1] + (p2[1] - p0[1]) / 6.0,
+                     p2[0] - (p3[0] - p1[0]) / 6.0, p2[1] - (p3[1] - p1[1]) / 6.0, *p2].freeze
+        p0 = p1
+        p1 = p2
+        p2 = p3
       end
-      commands << [:close] if closed
-      new(commands:, fill_rule:)
+      commands << Asobi::Path::CLOSE if closed
+      commands
     end
 
     #   Path.build(fill_rule: :evenodd) do |pen|
@@ -192,22 +251,22 @@ module Asobi
     def box(m)
       return nil if commands.empty?
 
+      a, b, c, d, e, f = m.a, m.b, m.c, m.d, m.e, m.f
       xs = []
       ys = []
-      current = [0.0, 0.0]
-      commands.each do |name, *n|
+      from_x = from_y = 0.0
+      commands.each do |name, x1, y1, x2, y2, x, y|
         case name
         when :move, :line
-          current = m.apply(n[0], n[1])
-          xs << current[0]
-          ys << current[1]
+          xs << (from_x = a * x1 + c * y1 + e)
+          ys << (from_y = b * x1 + d * y1 + f)
         when :cubic
-          c1 = m.apply(n[0], n[1])
-          c2 = m.apply(n[2], n[3])
-          to = m.apply(n[4], n[5])
-          xs.concat(Asobi::Geometry.cubic_extent(current[0], c1[0], c2[0], to[0]))
-          ys.concat(Asobi::Geometry.cubic_extent(current[1], c1[1], c2[1], to[1]))
-          current = to
+          to_x = a * x + c * y + e
+          to_y = b * x + d * y + f
+          Asobi::Geometry.cubic_reach(xs, from_x, a * x1 + c * y1 + e, a * x2 + c * y2 + e, to_x)
+          Asobi::Geometry.cubic_reach(ys, from_y, b * x1 + d * y1 + f, b * x2 + d * y2 + f, to_y)
+          from_x = to_x
+          from_y = to_y
         end
       end
       Asobi::Box.new(xs.min, ys.min, xs.max, ys.max)
@@ -216,6 +275,7 @@ module Asobi
 
   class Path
     ARITY = { move: 2, line: 2, cubic: 6, close: 0 }.freeze
+    CLOSE = [:close].freeze
 
     # Collects path commands for Path.build.
     class Pen
@@ -230,17 +290,31 @@ module Asobi
       private
 
       def add(*command)
-        @commands << command
+        @commands << command.freeze
         self
       end
     end
   end
 
+  [Circle, Ellipse, Rect, Text, Space, Image, Path].each { _1.include(Bare) }
+
   # A picture with colours, lines or opacity. Built by Asobi.restyle.
   Styled = Picture.define(:art, :style) do
+    alias_method :keep, :initialize # Data's own, which keeps what it is given
+
     def initialize(art:, style:)
-      super(art:, style: Asobi::Style.clean(style))
+      keep(art:, style: Asobi::Style.clean(style))
     end
+
+    # Styled.new for a style that is clean and frozen already (that of
+    # another picture, or one just written down): three times as fast.
+    def self.made(art, style) = allocate.__send__(:made, art, style)
+
+    def made(art, style)
+      keep(art:, style:)
+      self
+    end
+    private :made
 
     def box(m)
       inner = art.box(m)

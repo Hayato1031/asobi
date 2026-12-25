@@ -24,7 +24,7 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
 const WORKER = `
   const config = JSON.parse(atob(location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/")));
   const answers = ${JSON.stringify(answers)};
-  if (config.progress) postMessage({ type: "loading", got: 15317748 });
+  if (config.progress) postMessage({ type: "loading", got: 16277687 });
   const ready = fetch("/go").then(() => postMessage({ type: "ready" }));
   onmessage = (e) => ready.then(() => (answers[e.data.code] || []).forEach((m) => postMessage({ ...m, id: e.data.id })));`;
 
@@ -137,6 +137,7 @@ await move("wide", 1);
 out.slid = (await there()).address;
 await press("2");
 out.pressed = (await there()).address;
+await until(`document.querySelector("#stage svg.asobi-svg")?.viewBox.baseVal.width > 0`);
 const [x, y] = await c.evaluate(`(() => { const s = document.querySelector("#stage svg.asobi-svg"), r = s.getBoundingClientRect(), v = s.viewBox.baseVal, k = Math.min(r.width / v.width, r.height / v.height);
   return [r.left + r.width / 2 - (v.x + v.width / 2) * k, r.top + r.height / 2 - (v.y + v.height / 2) * k]; })()`);
 for (const type of ["mousePressed", "mouseReleased"]) await c.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });

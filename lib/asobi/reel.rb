@@ -32,7 +32,7 @@ module Asobi
       attr_reader :default_renderer
 
       def default_renderer=(value)
-        raise Messages.error(ArgumentError, :bad_renderer, got: value.inspect) unless RENDERERS.include?(value)
+        raise Messages.error(ArgumentError, :bad_renderer, got: Check.shown(value)) unless RENDERERS.include?(value)
 
         @default_renderer = value
       end
@@ -49,6 +49,7 @@ module Asobi
     #   Reel.of(flower, song: song)             with a song (an Asobi::Song, made by play)
     #   Reel.of(flower, renderer: :svg)         SVG frames, whatever the default renderer
     #   Reel.of(flower, crt: true)              screen effects (Asobi::Screen): the reel's "screen"
+    #   Reel.of(flower, sends: sends)           with what send_osc asked for (Asobi::Sendings, Sketch.sends)
     #
     # renderer: :canvas makes a Canvas reel (Asobi::Canvas, DESIGN.md
     # section 16): a motion, or a picture with reacting parts, as its clock
@@ -58,7 +59,7 @@ module Asobi
     # words on the clock, heart.spin.pulse.when_clicked; a reaction that
     # moves parts each in its own loop, (a.spin(every: 2) + b.pulse(every:
     # 3)).when_clicked; ③: a slider, a switch, a value of a key or of the
-    # beat, :svg_values). Without renderer:, Reel.default_renderer: :canvas
+    # beat, :svg_values; when_hovered). Without renderer:, Reel.default_renderer: :canvas
     # (the default) makes every picture a Canvas reel, moving and reacting
     # ones too (CANVAS_MOVES_BY_DEFAULT); :svg, the reel below. A motion
     # that is your own object with every and at(t) is the reel below
@@ -88,6 +89,10 @@ module Asobi
     # (and "volume" when it is not 1): the live view serves the file at src.
     # A saved page puts the whole file there instead (see Reel.html).
     # Without one there is no "song" at all.
+    #
+    # What the picture sends over OSC (flower.pulse.sending("/a"), and
+    # sends:) is the Canvas reel's "sends" (Asobi::Sending). The live view
+    # sends them. An SVG reel sends nothing: it is only a picture.
     def of(thing, **options) = Memo.during { build(thing, **options) }
 
     # Reel.of itself, without the Memo around it: all the steps at once.
@@ -106,23 +111,24 @@ module Asobi
     # the notes too.
     def steps(thing, **options) = Steps.new(thing, **options)
 
-    # The work of one reel, done in the same order as always: every
-    # picture, then every box, then every SVG, then the reel itself.
-    # step(seconds) works until about that much time has passed (always
+    # The work of one reel: each picture, its box and its SVG, one picture
+    # after the other, so that one with too much to write (SVG::MAX_CHARS)
+    # stops early; then the reel itself. step(seconds) works until about that much time has passed (always
     # at least one piece), then answers the reel, or nil if it is not
     # ready yet. step without seconds does everything.
     class Steps
       def initialize(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
-                     renderer: nil, **screen)
+                     sends: [], renderer: nil, **screen)
         @screen = Screen.read(screen)
         canvas = Reel.renderer(renderer) == :canvas
         @moves = canvas && Reel.canvas_moves?(renderer) # moving and reacting pictures as Canvas reels too
-        @background = Color.css(on)
+        @background = Color.background(on)
         @strength = SVG.grain_strength(grain)
         @paper = paper
         @code = code
         @controls = Reel.controls(controls)
         @song = Reel.song(song)
+        @sends = sends
         @part_fps = fps
         if Reel.motion?(thing)
           @motion = thing
@@ -202,16 +208,16 @@ module Asobi
 
       def canvas_build(art, clock:)
         Canvas::Build.new(art, paper: @paper, clock:, background: @background, grain: @strength, code: @code,
-                               controls: @controls, song: @song, screen: @screen)
+                               controls: @controls, song: @song, screen: @screen, sends: @sends)
       end
 
       def work_on_svg
-        if @pictures.size < @moments.size
-          @pictures << Asobi.art(@motion.at(@moments[@pictures.size]))
-        elsif @boxes.size < @pictures.size
-          @boxes << @pictures[@boxes.size].box(IDENTITY)
+        if @boxes.size < @pictures.size
+          @boxes << @pictures.last.box(IDENTITY)
         elsif @svgs.size < @pictures.size
-          @svgs << @pictures[@svgs.size].svg
+          @svgs << (@motion ? Reel.svg_frame(@pictures.last) : @pictures.last.svg)
+        elsif @pictures.size < @moments.size
+          @pictures << Asobi.art(@motion.at(@moments[@pictures.size]))
         elsif @built.size < @parts.size
           work_on_part(@parts.list[@built.size])
         else
@@ -231,10 +237,10 @@ module Asobi
         end
         pictures = @part[:pictures]
         svgs = @part[:svgs]
-        if pictures.size < @part[:seconds].size
+        if svgs.size < pictures.size
+          svgs << Reel.svg_frame(pictures.last)
+        elsif pictures.size < @part[:seconds].size
           pictures << reaction.picture_at(@part[:seconds][pictures.size])
-        elsif svgs.size < pictures.size
-          svgs << pictures[svgs.size].svg
         else
           @built["p#{@built.size + 1}"] = part_reel(reaction, svgs, @part[:fps])
           @part = nil
@@ -307,28 +313,28 @@ module Asobi
 
     # Reel.preview of a motion for the Canvas renderer.
     def canvas_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
-                       renderer: nil, **screen)
-      Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1)
-      build = Canvas::Build.new(thing, paper:, clock: true, background: Color.css(on), grain: SVG.grain_strength(grain),
+                       sends: [], renderer: nil, **screen)
+      Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1, of: :time)
+      build = Canvas::Build.new(thing, paper:, clock: true, background: Color.background(on), grain: SVG.grain_strength(grain),
                                        code:, controls: Reel.controls(controls), song: Reel.song(song), preview: true,
-                                       screen: Screen.read(screen))
+                                       screen: Screen.read(screen), sends:)
       build.step until build.done?
       build.reel
     end
 
     # Reel.preview itself, without the Memo around it.
     def build_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
-                      renderer: nil, **screen)
+                      sends: [], renderer: nil, **screen) # (sends: an SVG reel sends nothing)
       Reel.renderer(renderer)
       Screen.no_svg!(Screen.read(screen))
-      background = Color.css(on)
+      background = Color.background(on)
       strength = SVG.grain_strength(grain)
       shows_controls = Reel.controls(controls)
       song = Reel.song(song)
       svg_draws!(thing)
 
       # The same loop as Reel.moments: frame i is at every * i / count seconds.
-      fps = Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1)
+      fps = Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1, of: :time)
       every = Check.number(thing.every, word: :every, name: :every, example: "spin(every: 4)", min: 0)
       count = every.positive? ? ((every * fps).round).clamp(1, MAX_FRAMES) : 1
       rate = every.positive? ? count / every : 1
@@ -344,7 +350,7 @@ module Asobi
       end
 
       view = SVG.view(box, paper:).map { _1.to_f.round(3) }
-      svg = first.svg
+      svg = svg_frame(first)
       svg += SVG.grain(view, strength) if strength
       reel = { "frames" => [svg], "fps" => rate, "view" => view, "background" => background, "code" => code,
                "error" => nil, "pending" => true }
@@ -367,14 +373,26 @@ module Asobi
     # that leaves other motion words of +motion+ on the page clock (D1:
     # heart.spin.pulse.when_clicked; the Motion's plan has a Plan::React);
     # nor one with a slider, a switch, a band of a sound or a value of a key
-    # or of the beat (svg_values!): when one of those is such a word, :svg_values is the
-    # error (leaving out renderer: :svg is the way for both).
+    # or of the beat, or when_hovered (svg_values!): when one of those is such a
+    # word, its own error is raised (leaving out renderer: :svg is the way for all).
     def svg_draws!(motion)
       found = []
       clock_reactions(motion, {}.compare_by_identity, found)
       return if found.empty?
 
-      raise Messages.error(ArgumentError, found.any? { svg_values?(_1) } ? :svg_values : :svg_reaction_clock)
+      found.each { svg_values!(_1) }
+      raise Messages.error(ArgumentError, :svg_reaction_clock)
+    end
+
+    # The SVG of +picture+ for a list of frames, of a motion or of a reacting
+    # part. Each frame is whole by itself, so each would carry the photos in
+    # it along: a teaching error instead (DESIGN.md section 18). The one
+    # frame of a still picture may have them.
+    def svg_frame(picture)
+      svg = picture.svg
+      raise Messages.error(ArgumentError, :svg_image) if svg.include?("<image ")
+
+      svg
     end
 
     # The Plan::React of +motion+ and of the motions it is made of, into
@@ -395,19 +413,24 @@ module Asobi
     # ③ (DESIGN.md section 16, "③ の細部"): the SVG reel, 0.3's, cannot
     # play a slider, a switch (toggle: true: a click's, a key's, or a
     # value's) or a value of a key or of the beat (by(when_pressed("1")),
-    # by(on_beat)): its parts would only rest, and nothing would say why.
+    # by(on_beat)): its parts would only rest, and nothing would say why;
+    # nor when_hovered (0.5.0), whose parts would go round and round.
     # A teaching error says to leave out renderer: :svg. A still picture
     # saved as .svg draws them at rest, as always (no reel).
     def svg_values!(reaction)
       raise Messages.error(ArgumentError, :svg_values) if svg_values?(reaction)
+      raise Messages.error(ArgumentError, :svg_hovered) if reaction.once
     end
 
     # Does +reaction+ (a Reaction or a Plan::React) use a slider, a switch,
     # a band of a sound, a value of a key or of the beat, or OSC (a value,
-    # or on_osc after a motion: DESIGN.md section 17)?
+    # or on_osc after a motion: DESIGN.md section 17)? Or is it the part of
+    # a word that was given a value, circle(10 + low * 40), or a sum in by
+    # (section 18)?
     def svg_values?(reaction)
-      !reaction.slider.nil? || !reaction.band.nil? || reaction.toggle == true || !reaction.beat.nil? ||
-        !reaction.osc.nil? || (reaction.turn == "value" && !reaction.key.nil?)
+      reaction.is_a?(ValuePart) ||
+        !reaction.slider.nil? || !reaction.band.nil? || reaction.toggle == true || !reaction.beat.nil? ||
+        !reaction.osc.nil? || !reaction.curve.nil? || (reaction.turn == "value" && !reaction.key.nil?)
     end
 
     # D13: nor a reaction (a click, a key, a beat or a value) that moves
@@ -447,7 +470,7 @@ module Asobi
     # :canvas or :svg (nil is the default renderer), or a teaching error.
     def renderer(value)
       return Reel.default_renderer if value.nil?
-      raise Messages.error(ArgumentError, :bad_renderer, got: value.inspect) unless RENDERERS.include?(value)
+      raise Messages.error(ArgumentError, :bad_renderer, got: Check.shown(value)) unless RENDERERS.include?(value)
 
       value
     end
@@ -455,7 +478,7 @@ module Asobi
     # true or false (nil counts as true: the buttons show), or a teaching error.
     def controls(value)
       return true if value.nil?
-      raise Messages.error(ArgumentError, :bad_controls, got: value.inspect) unless [true, false].include?(value)
+      raise Messages.error(ArgumentError, :bad_controls, got: Check.shown(value)) unless [true, false].include?(value)
 
       value
     end
@@ -475,16 +498,32 @@ module Asobi
     # A complete page that plays the reel by itself, full window. With a
     # song (song: an Asobi::Song), the whole file goes inside the page, so
     # the page plays it anywhere; a song over Song::EMBED_LIMIT is a
-    # teaching error. A Canvas reel brings its check and painter (PAINTER)
-    # into the page too, and is drawn with its grain, and with screen.js
-    # when it has "screen" (the screen effects); the page of an SVG reel is
-    # as it always was.
+    # teaching error. The photos of the reel ("images") go inside as well,
+    # each once, as the copies asobi makes. A Canvas reel brings its check
+    # and painter (PAINTER) into the page too, and is drawn with its grain,
+    # and with screen.js when it has "screen" (the screen effects); the page
+    # of an SVG reel is as it always was.
     def html(thing, title: "asobi", song: nil, **options)
       Reel.renderer(options[:renderer])
       src = Reel.song(song) && song.data_uri # the song is checked before the work of the reel
       reel = reel?(thing) ? thing : of(thing, song:, **options)
       reel = reel.merge("song" => song.entry(src)) if song
+      reel = reel.merge("images" => reel["images"].map { embedded(_1) }) if reel["images"]
       page(reel, title)
+    end
+
+    # One of the "images" of a reel with the photo itself in it: a saved page
+    # has no live view to ask. A reel that was made somewhere else may name a
+    # photo asobi doesn't have. That is a teaching error, not a page with a
+    # hole in it, unless the photo can stand next to the page ("assets/...").
+    def embedded(image)
+      return image if image["src"].start_with?("data:")
+
+      file = ImageFile.find(image["id"])
+      return image.merge("src" => file.data_uri) if file
+      return image if image["src"].start_with?("assets/")
+
+      raise Messages.error(ArgumentError, :reel_image_missing, id: image["id"])
     end
 
     # Write the page of Reel.html to +path+. Unless song: says otherwise, a
@@ -525,7 +564,7 @@ module Asobi
     # an Integer when it is whole, else a Float. Never more than
     # MAX_FRAMES; a longer loop gets a lower fps.
     def moments(motion, fps)
-      fps = Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1)
+      fps = Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1, of: :time)
       every = Check.number(motion.every, word: :every, name: :every, example: "spin(every: 4)", min: 0)
       return [[0], 1] unless every.positive?
 
@@ -575,6 +614,10 @@ module Asobi
                    "spin は回り続け、pulse はクリックを待つ）は描けません。renderer: :svg を外せば（Canvas で描けば。" \
                    "renderer: :canvas）、書いたとおりに描けます。")
 
+  Messages.add(:svg_hovered,
+               en: "when_hovered plays only on the Canvas renderer. Leave out renderer: :svg, like show flower",
+               ja: "when_hovered は Canvas でだけ動きます。renderer: :svg を外してください。例：show flower")
+
   Messages.add(:svg_reaction_periods,
                en: "renderer: :svg cannot draw a reaction that moves parts each in its own loop, like " \
                    "(a.spin(every: 2) + b.pulse(every: 3)).when_clicked (each part moves once, in its own loop). " \
@@ -584,6 +627,18 @@ module Asobi
                    "b.pulse(every: 3)).when_clicked。部品ごとに自分の周期で1回動く）は描けません。renderer: :svg を" \
                    "外せば（Canvas で描けば。renderer: :canvas）、書いたとおりに描けます。renderer: :svg のままなら、" \
                    "部品の every をそろえてください（値で動かすときは動きの言葉も）。")
+
+  Messages.add(:svg_image,
+               en: "renderer: :svg cannot draw a photo in a picture that moves or reacts: every frame would carry the whole " \
+                   "file. Leave out renderer: :svg, like show image(\"cat.jpg\").spin",
+               ja: "renderer: :svg では、動く絵や反応する絵に写真を入れられません（コマごとに写真が丸ごと入り、" \
+                   "大きくなりすぎるため）。renderer: :svg を消せば動きます。例：show image(\"cat.jpg\").spin")
+
+  Messages.add(:reel_image_missing,
+               en: "A photo of this reel is not here (%{id}), and a saved page needs the photo itself. Save the picture " \
+                   "instead of its reel, like flower.save(\"flower.html\")",
+               ja: "このリールの写真（%{id}）が、いま手元にありません。保存するページには、写真そのものが要ります。" \
+                   "リールではなく、絵のほうを保存してください。例：flower.save(\"flower.html\")")
 
   Messages.add(:bad_controls,
                en: "controls can be true or false, like show flower, controls: false. You gave %{got}.",

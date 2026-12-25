@@ -403,6 +403,20 @@ class KaleidoscopeTest < Minitest::Test
     assert(reel["frames"].all? { _1.scan("<use ").size == 16 || _1.empty? })
   end
 
+  # Away from the middle, with only a corner in the usual wedge, a picture
+  # would be a few crumbs, or nothing at all: the slice facing it looks.
+  def test_a_corner_in_the_usual_wedge_is_not_enough_for_a_picture_away_from_the_middle
+    upright = rect(26, 40).move(right: 20) # a photo taken with the phone held upright, say
+    [6, 8].each { |n| refute_equal 0, facing(upright.kaleidoscope(n)) }
+    k = circle(10).move(right: 21, up: 21).kaleidoscope(8)
+    refute_equal 0, facing(k)
+    far = 21 * Math.sqrt(2) # eight whole dots round the circle, where there was nothing
+    assert_box k.bounds, -far - 10, -far - 10, far + 10, far + 10, 0.1
+    (0...8).each { |i| assert_equal 1, seen_by(k, *Asobi::Geometry.polar(far, i * 45 + 1)) }
+    # Over the middle it is cut as before, however little of it that is.
+    assert_equal 0, facing(rect(100, 4).move(right: 30).kaleidoscope(8))
+  end
+
   # A picture the usual wedge catches, even a little, is cut just as before.
   def test_a_picture_the_usual_wedge_catches_is_not_turned
     [star, circle(40), star(5, 30).move(right: 12, up: 8), circle(8).move(right: 10, up: 2), rect(100, 4),

@@ -88,10 +88,14 @@ end
 end
 
 # The shapes a Canvas reel draws in its first frame, about: its draws in the
-# scene, the shared parts and the first frame of each frames part.
+# scene, the shared parts and the first frame of each frames part (of one
+# with items, those that are there from the start).
 def canvas_shapes(reel)
-  [reel["scene"], reel["shared"], *reel.fetch("frames", []).map(&:first)].sum { Reel.json(_1).scan('["draw",').size }
+  first = reel.fetch("frames", []).map { |part| part.is_a?(Hash) ? part["items"].select { |from,| from.zero? } : part.first }
+  [reel["scene"], reel["shared"], *first].sum { Reel.json(_1).scan('["draw",').size }
 end
+
+def canvas_frames(reel) = reel["frames"]&.sum { _1.is_a?(Hash) ? _1["n"] : _1.size }
 
 manifest = []
 WORKLOADS.each do |name, w|
@@ -103,7 +107,7 @@ WORKLOADS.each do |name, w|
   json = Reel.json(reel)
   entry["reel_bytes"] = json.bytesize
   entry["canvas"] = true if reel["asobi"] == "canvas"
-  entry["frames"] = entry["canvas"] ? reel["frames"]&.sum(&:size) : reel["frames"]&.size # Canvas: its frames table
+  entry["frames"] = entry["canvas"] ? canvas_frames(reel) : reel["frames"]&.size # Canvas: its frames table
   entry["fps"] = reel["fps"] unless entry["canvas"]
   if entry["build_s"] > MAX_SECONDS || json.bytesize > MAX_BYTES
     entry["capped"] = "dropped: #{entry["build_s"]} s to build, #{json.bytesize / 1_000_000} MB (limits #{MAX_SECONDS} s, #{MAX_BYTES / 1_000_000} MB)"

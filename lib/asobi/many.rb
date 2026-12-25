@@ -18,15 +18,25 @@ module Asobi
     include Node
     undef_method :with
 
+    alias_method :keep, :initialize # Data's own, which keeps what it is given
+
     def initialize(items:, style: {})
-      items = items.map { Asobi.art(_1) }.freeze
-      deepest = 0
-      items.each do |art|
-        deepest = art.nesting + 1 if art.is_a?(Asobi::Many) && art.nesting >= deepest && art.style.empty?
-      end
-      @nesting = deepest
-      super(items:, style: Asobi::Style.clean(style))
+      pictures = items.instance_of?(Array) && items.all?(Asobi::Node) ? items.dup : items.map { Asobi.art(_1) }
+      made(pictures.freeze, Asobi::Style.clean(style), Asobi::Many.depth(pictures))
     end
+
+    # Many.new for a frozen Array of pictures and a style that is clean and
+    # frozen already (that of another picture, or none).
+    def self.made(items, style = Asobi::Style::NONE, nesting = depth(items))
+      allocate.__send__(:made, items, style, nesting)
+    end
+
+    def made(items, style, nesting)
+      @nesting = nesting if nesting.positive?
+      keep(items:, style:)
+      self
+    end
+    private :made
 
     # --- groups in groups --------------------------------------------------
     # a + b + c is a group in a group, ((a, b), c), so dots.reduce(:+) is
@@ -36,8 +46,19 @@ module Asobi
     # deep group with the words below, which use a list and not the stack.
     # The picture stays nested as it was written, and so does its SVG.
 
-    # How many plain groups lie one inside the other in this group.
-    attr_reader :nesting
+    # How many plain groups lie one inside the other in this group. It is
+    # counted once, when the group is made, from the groups directly in it.
+    def nesting = @nesting || 0
+
+    def self.depth(items)
+      return 0 unless items.any?(Asobi::Many)
+
+      deepest = 0
+      items.each do |art|
+        deepest = art.nesting + 1 if art.is_a?(Asobi::Many) && art.nesting >= deepest && art.style.empty?
+      end
+      deepest
+    end
 
     # Nested too deep for a walk that calls itself?
     def deep? = nesting > Asobi::Many::DEEP
@@ -69,7 +90,7 @@ module Asobi
 
         inside = changed.call(group.items)
         same = inside.each_with_index.all? { |art, i| art.equal?(group.items[i]) }
-        groups[group] = same ? group : Asobi::Many.new(inside)
+        groups[group] = same ? group : Asobi::Many.made(inside.freeze)
       end
       changed.call(items)
     end
@@ -120,7 +141,7 @@ module Asobi
     def self.of(art)
       return art if art.is_a?(Asobi::Many)
 
-      art.is_a?(Asobi::Room) ? art.many : new([art])
+      art.is_a?(Asobi::Room) ? art.many : Asobi::Value.group(art) || new([art])
     end
 
     def each(&) = items.each(&)
@@ -184,6 +205,8 @@ module Asobi
     # align: :top or :bottom lines their tops or bottoms up instead of
     # their middles (bars.in_row(gap: 4, align: :bottom) is a bar chart).
     def in_row(gap_ = nil, gap: gap_ || 0, align: :center)
+      return Asobi::Value.part(self, :in_row, gap, align:) if gap.is_a?(Asobi::Value)
+
       Asobi::Check.number(gap, word: :in_row, name: :gap, example: "in_row(gap: 4)")
       side = Asobi::Anchor.align(align, word: :in_row, along: :row, example: "in_row(gap: 4, align: :bottom)")
       line_up(gap.to_f, :x, side)
@@ -192,6 +215,8 @@ module Asobi
     # Top to bottom. align: :left or :right lines up their left or right
     # edges instead of their middles.
     def in_column(gap_ = nil, gap: gap_ || 0, align: :center)
+      return Asobi::Value.part(self, :in_column, gap, align:) if gap.is_a?(Asobi::Value)
+
       Asobi::Check.number(gap, word: :in_column, name: :gap, example: "in_column(gap: 4)")
       side = Asobi::Anchor.align(align, word: :in_column, along: :column, example: "in_column(gap: 4, align: :left)")
       line_up(gap.to_f, :y, side)
@@ -202,6 +227,8 @@ module Asobi
     def in_grid(columns_ = nil, columns: columns_, gap: 0)
       columns ||= [Math.sqrt(size).ceil, 1].max
       columns = Asobi::Check.whole(columns, word: :in_grid, name: :columns, example: "in_grid(columns: 3)", min: 1)
+      return Asobi::Value.part(self, :in_grid, columns, gap:) if gap.is_a?(Asobi::Value)
+
       Asobi::Check.number(gap, word: :in_grid, name: :gap, example: "in_grid(columns: 3, gap: 4)")
       boxes = items.map { _1.box(IDENTITY) }
       found = boxes.compact
@@ -222,6 +249,8 @@ module Asobi
     # facing_out: true each picture turns so its top points outwards.
     def in_ring(radius_ = nil, radius: radius_, facing_out: false)
       radius ||= auto_ring_radius
+      return Asobi::Value.part(self, :in_ring, radius, facing_out:) if radius.is_a?(Asobi::Value)
+
       Asobi::Check.number(radius, word: :in_ring, name: :radius, example: "in_ring(radius: 60)", min: 0)
       place do |art, t|
         angle = t * 360
@@ -236,6 +265,8 @@ module Asobi
     # (Move a petal off-centre, repeat it, fan it: a flower.) A fan of less
     # than a full turn is spread evenly and centred on straight up.
     def in_fan(over_ = nil, over: over_ || 360)
+      return Asobi::Value.part(self, :in_fan, over) if over.is_a?(Asobi::Value)
+
       Asobi::Check.number(over, word: :in_fan, name: :over, example: "in_fan(over: 180)")
       return self if empty?
 
@@ -252,6 +283,8 @@ module Asobi
     # centre) then just touch, and those further out have room to spare.
     def in_spiral(spacing_ = nil, spacing: spacing_)
       spacing ||= biggest_size
+      return Asobi::Value.part(self, :in_spiral, spacing) if spacing.is_a?(Asobi::Value)
+
       Asobi::Check.number(spacing, word: :in_spiral, name: :spacing, example: "in_spiral(spacing: 8)", min: 0)
       golden = 180 * (3 - Math.sqrt(5)) # the golden angle, in degrees
       place do |art, _t, i|
@@ -270,6 +303,10 @@ module Asobi
     # Without seed:, each run differs, but a run stays the same when the
     # live view evaluates the sketch again (see Asobi::Random).
     def scattered(over_ = nil, over: over_, seed: nil)
+      if Asobi::Value.any?(over) # (every place of the value has the same random places)
+        return Asobi::Value.part(self, :scattered, over, seed: seed.nil? ? Asobi::Random.next_seed : seed)
+      end
+
       w, h = scatter_area(over)
       random = Asobi::Random.generator(seed)
       place do |art|
@@ -294,8 +331,11 @@ module Asobi
 
     private
 
+    # Every picture in a new place: the block gets it, how far along it is
+    # (0.0 for the first, approaching 1.0) and its number.
     def place
-      Asobi::Many.new(items.each_with_index.map { |art, i| yield art, i.fdiv(size), i }, style)
+      count = items.size
+      Asobi::Many.made(Array.new(count) { |i| yield items[i], i.fdiv(count), i }.freeze, style)
     end
 
     # A count for take, drop, first, last: a whole number, 0 or more.
@@ -304,7 +344,7 @@ module Asobi
     end
 
     # Some of the pictures, as a Many with this one's style.
-    def pick(chosen) = Asobi::Many.new(chosen, style)
+    def pick(chosen) = Asobi::Many.made(chosen.freeze, style)
 
     # One after another along +axis+ (:x for a row, :y for a column), the
     # whole line centred on the origin. Across the line the pictures meet
@@ -338,7 +378,7 @@ module Asobi
 
         axis == :x ? art.move(left: half) : art.move(up: half)
       end
-      Asobi::Many.new(shifted, style)
+      Asobi::Many.made(shifted.freeze, style)
     end
 
     # How far to move a picture with box +b+ across the line so that its
@@ -394,7 +434,7 @@ module Asobi
 
       w, h = over.is_a?(Array) ? over : [over, over]
       ok = (over.is_a?(Array) ? over.size == 2 : true) && [w, h].all? { Asobi::Check.number?(_1) && _1 >= 0 }
-      raise Asobi::Messages.error(ArgumentError, :bad_area, got: over.inspect) unless ok
+      raise Asobi::Messages.error(ArgumentError, :bad_area, got: Asobi::Check.shown(over)) unless ok
 
       [w.to_f, h.to_f]
     end

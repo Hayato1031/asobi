@@ -7,7 +7,8 @@
 // away. Also the options and calls the live view's pages use: sound: false,
 // code: false, takes(key), hold(markup). And Canvas reels: checked, drawn once
 // (again only when a box or the pixel ratio changes), swapped with SVG reels
-// both ways; refused or with no painter on the page, never drawn.
+// both ways; refused or with no painter on the page, never drawn. And photos:
+// read where the page says, drawn when they come.
 //
 //   node test/web/pending-check.js lib/asobi/web/player.js
 //
@@ -281,6 +282,10 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   const held = p.player.update(preview("m"));
   run(200);
   const whileHeld = { answer: held === c, ...state(p), canvas: paper.style.display, content: p.content.innerHTML, draws: draws.length - n };
+  // a Canvas one too: checked, and not made ready to draw (it never is)
+  const ready = prepared.length, unseen = p.player.update(canvas({ pending: true }));
+  const broken = p.player.update(canvas({ pending: true, bad: true }));
+  const heldCanvas = { answer: unseen === c, prepared: prepared.length - ready, refused: broken === c && p.error.classList.contains("asobi-on") };
   p.player.update(motion("m", 2));
   const moving = watch(p, 1100);
   const motionOn = { moving, svg: p.svg.style.visibility, canvas: paper.style.display, width: paper.width, ...state(p) };
@@ -293,6 +298,7 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   run(50);
   const hold = p.content.innerHTML;
   const m = draws.length;
+  warned.length = 0;
   const refused = p.player.update(canvas({ bad: true }));
   run(100);
   const check = { answer: refused === d, text: p.error.textContent, ...state(p), draws: draws.length - m };
@@ -304,7 +310,7 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   const bare = mount({ grain: false });
   bare.player.update(canvas());
   run(50);
-  out.canvas = { first, still, resized, ratio, side, flat, whileHeld, motionOn, back, hold, check, error, again,
+  out.canvas = { first, still, resized, ratio, side, flat, whileHeld, heldCanvas, motionOn, back, hold, check, error, again,
                  grainless: draws[draws.length - 1][2], warned };
 }
 
@@ -511,6 +517,232 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   button3.listeners.click.forEach((fn) => fn({}));
   recording.reacting = recorders[2].stream.fps;
   out.moving = { atRest, click, hover, keys, sound, mouse, update, pending, clock, recording };
+
+  // ---- when_hovered (DESIGN.md section 18): a react that plays once each time the pointer comes over it ----
+  // Five strings, 15 px wide, at 220, 310, 400, 490 and 580 px (reacts 0 to 4), each sending where the
+  // pointer is; then over: one of while_hovered at 400, 150 (5).
+  const FRAME = 1000 / 60, ONCE = { turn: "hover", once: true, send: 0 }, word = (is, more, n) => ["word", { is, every: 1, ...more }, n, [-40, -40, 80, 80]];
+  const string = (x, shape = 1) => ["move", x, 0, ["react", ONCE, word("pulse", { to: 2 }, ["draw", shape, 0])]], strings = [-24, -12, 0, 12, 24].map((x) => string(x));
+  const harp = (list = [...strings, pulse(0, -20, { turn: "hover" })], extra) => reel(list[1] ? ["group", list] : list[0], { looks: [{ fill: 0 }, { stroke: 0, width: 2 }],
+    shapes: [["circle", 6], ["rect", -1, -10, 2, 20], ["circle", 0.5], ["circle", 8], ["rect", -0.1, -10, 0.2, 20], ["rect", -0.25, -10, 0.5, 20]], sends: [["/pluck", { turn: "value", from: "mouse_x" }]], ...extra });
+  // A player of its own: go moves its pointer (or a finger), then a frame is drawn; told is what was sent.
+  const play = (list, options) => {
+    const h = mount({ keys: false, sound: false, send: (hit, rows) => { if (hit !== undefined) h.told.push(round(rows[hit][1])); }, ...options });
+    h.told = [];
+    h.go = (x, y, type = "pointermove", pointerId = 1, frames = 1) => {
+      (h.root.listeners[type] || []).forEach((fn) => fn({ clientX: x, clientY: y, target: paperOf(h), pointerId, pointerType: pointerId > 1 ? "touch" : "mouse" }));
+      run(frames * FRAME);
+      return h.now();
+    };
+    h.now = () => last(h).drive.map(round);
+    h.player.update(harp(list));
+    run(50);
+    return h;
+  };
+  const once = {};
+  { // 400 pixels in a frame, over all five: they go on without it, then rest
+    const h = play();
+    h.go(200, 300);
+    const first = h.go(600, 300, "pointermove", 1, 2);
+    run(500);
+    const half = h.now(), told = h.told.slice();
+    run(600);
+    const over = h.now(), draws = on(h).length;
+    run(500);
+    once.strum = { first, half, over, told, drawsAtRest: on(h).length - draws, back: [h.go(200, 300, "pointermove", 1, 2), h.told.length] };
+  }
+  { // twelve lines of 1.5 px: a stroke of 32 pixels a frame plays each one. Bars side by side, 400 pixels in a frame: 32 places
+    const h = play(Array.from({ length: 12 }, (_, i) => string(4 * i - 22.3, 4)));
+    for (let x = 200; x < 640; x += 32) h.go(x, 300);
+    const thin = h.told.length, bars = play(Array.from({ length: 120 }, (_, i) => string(i / 2 - 30, 5)));
+    bars.go(200, 300); bars.told.length = 0; bars.go(600, 300, "pointermove", 1, 2);
+    once.looks = { thin, places: bars.told.length };
+  }
+  { // in at one side, out and in at the other: only what is there; once while it stays; again: from the start
+    const h = play();
+    h.go(200, 300); h.go(200, 300, "pointerleave");
+    const entered = h.go(580, 300, "pointermove", 1, 2);
+    run(3000);
+    const stayed = [h.now(), h.told.length];
+    h.go(540, 300);
+    const back = h.go(580, 300, "pointermove", 1, 20), again = (h.go(540, 300, "pointermove", 1, 5), h.go(580, 300, "pointermove", 1, 2));
+    h.go(540, 300, "pointermove", 1, 2); // away for two frames only: it goes on
+    once.comes = { entered, stayed, back, again, on: h.go(580, 300, "pointermove", 1, 2), told: h.told.length };
+  }
+  { // where it rests counts, not where it is as it plays: one that swells (0, on top of the others) leaves its neighbour
+    // to the pointer, and does not begin again when the pointer comes in where there is nothing at rest
+    const big = ["move", 0, 0, ["react", ONCE, word("pulse", { to: 30 }, ["draw", 1, 0])]], h = play([string(12), big]);
+    h.go(300, 300); h.go(400, 300, "pointermove", 1, 30);
+    const swells = h.now(), beside = h.go(490, 300, "pointermove", 1, 2);
+    h.go(490, 300, "pointerleave", 1, 6);
+    const [, on] = h.go(340, 300, "pointermove", 1, 2);
+    once.rests = { swells, beside, on, told: h.told.length };
+  }
+  { // six thin lines, 6 px apart, are one string: crossed slowly, 1 px a frame, it plays once
+    const lines = ["group", Array.from({ length: 6 }, (_, i) => ["move", 0.8 * i - 2, 0, ["draw", 4, 0]])], h = play([["react", ONCE, word("pulse", { to: 2 }, lines)]]);
+    h.go(300, 300);
+    for (let x = 380; x < 421; x += 2) h.go(x, 300);
+    once.bundle = h.told.length;
+  }
+  { // P: nothing starts, and nothing of the way is made up for; then what is under the pointer
+    const h = play(undefined, { keys: true });
+    h.go(200, 300); key("p"); h.go(600, 300); h.go(400, 300, "pointermove", 1, 30);
+    const paused = [last(h).drive.join(), h.told.length];
+    key("p"); run(2 * FRAME);
+    once.pause = { paused, after: h.now() };
+  }
+  { // two fingers: none of the strings between them; they rest there: nothing starts again; one lands again: it does
+    const h = play();
+    h.go(220, 300, "pointerdown", 2); h.go(580, 300, "pointerdown", 3);
+    for (let i = 0; i < 10; i++) { h.go(220 + i % 3, 300, "pointermove", 2); h.go(580 + i % 3, 300, "pointermove", 3); }
+    const rest = [h.now(), h.told.length], lands = h.go(220, 300, "pointerdown", 4, 2);
+    once.fingers = { rest, lands };
+  }
+  { // a finger comes down, runs over all five and is lifted within a frame; there again: nothing hovers
+    const h = play([...strings, pulse(26, -20, { turn: "hover" })]);
+    h.go(200, 300, "pointerdown", 2); h.go(600, 300, "pointermove", 2, 0);
+    const lifted = h.go(600, 300, "pointerup", 2, 2);
+    h.go(595, 150, "pointerdown", 3, 5);
+    const down = h.now()[5];
+    once.lifted = { lifted, down, up: h.go(595, 150, "pointerup", 3, 2)[5] };
+  }
+  { // a ring is one picture, crossed twice in a frame; the one of while_hovered beside it goes round as ever
+    const h = play([["react", ONCE, word("pulse", { to: 2 }, ["draw", 3, 1])], pulse(20, 0, { turn: "hover" })]);
+    h.go(300, 300);
+    const ring = [h.go(550, 300, "pointermove", 1, 2), h.told.length];
+    run(1500);
+    once.ring = { ring, round: h.now()[1] > 1, left: h.go(700, 300, "pointermove", 1, 2)[1] };
+  }
+  { // a small ball that jumps away from a pointer that stands, and falls back on it: it jumps once, however fast
+    // the frames come. One that goes by under such a pointer comes over it each time.
+    const ball = ["react", ONCE, word("bounce", { height: 30 }, ["draw", 2, 0])];
+    once.ball = [24, 47, 60, 61.3, 75, 90, 144].map((hz) => { const h = play([ball]); h.go(400, 300); run(4000, hz); return [h.told.length, h.now()[0]]; });
+    const h = play([word("spin", { every: 1 }, ["move", 20, 0, ["react", ONCE, word("pulse", { every: 0.5, to: 2 }, ["draw", 0, 0])]])]);
+    h.go(400, 450);
+    h.told.length = 0; run(4000);
+    once.goesBy = h.told.length;
+  }
+  const changed1 = strings.map((x, i) => (i === 1 ? pulse(-12, 0, { turn: "hover" }) : x)); // string 1 is while_hovered's now
+  { // a new reel: the same reacts go on, the changed one rests; the pointer that stands starts nothing
+    const h = play();
+    h.go(310, 300); h.go(400, 300, "pointermove", 1, 30);
+    const before = h.now();
+    h.player.update(harp(undefined, { code: "show d" })); run(6 * FRAME);
+    const same = h.now(), told = h.told.length;
+    h.player.update(harp(changed1)); run(FRAME);
+    once.renewed = { before, same, told, changed: h.now() };
+  }
+  { // another window that follows this one draws the same, also when the reel changes; the messages say which play and which are hovered
+    const h = play(), st = mount({ controls: false, keys: false, sound: false }), said = [], taken = [];
+    sandbox.performance.timeOrigin = 0;
+    st.player.update(harp()); run(FRAME);
+    h.player.lead((m) => { said.push(m = JSON.parse(JSON.stringify(m))); taken.push(st.player.follow(m)); });
+    let differ = 0, most = 0;
+    const step = (n) => { while (n-- > 0) { run(FRAME); const a = last(h).drive, b = last(st).drive; if (a.some((v, i) => Math.abs(v - b[i]) > 1e-9)) differ++; most = Math.max(most, b[2]); } };
+    const to = (x, y, n) => { h.go(x, y, "pointermove", 1, 0); step(n); };
+    to(200, 300, 1); to(600, 300, 20); to(400, 150, 70); to(310, 300, 10); to(400, 300, 10);
+    [h, st].forEach((q) => q.player.update(harp([...changed1, pulse(0, -20, { turn: "hover" })])));
+    step(5); to(200, 300, 80);
+    const of = (k) => [...new Set(said.filter((m) => m.type === "react").flatMap((m) => m[k].map((a) => a[0])))].sort();
+    const m = said.filter((x) => x.type === "react").pop(), take = (plays, hovers) => st.player.follow({ ...m, plays: plays.map((i) => [i, 1, null, false]), hovers: hovers.map((i) => [i, 1]) });
+    once.stage = { differ, most, refused: taken.filter((x) => !x).length, plays: of("plays"), hovers: of("hovers"), takes: [take([0], [5]), take([], [0]), take([5], [])] };
+  }
+  out.once = once;
+}
+
+// ---- the copies of an SVG reel: the same code hovers them and the reacts above ----
+{ // two copies of p1, with a copy of p2 inside each, loop while the pointer is over them; p3 plays once at a click
+  const h = mount({ keys: false, sound: false }), seen = [];
+  const part = (turn, name, n, inside = "") => ({ turn, fps: 10, frames: Array.from({ length: n }, (_, i) => name + i + inside) });
+  const copy = (id, n, parentNode = h.content) => Object.assign(element("g"), { parentNode, attributes: { "data-asobi-part": id, "data-asobi-n": n } });
+  const words = (html) => html.replace(/<[^>]*>/g, " ").trim().split(/ +/);
+  const go = (e, ms, type = "pointermove") => {
+    document.elementFromPoint = () => e;
+    h.root.listeners[type].forEach((fn) => fn({ clientX: 9, clientY: 9, target: e, pointerId: 1, pointerType: "mouse" }));
+    run(ms);
+    seen.push(shown.join(" "));
+  };
+  h.player.update(motion("svg", 1, { frames: ["<!--asobi:p1--><!--asobi:p1--><!--asobi:p3--><!--asobi:p3-->"],
+    parts: { p1: part("hover", "a", 4, "<!--asobi:p2-->"), p2: part("hover", "b", 9), p3: part("click", "c", 3) } }));
+  run(50);
+  const outer = copy("p1", 1), shown = words(h.content.innerHTML); // then the player writes into the copies that change, each with those inside it
+  h.content.querySelectorAll = () => shown.map((_, i) => ({ set innerHTML(html) { words(html).forEach((w, j) => { shown[i + j] = w; }); } }));
+  go(h.content, 50); go(copy("p2", 1, outer), 160); go(outer, 100); go(outer, 300); go(outer, 50, "pointerleave");
+  go(copy("p3", 0), 160, "pointerdown"); go(h.content, 200);
+  out.copies = seen;
+  delete document.elementFromPoint;
+}
+
+// ---- 10. photos: read where the page says, drawn when they come ----
+{
+  const web = path.dirname(process.argv[2]), images = [], made = [], create = document.createElement;
+  frameQueue = []; // the players above are over
+  for (const name of ["check.js", "paint.js"]) vm.runInContext(fs.readFileSync(path.join(web, name), "utf8"), sandbox);
+  sandbox.Image = class {
+    constructor() { this.heard = []; images.push(this); }
+    addEventListener(name, f) { if (f) this.heard.push(f); }
+  };
+  const came = (src) => images.filter((i) => i.src === src && !i.width).forEach((i) => { i.width = 80; i.height = 40; i.onload(); i.heard.forEach((f) => f()); });
+  // Every canvas made from now on counts the photos drawn on it, and how often it was cleared or filled.
+  document.createElement = (tag) => {
+    const e = create(tag);
+    if (tag !== "canvas") return e;
+    const ctx = e.getContext(), { drawImage, fillRect } = ctx;
+    e.photos = e.draws = 0;
+    ctx.drawImage = (...a) => { if (a.length === 5) e.photos++; drawImage(...a); };
+    ctx.fillRect = (...a) => { e.draws++; fillRect(...a); };
+    made.push(e);
+    return e;
+  };
+  const id = (n) => String(n).padStart(12, "0"), src = (n) => "user/" + id(n);
+  const reel = (n, extra) => ({ asobi: "canvas", v: 1, view: [-40, -40, 80, 80], background: [255, 255, 255, 1], fps: 60, images: [{ id: id(n), src: src(n) }],
+    colors: [], gradients: [], looks: [{ own: true }], shapes: [["image", 0, 40, 20]], fonts: [], shared: [], scene: ["draw", 0, 0], code: null, error: null, ...extra });
+  const spin = { scene: ["word", { is: "spin", every: 4 }, ["draw", 0, 0], [-30, -30, 60, 60]] };
+  const show = (n, options, extra) => {
+    const p = mount(options), paper = p.root.children.find((c) => c.tagName === "CANVAS");
+    p.player.update(reel(n, extra));
+    run(100);
+    p.seen = () => [paper.draws, paper.photos];
+    return p;
+  };
+  const key = (k) => (docListeners.keydown || []).forEach((fn) => fn({ key: k, target: { tagName: "BODY" } }));
+  const photos = {}, asked = [], blob = { image: (s) => (asked.push(s), "blob:" + s), grain: false };
+  { // a still picture: drawn without it, and once more when it comes
+    const p = show(1, blob), before = p.seen();
+    run(500);
+    const waiting = p.seen();
+    came("blob:" + src(1)); run(500);
+    photos.still = { before, waiting, after: p.seen(), asked: asked.slice(), src: images[0].src };
+    p.player.update(reel(1, { code: "saved again" })); run(500);
+    photos.saved = { read: images.length, after: p.seen() }; // the same photo: not read again, there at once
+  }
+  { // paused: it comes all the same, and the clock stands
+    const p = show(2, { grain: false, sound: false }, spin);
+    key("p"); run(100);
+    const before = p.seen();
+    came(src(2)); run(500);
+    photos.paused = { src: images.at(-1).src, before, after: p.seen() };
+    key("p");
+  }
+  { // null: nothing to read, and the rest of the picture
+    const p = show(3, { image: () => null, grain: false });
+    photos.none = { asked: "src" in images.at(-1), seen: p.seen(), error: state(p).error };
+  }
+  { // a recording: the photo of the screen, not read again; and one that comes while it runs
+    const film = (n, extra) => {
+      const p = show(n, blob, extra), read = images.length;
+      if (n < 5) came("blob:" + src(n));
+      made.length = 0;
+      p.controls.children[1].listeners.click.forEach((fn) => fn({}));
+      run(100);
+      const at = () => made.filter((c) => c.width === 1080).reduce((sum, c) => sum + c.photos, 0) > 0, early = at();
+      came("blob:" + src(n)); run(100);
+      return { early, late: at(), read: images.length - read };
+    };
+    photos.films = { still: film(4), moving: film(4, spin), comes: film(5, spin) };
+  }
+  document.createElement = create;
+  out.photos = photos;
 }
 
 console.log(JSON.stringify(out));

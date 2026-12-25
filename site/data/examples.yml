@@ -183,7 +183,7 @@
   title: { en: "Kaleidoscope lace", ja: "万華鏡のレース" }
   text: { en: "Three wavy threads wander with noise in one slice, and the kaleidoscope's mirrors turn them into lace that pulses at 128 bpm and loops every two bars without a seam.", ja: "1切れの中で波の糸3本が noise でさまよい、万華鏡の鏡がそれをレースに変えます。128 bpm で脈打ち、2小節ごとに継ぎ目なくループします。" }
   since: "0.3"
-  near: [wormhole, aurora, knob_flower]
+  near: [wormhole, aurora, marbles]
   try:
     from: "kaleidoscope(6)"
     to: "kaleidoscope(12)"
@@ -265,7 +265,7 @@
   title: { en: "Chimes", ja: "音の輪" }
   text: { en: "Eight notes in a ring, and a bell in the middle. Click them to play a tune: in any order, they sound good together.", ja: "輪になった8つの音と、真ん中のベル。クリックして曲を弾いてみてください。どの順に鳴らしても、きれいに響きます。" }
   since: "0.2"
-  near: [crown, twist, knob_flower]
+  near: [crown, harp, knob_flower]
   try:
     from: "in_ring(58)"
     to: "in_row(gap: 8).move(up: 40)"
@@ -329,7 +329,7 @@
   title: { en: "A crown of light", ja: "光の冠" }
   text: { en: "The song split into 36 bands, a ring for each, with the low notes in the middle. Silent, the rings lie flat as a disc; the kick lifts the middle into a dome, and the hi-hat lifts the rim. `reduce(:+)` stacks the rings, as `+` stacks two. All 36 in one go nest too deep for the playground, so it stacks six at a time, then the stacks. Click the picture for sound.", ja: "曲を36の帯に分けて、帯ごとに輪を1つ置きます。低い音が真ん中です。音がないと輪は平らな円盤ですが、キックで真ん中がドームのように、ハイハットでふちが浮き上がります。`reduce(:+)` は、`+` で2つの絵を重ねるように、輪を重ねます。36個を一度に重ねると遊び場には深すぎるので、6つずつ重ねてから、その束を重ねます。絵をクリックすると音が出ます。" }
   since: "0.4"
-  near: [twist, chimes, knob_flower]
+  near: [twist, chimes, bloom]
   try:
     from: "from: :hotpink, to: :cyan"
     to: "from: :gold, to: :crimson"
@@ -362,3 +362,68 @@
     stacks = squares.each_slice(6).map { |six| six.reduce(:+) }
     spiral = stacks.reduce(:+).shift_color(:cyan, :magenta, :gold, beats: 8, all: true)
     show spiral.glowing(2), on: "#05030c", paper: [480, 270], glitch: on_beat(:music)
+
+- id: bloom
+  title: { en: "Into the flower", ja: "花の奥へ" }
+  text: { en: "Sixty flat outlines of a flower, and a few sums. `by(:mouse_x)` is a number from 0 to 1 that follows your mouse, and each outline goes its own share of the way, the heart the furthest: the flat rings turn into a deep flower you look into. Click the picture for sound: the bass opens the heart, and the high notes twist it.", ja: "平らな花の輪郭を60枚重ねて、少し計算しただけの絵です。`by(:mouse_x)` は、マウスについて動く 0〜1 の数です。輪郭ごとにマウスへ寄る割合が違い、芯ほど遠くまで動くので、奥をのぞきこむような深い花になります。絵をクリックすると音が出ます。低い音で芯が開き、高い音でねじれます。" }
+  since: "0.5"
+  near: [wormhole, marbles, harp]
+  try:
+    from: "points: 6"
+    to: "points: 3"
+    title: { en: "Three petals", ja: "花びらを3枚にする" }
+  code: |
+    x = by(:mouse_x) - 0.5
+    y = by(:mouse_y) - 0.5
+    bass = by(:music, :low)
+    high = by(:music, :high)
+    rings = 60.times.map do |i|
+      near = (1 - i / 60.0)**2
+      petals = star(points: 6, radius: 12 + i * 2.2, inner: 9 + i * 1.5)
+      petals.outlined(hsl(20 - i * 3, 95, 68), width: 0.6).opacity(0.4 + 0.6 * near)
+        .scale(1 + bass * near).rotate(i + high * i)
+        .move(right: x * 260 * near, down: y * 200 * near)
+    end
+    play "beat.wav"
+    show rings.reverse.reduce(:+).glowing(1.5), on: "#07050d", paper: [480, 320]
+
+- id: marbles
+  title: { en: "Marbles in a kaleidoscope", ja: "ビー玉の万華鏡" }
+  text: { en: "A photo of glass marbles, folded by eight mirrors. Move the mouse, and the photo slides behind them. Click the picture for sound, and the bass brings it closer. `image` takes a PNG, a JPG or an SVG. In the playground, drop a photo of your own, and it takes the place of this one.", ja: "ガラス玉の写真を、8枚の鏡で折りたたみます。マウスを動かすと、鏡の奥で写真がすべります。絵をクリックすると音が出て、低い音で写真が近づきます。`image` には、PNG・JPG・SVG のファイルを書けます。遊び場に自分の写真をドロップすると、この写真と入れかわります。" }
+  since: "0.5"
+  near: [kaleidoscope_lace, bloom, through_a_heart]
+  try:
+    from: "kaleidoscope(8)"
+    to: "kaleidoscope(3)"
+    title: { en: "Three mirrors", ja: "鏡を3枚にする" }
+  code: |
+    x = by(:mouse_x)
+    bass = by(:music, :low)
+    photo = image("marbles.jpg", 450).scale(1 + 0.25 * bass).rotate(100 + 28 * x)
+    photo = photo.move(right: 89 - 29 * x, up: 95 + 30 * x)
+    play "beat.wav"
+    show photo.kaleidoscope(8), on: "#07050d", paper: [480, 270]
+
+- id: harp
+  title: { en: "A harp of light", ja: "光のハープ" }
+  text: { en: "Draw the mouse across the strings. `when_hovered` plays a motion once each time the mouse comes onto a string, and to its end, so every string you pass goes on ringing behind you. `sounding` gives each its note.", ja: "弦の上で、マウスを左右に動かしてみてください。`when_hovered` は、マウスが弦に乗るたびに、動きを1回、最後まで再生します。通りすぎた弦も、うしろで鳴りつづけます。音は `sounding` で、弦ごとに決めています。" }
+  since: "0.5"
+  near: [chimes, bloom, knob_flower]
+  try:
+    from: "wave(long, n * swing / 2, 2.5)"
+    to: "wave(long, n * swing / 2, 0.5)"
+    title: { en: "One wide swing", ja: "弦を1つの大きなふくらみで揺らす" }
+  code: |
+    notes = %i[d3 f3 g3 a3 c4 d4 f4 g4 a4 c5 d5 f5 g5 a5 c6]
+    strings = notes.each_with_index.map do |note, i|
+      color = hsl(30 - i * 14, 95, 70)
+      long = 220 - i * 8
+      string = circle(1.6).colored(color).animate(2.4) do |pin, now|
+        swing = 1 + 4 * [now * 30, 1].min * (1 - now)**2
+        waves = (1..6).map { |n| wave(long, n * swing / 2, 2.5).outlined(color, width: 0.35) }
+        ribbon = waves.reduce(:+).rotate(90)
+        ribbon + ribbon.mirror + pin.move(up: long / 2) + pin.move(down: long / 2)
+      end
+      string.when_hovered.sounding(note)
+    end
+    show strings.to_art.in_row(gap: 2).glowing(1.5), on: "#07050d"

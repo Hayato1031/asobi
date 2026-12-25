@@ -16,6 +16,9 @@ module Golden
   ROOT = File.expand_path("../..", __dir__)
   DATA = File.join(ROOT, "site", "data")
   SONG = File.join(ROOT, "examples", "reactions", "beat.wav")
+  # The site's photo, for image "marbles.jpg", and a drawing for image "logo.svg".
+  PHOTO = File.join(ROOT, "examples", "reactions", "marbles.jpg")
+  LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>'
   FILE_GLOBS = {
     "examples" => "examples/*.rb",
     "showcase" => "examples/showcase/*.rb",

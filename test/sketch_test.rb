@@ -269,7 +269,7 @@ class SketchTest < Minitest::Test
     assert_includes Asobi::Reel.json(moving), '["word",{"is":"pulse","every":1'
     framed = "show (circle(radius: 2) * 12).scattered(over: 200).animate(1) { |c, t| c.rotate(90 * t) }\n"
     assert_equal Asobi::Sketch.run(framed), Asobi::Sketch.run(framed)
-    assert_equal [60], Asobi::Sketch.run(framed)["frames"].map(&:size)
+    assert_equal [60], frame_counts(Asobi::Sketch.run(framed))
   end
 
   def test_evaluate_and_run_agree
@@ -413,7 +413,7 @@ class SketchTest < Minitest::Test
     RUBY
     Dir.chdir(@dir) { assert_nil Asobi::Sketch.evaluate(path)["error"] }
     page = ->(name) { File.read(File.join(@dir, name), encoding: "UTF-8") }
-    refute_includes page["before.html"], '"song"'
+    refute_includes page["before.html"], '"song":'
     %w[after.html moving.html].each do |name|
       assert_includes page[name], "\"song\":{\"id\":\"#{Digest::SHA256.hexdigest(bytes)[0, 12]}\","
       assert_includes page[name], "\"src\":\"data:audio/wav;base64,#{[bytes].pack("m0")}\""
@@ -487,7 +487,7 @@ class SketchTest < Minitest::Test
                                       "-e", script, runner, chdir: @dir)
     assert status.success?, err
     bad, beat_error, song, good, note = JSON.parse(out)
-    assert_match(/\Aplay\.rb:1 .*no song "song\.mp3"\. It can play "beat\.wav" now, .*“Choose song”/, bad)
+    assert_match(/\Aplay\.rb:1 .*no song "song\.mp3"\. It can play "beat\.wav" now, .*“Choose file”/, bad)
     assert_nil beat_error
     wav = File.expand_path("../examples/reactions/beat.wav", __dir__)
     assert_equal({ "id" => Digest::SHA256.file(wav).hexdigest[0, 12], "src" => "assets/beat.wav" }, song)
@@ -506,7 +506,7 @@ class SketchTest < Minitest::Test
     }.each do |source, first_frames|
       first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
       assert_equal true, first["pending"]
-      assert_equal first_frames, first["asobi"] ? first["frames"].map(&:size) : first["frames"].size
+      assert_equal first_frames, first["asobi"] ? frame_counts(first) : first["frames"].size
       assert_equal source, first["code"]
       assert Asobi::Sketch.waiting?
       whole = Asobi::Sketch.finish
@@ -595,7 +595,7 @@ class SketchTest < Minitest::Test
     assert_nil Asobi::Sketch.finish_some(0)
     assert Asobi::Sketch.waiting?
     whole, = finish_in_slices
-    assert_equal [60], whole["frames"].map(&:size)
+    assert_equal [60], frame_counts(whole)
     assert_nil Asobi::Sketch.finish_some(0), "nothing left"
   end
 
@@ -621,10 +621,10 @@ class SketchTest < Minitest::Test
   def test_a_canvas_motion_with_frames_is_previewed_then_finished
     source = "show circle(radius: 3).animate(1) { |c, t| c.scale(1 + t) }, renderer: :canvas\n"
     first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
-    assert_equal [true, [1]], [first["pending"], first["frames"].map(&:size)]
+    assert_equal [true, [1]], [first["pending"], frame_counts(first)]
     assert Asobi::Sketch.waiting?
     whole = Asobi::Sketch.finish
-    assert_equal [60], whole["frames"].map(&:size)
+    assert_equal [60], frame_counts(whole)
     assert_equal Asobi::Sketch.run(source, name: "play.rb"), whole
     Asobi::Sketch.run(source, name: "play.rb", preview: true)
     sliced, slices = finish_in_slices
@@ -661,9 +661,38 @@ class SketchTest < Minitest::Test
     assert_equal Asobi::Sketch.run("show star.animate(1) { |s, t| s.rotate(72 * t) }\n"), whole
   end
 
+  # The room of what goes one by one is needed first, so one slice makes
+  # every frame, however short it is. finish_some asks before each.
+
+  CALLS = [] # the moments a sketch's block was asked for
+  IN_ONE_GO = "show circle(3).repeat(2).in_row.animate(2) { |c, t| SketchTest::CALLS << t; c.scale(1 + t) }.one_by_one, renderer: :canvas\n"
+
+  def test_finish_some_can_be_stopped_in_the_middle_of_a_slice
+    [1, 7].each do |last|
+      Asobi::Sketch.run(IN_ONE_GO, name: "play.rb", preview: true)
+      CALLS.clear
+      asked = 0
+      assert_nil Asobi::Sketch.finish_some(0) { (asked += 1) == last }
+      assert_equal last, asked, "the block is not called again, nor who to ask"
+      assert_equal last, CALLS.size # (frame 0 is made before the first question: is there anything to draw?)
+      refute Asobi::Sketch.waiting?, "the half-made reel is forgotten"
+      assert_nil Asobi::Sketch.finish_some(0)
+    end
+    assert_nil Thread.current[Asobi::Clock::STOP]
+  end
+
+  def test_asking_whether_to_stop_changes_nothing
+    Asobi::Sketch.run(IN_ONE_GO, name: "play.rb", preview: true)
+    CALLS.clear
+    asked = 0
+    whole = Asobi::Sketch.finish_some(0) { (asked += 1) && false } while Asobi::Sketch.waiting?
+    assert_equal [119, 120], [asked, CALLS.size]
+    assert_equal JSON.generate(Asobi::Sketch.run(IN_ONE_GO, name: "play.rb")), JSON.generate(whole)
+  end
+
   def test_evaluate_with_preview
     first = Asobi::Sketch.evaluate(sketch("show star.animate(1) { |s, t| s.rotate(72 * t) }\n"), preview: true)
     assert first["pending"]
-    assert_equal [60], Asobi::Sketch.finish["frames"].map(&:size)
+    assert_equal [60], frame_counts(Asobi::Sketch.finish)
   end
 end

@@ -84,10 +84,10 @@ module Asobi
     # The number for noise(x, y, z, loop:, radius:, seed:), checked.
     def value(x, y, z, loop, radius, seed)
       x = number(x, :x)
-      y = number(y, :y)
-      z = number(z, :z)
-      r = number(radius, :radius)
-      raise Messages.error(ArgumentError, :noise_radius, got: radius.inspect) unless r.positive?
+      y = 0.equal?(y) ? 0.0 : number(y, :y) # nearly always left out, as z and radius: are
+      z = 0.equal?(z) ? 0.0 : number(z, :z)
+      r = 1.equal?(radius) ? 1.0 : number(radius, :radius)
+      raise Messages.error(ArgumentError, :noise_radius, got: radius.inspect) unless r > 0.0
 
       seed = Asobi::Random.session_seed if seed.nil?
       raise Messages.error(ArgumentError, :bad_seed, got: seed.inspect) unless seed.is_a?(Integer)
@@ -105,12 +105,15 @@ module Asobi
       clamp(Math.tanh(raw * SPREAD4) * HALF4 + 0.5)
     end
 
-    # A coordinate as a Float, or a teaching error. (Integers and Floats,
+    # A coordinate as a Float, or a teaching error. (Floats and Integers,
     # nearly always what comes, take the short way.)
     def number(value, name)
-      value = value.to_f if value.is_a?(Integer) # too big for a Float: Infinity, refused below
-      return value if value.is_a?(Float) && value.finite?
-
+      if value.is_a?(Float)
+        return value if value.finite?
+      elsif value.is_a?(Integer)
+        value = value.to_f # too big for a Float: Infinity, refused below
+        return value if value.finite?
+      end
       Check.number(value, word: :noise, name:, example: EXAMPLE)
     end
 
@@ -132,28 +135,61 @@ module Asobi
 
     # The 12 gradients of 3-D: the middles of a cube's edges, such as
     # (1, -1, 0). +h+ (0...12) picks one; the result is its dot product
-    # with (x, y, z), without multiplying by the 0.
+    # with (x, y, z), without multiplying by the 0. (The order of each sum
+    # decides its last digit: another would be another noise.)
     def grad3(h, x, y, z)
-      case h >> 2
-      when 0 then a = x; b = y
-      when 1 then a = x; b = z
-      else a = y; b = z
+      case h
+      when 0 then x + y
+      when 1 then y - x
+      when 2 then x - y
+      when 3 then -x - y
+      when 4 then x + z
+      when 5 then z - x
+      when 6 then x - z
+      when 7 then -x - z
+      when 8 then y + z
+      when 9 then z - y
+      when 10 then y - z
+      else -y - z
       end
-      a = -a if h.odd?
-      (h & 2).zero? ? a + b : a - b
     end
 
     # The 32 gradients of 4-D: one coordinate 0, the other three 1 or -1.
     def grad4(h, x, y, z, w)
-      case h >> 3
-      when 0 then a = y; b = z; c = w
-      when 1 then a = x; b = z; c = w
-      when 2 then a = x; b = y; c = w
-      else a = x; b = y; c = z
+      case h
+      when 0 then y + z + w
+      when 1 then z - y + w
+      when 2 then y - z + w
+      when 3 then w - (y + z)
+      when 4 then y + z - w
+      when 5 then z - y - w
+      when 6 then y - z - w
+      when 7 then -y - z - w
+      when 8 then x + z + w
+      when 9 then z - x + w
+      when 10 then x - z + w
+      when 11 then w - (x + z)
+      when 12 then x + z - w
+      when 13 then z - x - w
+      when 14 then x - z - w
+      when 15 then -x - z - w
+      when 16 then x + y + w
+      when 17 then y - x + w
+      when 18 then x - y + w
+      when 19 then w - (x + y)
+      when 20 then x + y - w
+      when 21 then y - x - w
+      when 22 then x - y - w
+      when 23 then -x - y - w
+      when 24 then x + y + z
+      when 25 then y - x + z
+      when 26 then x - y + z
+      when 27 then z - (x + y)
+      when 28 then x + y - z
+      when 29 then y - x - z
+      when 30 then x - y - z
+      else -x - y - z
       end
-      a = -a if h.odd?
-      a = (h & 2).zero? ? a + b : a - b
-      (h & 4).zero? ? a + c : a - c
     end
 
     # The raw noise in 3-D (about -0.013..0.013). The point falls in one
@@ -185,25 +221,25 @@ module Asobi
       n = 0.0
 
       d = REACH - x0 * x0 - y0 * y0 - z0 * z0
-      if d.positive?
+      if d > 0.0
         d *= d
         n += d * d * grad3(perm[ii + perm[jj + perm[kk]]] % 12, x0, y0, z0)
       end
 
-      x1 = i1.zero? ? x0 + G3 : x0 + G3_ONE
-      y1 = j1.zero? ? y0 + G3 : y0 + G3_ONE
-      z1 = k1.zero? ? z0 + G3 : z0 + G3_ONE
+      x1 = i1 == 0 ? x0 + G3 : x0 + G3_ONE
+      y1 = j1 == 0 ? y0 + G3 : y0 + G3_ONE
+      z1 = k1 == 0 ? z0 + G3 : z0 + G3_ONE
       d = REACH - x1 * x1 - y1 * y1 - z1 * z1
-      if d.positive?
+      if d > 0.0
         d *= d
         n += d * d * grad3(perm[ii + i1 + perm[jj + j1 + perm[kk + k1]]] % 12, x1, y1, z1)
       end
 
-      x2 = i2.zero? ? x0 + G3_TWO : x0 + G3_TWO_ONE
-      y2 = j2.zero? ? y0 + G3_TWO : y0 + G3_TWO_ONE
-      z2 = k2.zero? ? z0 + G3_TWO : z0 + G3_TWO_ONE
+      x2 = i2 == 0 ? x0 + G3_TWO : x0 + G3_TWO_ONE
+      y2 = j2 == 0 ? y0 + G3_TWO : y0 + G3_TWO_ONE
+      z2 = k2 == 0 ? z0 + G3_TWO : z0 + G3_TWO_ONE
       d = REACH - x2 * x2 - y2 * y2 - z2 * z2
-      if d.positive?
+      if d > 0.0
         d *= d
         n += d * d * grad3(perm[ii + i2 + perm[jj + j2 + perm[kk + k2]]] % 12, x2, y2, z2)
       end
@@ -212,7 +248,7 @@ module Asobi
       y3 = y0 + G3_LAST
       z3 = z0 + G3_LAST
       d = REACH - x3 * x3 - y3 * y3 - z3 * z3
-      if d.positive?
+      if d > 0.0
         d *= d
         n += d * d * grad3(perm[ii + 1 + perm[jj + 1 + perm[kk + 1]]] % 12, x3, y3, z3)
       end
@@ -221,7 +257,9 @@ module Asobi
 
     # The raw noise in 4-D (about -0.016..0.016), the same way with the 5
     # corners of a 4-D simplex. Which corners: each coordinate's rank
-    # (how many of the others it is larger than) says when it steps up.
+    # (how many of the others it is larger than) says when it steps up: one
+    # of rank 3 at the first corner, of 2 or 3 at the second, of 1, 2 or 3
+    # at the third (rx / 3, rx / 2 and (rx + 2) / 3 are 1 for those, else 0).
     def noise4(perm, x, y, z, w)
       s = (x + y + z + w) * F4
       i = (x + s).floor
@@ -247,51 +285,43 @@ module Asobi
       n = 0.0
 
       d = REACH - x0 * x0 - y0 * y0 - z0 * z0 - w0 * w0
-      if d.positive?
+      if d > 0.0
         d *= d
-        n += d * d * grad4(perm[ii + perm[jj + perm[kk + perm[ll]]]] & 31, x0, y0, z0, w0)
+        h = perm[ii + perm[jj + perm[kk + perm[ll]]]] & 31
+        n += d * d * grad4(h, x0, y0, z0, w0)
       end
 
-      i1 = rx >= 3 ? 1 : 0
-      j1 = ry >= 3 ? 1 : 0
-      k1 = rz >= 3 ? 1 : 0
-      l1 = rw >= 3 ? 1 : 0
-      x1 = i1.zero? ? x0 + G4 : x0 + G4_ONE
-      y1 = j1.zero? ? y0 + G4 : y0 + G4_ONE
-      z1 = k1.zero? ? z0 + G4 : z0 + G4_ONE
-      w1 = l1.zero? ? w0 + G4 : w0 + G4_ONE
+      x1 = rx > 2 ? x0 + G4_ONE : x0 + G4
+      y1 = ry > 2 ? y0 + G4_ONE : y0 + G4
+      z1 = rz > 2 ? z0 + G4_ONE : z0 + G4
+      w1 = rw > 2 ? w0 + G4_ONE : w0 + G4
       d = REACH - x1 * x1 - y1 * y1 - z1 * z1 - w1 * w1
-      if d.positive?
+      if d > 0.0
         d *= d
-        n += d * d * grad4(perm[ii + i1 + perm[jj + j1 + perm[kk + k1 + perm[ll + l1]]]] & 31, x1, y1, z1, w1)
+        h = perm[ii + rx / 3 + perm[jj + ry / 3 + perm[kk + rz / 3 + perm[ll + rw / 3]]]] & 31
+        n += d * d * grad4(h, x1, y1, z1, w1)
       end
 
-      i2 = rx >= 2 ? 1 : 0
-      j2 = ry >= 2 ? 1 : 0
-      k2 = rz >= 2 ? 1 : 0
-      l2 = rw >= 2 ? 1 : 0
-      x2 = i2.zero? ? x0 + G4_TWO : x0 + G4_TWO_ONE
-      y2 = j2.zero? ? y0 + G4_TWO : y0 + G4_TWO_ONE
-      z2 = k2.zero? ? z0 + G4_TWO : z0 + G4_TWO_ONE
-      w2 = l2.zero? ? w0 + G4_TWO : w0 + G4_TWO_ONE
+      x2 = rx > 1 ? x0 + G4_TWO_ONE : x0 + G4_TWO
+      y2 = ry > 1 ? y0 + G4_TWO_ONE : y0 + G4_TWO
+      z2 = rz > 1 ? z0 + G4_TWO_ONE : z0 + G4_TWO
+      w2 = rw > 1 ? w0 + G4_TWO_ONE : w0 + G4_TWO
       d = REACH - x2 * x2 - y2 * y2 - z2 * z2 - w2 * w2
-      if d.positive?
+      if d > 0.0
         d *= d
-        n += d * d * grad4(perm[ii + i2 + perm[jj + j2 + perm[kk + k2 + perm[ll + l2]]]] & 31, x2, y2, z2, w2)
+        h = perm[ii + rx / 2 + perm[jj + ry / 2 + perm[kk + rz / 2 + perm[ll + rw / 2]]]] & 31
+        n += d * d * grad4(h, x2, y2, z2, w2)
       end
 
-      i3 = rx >= 1 ? 1 : 0
-      j3 = ry >= 1 ? 1 : 0
-      k3 = rz >= 1 ? 1 : 0
-      l3 = rw >= 1 ? 1 : 0
-      x3 = i3.zero? ? x0 + G4_THREE : x0 + G4_THREE_ONE
-      y3 = j3.zero? ? y0 + G4_THREE : y0 + G4_THREE_ONE
-      z3 = k3.zero? ? z0 + G4_THREE : z0 + G4_THREE_ONE
-      w3 = l3.zero? ? w0 + G4_THREE : w0 + G4_THREE_ONE
+      x3 = rx > 0 ? x0 + G4_THREE_ONE : x0 + G4_THREE
+      y3 = ry > 0 ? y0 + G4_THREE_ONE : y0 + G4_THREE
+      z3 = rz > 0 ? z0 + G4_THREE_ONE : z0 + G4_THREE
+      w3 = rw > 0 ? w0 + G4_THREE_ONE : w0 + G4_THREE
       d = REACH - x3 * x3 - y3 * y3 - z3 * z3 - w3 * w3
-      if d.positive?
+      if d > 0.0
         d *= d
-        n += d * d * grad4(perm[ii + i3 + perm[jj + j3 + perm[kk + k3 + perm[ll + l3]]]] & 31, x3, y3, z3, w3)
+        h = perm[ii + (rx + 2) / 3 + perm[jj + (ry + 2) / 3 + perm[kk + (rz + 2) / 3 + perm[ll + (rw + 2) / 3]]]] & 31
+        n += d * d * grad4(h, x3, y3, z3, w3)
       end
 
       x4 = x0 + G4_LAST
@@ -299,9 +329,10 @@ module Asobi
       z4 = z0 + G4_LAST
       w4 = w0 + G4_LAST
       d = REACH - x4 * x4 - y4 * y4 - z4 * z4 - w4 * w4
-      if d.positive?
+      if d > 0.0
         d *= d
-        n += d * d * grad4(perm[ii + 1 + perm[jj + 1 + perm[kk + 1 + perm[ll + 1]]]] & 31, x4, y4, z4, w4)
+        h = perm[ii + 1 + perm[jj + 1 + perm[kk + 1 + perm[ll + 1]]]] & 31
+        n += d * d * grad4(h, x4, y4, z4, w4)
       end
       n
     end

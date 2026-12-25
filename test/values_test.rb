@@ -192,7 +192,8 @@ class ValuesTest < Minitest::Test
       on_beat: picture_class { circle(20).pulse(to: 2).by(on_beat) },
       when_pressed: picture_class { circle(20).pulse(to: 2).by(when_pressed("1")) },
       when_clicked: picture_class { when_clicked },
-      while_hovered: picture_class { while_hovered }
+      while_hovered: picture_class { while_hovered },
+      when_hovered: picture_class { when_hovered }
     }.each do |word, planet|
       [-> { planet.new.to_art }, -> { planet.new.spin }, -> { Asobi.art(planet.new) }].each do |make|
         e = assert_raises(ArgumentError, word.to_s) { make.call } # not a SystemStackError
@@ -266,48 +267,27 @@ class ValuesTest < Minitest::Test
     assert_empty Thread.current[Asobi::Cycle::TRAIL]
   end
 
-  # --- no sums, and no value where a number belongs ----------------------------
+  # --- no value where a number belongs ------------------------------------------
+  # (The picture words take one from 0.5.0 on: value_words_test.rb.)
 
-  def test_sums_with_values_teach_by
-    knob = by(:slider, :size)
-    {
-      -> { on_beat * knob } => "on_beat * by(:slider, :size)",
-      -> { knob + 0.1 } => "by(:slider, :size) + 0.1",
-      -> { 2 * knob } => "2 * by(:slider, :size)",
-      -> { 1 - knob } => "1 - by(:slider, :size)",
-      -> { knob / 2 } => "by(:slider, :size) / 2",
-      -> { 0.5 + by(:mic, :low) } => "0.5 + by(:mic, :low)",
-      -> { knob - when_pressed("1", toggle: true) } => 'by(:slider, :size) - when_pressed("1", toggle: true)'
-    }.each do |sum, got|
-      e = assert_raises(TypeError, got) { sum.call }
-      assert_includes e.message, "asobi 0.4.0 can't do sums with values (#{got})."
-      assert_includes e.message, "like flower.pulse(to: 3).by(by(:slider, :size))"
-    end
-    in_language(:ja) do
-      e = assert_raises(TypeError) { 2 * knob }
-      assert_includes e.message, "値の計算はできません（いまは 2 * by(:slider, :size)）"
-      assert_includes e.message, "例：flower.pulse(to: 3).by(by(:slider, :size))"
-    end
-  end
-
+  # (Every place that takes a number and no value: test/value_errors_test.rb.)
   def test_a_value_where_a_number_belongs_teaches_by
     knob = by(:slider, :size)
     {
-      -> { circle(knob) } => %w[circle radius],
-      -> { dot.pulse(to: knob) } => %w[pulse to],
-      -> { dot.spin(every: knob) } => %w[spin every],
-      -> { dot.repeat(knob) } => %w[repeat times]
-    }.each do |write, (word, name)|
-      e = assert_raises(TypeError, word) { write.call }
-      assert_includes e.message, "#{word} needs a number for #{name}; a value like by(:slider, :size) can't stand in for one."
-      assert_includes e.message, "like flower.pulse(to: 3).by(by(:slider, :size))"
+      -> { dot.pulse(to: knob) } => ["pulse needs a number for to that stays the same.", "flower.pulse(to: 3).by(:slider, :size)"],
+      -> { dot.spin(every: knob) } => ["How long a motion takes is settled", "star.spin.by(:slider, :size)"],
+      -> { dot.repeat(knob) } => ["How many there are is settled", "dots.fade(from: 0, to: 1).by(:slider, :size)"]
+    }.each do |write, (said, example)|
+      e = assert_raises(TypeError, said) { write.call }
+      assert_includes e.message, said
+      assert_includes e.message, "like #{example}"
     end
-    e = assert_raises(TypeError) { circle("big") }
-    refute_includes e.message, "a value like", "anything else that is no number is as before"
+    assert_equal "circle needs a number for radius, like circle(radius: 10). You gave \"big\".",
+                 assert_raises(TypeError) { circle("big") }.message, "anything else that is no number is as before"
     in_language(:ja) do
       e = assert_raises(TypeError) { dot.pulse(to: on_beat) }
-      assert_includes e.message, "pulse の to には数を渡してください。on_beat のような値は数の代わりになりません。"
-      assert_includes e.message, "例：flower.pulse(to: 3).by(by(:slider, :size))"
+      assert_includes e.message, "pulse の to には、変わらない数を渡してください（いまの on_beat は、動いている間に変わる値です）。"
+      assert_includes e.message, "例：flower.pulse(to: 3).by(on_beat)"
     end
   end
 
@@ -347,12 +327,14 @@ class ValuesTest < Minitest::Test
   def test_toggle_on_a_word_without_one_teaches_where_it_belongs
     [
       [:while_hovered, -> { dot.spin.while_hovered(toggle: true) }],
+      [:when_hovered, -> { dot.spin.when_hovered(toggle: true) }],
       [:on_beat, -> { dot.pulse.on_beat(toggle: true) }],
       [:on_beat, -> { on_beat(toggle: true) }],
       [:on_beat, -> { dot.pulse.on_beat(:music, toggle: false) }],
       [:by, -> { dot.pulse.by(:mouse_x, toggle: true) }],
       [:by, -> { by(:mic, toggle: true) }],
-      [:while_hovered, -> { [dot.spin, dot].to_art.while_hovered(toggle: true) }]
+      [:while_hovered, -> { [dot.spin, dot].to_art.while_hovered(toggle: true) }],
+      [:when_hovered, -> { [dot.spin, dot].to_art.when_hovered(toggle: true) }]
     ].each do |word, write|
       e = assert_raises(ArgumentError, word.to_s) { write.call }
       assert_includes e.message, "#{word} has no toggle:."
@@ -384,7 +366,7 @@ class ValuesTest < Minitest::Test
       assert_same pulse, part.motion
       assert_equal "value", part.turn
       want = { key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil, bands: nil,
-               osc: nil, lo: nil, hi: nil, hit: nil }.merge(fields)
+               osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil }.merge(fields)
       assert_equal want, part.to_h.except(:motion, :turn), part.inspect
     end
     assert_equal pulse.by(:mic, :low), pulse.by(by(:mic, :low)), "the same part as 0.3's writing"
@@ -682,7 +664,7 @@ class ValuesTest < Minitest::Test
       assert_same pulse, part.motion
       assert_equal "value", part.turn
       want = { key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil, bands: nil,
-               osc: nil, lo: nil, hi: nil, hit: nil }.merge(fields)
+               osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil }.merge(fields)
       assert_equal want, part.to_h.except(:motion, :turn), part.inspect
       assert_equal({ turn: "value" }.merge(fields), Asobi::Drawing.turn(part))
     end
@@ -712,13 +694,11 @@ class ValuesTest < Minitest::Test
     end
   end
 
-  def test_sums_with_osc_values_teach_by
-    e = assert_raises(TypeError) { by(:osc, "/bass") + 0.1 }
-    assert_includes e.message, "(by(:osc, \"/bass\") + 0.1)"
-    e = assert_raises(TypeError) { 2 * on_osc("/kick") }
-    assert_includes e.message, "(2 * on_osc(\"/kick\"))"
+  def test_an_osc_value_goes_into_sums
+    assert_equal [0.0, 50.0], [0, 1].map { (by(:osc, "/n", in: 0..127) * 50).at(_1) }
+    assert_equal "2 * on_osc(\"/kick\")", (2 * on_osc("/kick")).code
     e = assert_raises(TypeError) { dot.pulse(to: by(:osc, "/n", in: 0..127)) }
-    assert_includes e.message, "a value like by(:osc, \"/n\", in: 0..127) can't stand in for one"
+    assert_includes e.message, "You gave by(:osc, \"/n\", in: 0..127), which changes while the picture plays."
   end
 
   def test_osc_needs_its_address
