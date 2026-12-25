@@ -13,7 +13,7 @@
 #   corpus/NAME.id.txt        seed and show options as tools/golden/run.rb
 #   kinds/NAME.canvas.json    small pictures with every kind of node, look
 #   kinds/NAME.svg            and effect, one or a few of each (KINDS below)
-#   kinds/NAME.rb             the sketch of each
+#   kinds/NAME.rb             the sketch of each (and the photos of some)
 #   */NAME.nograin.svg        the SVG without its grain, for a picture with grain
 #   summary.json              what was written, skipped and failed
 # Motions and pictures with a reacting part are Canvas reels too, but they
@@ -24,6 +24,7 @@ require "fileutils"
 require "tmpdir"
 require "timeout"
 require_relative "../golden/corpus"
+require_relative "../../test/photo_files"
 
 ENV["ASOBI_LIVE"] = "0"
 require "asobi"
@@ -141,10 +142,53 @@ KINDS = {
   "paper" => <<~RUBY,
     show star(5, 30).colored(:gold), on: :midnightblue, paper: [300, 200]
   RUBY
+  "photos_held" => <<~RUBY,
+    show (1..8).map { |turn| image("held\#{turn}.jpg", 40) }.to_art.in_grid(columns: 4, gap: 6), on: :slategray
+  RUBY
+  "photos" => <<~RUBY,
+    clear = image("clear.png", 40)
+    show [clear, clear.rotate(20), clear.opacity(0.5), image("held6.jpg", width: 40, height: 12), clear.stroke(:navy, width: 3),
+          clear.stroke(:navy, width: 3).opacity(0.5), clear.scale(width: 1, height: 0.5), image("held1.jpg", 4)].to_art.in_grid(columns: 4, gap: 8), on: :slategray
+  RUBY
+  "photos_painted" => <<~RUBY,
+    clear, logo = image("clear.png", 40), image("logo.svg", 40)
+    show [clear.colored(:hotpink), clear.colored(from: :gold, to: :navy), clear.colored(:gold).stroke(:navy, width: 3), logo.colored(:gold),
+          logo.colored(from: :white, to: :crimson, angle: 90).rotate(30), image("held6.jpg", 40).colored(:teal)].to_art.in_grid(columns: 3, gap: 8), on: :slategray
+  RUBY
+  "photos_effects" => <<~RUBY,
+    clear, logo = image("clear.png", 30), image("logo.svg", 30)
+    show [clear.glowing(4), logo.glowing(5, color: :gold), clear.shadowed(3, right: 2, blur: 3), clear.blurred(1.5), logo.colored(:gold).shadowed(3),
+          clear.glowing(4).opacity(0.6)].to_art.in_grid(columns: 3, gap: 14), on: :midnightblue
+  RUBY
+  "photos_windows" => <<~RUBY,
+    clear, logo = image("clear.png", 40), image("logo.svg", 40)
+    show [clear.clipped_by(circle(16)), circle(24).colored(:gold).clipped_by(clear), clear.clipped_by(logo.scale(0.8)), clear.blended(:screen),
+          circle(3).repeat(49).in_grid(7, gap: 1).clipped_by(logo), logo.clipped_by(heart(30))].to_art.in_grid(columns: 3, gap: 8), on: :slategray
+  RUBY
+  "photos_kaleidoscopes" => <<~RUBY,
+    held, clear = image("held3.jpg", 60), image("clear.png", 60)
+    show [8, 12, 16].flat_map { |n| [held.move(right: 9, up: 4).kaleidoscope(n), clear.rotate(20).move(right: 12).kaleidoscope(n).rotate(7.3)] }
+                    .to_art.in_grid(columns: 2, gap: 6), on: :black
+  RUBY
+  "photos_many" => <<~RUBY,
+    logo = image("logo.svg", 10)
+    show Array.new(60) { |i| i.even? ? logo.colored(hsl(i * 6, 80, 60)).rotate(i * 7) : image("clear.png", 4 + i % 5) }.to_art.in_grid(columns: 10, gap: 3), on: :black
+  RUBY
   "empty" => <<~RUBY
     show circle(0)
   RUBY
 }.freeze
+
+# The photos of the sketches above, their squares big enough for their edges
+# to be sharp: held1.jpg to held8.jpg (each way a camera is held), clear.png
+# (see-through here and there) and logo.svg.
+PHOTOS = Object.new.extend(PhotoFiles).then do |make|
+  lying = [[PhotoFiles::RED, PhotoFiles::RED, PhotoFiles::GREEN, PhotoFiles::GREEN], [PhotoFiles::BLUE, PhotoFiles::BLUE, PhotoFiles::WHITE, PhotoFiles::WHITE]]
+  clear = [[PhotoFiles::RED, PhotoFiles::CLEAR], [[0, 0, 255, 128], PhotoFiles::WHITE]]
+  (1..8).to_h { |turn| ["held#{turn}.jpg", make.jpg(lying, each: 20, turn:)] }
+        .merge("clear.png" => make.png(clear, each: 200),
+               "logo.svg" => make.svg_file('<circle cx="5" cy="5" r="5" fill="#cc342d"/><path d="M8 0H20L14 10Z" fill="#ffffff80"/>'))
+end
 
 def write(dir, name, text) = File.write(File.join(dir, name), text, encoding: "UTF-8")
 
@@ -174,9 +218,11 @@ def run(item, scratch)
   [:canvas, reel]
 end
 
+# With its photos in it, as a saved page has them: no page but asobi's serves them.
 def save(dir, name, reel)
   shown = Asobi::Sketch.shown
   options = svg_options(shown)
+  reel = reel.merge("images" => reel["images"].map { _1.merge("src" => Asobi::ImageFile.find(_1["id"]).data_uri) }) if reel["images"]
   write(dir, "#{name}.canvas.json", Asobi::Reel.json(reel))
   write(dir, "#{name}.svg", Asobi.art(shown.thing).to_svg(**options))
   write(dir, "#{name}.nograin.svg", Asobi.art(shown.thing).to_svg(**options.except(:grain))) if reel["grain"]&.positive?
@@ -193,6 +239,7 @@ end
 
 scratch = Dir.mktmpdir("canvas-fixtures")
 Dir.glob(File.join(Golden::ROOT, "examples", "reactions", "*.wav")).each { FileUtils.cp(_1, scratch) }
+[scratch, kinds_dir].each { |dir| PHOTOS.each { |name, bytes| File.binwrite(File.join(dir, name), bytes) } }
 summary = { "corpus" => Hash.new(0), "failed" => [], "kinds" => [] }
 begin
   Golden.items.each do |item|

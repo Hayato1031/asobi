@@ -7,7 +7,8 @@
 // away. Also the options and calls the live view's pages use: sound: false,
 // code: false, takes(key), hold(markup). And Canvas reels: checked, drawn once
 // (again only when a box or the pixel ratio changes), swapped with SVG reels
-// both ways; refused or with no painter on the page, never drawn.
+// both ways; refused or with no painter on the page, never drawn. And photos:
+// read where the page says, drawn when they come.
 //
 //   node test/web/pending-check.js lib/asobi/web/player.js
 //
@@ -654,6 +655,78 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   go(copy("p3", 0), 160, "pointerdown"); go(h.content, 200);
   out.copies = seen;
   delete document.elementFromPoint;
+}
+
+// ---- 10. photos: read where the page says, drawn when they come ----
+{
+  const web = path.dirname(process.argv[2]), images = [], made = [], create = document.createElement;
+  frameQueue = []; // the players above are over
+  for (const name of ["check.js", "paint.js"]) vm.runInContext(fs.readFileSync(path.join(web, name), "utf8"), sandbox);
+  sandbox.Image = class {
+    constructor() { this.heard = []; images.push(this); }
+    addEventListener(name, f) { if (f) this.heard.push(f); }
+  };
+  const came = (src) => images.filter((i) => i.src === src && !i.width).forEach((i) => { i.width = 80; i.height = 40; i.onload(); i.heard.forEach((f) => f()); });
+  // Every canvas made from now on counts the photos drawn on it, and how often it was cleared or filled.
+  document.createElement = (tag) => {
+    const e = create(tag);
+    if (tag !== "canvas") return e;
+    const ctx = e.getContext(), { drawImage, fillRect } = ctx;
+    e.photos = e.draws = 0;
+    ctx.drawImage = (...a) => { if (a.length === 5) e.photos++; drawImage(...a); };
+    ctx.fillRect = (...a) => { e.draws++; fillRect(...a); };
+    made.push(e);
+    return e;
+  };
+  const id = (n) => String(n).padStart(12, "0"), src = (n) => "user/" + id(n);
+  const reel = (n, extra) => ({ asobi: "canvas", v: 1, view: [-40, -40, 80, 80], background: [255, 255, 255, 1], fps: 60, images: [{ id: id(n), src: src(n) }],
+    colors: [], gradients: [], looks: [{ own: true }], shapes: [["image", 0, 40, 20]], fonts: [], shared: [], scene: ["draw", 0, 0], code: null, error: null, ...extra });
+  const spin = { scene: ["word", { is: "spin", every: 4 }, ["draw", 0, 0], [-30, -30, 60, 60]] };
+  const show = (n, options, extra) => {
+    const p = mount(options), paper = p.root.children.find((c) => c.tagName === "CANVAS");
+    p.player.update(reel(n, extra));
+    run(100);
+    p.seen = () => [paper.draws, paper.photos];
+    return p;
+  };
+  const key = (k) => (docListeners.keydown || []).forEach((fn) => fn({ key: k, target: { tagName: "BODY" } }));
+  const photos = {}, asked = [], blob = { image: (s) => (asked.push(s), "blob:" + s), grain: false };
+  { // a still picture: drawn without it, and once more when it comes
+    const p = show(1, blob), before = p.seen();
+    run(500);
+    const waiting = p.seen();
+    came("blob:" + src(1)); run(500);
+    photos.still = { before, waiting, after: p.seen(), asked: asked.slice(), src: images[0].src };
+    p.player.update(reel(1, { code: "saved again" })); run(500);
+    photos.saved = { read: images.length, after: p.seen() }; // the same photo: not read again, there at once
+  }
+  { // paused: it comes all the same, and the clock stands
+    const p = show(2, { grain: false, sound: false }, spin);
+    key("p"); run(100);
+    const before = p.seen();
+    came(src(2)); run(500);
+    photos.paused = { src: images.at(-1).src, before, after: p.seen() };
+    key("p");
+  }
+  { // null: nothing to read, and the rest of the picture
+    const p = show(3, { image: () => null, grain: false });
+    photos.none = { asked: "src" in images.at(-1), seen: p.seen(), error: state(p).error };
+  }
+  { // a recording: the photo of the screen, not read again; and one that comes while it runs
+    const film = (n, extra) => {
+      const p = show(n, blob, extra), read = images.length;
+      if (n < 5) came("blob:" + src(n));
+      made.length = 0;
+      p.controls.children[1].listeners.click.forEach((fn) => fn({}));
+      run(100);
+      const at = () => made.filter((c) => c.width === 1080).reduce((sum, c) => sum + c.photos, 0) > 0, early = at();
+      came("blob:" + src(n)); run(100);
+      return { early, late: at(), read: images.length - read };
+    };
+    photos.films = { still: film(4), moving: film(4, spin), comes: film(5, spin) };
+  }
+  document.createElement = create;
+  out.photos = photos;
 }
 
 console.log(JSON.stringify(out));

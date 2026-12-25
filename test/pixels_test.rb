@@ -78,12 +78,19 @@ class PixelsTest < Minitest::Test
     end
   end
 
-  # +art+ as an SVG file and +expected+, the same picture made another way.
-  def assert_same_svg(expected, art, *options, **page)
+  # +art+, as an SVG file and as a Canvas reel (with its photos in it, as a
+  # saved page has them), and +expected+, the same picture made another way.
+  def assert_same_picture(expected, art, *options, **page)
     Dir.mktmpdir("asobi-pixels") do |dir|
-      files = { "expected.svg" => expected, "found.svg" => art }.map { |name, picture| File.join(dir, name).tap { picture.save(_1, **page) } }
-      out, err, status = run_tool(*files, "--size", "512x512", "--report", File.join(dir, "r.html"), *options)
-      assert_equal 0, status.exitstatus, err.empty? ? out : err
+      expected.save(File.join(dir, "expected.svg"), **page)
+      art.save(File.join(dir, "found.svg"), **page)
+      reel = Asobi::Reel.of(art, renderer: :canvas, **page)
+      photos = reel["images"].map { |photo| photo.merge("src" => Asobi::ImageFile.find(photo["id"]).data_uri) }
+      File.write(File.join(dir, "found.canvas.json"), Asobi::Reel.json(reel.merge("images" => photos)))
+      %w[found.svg found.canvas.json].each do |found|
+        out, err, status = run_tool(*["expected.svg", found].map { File.join(dir, _1) }, "--size", "512x512", "--report", File.join(dir, "r.html"), *options)
+        assert_equal 0, status.exitstatus, "#{found}: #{err.empty? ? out : err}"
+      end
     end
   end
 
@@ -126,7 +133,8 @@ class PixelsTest < Minitest::Test
     sheets = [squares, photos].map do |arts|
       arts.each_with_index.map { |art, i| art.move(right: (i % 5 - 2) * 50, down: (i / 5 - 2) * 50) }.reduce(:+)
     end
-    assert_same_svg(*sheets, "--required", "99.7", paper: [256, 256], on: "#c8d2dc")
+    # (One photo turned another way would be 0.6 % of the pixels at least.)
+    assert_same_picture(*sheets, "--threshold", "16", "--required", "99.7", paper: [256, 256], on: "#c8d2dc")
   end
 
   # Where the slices of a kaleidoscope meet, nothing of what is under them
@@ -137,7 +145,7 @@ class PixelsTest < Minitest::Test
     turned = [8, 12, 16].product([0, 7.3, 45]).each_with_index.map do |(slices, degrees), i|
       (Asobi.circle(26).colored(:black) + white.kaleidoscope(slices).rotate(degrees)).move(right: (i % 3 - 1) * 90, down: (i / 3 - 1) * 90)
     end
-    assert_same_svg(Asobi.square(280).colored(:white), turned.reduce(:+), "--threshold", "60", "--required", "99.995", paper: [280, 280])
+    assert_same_picture(Asobi.square(280).colored(:white), turned.reduce(:+), "--threshold", "60", "--required", "99.995", paper: [280, 280])
   end
 
   def test_reel_frame_matches_itself

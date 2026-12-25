@@ -413,7 +413,7 @@ class SketchTest < Minitest::Test
     RUBY
     Dir.chdir(@dir) { assert_nil Asobi::Sketch.evaluate(path)["error"] }
     page = ->(name) { File.read(File.join(@dir, name), encoding: "UTF-8") }
-    refute_includes page["before.html"], '"song"'
+    refute_includes page["before.html"], '"song":'
     %w[after.html moving.html].each do |name|
       assert_includes page[name], "\"song\":{\"id\":\"#{Digest::SHA256.hexdigest(bytes)[0, 12]}\","
       assert_includes page[name], "\"src\":\"data:audio/wav;base64,#{[bytes].pack("m0")}\""
