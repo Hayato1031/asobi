@@ -299,6 +299,16 @@ class ValueSumsTest < Minitest::Test
     assert_equal [60.0], note.sent.filled([0.5])
   end
 
+  # A colour that changes is no number to send.
+  def test_a_colour_does_not_go_out
+    colour = Asobi.hsl(by(:mouse_x) * 360, 90, 60)
+    [-> { Asobi.send_osc("/a", colour) }, -> { Asobi.circle(5).pulse.when_clicked.sending("/a", colour) }].each do |write|
+      e = assert_raises(ArgumentError) { write.call }
+      assert_includes e.message, "can send up to 8 things after the address, each a number"
+      assert_includes e.message, "You gave hsl(by(:mouse_x) * 360, 90, 60)."
+    end
+  end
+
   # What a save compares, to send only what changed.
   def test_a_changed_sum_is_another_sending
     one, same, other = [2, 2, 3].map { |k| Asobi::Sending.of(:change, "/a", [low * k]) }

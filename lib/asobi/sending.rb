@@ -70,7 +70,7 @@ module Asobi
         bad = args.map(&:inspect).join(", ") if args.size > MAX_ARGS
         sent = args.map do |given|
           fine = one(given)
-          bad ||= given.inspect if fine.nil?
+          bad ||= given.is_a?(Value) ? given.code : given.inspect if fine.nil?
           fine
         end
         return sent.freeze unless bad
@@ -128,7 +128,7 @@ module Asobi
       # nil when it cannot be.
       def one(given)
         case given
-        when Value then given
+        when Value then given unless given.color?
         when Integer then given if WHOLE.cover?(given)
         when Numeric
           number = given.to_f if given.real?
