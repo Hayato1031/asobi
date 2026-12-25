@@ -375,7 +375,7 @@
         show flower, on: :black
       words: [by]
     - text:
-        en: "0 to 1 is small, so do sums with it: `+ - * /`, and `**` for a power. `30 + x * 60` goes from 30 to 90. Here it is the size of a ring of dots, and `3 + x * 4` makes the dots bigger too. The browser does the sums as you move the pointer, so Ruby does not run again."
+        en: "0 to 1 is small, so do sums with it: `+ - * /`, and `**` for a power. `30 + x * 60` goes from 30 to 90. Here it is the size of a ring of dots, and `1 + x * 4` makes the dots bigger too. The browser does the sums as you move the pointer, so Ruby does not run again."
         ja: "0 から 1 では小さいので、足したり掛けたりして使います。`+ - * /` と、累乗の `**` が使えます。`30 + x * 60` は 30 から 90 まで変わります。ここでは点の輪の大きさにして、`1 + x * 4` で点も大きくします。計算はマウスに合わせてブラウザがするので、Ruby は動き直しません。"
       code: |
         x = by(:mouse_x)

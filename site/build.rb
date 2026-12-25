@@ -2540,6 +2540,11 @@ module AsobiSite
         - A reaction word comes right after a motion and says who turns its frames instead of the clock: `flower.pulse.when_clicked`, `flower.spin.while_hovered`, `string.pulse.when_hovered` (once each time the pointer comes over it, to its end), `flower.spin.when_pressed("a")`, `ring.pulse.on_beat` (the microphone) or `on_beat(:music)`.
         - `by` picks the frame from a value: `by(:mouse_x)`, `by(:mouse_y)`, `by(:mic)`, `by(:mic, :low)` (also `:mid`, `:high`, `:pitch`), `by(:music)`, `by(:music, :low)`.
         - The answer is still a picture: `dot.pulse.when_clicked.repeat(12).in_ring(60)` gives twelve dots that each react on their own.
+        - `play "song.mp3"` is a top-level word like `show`: one song per sketch, looped, read from the sketch's folder (`volume: 0.5` to turn it down). `:music` means the sound asobi itself plays.
+        - `sounding(sound)` comes right after `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed` or `on_beat`, never after `by(...)` or a plain motion. Sounds: `:pop`, `:kick`, `:snare`, `:hat`, `:clap`, `:bell`, or a note such as `:c4`, `:cs4`, `"Bb3"`.
+        - Browsers start sound and the microphone only after a click or key press on the picture. A saved `.html` still reacts and carries its song (up to 20 MB); a saved `.svg` shows the picture at rest.
+        - `show art, controls: false` hides the buttons for projecting; in the player, `f` is full screen and `m` mutes.
+        - The local live view (`asobi sketch.rb`): `0` shows the picture alone, `1` or `3` puts the code beside it, `c` shows or hides the code (as subtitles over the picture), `r` records. A Stage window (`/stage`, `/stage#side`) mirrors the picture and code for a projector and makes no sound. A moving sketch keeps playing while an edit is being built.
 
         ## Sums with live values
 
@@ -2548,11 +2553,6 @@ module AsobiSite
         - One number follows one value: `low * 10 + high * 10` is an error; only `move` can take a different value for each direction. A value cannot be compared (`low > 0.5`; use `clamp` or `fade(from: 0, to: 1).by(low)`), and `Math.sin(low)`, `if low`, `"\#{low}"` do not follow it.
         - A sum that leaves a word's range is an error at that line: `circle((low * 40 - 10).clamp(0, 30))`.
         - A knob can start anywhere: `by(:slider, :size, start: 0.5)`.
-        - `play "song.mp3"` is a top-level word like `show`: one song per sketch, looped, read from the sketch's folder (`volume: 0.5` to turn it down). `:music` means the sound asobi itself plays.
-        - `sounding(sound)` comes right after `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed` or `on_beat`, never after `by(...)` or a plain motion. Sounds: `:pop`, `:kick`, `:snare`, `:hat`, `:clap`, `:bell`, or a note such as `:c4`, `:cs4`, `"Bb3"`.
-        - Browsers start sound and the microphone only after a click or key press on the picture. A saved `.html` still reacts and carries its song (up to 20 MB); a saved `.svg` shows the picture at rest.
-        - `show art, controls: false` hides the buttons for projecting; in the player, `f` is full screen and `m` mutes.
-        - The local live view (`asobi sketch.rb`): `0` shows the picture alone, `1` or `3` puts the code beside it, `c` shows or hides the code (as subtitles over the picture), `r` records. A Stage window (`/stage`, `/stage#side`) mirrors the picture and code for a projector and makes no sound. A moving sketch keeps playing while an edit is being built.
 
         ## Photos and logos
 
