@@ -770,7 +770,9 @@ class RoomTest < Minitest::Test
     {
       "a glowing group" => swaying.glowing(3), "a group in a window" => swaying.clipped_by(circle(12)),
       "a group later" => dot.animate(3) { |c, t| t > 0.5 ? c.repeat(3).in_row(gap: 1) : c },
-      "a moving group later" => swaying.animate(3) { |c, t| t > 0.5 ? c : circle(1) }
+      "a moving group later" => swaying.animate(3) { |c, t| t > 0.5 ? c : circle(1) },
+      "a picture away for a while" => dot.animate(3) { |c, t| t > 0.5 ? c.repeat(0) : c },
+      "a group away for a while" => swaying.animate(3) { |c, t| t > 0.5 ? c.repeat(0) : c }
     }.to_h { |name, group| ["#{name}, in a ring", group.animate(2) { |c, t| c.in_ring(40).scale(1 + t) }] }
   end
 
@@ -806,6 +808,23 @@ class RoomTest < Minitest::Test
       "pulse one_by_one turning" => bars.spin(every: 3).pulse(height: 2, from: :bottom).one_by_one,
       "pulse inside" => bar.pulse(height: 3, from: :bottom).spin(every: 3)
     }
+  end
+
+  # One picture that a block takes away for a while is no group: what is
+  # below a block that looks into it keeps its own clock, also while the
+  # block waits for a click (D1).
+  def test_a_picture_away_for_a_while_keeps_its_own_clock
+    [->(c) { c.repeat(0) }, ->(c) { c.repeat(0).move(up: 3).glowing(1) }].each do |away|
+      blinking = dot.animate(0.5) { |c, t| t > 0.5 ? away.call(c) : c.move(up: 9 * t) }
+      looking = blinking.animate(0.25) { |c, _| Asobi::Many.of(c).items.first }
+      tree = Asobi::Clock.of(looking.when_clicked)
+      assert_equal [Asobi::Clock::React, Asobi::Clock::Frames, Asobi::Clock::Frames], [tree, tree.child, tree.child.child].map(&:class)
+      assert_equal [0.25, 0.5], [tree.child.every, tree.child.child.every]
+      [0.0, 0.1, 0.2, 0.3, 0.4].each { |t| assert_same_drawing blinking.at(t), Asobi::Clock.at(tree, t), "waiting for a click, at #{t}" }
+    end
+    # a group at a later moment is one
+    grouped = dot.animate(0.5) { |c, t| t > 0.5 ? c.repeat(2).in_row(gap: 1) : c }.animate(0.25) { |c, _| Asobi::Many.of(c).items.first }
+    assert_nil Asobi::Clock.of(grouped).child
   end
 
   def test_the_clock_parts_draw_what_at_draws

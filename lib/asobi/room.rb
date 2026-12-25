@@ -1756,9 +1756,25 @@ module Asobi
         when React then d1?(node) && many?(node.child)
         when Frames
           known = note(:groups)
-          known.fetch(node) { known[node] = (0...node.count).any? { |i| many?(node.frame.call(i, node.count)) } }
+          known.fetch(node) { known[node] = (0...node.count).any? { |i| group_at?(node, i) } }
         when HoleArt then node.children.any? { many?(_1) } # a hole cannot be split
         when ValuePart then node.group?
+        else false
+        end
+      end
+
+      # (One picture that is away for a while, t > 0.5 ? c.repeat(0) : c, is no
+      # group: a hole draws nothing there either.)
+      def group_at?(node, i)
+        picture = node.frame.call(i, node.count)
+        many?(picture) && (i.zero? || !nothing?(picture))
+      end
+
+      # Is it a group with no picture in it?
+      def nothing?(node)
+        case node
+        when Many then node.layers.all? { nothing?(_1) }
+        when Transformed, Styled then nothing?(node.art)
         else false
         end
       end
