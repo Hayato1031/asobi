@@ -168,3 +168,11 @@
   reason: "new in 0.4.1: flash.on_osc(\"/kick\"); 0.3.0 has no on_osc, and the SVG run stops at :svg_values."
 - item: "guide.yml: controls, step 8"
   reason: "new in 0.4.1: by(:osc, \"/bass\"), by(:osc, \"/note\", in: 0..127) and crt: note; 0.3.0 has no top-level by, and the SVG run stops at :svg_values."
+
+# --- 0.5.0: OSC goes out (DESIGN.md section 18) ----------------------------------
+- item: "words.yml: sending, example 1"
+  reason: "new in 0.5.0: flash.one_by_one.sending(\"/step\"); 0.3.0 has no sending."
+- item: "words.yml: sending, example 2"
+  reason: "new in 0.5.0: pulse.when_clicked.sending(\"/note\", 60); 0.3.0 has no sending."
+- item: "words.yml: send_osc, example 1"
+  reason: "new in 0.5.0: send_osc \"/size\", size; 0.3.0 has neither send_osc nor a top-level by, and the SVG run stops at :svg_values."

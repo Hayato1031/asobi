@@ -32,6 +32,10 @@ module Asobi
         en: "%{word} needs a whole number of %{name} (%{min} or more), like %{example}. You gave %{got}.",
         ja: "%{word} の %{name} には %{min} 以上の整数を渡してください（いまは %{got}）。例：%{example}"
       },
+      need_whole_between: {
+        en: "%{word} needs a whole number of %{name} from %{min} to %{max}, like %{example}. You gave %{got}.",
+        ja: "%{word} の %{name} には %{min} から %{max} までの整数を渡してください（いまは %{got}）。例：%{example}"
+      },
       bad_color: {
         en: "%{got} is not a colour asobi knows%{hint}. Use a CSS colour name or a colour code, like colored(:crimson) or colored(\"#ff0066\").",
         ja: "%{got} は知らない色です%{hint}。CSS の色の名前か色のコードを渡してください。例：colored(:crimson)、colored(\"#ff0066\")"
@@ -47,6 +51,12 @@ module Asobi
       few_points: {
         en: "path needs at least 2 points, like path([0, 0], [40, -30]). You gave %{got}.",
         ja: "path には点を2つ以上渡してください（いまは %{got} 個）。例：path([0, 0], [40, -30])"
+      },
+      long_arc: {
+        en: "arc can go round %{turns} times at most (%{degrees} degrees), like arc(from: 0, to: 360). " \
+            "You gave from: %{from}, to: %{to}.",
+        ja: "arc が回れるのは %{turns} 周（%{degrees} 度）までです（いまは from: %{from}, to: %{to}）。" \
+            "例：arc(from: 0, to: 360)"
       },
       bad_area: {
         en: "scattered needs an area as a number or [width, height], like scattered(over: 200) or scattered(over: [300, 100]). You gave %{got}.",
@@ -67,6 +77,10 @@ module Asobi
       endless: {
         en: "%{got} never ends, so it can't become a picture. Give the range an end, like (1..10).to_art",
         ja: "%{got} は終わりがないので絵にできません。終わりのある範囲にしてください。例：(1..10).to_art"
+      },
+      long_range: {
+        en: "%{got} is too long to become a picture: %{most} things at most. Give it a nearer end, like (1..10).to_art",
+        ja: "%{got} は長すぎて絵にできません（%{most} 個までです）。もっと短い範囲にしてください。例：(1..10).to_art"
       },
       bad_paper: {
         en: "paper needs [width, height], like paper: [800, 800]. You gave %{got}.",
@@ -287,15 +301,29 @@ module Asobi
   # (by(:slider, :size) ...) where a number belongs is :value_as_number,
   # which shows how a value moves a motion instead (DESIGN.md section 16).
   module Check
+    # The most of each thing in one picture: far more than anybody draws. A
+    # slip of the keyboard, or a sum that came out as 1e300, is told so at
+    # once, before it fills the computer's memory (DESIGN.md section 18).
+    MOST_PICTURES = 1_000_000 # repeat, a * n, the things in a range
+    MOST_CORNERS = 100_000    # polygon, star
+    MOST_PARTS = 10_000       # kaleidoscope, trail, wave
+    MOST_DEGREES = 360_000    # arc: 1,000 times round
+
     module_function
 
-    def number?(value) = value.is_a?(Numeric) && value.real? && value.finite?
+    # An everyday number: a finite Integer or Float, nearly always what
+    # comes. The words ask this first and then go straight on. Whatever else
+    # comes (a Rational, a BigDecimal, a number class of your own, a value, a
+    # mistake) goes through number, which reads it or teaches.
+    def plain?(value) = value.is_a?(Float) ? value.finite? : value.is_a?(Integer)
+
+    def number?(value) = plain?(value) || (value.is_a?(Numeric) && value.real? && value.finite?)
 
     def number(value, word:, name:, example:, min: nil, max: nil)
       raise not_a_number(value, word, name, example) unless number?(value)
 
       if min && max && !(min <= value && value <= max)
-        raise Messages.error(ArgumentError, :need_between, min:, max:, **talk(value, word, name, example))
+        raise Messages.error(ArgumentError, :need_between, min:, max: commas(max), **talk(value, word, name, example))
       end
       if min && value < min
         raise Messages.error(ArgumentError, :need_at_least, min:, **talk(value, word, name, example))
@@ -304,16 +332,22 @@ module Asobi
       value.to_f
     end
 
-    def whole(value, word:, name:, example:, min: 0)
+    def whole(value, word:, name:, example:, min: 0, max: nil)
       ok = number?(value) && value == value.round && value >= min
       unless ok
         raise not_a_number(value, word, name, example) if value.is_a?(Value)
 
         raise Messages.error(ArgumentError, :need_whole, min:, **talk(value, word, name, example))
       end
+      if max && value > max
+        raise Messages.error(ArgumentError, :need_whole_between, min:, max: commas(max), **talk(value, word, name, example))
+      end
 
       value.round
     end
+
+    # A whole number as people write it: 1000000 is "1,000,000".
+    def commas(number) = number.is_a?(Integer) ? number.to_s.gsub(/(?<=\d)(?=(\d{3})+\z)/, ",") : number
 
     def talk(value, word, name, example) = { word:, name:, example:, got: value.inspect }
 

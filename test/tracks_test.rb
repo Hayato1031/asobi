@@ -299,7 +299,12 @@ class TracksTest < Minitest::Test
                    .map { |x, dot| dot.move(right: x) })
       end,
       groups: dot.animate(1) { |c, t| spread(5) { |i, at| (c + square(1 + i)).opacity(0.5).move(right: 6 * i) if (at - t).abs < 0.4 } },
-      reacts: dot.animate(1) { |c, t| spread(6) { |i, at| (at < t ? c.pulse.when_pressed("a") : c.spin.when_clicked).move(right: 6 * i) if (at - t).abs < 0.5 } }
+      reacts: dot.animate(1) { |c, t| spread(6) { |i, at| (at < t ? c.pulse.when_pressed("a") : c.spin.when_clicked).move(right: 6 * i) if (at - t).abs < 0.5 } },
+      # what they switch, hear and send is declared in the order the frames have it: the last one first here
+      declared_in_turn: dot.animate(1) do |c, t|
+        spread(4) { |i, at| (c.pulse.when_pressed(i.to_s, toggle: true).sending("/note", i) + c.pulse.on_osc("/drum/#{i}")).move(right: 6 * i) if t >= 0.75 - at }
+      end,
+      one_message_from_two_pictures: dot.animate(1) { |c, t| (t < 0.5 ? c : square(3)).pulse.when_clicked.sending("/note", by(:mouse_x), 60).move(right: 9 * t) }
     }.each { |name, picture| assert_same_frames(picture, name.to_s) }
   end
 

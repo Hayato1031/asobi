@@ -116,7 +116,7 @@ class ReelSpecTest < Minitest::Test
     assert_equal turns.keys.sort, rows.keys.sort
     rows.except("value").each do |turn, (required, optional)|
       assert_equal turns[turn].select { _2 }.keys, required, turn
-      more = %w[sound note] + (%w[click key].include?(turn) ? %w[toggle] : [])
+      more = %w[sound note send] + (%w[click key].include?(turn) ? %w[toggle] : [])
       assert_equal (turns[turn].reject { _2 }.keys + more).sort, optional.sort, turn
     end
     sources = table("Values", "Source")
@@ -125,7 +125,7 @@ class ReelSpecTest < Minitest::Test
 
   def test_the_nodes_shapes_gradients_and_effects_are_check_js_s
     first = ->(heading, column) { table(heading, column).map { _1[0][/\["(\w+)"/, 1] }.uniq.sort }
-    walked = SOURCE[/switch \(Array\.isArray\(x\) && x\[0\]\) \{(.*?)default:/m, 1].scan(/case "(\w+)"/).flatten
+    walked = SOURCE[/switch \(isArray\(x\) && x\[0\]\) \{(.*?)default:/m, 1].scan(/case "(\w+)"/).flatten
     assert_equal (walked + fields("NODES").keys).sort, first.("Nodes: the scene", "Node")
     assert_equal NODES.sort, first.("Nodes: the scene", "Node")
     assert_equal fields("SHAPES").keys.sort, first.("Shapes", "Shape")

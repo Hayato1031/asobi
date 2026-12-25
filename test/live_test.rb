@@ -1137,6 +1137,7 @@ class LiveTest < Minitest::Test
 
     assert_equal({ "answer" => true, "dot" => true, "error" => false, "canvas" => "", "content" => "", "draws" => 0 },
                  c["whileHeld"], "a motion's first look waits over the Canvas picture")
+    assert_equal({ "answer" => true, "prepared" => 0, "refused" => true }, c["heldCanvas"], "a first look not shown is checked only")
     motion = c["motionOn"]
     assert_operator motion["moving"].size, :>=, 2
     assert(motion["moving"].all? { _1.start_with?("<m-") })

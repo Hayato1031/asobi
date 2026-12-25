@@ -98,10 +98,11 @@ module Asobi
       # moves (Motion.targets); the rest of +source+ keeps the page clock.
       # The other fields are those of Asobi::Reaction (slider, toggle and
       # beat too: flower.spin.pulse.when_pressed("1", toggle: true); band
-      # and bands: flower.spin.pulse.by(by(:music, bands: 8)[3]); and osc,
-      # lo, hi and hit: flower.spin.pulse.on_osc("/kick")).
+      # and bands: flower.spin.pulse.by(by(:music, bands: 8)[3]); osc, lo,
+      # hi and hit: flower.spin.pulse.on_osc("/kick"); and sent:
+      # flower.spin.pulse.when_clicked.sending("/note", 60)).
       React = Data.define(:source, :targets, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands,
-                          :osc, :lo, :hi, :hit)
+                          :osc, :lo, :hi, :hit, :sent)
     end
 
     # The plan of this motion (a Plan::...). Internal: for a canvas build.
@@ -324,7 +325,8 @@ module Asobi
         picked && Motion.react(picked, **plan.to_h.except(:source, :targets))
       when Plan::Trail
         picked = plan.source.public_send(word, *args, &block)
-        picked&.trail(count: plan.count, gap: plan.tidy ? nil : plan.gap)
+        picked = picked&.trail(count: plan.count, gap: plan.tidy ? nil : plan.gap)
+        picked && sent ? picked.carrying(sent) : picked
       else
         now = Many.of(at(0)) # the pictures at 0 seconds
         return by_numbers(picked_numbers(now, word, &block)) if block
@@ -397,7 +399,7 @@ module Asobi
     # become one moment. A gap you write yourself is used exactly as
     # written, and so are the times it gives.
     def trail(count_ = nil, count: count_ || 5, gap: nil)
-      n = Check.whole(count, word: :trail, name: :count, example: "trail(count: 5, gap: 0.1)", min: 1)
+      n = Check.whole(count, word: :trail, name: :count, example: "trail(count: 5, gap: 0.1)", min: 1, max: Check::MOST_PARTS)
       tidy = gap.nil?
       gap = tidy ? TRAIL_GAP : Check.number(gap, word: :trail, name: :gap, example: "trail(count: 5, gap: 0.1)", min: 0)
       source = self
@@ -457,7 +459,10 @@ module Asobi
         return thing if thing.is_a?(Node)
 
         found = reach(thing)
-        found.is_a?(Motion) ? found.at(seconds) : found
+        return found unless found.is_a?(Motion)
+
+        Sending.none!(found) # (a motion a block answers is only its picture then)
+        found.at(seconds)
       end
 
       # Several parts (pictures or motions) made into one with +block+,
@@ -493,7 +498,7 @@ module Asobi
         parts = []
         order = []
         [a, b].each do |thing|
-          inner = thing.plan if thing.is_a?(Motion)
+          inner = thing.plan if thing.is_a?(Motion) && !thing.sent # (what it sends stays with it)
           if inner.is_a?(Plan::Combine) && inner.block.is_a?(Plan::Pile)
             parts.concat(inner.parts)
             order.concat(inner.block.order)
@@ -702,13 +707,18 @@ module Asobi
       # from the room's centre).
       def sway_room(by, b, source, upto, reach, around = nil)
         lo, hi = upto < 1.0 ? [by, 0.0].minmax : [-by.abs, by.abs]
-        angles = (lo.ceil..hi.floor).map(&:to_f) | [lo, hi]
+        angles = degrees(lo, hi)
         still = source && !source.is_a?(Motion)
         around ||= source.room_reach if source.is_a?(Motion)
         boxes = angles.map { |a| still ? source.box(Affine.rotate(a)) : Clock.room_box(b, Affine.rotate(a)) { around } }
         r = reach || (source ? far(source) : far_of_box(b))
         Box.union(boxes)&.grow(r * (1 - Math.cos(0.5 * Math::PI / 180)))
       end
+
+      # The whole degrees of a swing from +lo+ to +hi+, and its two ends. One
+      # that goes round and round comes by the same places again and again,
+      # so of sway(by: 1e9) too one round is enough.
+      def degrees(lo, hi) = (hi - lo > 720 ? 0..360 : lo.ceil..hi.floor).map(&:to_f) | [lo, hi]
 
       # --- reaches (Motion#room_reach) -----------------------------------
 
@@ -782,7 +792,7 @@ module Asobi
       # can move between two of them (half a degree of its circle).
       def sway_reach(by, b, r, room, upto)
         lo, hi = upto < 1.0 ? [by, 0.0].minmax : [-by.abs, by.abs]
-        angles = (lo.ceil..hi.floor).map(&:to_f) | [lo, hi]
+        angles = degrees(lo, hi)
         farthest = angles.map do |a|
           x, y = Affine.rotate(a).apply(b.cx, b.cy)
           Math.hypot(x - room.cx, y - room.cy)
@@ -1010,7 +1020,9 @@ module Asobi
       # A reaction word on +motion+ (when_clicked ...): a Reaction when
       # nothing is left on the page clock, else a Motion (D1).
       def react(motion, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil,
-                bands: nil, osc: nil, lo: nil, hi: nil, hit: nil)
+                bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil)
+        early = sent_by(motion) and raise sent_early(early, turn)
+
         moved = targets(motion)
         if moved.empty?
           raise Messages.error(ArgumentError, :reaction_needs_motion, word: Reactions::WORDS.fetch(turn),
@@ -1020,11 +1032,11 @@ module Asobi
         moving = moved.to_h { [_1, true] }.compare_by_identity
         unless page_clock?(motion, moving)
           return Reaction.new(motion:, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:, band:, bands:, osc:, lo:, hi:,
-                              hit:)
+                              hit:, sent:)
         end
 
         plan = Plan::React.new(source: motion, targets: moved.freeze, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:,
-                               band:, bands:, osc:, lo:, hi:, hit:)
+                               band:, bands:, osc:, lo:, hi:, hit:, sent:)
         build(lcm_period(page_loops(motion, moving)), plan:, seed: motion.seed) { |t| motion.moment(t, moving) }
       end
 

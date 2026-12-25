@@ -62,6 +62,9 @@ module Asobi
       end
     end
 
+    # The number it is when what it follows is at +v+ (0 to 1).
+    def at(v) = v
+
     # Is it one band of a sound (an element of by(:music, bands: 32))?
     def banded? = source == "band"
 
@@ -199,11 +202,12 @@ module Asobi
       def osc_hit(address) = new(source: "osc_hit", args: [osc_address(address, :on_osc)])
 
       # +address+ as an OSC address (OSC_ADDRESS; a frozen UTF-8 String), or
-      # a teaching error for +word+ (:by or :on_osc): :osc_needs_address
-      # for none, :bad_osc_address for anything else (a Symbol too: the
-      # address is text, and the error shows it in quotes).
+      # a teaching error for +word+ (:by or :on_osc, which listen; :sending or
+      # :send_osc, which send): :osc_needs_address for none to listen to,
+      # :bad_osc_address for anything else (a Symbol too: the address is
+      # text, and the error shows it in quotes).
       def osc_address(address, word)
-        if address.nil?
+        if address.nil? && %i[by on_osc].include?(word)
           raise Messages.error(ArgumentError, :osc_needs_address, word: word == :on_osc ? "on_osc" : "by(:osc)",
                                                                   example: osc_example(nil, word))
         end
@@ -283,15 +287,20 @@ module Asobi
                                                             example: "by(:osc, #{address.inspect}, in: 0..127)")
       end
 
-      # A line that would work for +word+ (:by or :on_osc): +address+ when
+      # A line that would work for +word+ (see osc_address): +address+ when
       # a / in front makes it an address (:bass is by(:osc, "/bass")), else
       # a made-up one.
       def osc_example(address, word)
         text = address.to_s if address.is_a?(String) || address.is_a?(Symbol)
         text = nil unless text&.ascii_only?
         text = "/#{text}" if text && !text.start_with?("/")
-        text = word == :on_osc ? "/kick" : "/bass" unless text && OSC_ADDRESS.match?(text)
-        word == :on_osc ? "on_osc(#{text.inspect})" : "by(:osc, #{text.inspect})"
+        text = nil unless text && OSC_ADDRESS.match?(text)
+        case word
+        when :on_osc then "on_osc(#{(text || "/kick").inspect})"
+        when :sending then "sending(#{(text || "/step").inspect})"
+        when :send_osc then "send_osc #{(text || "/cutoff").inspect}, by(:slider, :cutoff)"
+        else "by(:osc, #{(text || "/bass").inspect})"
+        end
       end
 
       # An in: (+range+) on a by that is not :osc teaches where it belongs

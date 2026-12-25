@@ -281,6 +281,10 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   const held = p.player.update(preview("m"));
   run(200);
   const whileHeld = { answer: held === c, ...state(p), canvas: paper.style.display, content: p.content.innerHTML, draws: draws.length - n };
+  // a Canvas one too: checked, and not made ready to draw (it never is)
+  const ready = prepared.length, unseen = p.player.update(canvas({ pending: true }));
+  const broken = p.player.update(canvas({ pending: true, bad: true }));
+  const heldCanvas = { answer: unseen === c, prepared: prepared.length - ready, refused: broken === c && p.error.classList.contains("asobi-on") };
   p.player.update(motion("m", 2));
   const moving = watch(p, 1100);
   const motionOn = { moving, svg: p.svg.style.visibility, canvas: paper.style.display, width: paper.width, ...state(p) };
@@ -293,6 +297,7 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   run(50);
   const hold = p.content.innerHTML;
   const m = draws.length;
+  warned.length = 0;
   const refused = p.player.update(canvas({ bad: true }));
   run(100);
   const check = { answer: refused === d, text: p.error.textContent, ...state(p), draws: draws.length - m };
@@ -304,7 +309,7 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   const bare = mount({ grain: false });
   bare.player.update(canvas());
   run(50);
-  out.canvas = { first, still, resized, ratio, side, flat, whileHeld, motionOn, back, hold, check, error, again,
+  out.canvas = { first, still, resized, ratio, side, flat, whileHeld, heldCanvas, motionOn, back, hold, check, error, again,
                  grainless: draws[draws.length - 1][2], warned };
 }
 

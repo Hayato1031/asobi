@@ -79,12 +79,15 @@ module Asobi
     # bands too: how many the picture's values said (+declared+, or nil)
     # and the effects' must be one number (:bands_differ), and the reel
     # listens to as many as they say.
-    def values(read, base, declared = nil)
+    #
+    # The values that go with what the picture sends (+sends+: Asobi::Sendings)
+    # are used as those of the effects are, and come after them.
+    def values(read, base, declared = nil, sends = [])
       sliders = []
       toggles = []
       osc = []
       bands = declared
-      read.each_value do |strength|
+      [*read.values, *sends.flat_map(&:values)].each do |strength|
         next unless strength.is_a?(Value)
 
         sliders << strength.args.first if strength.source == "slider"

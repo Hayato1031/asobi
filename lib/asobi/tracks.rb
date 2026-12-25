@@ -1099,7 +1099,7 @@ module Asobi
       def write_react(fields, bands, place)
         fields, bands = @writing.part.reader.heads[place] unless @writing.reacts[place]
         @writing.reacts[place] = true
-        out = ["react", fields, write_node]
+        out = ["react", fields.dup, write_node] # (each its own: Builder#numbered writes in it)
         @declared[out] = bands if bands
         out
       end

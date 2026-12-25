@@ -9,9 +9,10 @@
 // react's seconds or value, or one for them all) in 400 by 300 pixels, and
 // asked for a hit at each point. With reacts, their reacts are the same (what
 // they are, how long, which one a hit answers), else a hit answers as many.
-// Prints { name: { calls, hits, differ: [...] } }: how many calls were
-// compared, how many reacts hit, and the first that differ (numbers to the
-// last bit: a track's are the ones JSON has, multiplied in the same order).
+// Prints { name: { calls, hits, layers: [...], differ: [...] } }: how many calls
+// were compared, how many reacts hit, the layers each moment drew on, and the
+// first that differ (numbers to the last bit: a track's are the ones JSON has,
+// multiplied in the same order).
 "use strict";
 const fs = require("fs");
 const vm = require("vm");
@@ -53,7 +54,7 @@ function draw(picture, canvas, { t, drive }) {
 if (require.main === module) {
   const out = {};
   for (const { name, a, b, moments, hits = [], reacts } of JSON.parse(fs.readFileSync(0, "utf8"))) {
-    const result = out[name] = { calls: 0, hits: 0, differ: [] };
+    const result = out[name] = { calls: 0, hits: 0, layers: [], differ: [] };
     try {
       const pictures = [a, b].map(prepare), canvases = [Canvas(), Canvas()];
       pictures.forEach((p, i) => draw(p, canvases[i], moments[0])); // what a first draw finds out once (does a filter blur?)
@@ -62,6 +63,7 @@ if (require.main === module) {
       for (const moment of moments) {
         const [x, y] = pictures.map((p, i) => draw(p, canvases[i], moment)), found = differ(x, y);
         result.calls += x.length;
+        result.layers.push(new Set(x.map((call) => call[0])).size - 1);
         if (found) result.differ.push(`at ${JSON.stringify(moment)}: ${found}`);
         for (const [px, py] of hits) {
           const [h, g] = pictures.map((p) => Array.from(p.hit(px, py)));

@@ -63,18 +63,38 @@ module Asobi
     HEX = /\A#(\h{3}|\h{4}|\h{6}|\h{8})\z/
     HSL = /\Ahsla?\(#{NUMBER}(?:deg)?,#{NUMBER}%,#{NUMBER}%(?:,#{NUMBER}(%?))?\)\z/i
     RGB = /\Argba?\(#{NUMBER}(%?),#{NUMBER}(%?),#{NUMBER}(%?)(?:,#{NUMBER}(%?))?\)\z/i
+    KEYWORDS = %w[none transparent currentcolor].freeze
+    KEPT = 4096 # colours css remembers; one more and it starts afresh
+
+    @css = {} # a colour as it was given => as CSS writes it
 
     module_function
 
     # A colour value as CSS writes it: "crimson", "#ff0066", "none" ...
     # Unknown colours raise a teaching error.
+    #
+    # A picture asks for the same few colours in every frame, so the answers
+    # are remembered (an error is not). They are frozen, because the next one
+    # to ask gets the same String. The String that was given may change
+    # later: the Hash keeps a copy of it as its key.
     def css(value)
       return "none" if value.nil? || value == false
+      return checked(value) unless value.is_a?(Symbol) || value.instance_of?(String)
 
+      @css[value] || remember(value, checked(value))
+    end
+
+    def remember(value, css)
+      @css.clear if @css.size >= KEPT
+      @css[value] = css
+    end
+
+    # css, worked out.
+    def checked(value)
       name = value.to_s.strip
       key = name.downcase.delete("_ ")
-      return key if NAMES.key?(key) || %w[none transparent currentcolor].include?(key)
-      return name if value.is_a?(String) && rgba(name)
+      return key.freeze if NAMES.key?(key) || KEYWORDS.include?(key)
+      return name.freeze if value.is_a?(String) && (HEX.match?(name) || rgba(name))
 
       hint = suggestion(key)
       raise Messages.error(ArgumentError, :bad_color, got: value.inspect, hint:)
@@ -207,15 +227,20 @@ module Asobi
       "rgba(#{r.round}, #{g.round}, #{b.round}, #{Asobi.fmt(alpha)})"
     end
 
-    # hue in degrees (0..360), saturation and lightness in 0..100.
+    # hue in degrees (0..360), saturation and lightness in 0..100. This is
+    # how CSS writes it, so css is told, and does not check it again.
     def hsl(hue, saturation = 70, lightness = 50)
-      %w[hue saturation lightness].zip([hue, saturation, lightness]).each do |name, v|
-        Check.number(v, word: :hsl, name:, example: "hsl(200, 70, 50)")
+      unless Check.plain?(hue) && Check.plain?(saturation) && Check.plain?(lightness)
+        { hue:, saturation:, lightness: }.each do |name, v|
+          Check.number(v, word: :hsl, name:, example: "hsl(200, 70, 50)")
+        end
       end
       h = Asobi.fmt(hue % 360)
       s = Asobi.fmt(saturation.clamp(0, 100))
       l = Asobi.fmt(lightness.clamp(0, 100))
-      "hsl(#{h}, #{s}%, #{l}%)"
+      text = "hsl(#{h}, #{s}%, #{l}%)"
+      remember(text, -text) unless @css.key?(text)
+      text
     end
 
     def hsl_to_rgb(h, s, l)

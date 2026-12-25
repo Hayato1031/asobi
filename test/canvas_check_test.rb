@@ -167,7 +167,12 @@ class CanvasCheckTest < Minitest::Test
                                      gold.flash(every: 0.5).on_osc("/kick").sounding(:kick),
                                      red.spin(every: 2).by(Asobi.by(:osc, "/dirt/play.1_x-Y", in: 1..0.5)),
                                      red.fade(every: 1, from: 0, to: 1).by(Asobi.on_osc("/hat"))].to_art.in_row(gap: 4),
-                                    glitch: Asobi.on_osc("/kick"), crt: Asobi.by(:osc, "/note", in: 0..127)) }
+                                    glitch: Asobi.on_osc("/kick"), crt: Asobi.by(:osc, "/note", in: 0..127)),
+               # what a picture sends over OSC (DESIGN.md section 18): reactions, loops and send_osc
+               "sends" => reel([red.pulse.when_clicked.sending("/note", 60), gold.pulse.when_pressed("a").sounding(:kick).sending("/note", 60),
+                                red.spin.when_clicked(toggle: true).sending("/on", Asobi.by(:mouse_x), "piano", Asobi.by(:slider, :size)),
+                                dot.repeat(4).in_row.flash(every: 2).one_by_one.sending("/step")].to_art.in_row(gap: 4),
+                               sends: [Asobi::Sending.of(:change, "/cutoff", [Asobi.by(:slider, :cutoff), Asobi.on_osc("/hat")])]) }
     CanvasFuzz.moving_bases.merge("moving-clock-test" => reel(clock_test), "moving-values" => reel(values), **screen).transform_keys { "built-#{_1}" }
   end
 
@@ -360,6 +365,24 @@ class CanvasCheckTest < Minitest::Test
                 "chromatic": {"turn": "value", "key": "c", "toggle": true}, "crt": {"turn": "value", "from": "mic", "what": "low"}}}
   JSON
 
+  # 0.5.0's sends (DESIGN.md section 18): what a click, a key, an address and
+  # a switch send (the message two of them share, one with values of the
+  # mouse and of a slider), a loop's, and a send_osc's, with a slider, a
+  # switch, a band and an address only it uses. A send comes last in a react.
+  MOVING_SENDS = JSON.parse(<<~JSON)
+    {"scene": ["group", [
+       ["react", {"turn": "click", "send": 0}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["react", {"turn": "key", "key": "a", "sound": "kick", "send": 1}, ["word", {"is": "spin", "every": 4}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "osc", "osc": "/kick", "note": 60, "send": 0}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
+       ["react", {"turn": "click", "toggle": true, "send": 1}, ["word", {"is": "fade", "every": 1, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "value", "slider": "size"}, ["word", {"is": "pulse", "every": 1, "to": 3}, ["draw", 0, 0], [-18, -18, 36, 36]]],
+       ["word", {"is": "spin", "every": 2}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]]],
+     "sends": [["/note"], ["/at.2_x-Y", {"turn": "value", "from": "mouse_x"}, {"turn": "value", "slider": "size"}], ["/step"],
+               ["/cutoff", {"turn": "value", "slider": "cutoff"}, {"turn": "value", "key": "c", "toggle": true},
+                {"turn": "value", "from": "mic", "band": 3}, {"turn": "value", "osc": "/fader", "lo": 0, "hi": 127}]],
+     "values": {"sliders": ["size", "cutoff"], "toggles": ["c"], "bands": 4, "osc": ["/kick", "/fader"]}}
+  JSON
+
   # 0.4.1's OSC (DESIGN.md section 17): by(:osc) with and without in: (127..0
   # the other way, numbers of a Float), on_osc as a value and as a screen
   # effect, turn "osc" reacts with a sound, a note and none, an address of every
@@ -431,14 +454,14 @@ class CanvasCheckTest < Minitest::Test
   # A moving reel in the order canvas.rb writes it: { name => reel }.
   def moving_reels
     { "words" => MOVING_WORDS, "react" => MOVING_REACT, "frames" => MOVING_FRAMES, "template" => MOVING_TEMPLATE,
-      "values" => MOVING_VALUES, "screen" => MOVING_SCREEN, "osc" => MOVING_OSC, "items" => MOVING_ITEMS }.transform_values do |parts|
+      "values" => MOVING_VALUES, "screen" => MOVING_SCREEN, "osc" => MOVING_OSC, "sends" => MOVING_SENDS,
+      "items" => MOVING_ITEMS }.transform_values do |parts|
       reel = { "asobi" => "canvas", "v" => 1, "view" => [-40, -40, 80, 80], "background" => [255, 255, 255, 1], "fps" => 60 }
       reel["tracks"] = parts["tracks"] if parts["tracks"]
       reel.merge!(MOVING_TABLES, parts.slice(*MOVING_TABLES.keys), "shared" => parts.fetch("shared", []))
       reel["frames"] = parts["frames"] if parts["frames"]
       reel["scene"] = parts["scene"]
-      reel["values"] = parts["values"] if parts["values"]
-      reel["screen"] = parts["screen"] if parts["screen"]
+      %w[sends values screen].each { reel[_1] = parts[_1] if parts[_1] }
       reel.merge!("code" => nil, "error" => nil)
       reel["pending"] = true if parts["pending"]
       reel
@@ -458,11 +481,12 @@ class CanvasCheckTest < Minitest::Test
                 "osc", "/kick", "/bass", ["/kick"], { "turn" => "osc", "osc" => "/kick" }, { "turn" => "value", "osc" => "/bass" },
                 { "turn" => "value", "osc" => "/note", "lo" => 0, "hi" => 127 }, { "turn" => "value", "osc" => "/kick", "hit" => true },
                 { "osc" => ["/kick"] }, { "glitch" => { "turn" => "value", "osc" => "/kick", "hit" => true } },
+                [["/note"]], ["/note", { "turn" => "value", "slider" => "size" }], { "turn" => "click", "send" => 0 },
                 [0], [1], [12], [15], "1fy+[8[8[8", "2!V-!", "4a-! $", "1! ", "1f", "0\"", { "n" => 1, "items" => [] }, [0, 0, ["draw", 0, 0]],
                 { "n" => 4, "items" => [[0, 3, ["draw", 2, 0]]], "between" => true }, ["move", [1], 0, ["draw", 0, 0]]].freeze
   MOVING_KEYS = %w[fill_shift stroke_shift is every delay peak clockwise turn key from what band sound note values pending
                    frames slider toggle beat sliders toggles screen feedback pixelated glitch chromatic crt osc lo hi hit
-                   tracks n items between].freeze
+                   sends send tracks n items between].freeze
 
   # Moving reels broken at random: half by CanvasFuzz, half with one of the
   # above put in somewhere (and now and then one of CanvasFuzz's changes).
@@ -577,6 +601,7 @@ class CanvasCheckTest < Minitest::Test
               "a frames part of 3,600", "7,200 frames in all", "200,000 nodes by the biggest frame", "200,000 nodes with holes",
               "199,999 nodes in frames used twice", "an unused frame of 200,000 nodes", "frames 1,000 deep",
               "a hole's child 1,000 deep", "words, reacts and laters 1,000 deep", "200,000 nodes with laters",
+              "16 sends", "a send of 8 values", "a send of 0 values",
               "20,000,000 to draw with holes", "64 bands", "16 sliders", "16 toggles", "16 sliders and 16 toggles",
               "16 OSC addresses", "16 sliders, 16 toggles and 16 OSC addresses", "an OSC address of 64",
               "8,000,000 numbers in tracks", "items for 3,600 frames", "items for 7,200 frames in all", "200,000 nodes alive together",
