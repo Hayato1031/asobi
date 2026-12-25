@@ -122,10 +122,13 @@ module Asobi
       ["/web/#{name}", [File.join(__dir__, "web", name), type].freeze]
     end.freeze
 
+    # A header of photos and songs: a page of another site cannot show or play
+    # them, and so find out what is in a sketch on this computer.
+    OURS = "Cross-Origin-Resource-Policy: same-origin\r\n"
     # The headers of a photo (GET /image/ID). The address is made of what is
     # in the file, so a browser may keep it for an hour. An SVG that somebody
     # opens by itself is a page: one that runs nothing and asks for nothing.
-    IMAGE_HEADERS = "Cache-Control: private, max-age=3600\r\nX-Content-Type-Options: nosniff\r\n" \
+    IMAGE_HEADERS = "#{OURS}Cache-Control: private, max-age=3600\r\nX-Content-Type-Options: nosniff\r\n" \
                     "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n"
 
     # Raised by Timeout inside Live so a sketch's own `rescue` cannot swallow it.
@@ -1267,7 +1270,7 @@ module Asobi
           from, to = Live.byte_range(range, size)
           if from == :unsatisfiable
             return socket.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */#{size}\r\n" \
-                                "Content-Length: 0\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n")
+                                "Content-Length: 0\r\nAccept-Ranges: bytes\r\n#{OURS}Connection: close\r\n\r\n")
           end
 
           status = from ? "206 Partial Content" : "200 OK"
@@ -1275,7 +1278,7 @@ module Asobi
           to ||= size - 1
           head = +"HTTP/1.1 #{status}\r\nContent-Type: #{type}\r\nContent-Length: #{to - from + 1}\r\nAccept-Ranges: bytes\r\n"
           head << "Content-Range: bytes #{from}-#{to}/#{size}\r\n" if status.start_with?("206")
-          socket.write head << "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+          socket.write head << "#{OURS}Cache-Control: no-store\r\nConnection: close\r\n\r\n"
           IO.copy_stream(file, socket, to - from + 1, from) if to >= from
         ensure
           file.close

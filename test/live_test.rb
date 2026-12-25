@@ -519,6 +519,7 @@ class LiveTest < Minitest::Test
     assert_equal "audio/mpeg", headers["Content-Type"]
     assert_equal SONG.bytesize.to_s, headers["Content-Length"]
     assert_equal "bytes", headers["Accept-Ranges"]
+    assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], "not for a page of another site"
     refute headers.key?("Content-Range")
     assert_equal SONG, body
   end
@@ -542,6 +543,7 @@ class LiveTest < Minitest::Test
       assert_equal "bytes #{from}-#{to}/#{size}", headers["Content-Range"], range
       assert_equal (to - from + 1).to_s, headers["Content-Length"], range
       assert_equal "bytes", headers["Accept-Ranges"]
+      assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], range
       assert_equal SONG.byteslice(from..to), body, range
     end
   end
@@ -552,6 +554,7 @@ class LiveTest < Minitest::Test
       status, headers, body = request(song["src"], "range: #{range}")
       assert_equal "HTTP/1.1 416 Range Not Satisfiable", status, range
       assert_equal "bytes */#{SONG.bytesize}", headers["Content-Range"]
+      assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], range
       assert_equal "", body.to_s
     end
   end
@@ -629,6 +632,7 @@ class LiveTest < Minitest::Test
       # An SVG opened by itself is a page: nothing in it may run or ask for anything.
       assert_equal "nosniff", headers["X-Content-Type-Options"]
       assert_equal "default-src 'none'; style-src 'unsafe-inline'; sandbox", headers["Content-Security-Policy"]
+      assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], "not for a page of another site"
       # The same address is always the same picture.
       assert_equal "private, max-age=3600", headers["Cache-Control"]
       assert_equal Asobi::ImageFile.find(id).data, body
