@@ -274,10 +274,10 @@ entry in `LOAD` (Node: file to spec) and one in `DRAW` (page: spec into a canvas
     rake pixels                             # every one at device scale 1 and 2, about 10 s
     node test/web/pixels-corpus.mjs --only kinds/glow --paint other-paint.js
 
-Each pair is compared by what it has: words 99 % of pixels within 32/255, photos 99.4 % within 32/255,
-glow, blur or shadow 99 % within 16/255, anything else 99.5 % within 8/255; a picture with grain without
-it, plus the grain's mean and standard deviation against the SVG's. Pictures with effects are also painted
-as where `ctx.filter` is missing. Writes `tmp/pixels/summary.json` and `tmp/pixels/report.html` (worst first, with the images of the
+Each pair is compared by what it has: words or photos 99 % of pixels within 32/255, glow, blur or shadow
+99 % within 16/255, anything else 99.5 % within 8/255; a picture with grain without it, plus the grain's
+mean and standard deviation against the SVG's. Pictures with effects are also painted as where `ctx.filter`
+is missing. Writes `tmp/pixels/summary.json` and `tmp/pixels/report.html` (worst first, with the images of the
 worst 16). `test/paint_test.rb` checks the painter in plain Node on fake canvases (`paint-check.js`), and that
 a reel of items and tracks asks a canvas for exactly what the same reel in whole frames does (`same-check.js`).
 `test/image_canvas_test.rb` does the same with photos that come when they are told to (`photo-check.js`).

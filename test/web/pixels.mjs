@@ -94,6 +94,12 @@ ${script(paint)}
 }
 
 const PAGE_SCRIPT = String.raw`
+// Every canvas in software, as the SVG is drawn here. Once a canvas on the GPU (a
+// photo's) is drawn into one of the painter's layers, Chrome keeps that layer on the
+// GPU, and smooths the edges of every later picture in another way.
+const getContext = HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = function (kind, o) { return getContext.call(this, kind, { ...o, willReadFrequently: true }); };
+
 // Kinds, page side: draw one spec into ctx. W and H are device pixels.
 const DRAW = {
   svg: async (ctx, spec, W, H, o) => {
@@ -165,7 +171,7 @@ async function drawSvgText(ctx, svgText, W, H) {
 async function paint(spec, W, H, o) {
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const ctx = canvas.getContext("2d");
   if (!DRAW[spec.kind]) throw new Error("no way to draw kind " + spec.kind);
   await DRAW[spec.kind](ctx, spec, W, H, { ...o, ...spec.options });
   try { ctx.getImageData(0, 0, 1, 1); } catch (e) { throw new Error(spec.label + ": canvas is tainted, cannot read pixels (" + e.message + ")"); }

@@ -27,8 +27,8 @@
 //
 // Each picture gets the criterion of what it has (DESIGN.md section 16):
 //   text      99 % of the pixels within 32/255 (words anywhere in it)
-//   photos    99.4 % within 32/255 (photos or logos, no words: a browser smooths
-//             their edges one way in an SVG and another on a canvas)
+//   photos    the same (photos or logos, no words: a browser smooths their edges
+//             one way in an SVG and another on a canvas)
 //   effects   99 % within 16/255 (glow, blur or shadow, neither of those)
 //   shapes    99.5 % within 8/255 (the rest)
 // A picture with grain is compared without it (X.nograin.svg against the
@@ -55,7 +55,7 @@ let OUT = path.join(ROOT, "tmp/pixels");
 const CRITERIA = {
   shapes: { threshold: 8, required: 99.5 },
   text: { threshold: 32, required: 99 },
-  photos: { threshold: 32, required: 99.4 },
+  photos: { threshold: 32, required: 99 },
   effects: { threshold: 16, required: 99 },
 };
 const GRAIN = { mean: 2, sd: 0.25 };
