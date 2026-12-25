@@ -526,6 +526,8 @@ module Asobi
     FRAMING = :asobi_clock_framing
     # Thread.current: the Keeping of the canvas build at work.
     KEEPING = :asobi_clock_keeping
+    # Thread.current: who to ask whether to stop (see Clock.unless_stopped).
+    STOP = :asobi_clock_stop
     # The notes a changed part keeps (Clock.note).
     CARRIED = %i[owners peaks d1 holes guessed].freeze
 
@@ -788,6 +790,7 @@ module Asobi
       def measure(k)
         return if k >= @count
 
+        throw STOP if Thread.current[STOP]&.call # (see Clock.unless_stopped)
         Memo.turn
         rolls = @rolls
         picture, box = draw(k, @count)
@@ -1365,6 +1368,20 @@ module Asobi
         yield
       ensure
         Thread.current[KEEPING] = outer
+      end
+
+      # Run the block, and answer [its answer]; or nil, at once, when
+      # +stop+ (a callable, or nil: never) answers true. It is asked before
+      # each frame that is made for a room: a picture that needs a room
+      # first (a gradient over what moves, a row) has all of them made in
+      # one piece of a build, and a newer save should not wait for that
+      # (Sketch.finish_some). What was measured so far stays right.
+      def unless_stopped(stop)
+        outer = Thread.current[STOP]
+        Thread.current[STOP] = stop
+        catch(STOP) { [yield] }
+      ensure
+        Thread.current[STOP] = outer
       end
 
       # The frames a preview measures of +count+ (frame i is the moment

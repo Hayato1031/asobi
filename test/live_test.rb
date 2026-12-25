@@ -388,6 +388,40 @@ class LiveTest < Minitest::Test
     Asobi::Sketch.forget
   end
 
+  # A room that is needed first has every frame made in one slice (what goes
+  # one by one). A newer save stops that at the next frame.
+  FRAMES = Queue.new # one for each frame the block is asked for
+  GATE = Queue.new # the block takes one before it answers
+
+  def test_a_newer_save_stops_the_frames_of_one_long_slice
+    server = Asobi::Live.start(port: 0, open: false)
+    @server = server
+    120.times { GATE << true } # (the preview's)
+    first = Asobi::Sketch.run(<<~RUBY, preview: true)
+      show circle(3).repeat(2).in_row.animate(2) { |c, t|
+        LiveTest::GATE.pop
+        LiveTest::FRAMES << t
+        c.scale(1 + t)
+      }.one_by_one, renderer: :canvas
+    RUBY
+    assert first["pending"], first["error"]
+    GATE.clear
+    FRAMES.clear
+    helper = Asobi::Live.finish_later(server, code: first["code"])
+    3.times { GATE << true }
+    3.times { FRAMES.pop }
+    stopping = Thread.new { helper.stop } # while the block waits at the gate for its fourth
+    Thread.pass until helper.send(:cancelled?)
+    200.times { GATE << true } # enough for all of them
+    stopping.join
+    assert_operator FRAMES.size, :<=, 1, "no frame after the one that was being made"
+    refute Asobi::Sketch.waiting?
+  ensure
+    GATE.clear
+    FRAMES.clear
+    Asobi::Sketch.forget
+  end
+
   def test_irb_show_pushes_a_preview_then_the_whole_reel
     server = Asobi::Live.start(port: 0, open: false)
     @server = server

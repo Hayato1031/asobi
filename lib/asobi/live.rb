@@ -360,7 +360,7 @@ module Asobi
 
       def work
         until cancelled?
-          whole = Timeout.timeout(@slice_timeout, TimedOut) { Sketch.finish_some(@slice) }
+          whole = Timeout.timeout(@slice_timeout, TimedOut) { Sketch.finish_some(@slice) { cancelled? } }
           return push_if_active(whole) if whole
           return unless Sketch.waiting?
         end

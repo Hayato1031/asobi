@@ -661,6 +661,35 @@ class SketchTest < Minitest::Test
     assert_equal Asobi::Sketch.run("show star.animate(1) { |s, t| s.rotate(72 * t) }\n"), whole
   end
 
+  # The room of what goes one by one is needed first, so one slice makes
+  # every frame, however short it is. finish_some asks before each.
+
+  CALLS = [] # the moments a sketch's block was asked for
+  IN_ONE_GO = "show circle(3).repeat(2).in_row.animate(2) { |c, t| SketchTest::CALLS << t; c.scale(1 + t) }.one_by_one, renderer: :canvas\n"
+
+  def test_finish_some_can_be_stopped_in_the_middle_of_a_slice
+    [1, 7].each do |last|
+      Asobi::Sketch.run(IN_ONE_GO, name: "play.rb", preview: true)
+      CALLS.clear
+      asked = 0
+      assert_nil Asobi::Sketch.finish_some(0) { (asked += 1) == last }
+      assert_equal last, asked, "the block is not called again, nor who to ask"
+      assert_equal last, CALLS.size # (frame 0 is made before the first question: is there anything to draw?)
+      refute Asobi::Sketch.waiting?, "the half-made reel is forgotten"
+      assert_nil Asobi::Sketch.finish_some(0)
+    end
+    assert_nil Thread.current[Asobi::Clock::STOP]
+  end
+
+  def test_asking_whether_to_stop_changes_nothing
+    Asobi::Sketch.run(IN_ONE_GO, name: "play.rb", preview: true)
+    CALLS.clear
+    asked = 0
+    whole = Asobi::Sketch.finish_some(0) { (asked += 1) && false } while Asobi::Sketch.waiting?
+    assert_equal [119, 120], [asked, CALLS.size]
+    assert_equal JSON.generate(Asobi::Sketch.run(IN_ONE_GO, name: "play.rb")), JSON.generate(whole)
+  end
+
   def test_evaluate_with_preview
     first = Asobi::Sketch.evaluate(sketch("show star.animate(1) { |s, t| s.rotate(72 * t) }\n"), preview: true)
     assert first["pending"]

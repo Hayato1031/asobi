@@ -1494,9 +1494,8 @@ class CanvasTest < Minitest::Test
   # The same for every way your block gets into a reel, and across a
   # preview and the whole reel after it: [for the reel alone, for a
   # preview, for the reel after that].
-  def test_the_block_runs_once_a_frame_in_every_kind_of_frames_part
-    runs = 0
-    counted = ->(picture, every = 2, &block) { picture.animate(every) { |p, t| (runs += 1) && block.(p, t) } }
+  def kinds_of_frames(run)
+    counted = ->(picture, every = 2, &block) { picture.animate(every) { |p, t| run.call && block.(p, t) } }
     slide = ->(every = 2) { counted.(circle(3), every) { |c, t| c.move(right: 10 * t) } }
     turning = -> { square(3).spin(every: 3) }
     dots = -> { circle(3).repeat(3).in_row(gap: 2) }
@@ -1533,7 +1532,12 @@ class CanvasTest < Minitest::Test
       "one by one, measured" => [-> { counted.(dots.()) { |c, t| c.move(up: t * c.width) }.one_by_one }, [361, 361, 361]],
       "one by one, measured, by a value" =>
         [-> { counted.(dots.()) { |c, t| c.move(up: t * c.width) }.one_by_one.by(:mouse_x) }, [1 + (3 * 61), nil, nil]]
-    }.each do |name, (make, (alone, first, after))|
+    }
+  end
+
+  def test_the_block_runs_once_a_frame_in_every_kind_of_frames_part
+    runs = 0
+    kinds_of_frames(-> { runs += 1 }).each do |name, (make, (alone, first, after))|
       runs = 0
       expected = json(reel(make.call))
       assert_equal alone, runs, name
@@ -1544,6 +1548,34 @@ class CanvasTest < Minitest::Test
       runs = 0
       assert_equal expected, json(reel(picture)), name
       assert_equal after, runs, "#{name}: after a preview" if after
+    end
+  end
+
+  # However many frames one piece of the work makes, whether to stop is
+  # asked in between: no block runs more than once a part before it is (and
+  # once more to see whether it measures its picture). A picture that was
+  # stopped is as good as new.
+  def test_a_build_can_be_stopped_before_the_next_frame
+    runs = 0
+    kinds_of_frames(-> { runs += 1 }).each do |name, (make, _)|
+      expected = json(reel(make.call))
+      steps = Asobi::Reel.steps(make.call, renderer: :canvas)
+      runs = asked = most = 0
+      look = -> { most = [most, runs].max and runs = 0 }
+      until steps.done?
+        Asobi::Clock.unless_stopped(-> { (asked += 1) && look.call && false }) { steps.step(0) }
+        look.call
+      end
+      assert_operator most, :<=, 4, name
+
+      [1, (asked / 2) + 1, asked].uniq.each do |last|
+        picture = make.call
+        steps = Asobi::Reel.steps(picture, renderer: :canvas)
+        count = 0
+        assert_nil Asobi::Clock.unless_stopped(-> { (count += 1) == last }) { steps.step }, "#{name}: #{last}"
+        assert_equal last, count, "#{name}: asked no more"
+        assert_equal expected, json(reel(picture)), "#{name}: #{last}"
+      end
     end
   end
 
