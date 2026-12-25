@@ -14,6 +14,10 @@ module Asobi
     NAMESPACE = "http://www.w3.org/2000/svg"
     PIXELS = 512 # the larger side of a saved picture, when no paper is given
     PHOTO = "asobi-image-" # the id of a photo's definition: this and the id of its file
+    # The characters written for one page, or for all the frames of one reel,
+    # every picture in it counted (all of it is kept until that is done). The
+    # heaviest example, as a reel of SVG frames, writes 200,000,000.
+    MAX_CHARS = 1_000_000_000
 
     module_function
 
@@ -48,7 +52,25 @@ module Asobi
     # same one is handed out every time.
     #
     # A photo in it is only referred to: with_photos puts the photos in.
-    def fragment(node) = Memo.recall(:svg, node) { Drawing.draw(node, Writer).freeze }
+    def fragment(node)
+      Memo.recall(:svg, node) do
+        svg = Drawing.draw(node, Writer).freeze
+        all = room_for!([svg])
+        Memo.shelf(:written)&.store(:all, all)
+        svg
+      end
+    end
+
+    # How many characters are written with +parts+ (SVG) on top of what there
+    # is; a teaching error when that is too much. A group asks before it puts
+    # its parts together: a repeat of a repeat of a repeat is a small string a
+    # billion times.
+    def room_for!(parts)
+      all = parts.sum(Memo.shelf(:written)&.fetch(:all, 0) || 0, &:bytesize)
+      raise Messages.error(ArgumentError, :svg_too_long) if all > MAX_CHARS
+
+      all
+    end
 
     # +svg+ (a whole fragment) with the photos it shows, each one once however
     # often it shows it, or a teaching error when they are too many or too
@@ -292,6 +314,7 @@ module Asobi
           Many.inside_out(parts, written) { SVG.fragment(_1) }
         end
         inside = parts.map { SVG.fragment(_1) }
+        SVG.room_for!(inside)
         inside = inside.map { added(_1) } if style[:tiles]
         inside = inside.join
         return "" if inside.empty?
@@ -593,4 +616,10 @@ module Asobi
       end
     end
   end
+
+  Messages.add(:svg_too_long,
+               en: "This picture is more than 1,000,000,000 characters of SVG, too many to write. A repeat of a repeat " \
+                   "multiplies its copies: use fewer, like circle.repeat(100).repeat(10)",
+               ja: "この絵は SVG で 10 億文字を超え、書ききれません。repeat した物をまた repeat すると、写しは掛け算で" \
+                   "増えます。数を減らしてください。例：circle.repeat(100).repeat(10)")
 end

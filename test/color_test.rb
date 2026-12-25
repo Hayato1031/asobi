@@ -9,6 +9,15 @@ class ColorTest < Minitest::Test
     assert_equal [102, 51, 153], Asobi::Color.rgb("RebeccaPurple")
   end
 
+  # Looking for a name like it takes longer with every letter, and longer: a
+  # hundred thousand of them took seconds.
+  def test_a_name_far_too_long_teaches_at_once
+    started = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
+    assert_raises(ArgumentError) { Asobi::Color.css("#" + "f" * 200_000) }
+    assert_operator Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - started, :<, 1
+    assert_includes assert_raises(ArgumentError) { Asobi::Color.css("lightgoldenrodyelow") }.message, "lightgoldenrodyellow"
+  end
+
   def test_codes
     assert_equal [255, 0, 102], Asobi::Color.rgb("#ff0066")
     assert_equal [255, 0, 102], Asobi::Color.rgb("#f06")

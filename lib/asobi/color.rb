@@ -282,7 +282,7 @@ module Asobi
     end
 
     def suggestion(key)
-      return "" if key.empty? || !defined?(DidYouMean::SpellChecker)
+      return "" if key.empty? || key.length > 40 || !defined?(DidYouMean::SpellChecker) # (no name is that long, and looking takes long)
 
       found = DidYouMean::SpellChecker.new(dictionary: NAMES.keys).correct(key).first
       found ? Messages.text(:did_you_mean, name: found) : ""

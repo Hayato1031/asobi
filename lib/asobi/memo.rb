@@ -22,6 +22,7 @@ module Asobi
   #   :mask      the <mask> written for a clip's window (Asobi::SVG);
   #              :photo_mask: when it shows a photo
   #   :photos    the id of the definition of a photo (Asobi::SVG)
+  #   :written   :all => how many characters of SVG so far (Asobi::SVG)
   #   :old_box   the :box shelf before the last turn (Memo.turn)
   # A renderer that wants to remember its own work uses a shelf of its own.
   #
