@@ -799,7 +799,9 @@ class PaintTest < Minitest::Test
     nodes = [
       ["draw", 0, 5], dot[0, 0], dot[4, 6], dot[5, 7], dot[6, 8], dot[7, 9], dot[8, 5], dot[9, 0],
       ["place", [[6], [7], 0, [6], [0], [1]], ["group", [["draw", 0, 7], ["move", 50, [5], ["draw", 6, 5]]]]],
-      at[150, 100, { "alpha" => [7], "effects" => [["glow", [8], 5], ["shadow", [5], 3, 2, 4]], "region" => [[10], -30, [11], 60] }, dot[4, 5]],
+      at[150, 100, { "alpha" => [7], "effects" => [["glow", [8], 5], ["shadow", [5], [4], [8], 4]], "region" => [[10], -30, [11], 60] }, dot[4, 5]],
+      at[350, 100, { "alpha" => 0.5 }, ["group", [["use", 1], ["move", 40, 0, ["use", 1]]]]],
+      at[350, 200, { "effects" => [["shadow", [4], 2, [8], 4]], "region" => far }, ["draw", 0, 0]],
       at[250, 100, { "sheet" => [0, [10], -30, [11], 60], "effects" => [["blur", [8]], ["clip", ["move", [5], 0, ["draw", 4, 0]]]], "region" => [-60, -40, 120, 80] },
          ["tiles", [["draw", 6, 0], ["draw", 4, 3]]]],
       at[100, 200, { "effects" => [["tile", ["draw", 4, 0]], ["clip", ["group", [["draw", 4, 0], dot[0, 0]]]]], "region" => [-60, -40, 200, 90], "blend" => "screen" }, ["use", 1]],
@@ -867,6 +869,12 @@ class PaintTest < Minitest::Test
       [reel, shown.map { [_1 + 0.5] }, [[100, 100], [180, 100]]]
     end)
     pairs.each { |name, (_, meet)| assert_equal shown.map { _1 < meet ? 0 : 1 }, got[name]["layers"], name }
+
+    # one shared part, first at a frame of its own, then ten frames before that, then as at first
+    twice = see(group(["use", 0], at(0, 100, ["frames", 0, 21, 10, [0, 0, 400, 300]]), at(0, 150, see(["use", 0]))))
+    reel = moving(["frames", 1, 21, 0, [0, 0, 400, 300]], shared: [group(dot, at([0], 0, dot))], frames: [items(21, [0, 20, ["use", 0]]), items(21, [0, 20, at(100, 50, twice)])], **tables)
+    got = same({ "at two frames in turn" => [reel, shown.map { [_1 + 0.5] }] })
+    assert_equal [1, 2], got["at two frames in turn"]["layers"].uniq.sort, "the last one as one, or each alone"
   end
 
   # A react is the one at its place in the first frame of its item, all its
