@@ -71,8 +71,8 @@ module Asobi
     end
 
     def text(string = "asobi", size: 16, font: nil)
-      if string.is_a?(Value)
-        raise Messages.error(ArgumentError, :value_not_words, got: string.code, value: string.bare.code)
+      if (value = [string, *font].find { _1.is_a?(Value) })
+        raise Messages.error(ArgumentError, :value_not_words, got: value.code, value: value.bare.code)
       end
 
       s = Shapes.size(size, :text, :size, "text(\"ruby\", size: 16)")

@@ -61,7 +61,7 @@ module Asobi
       def open(name, from: Dir.pwd)
         name = name.to_path if name.respond_to?(:to_path)
         name = utf8(name) if name.is_a?(String)
-        raise Messages.error(ArgumentError, :image_needs_file, got: name.inspect) unless name?(name)
+        raise Messages.error(ArgumentError, :image_needs_file, got: Check.shown(name)) unless name?(name)
 
         ending = File.extname(name).downcase
         raise other_kind(name, ENDINGS[ending] || ending[1..].upcase) unless ending.empty? || KINDS.key?(ending)
