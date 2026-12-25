@@ -374,9 +374,27 @@ show bass.on(kick).glowing, on: :black, controls: false
 
 `by(:mic, :low)` swells the star with the strength of the bass. `:mid` and `:high` follow the middle and high sounds, `:pitch` follows how high the sound is, and with no second word it follows the volume. `on_beat` plays the motion once on every beat. Browsers open the microphone only after a click, so click the page once. `controls: false` hides the record and code buttons, and **F** switches to full screen.
 
+### Sums with what moves
+
+Written on its own, not after a motion, `by` is a value: a number from 0 to 1 that changes as the picture plays. `on_beat`, `on_osc("/kick")` and `when_pressed("1")` on their own are values too. You can do sums with a value, and write the result where a picture word takes a number, as in `circle(10 + low * 40)`. The sums are `+ - * / **`, `abs` and `clamp(0, 30)`. The browser does them while the picture plays, so Ruby does not run again.
+
+```ruby
+x = by(:mouse_x) - 0.5
+y = by(:mouse_y) - 0.5
+rings = (1..20).map do |i|
+  color = hsl(180 + i * 8, 80, 65)
+  circle(104 - i * 5).outlined(color, width: 0.6).move(right: x * i * 6, down: y * i * 6)
+end
+show rings.reduce(:+), on: :black
+```
+
+Move the mouse, and twenty thin rings slide into a tunnel. A value can also set a screen effect (`glitch: by(:music, :low) * 0.5`) or drive a motion (`flower.pulse.by(low * 2)`). There it stays between 0 and 1. One value can move many things, so keep it in a variable.
+
+Some places need a plain number: a count (`repeat(low * 10)`), a time (`spin(every: low)`) and the numbers of a motion word (`pulse(to: low)`). The error shows what to write instead. One number follows one value; only `move` can take one value for right and another for down. Ruby's own code does not follow a value: `if low` and `"#{low}"` run only once, and `Math.sin(low)` stops with an error.
+
 ### Split a song into bands
 
-Written on its own, not after a motion, `by` is a value: a number from 0 to 1 that changes as the picture plays. With `bands:`, it splits the sound into bands, from the lowest notes to the highest, and gives one value for each, so a spectrum takes four lines. `map` hands each bar its band, `pulse(height: 4, from: :bottom)` grows a bar up from its foot, and `to_art(align: :bottom, gap: 2)` stands the bars on one line.
+With `bands:`, a `by` value splits the sound into bands, from the lowest notes to the highest, and gives one value for each, so a spectrum takes four lines. `map` hands each bar its band, `pulse(height: 4, from: :bottom)` grows a bar up from its foot, and `to_art(align: :bottom, gap: 2)` stands the bars on one line.
 
 ```ruby
 play "beat.wav"
@@ -385,7 +403,7 @@ bars = by(:music, bands: 32).map { |band| bar.by(band) }
 show bars.to_art(align: :bottom, gap: 2).colored(from: :cyan, to: :hotpink), on: :black, crt: true
 ```
 
-`:mic` works too, for a spectrum of the room, with up to 64 bands. A value can drive more than one thing: keep it in a variable and give it to any motion with `by`, or to a screen effect, as in `glitch: by(:music, bands: 32).first`.
+`:mic` works too, for a spectrum of the room, with up to 64 bands. Each band is a value like any other: give it to a motion with `by`, or to a screen effect, as in `glitch: by(:music, bands: 32).first`.
 
 ### Make sound
 
@@ -407,7 +425,7 @@ Click the gold circles to hear C, E, G and C. Write a note as `:c4` or `"C#4"`. 
 
 ### Play it by hand: knobs, switches and a meter
 
-`by(:slider, :size)` puts a knob named size at the bottom right of the picture, from 0 to 1. `when_pressed("1", toggle: true)` switches a motion on and off with each press; switched off, it finishes the turn it is in, then rests. Written on its own, a switch is a value, so it can switch a screen effect too.
+`by(:slider, :size)` puts a knob named size at the bottom right of the picture, from 0 to 1. It starts at 0; `by(:slider, :size, start: 0.5)` starts it halfway. `when_pressed("1", toggle: true)` switches a motion on and off with each press; switched off, it finishes the turn it is in, then rests. Written on its own, a switch is a value, so it can switch a screen effect too.
 
 ```ruby
 size = by(:slider, :size)
@@ -442,9 +460,28 @@ end
 
 `by(:osc, "/note", in: 0..127)` turns a note number into 0 to 1. Press **L** to see which addresses arrive, and with what number. A message the sketch does not use is named in the terminal. Add `--osc-lan` to take OSC from a phone or a tablet on the same network, on a network you trust. The playground and a saved HTML page take no OSC, so there the values stay at 0. A bigger piece is in [examples/reactions/sonic_pi.rb](examples/reactions/sonic_pi.rb).
 
-asobi can send OSC too. Write `.sending("/step")` after a motion, and `/step` goes out each time the loop starts. With `one_by_one`, every copy sends when its own turn starts, with its number, counting from 0. After a reaction such as `when_clicked` or `when_hovered`, it sends at that moment: `.when_clicked.sending("/note", 60)`. `send_osc "/cutoff", by(:slider, :cutoff)` sends a value each time it changes.
+asobi can send OSC too. Write `.sending("/step")` after a motion, and `/step` goes out each time the loop starts. With `one_by_one`, every copy sends when its own turn starts, with its number, counting from 0. After a reaction such as `when_clicked` or `when_hovered`, it sends at that moment: `.when_clicked.sending("/note", 60)`. `send_osc "/cutoff", by(:slider, :cutoff) * 70 + 60` sends a value each time it changes.
 
 Messages go to Sonic Pi on the same computer (127.0.0.1, port 4560). To send them elsewhere, run `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another device. Only the command can choose this, not the sketch, so a sketch someone gave you cannot quietly send messages around your network. The playground and a saved HTML page send nothing, and the picture still moves. Press **L** to see where the messages go and the numbers sent.
+
+Both ways at once: each step of the ring plays a note in Sonic Pi, and Sonic Pi's kick swells the outer ring. Run the sketch with `asobi`, then paste the second code into Sonic Pi and press Run.
+
+```ruby
+dots = circle(5).colored(:hotpink).repeat(16).in_ring(70)
+kick = ring(radius: 90, thickness: 3).colored(:cyan)
+show dots.flash(beats: 4).one_by_one.sending("/step") + kick.scale(1 + on_osc("/kick") * 0.4), on: :black
+```
+
+```ruby
+use_bpm 120
+use_osc "127.0.0.1", 4568
+live_loop :steps do
+  use_real_time
+  i, = sync "/osc*/step"
+  synth :pluck, note: scale(:e3, :minor_pentatonic, num_octaves: 3)[i]
+  osc "/kick" if i % 4 == 0
+end
+```
 
 ### Save the file, see the change
 
@@ -525,7 +562,8 @@ Look up arguments and defaults in the [method reference](https://asobi.myura.me/
 | **Shape a motion** | `ease:` (`:smooth` `:linear` `:snap` `:bounce`) for how it speeds up and slows down, `shift_color(:magenta, :cyan, :gold)` to go round three colours or more, and `pulse(height: 4, from: :bottom)` to grow one way from a point |
 | **Vary smoothly** | `noise(x, y)` for a smooth random number from 0 to 1, and `noise(x, loop: t)` inside `animate` for a loop with no seam |
 | **React** | `when_clicked` `while_hovered` `when_hovered` `when_pressed` `on_beat`, and `by` to follow a value (`:mouse_x` `:mouse_y` `:mic` `:music`), with `by(:music, bands: 32)` for a value per band |
-| **Play by hand** | `by(:slider, :size)` for a knob, `toggle: true` on `when_pressed` and `when_clicked` for a switch, and `by(...)`, `on_beat` or `when_pressed("1")` on their own for a value to share; **P** to pause and **L** for a sound meter |
+| **Sums with values** | `+ - * / **`, `abs` and `clamp` on `by(...)`, `on_beat`, `on_osc` and `when_pressed` values, written where a number goes |
+| **Play by hand** | `by(:slider, :size)` for a knob (`start:` for where it begins), `toggle: true` on `when_pressed` and `when_clicked` for a switch, and `by(...)`, `on_beat` or `when_pressed("1")` on their own for a value to share; **P** to pause and **L** for a sound meter |
 | **Listen to OSC** | `by(:osc, "/bass")` and `by(:osc, "/note", in: 0..127)` for a value, `on_osc("/kick")` for a jump (or after a motion, to play it once); `asobi --osc N` and `--osc-lan`; **L** to see what arrives |
 | **Send OSC** | `sending("/step")` after a motion or a reaction, `send_osc` for a value; `asobi --osc-to N`; **L** to see what goes out |
 | **Make sound** | `play` for a song, `sounding` for effect sounds and notes |
