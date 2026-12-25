@@ -33,8 +33,11 @@ With the gem installed, you can also run `asobi examples/flower.rb` or `ruby exa
 | `crt_radar.rb` | a radar on an old CRT screen; press g to jam it (`crt:`, `glitch: when_pressed("g", toggle: true)`) |
 | `crown.rb` | a crown of 36 rings, each rising with its band of the song (`by(:music, bands: 36)`) |
 | `twist.rb` | 36 squares that spin on every kick while the screen glitches (`ease: :snap`, `glitch: on_beat(:music)`) |
+| `bloom.rb` | flat outlines that become a deep flower under the mouse; the bass opens it and the high notes twist it (sums with `by(:mouse_x)`) |
+| `marbles.rb` | a photo of glass marbles in a kaleidoscope, in six lines (`image`) |
+| `harp.rb` | a harp of light: draw the mouse across the strings, and each rings to its end (`when_hovered`, `sounding`) |
 
-`crown.rb` and `twist.rb` play `beat.wav`, the four-second drum loop next to them (the same file as in `reactions/`). Click the page once to let the sound start.
+`crown.rb`, `twist.rb`, `bloom.rb` and `marbles.rb` play `beat.wav`, the four-second drum loop next to them (the same file as in `reactions/`). Click the page once to let the sound start.
 
 ## Showcase
 
