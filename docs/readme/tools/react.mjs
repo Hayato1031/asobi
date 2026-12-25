@@ -21,7 +21,7 @@ const kick = (beats) => (f) => Math.max(0, 1 - 1.6 * ((f * beats) % 1)) ** 2;
 const PIECES = {
   bloom: {
     seconds: 6, colors: 96,
-    values: { mouse_x: wave(1), mouse_y: wave(2, 0.25), "music low": kick(12), "music high": (f) => 0.35 * kick(24)(f + 1 / 24) },
+    values: { mouse_x: wave(1), mouse_y: wave(2, 0.25), "music low": kick(12), "music high": (f) => 0.85 * kick(24)(f + 1 / 24) },
   },
   // Every point of a photo moves: fewer frames and colors keep it light.
   marbles: {

@@ -23,7 +23,7 @@ rings = 130.times.map do |i|
     .outlined(hsl(hue % 360, 96, 66 - 8 * out), width: 1.1 - 0.4 * out)
     .opacity(0.42 + 0.58 * near)
     .scale(1 + bass * 0.8 * near)
-    .rotate(i + high * 1.2 * i)
+    .rotate(i + high * i / 2)
     .move(right: x * 520 * near, down: y * 330 * near)
 end
 
