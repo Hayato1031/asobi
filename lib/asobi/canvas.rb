@@ -1120,9 +1120,10 @@ module Asobi
 
       # The frames of a frames part at the build's rate: every * fps of
       # them (at most MAX_FRAMES, at least 1), or fps + 1 when a value turns
-      # it (61 at 60 a second, from 0 to 1 both ends in).
+      # it (61 at 60 a second, from 0 to 1 both ends in; more for a part
+      # that turns far with it: ValuePart::Step#places).
       def natural(node)
-        return @fps + 1 if node.value
+        return ((node.count - 1) * @fps / 60) + 1 if node.value
 
         (node.every.to_f * @fps).round.clamp(1, MAX_FRAMES)
       end

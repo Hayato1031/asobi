@@ -231,6 +231,8 @@ module Asobi
     # how CSS writes it, so css is told, and does not check it again.
     def hsl(hue, saturation = 70, lightness = 50)
       unless Check.plain?(hue) && Check.plain?(saturation) && Check.plain?(lightness)
+        return Value.hsl(hue, saturation, lightness) if Value.any?(hue, saturation, lightness)
+
         { hue:, saturation:, lightness: }.each do |name, v|
           Check.number(v, word: :hsl, name:, example: "hsl(200, 70, 50)")
         end

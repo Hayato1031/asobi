@@ -267,11 +267,11 @@ class ValuesTest < Minitest::Test
   end
 
   # --- no value where a number belongs ------------------------------------------
+  # (The picture words take one from 0.5.0 on: value_words_test.rb.)
 
   def test_a_value_where_a_number_belongs_teaches_by
     knob = by(:slider, :size)
     {
-      -> { circle(knob) } => %w[circle radius],
       -> { dot.pulse(to: knob) } => %w[pulse to],
       -> { dot.spin(every: knob) } => %w[spin every],
       -> { dot.repeat(knob) } => %w[repeat times]

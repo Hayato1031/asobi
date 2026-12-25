@@ -526,7 +526,10 @@ module Asobi
         every = source.is_a?(Motion) ? lcm_period([source.every, period]) : period
         live = is.nil? && source.is_a?(Motion)
         make = lambda do |gap|
+          # (a group whose places follow a value is one part, but one_by_one wants its pictures)
+          given = (Value.many(source) if gap) || source
           step = lambda do |node, t, own|
+            node = Value.many(node) || node if gap
             if gap && node.is_a?(Many) && node.size > 1
               unit = gap == :even ? period / node.size : gap
               items = node.items.each_with_index.map do |item, i|
@@ -539,13 +542,13 @@ module Asobi
           end
           plan =
             if is
-              Plan::Word.new(is:, every: period, params: params.freeze, farthest:, source:, stagger: gap, step:,
+              Plan::Word.new(is:, every: period, params: params.freeze, farthest:, source: given, stagger: gap, step:,
                              effect:)
             else
-              Plan::Frames.new(kind: :animate, every: period, source:, stagger: gap, step:, effect:)
+              Plan::Frames.new(kind: :animate, every: period, source: given, stagger: gap, step:, effect:)
             end
           build(every, stagger: gap ? nil : make, plan:) do |t|
-            node = source.is_a?(Motion) ? source.at(t) : source
+            node = given.is_a?(Motion) ? given.at(t) : given
             node = Room.make(source, node) if live
             step.call(node, t, t)
           end
@@ -558,6 +561,9 @@ module Asobi
       def on_its_own(item, t)
         box = item.box(IDENTITY)
         return node_at(yield(item), t) unless box
+
+        homed, back = Value.alone(item, box)
+        return back.call(node_at(yield(homed), t)) if back
 
         x = box.cx
         y = box.cy
@@ -818,6 +824,12 @@ module Asobi
           box = item.box(IDENTITY)
           next nil unless box
 
+          homed, back = Value.alone(item, box)
+          if back
+            r = (local = homed.box(IDENTITY)) && word_room(plan.is, alone_params(plan.params, local), local, homed)
+            next r && back.call(Asobi.transform(Space.new(r.width, r.height), Affine.translate(r.cx, r.cy))).box(IDENTITY)
+          end
+
           home = Affine.translate(-box.cx, -box.cy)
           local = Box.new(box.x0 - box.cx, box.y0 - box.cy, box.x1 - box.cx, box.y1 - box.cy)
           moved = Asobi.transform(item, home)
@@ -910,7 +922,7 @@ module Asobi
         return nil unless plan.is_a?(Plan::Word)
         return staggered_rooms(motion) if plan.stagger
 
-        source = plan.source
+        source = Value.many(plan.source) || plan.source
         if source.is_a?(Motion)
           inner, reaches = items_of(source)
           inner&.each_with_index&.map do |b, i|
@@ -952,7 +964,7 @@ module Asobi
         return nil unless rooms
 
         plan = motion.plan
-        source = plan.source
+        source = Value.many(plan.source) || plan.source
         found =
           if source.is_a?(Motion)
             inner_rooms, inner = items_of(source)
@@ -962,7 +974,7 @@ module Asobi
           elsif plan.stagger && source.is_a?(Many) && source.size > 1
             source.items.each_with_index.map do |item, i|
               box = item.box(IDENTITY)
-              next nil unless box && rooms[i]
+              next nil unless box && rooms[i] && !Value.alone(item, box)
 
               home = ->(b) { Box.new(b.x0 - box.cx, b.y0 - box.cy, b.x1 - box.cx, b.y1 - box.cy) }
               word_reach(plan.is, alone_params(plan.params, home.call(box)), home.call(box), reach_about(item, box),

@@ -521,6 +521,9 @@ module Asobi
     # to 1. Between two places it may be none (1 / (low - 0.51)): then it is
     # that of the nearest place.
     def at(value, v)
+      place = (v * (PLACES.size - 1)).round
+      return value.numbers[place] if v == PLACES[place] # (worked out already)
+
       number = within(value.sum, v.to_f)
       fine?(number) ? number : value.numbers[(v * (PLACES.size - 1)).round.clamp(0, PLACES.size - 1)]
     end
@@ -639,6 +642,765 @@ module Asobi
     end
   end
 
+  # --- a value where a picture word takes a number --------------------------------
+
+  class Value
+    class << self
+      # Is there a value among +things+, or in an Array there (as in the
+      # points of path)? A word asks when it was given something that is no
+      # plain number.
+      def any?(*things) = things.any? { |thing| thing.is_a?(Value) || (thing.is_a?(Array) && any?(*thing)) }
+
+      # Is +thing+ a value that is a number (not a colour, hsl(low * 360))?
+      def number?(thing) = thing.is_a?(Value) && !thing.color?
+
+      # +thing+ where what the values follow is at +v+: a value is its number
+      # (or colour) there, and an Array has each of its things so.
+      def now(thing, v)
+        case thing
+        when Value then thing.at(v)
+        when Array then thing.map { now(_1, v) }
+        else thing
+        end
+      end
+
+      # The value that +things+ follow, what +word+ was given: one alone
+      # (without its sum), or a teaching error, as one word can follow one.
+      def followed(word, things)
+        found = nil
+        each_in(things) do |value|
+          next found = value if found.nil? || found.same_source?(value)
+
+          raise Messages.error(ArgumentError, :two_values_in_word, word:, one: found.bare.code, other: value.bare.code)
+        end
+        found.bare
+      end
+
+      # Every value among +things+, also those in Arrays there.
+      def each_in(things, &block)
+        things.each { |thing| thing.is_a?(Value) ? yield(thing) : thing.is_a?(Array) && each_in(thing, &block) }
+      end
+
+      # hsl with a value among its numbers: a colour that changes.
+      def hsl(*numbers)
+        value = followed(:hsl, numbers)
+        %i[hue saturation lightness].zip(numbers) do |name, n|
+          Check.number(n, word: :hsl, name:, example: "hsl(200, 70, 50)") unless number?(n)
+        end
+        Sums.made(value, :hsl, *numbers)
+      end
+
+      # What +receiver+ becomes by +word+ when a value is among what the
+      # word was given: a ValuePart, or a motion with one in it. Without a
+      # receiver (nil) the word is a shape's. The words call it with all they
+      # take, so the same writing is the same part.
+      def part(receiver, word, *args, **options)
+        step = ValuePart::Step.new(word:, args: kept(args), options: kept(options))
+        return ValuePart.of(step.value, nil, step) if receiver.nil?
+
+        Values.tried(step)
+        Asobi.change(receiver) { |art| ValuePart.of(step.value, art, step) }
+      end
+
+      # move, which may follow a value each way: a move for each value, the
+      # plain numbers along with the first. The value the picture follows
+      # already is the first, so both are one part.
+      def moved(receiver, **ways)
+        still, following = ways.partition { |_, n| !n.is_a?(Value) }.map(&:to_h)
+        own = followed_by(receiver)
+        moves = following.group_by { |_, n| n.bare }.sort_by.with_index { |(value, _), i| own == value ? -1 : i }
+        moves.each_with_index.reduce(receiver) do |art, ((_, some), i)|
+          part(art, :move, **ways.to_h { |name, _| [name, 0] }, **(i.zero? ? still : {}), **some.to_h)
+        end
+      end
+
+      # +art+ as one part, when it is a part with moves and looks around it:
+      # they go into its pictures. Else nil.
+      def whole(art)
+        case art
+        when ValuePart then art
+        when Transformed then whole(art.art)&.also(ValuePart::Placed.new(matrix: art.matrix))
+        when Styled then whole(art.art)&.also(ValuePart::Looked.new(style: art.style))
+        end
+      end
+
+      # +art+ as a part whose pictures are groups (dots.in_ring(40 + low * 40),
+      # also moved or glowing), which takes the words of a group. Else nil.
+      def group(art)
+        part = whole(art)
+        part if part&.group?
+      end
+
+      # The pictures of a group whose places follow a value (group), each a
+      # part, as a group. Else nil.
+      def many(art) = group(art)&.many
+
+      # +item+ of a one_by_one group as the word gets it, on its own with the
+      # middle of its box at the origin, and what puts the answer back where
+      # it was: for a part whose middle moves with its value. nil for any
+      # other (a part around one middle too), whose +box+ has the middle.
+      def alone(item, box)
+        return unless (part = whole(item))
+        return if part.motion.steady?(box)
+
+        back = ValuePart::PutBack.new(part:)
+        [part.also(ValuePart::Homed.new), ->(node) { ValuePart.of(part.value, node, back) }]
+      end
+
+      private
+
+      # The value that the pictures of +art+ follow, when it is one part.
+      def followed_by(art)
+        art = art.art while art.is_a?(Transformed) || art.is_a?(Styled)
+        art.value if art.is_a?(ValuePart)
+      end
+
+      # What a word was given, as its part keeps it: the sketch may change
+      # its own Arrays and Strings later.
+      def kept(thing)
+        case thing
+        when Array then thing.map { kept(_1) }.freeze
+        when Hash then thing.transform_values { kept(_1) }.freeze
+        when String then -thing
+        else thing
+        end
+      end
+    end
+
+    # A value is no picture: circle + low, show low.
+    def to_art
+      example = color? ? "star.colored(#{code})" : "circle(10 + #{bare.code} * 40)"
+      raise Messages.error(TypeError, :value_not_picture, got: code, example:)
+    end
+  end
+
+  # The picture of a word that was given a value where it takes a number:
+  # circle(10 + low * 40), star.move(right: x * 50) (DESIGN.md section 18).
+  #
+  # It is another picture for every place of the value from 0 to 1, and each
+  # is made by the word itself, given the numbers of that place. So where
+  # low is 0.5, circle(10 + low * 40) is exactly circle(30). It plays as a
+  # reaction to a value always did (flower.pulse.by(low)): its pictures are
+  # drawn ahead, at 61 places, and the browser shows the one where the value
+  # is now. No Ruby runs while it plays, and the browser never sees a sum.
+  #
+  # A word written after it does to the part what it would do to each of its
+  # pictures. Moves, turns and sizes stay around the part, so its copies
+  # (repeat, in_ring ...) are one part; so do the looks of a part that is a
+  # shape. Every other word goes in, as one more step of its pictures. A word
+  # that follows the same value goes in too; one that follows another value
+  # is a part around this part.
+  class ValuePart < Reaction
+    include Clock::Ticking # (the words of art.rb ask it as they ask a clock part, and Clock.of makes it one last)
+
+    # The most pictures of one part, however far it turns (as Clock.count_for).
+    MOST_PLACES = 3_600
+    # What a word is tried on (Values.tried).
+    ONE = Many.made([Circle.new(1.0)].freeze)
+    # Words that take any number: one place says whether they take the value.
+    LIMITLESS = %i[move rotate scale colored in_row in_column in_grid in_fan].freeze
+
+    # A word with what it was given: values, and all else it takes.
+    Step = Data.define(:word, :args, :options) do
+      # The value it follows, without a sum.
+      attr_reader :value
+
+      def initialize(word:, args:, options:)
+        @value = Value.followed(word, [args, options.values])
+        super
+      end
+
+      # What the word makes of +picture+ (nil: the word is a shape's) where
+      # the value is at +v+.
+      def call(picture, v)
+        (picture || Asobi).public_send(word, *args.map { Value.now(_1, v) }, **options.transform_values { Value.now(_1, v) })
+      end
+
+      # Does it put the same around whatever picture it is given (a move, a
+      # turn around the origin)? Then parts of many pictures share their
+      # frames (Clock::Builder#held_frames).
+      def wraps?
+        case word
+        when :move, :opacity, :glowing, :blurred, :shadowed then true
+        when :rotate then options.fetch(:around, :origin) == :origin
+        when :scale then options.fetch(:from, :origin) == :origin
+        else false
+        end
+      end
+
+      # call, for the line the word is written on: what it can't take there
+      # is said of the value (explained).
+      def tried(picture, v)
+        call(picture, v)
+      rescue ArgumentError, TypeError => e
+        raise explained(e, v)
+      end
+
+      # How many pictures show it well: 61, or for a turn as many as it takes
+      # that it is never more than 6 degrees from one to the next.
+      def places
+        turn = args.first
+        count = Reaction::VALUES
+        return count unless word == :rotate && turn.is_a?(Value)
+
+        count = count * 2 - 1 until count * 2 - 1 > MOST_PLACES || smooth?(turn, count)
+        count
+      end
+
+      private
+
+      # Are the +count+ angles of +turn+ close enough to each other?
+      def smooth?(turn, count)
+        Array.new(count) { turn.at(_1 / (count - 1.0)) }.each_cons(2).all? { |one, other| (one - other).abs <= 6.0001 }
+      end
+
+      # The error the word raised at +v+, about the value it was given there:
+      # out of the range the word takes, or a number for a colour (and the
+      # other way round). Any other mistake is as it always was.
+      def explained(error, v)
+        key, said = Messages.about(error)
+        given, first = said && culprit(said[:got], v)
+        return error unless given
+
+        case key
+        when :need_at_least, :need_between, :bad_area
+          number = Sums.tidy(given.at(v)) if key != :bad_area || given.at(v).negative?
+          return error unless number
+
+          name = said[:name] || :over
+          Messages.error(error.class, :value_out_of_range, value: given.bare.code, v: Sums.tidy(v), word:, name:, got: number,
+                                                           example: within_limits(given, first ? nil : name, said))
+        when :bad_color then Messages.error(TypeError, :value_not_color, word:, got: given.code, value: given.bare.code)
+        when :need_number then Messages.error(TypeError, :need_number, **said, got: given.code)
+        else error
+        end
+      end
+
+      # [the value that is what the word complains about at +v+, does it stand
+      # first in the word?], or nil.
+      def culprit(got, v)
+        [args, options.values].each_with_index do |things, named|
+          things.each_with_index do |thing, i|
+            values = []
+            Value.each_in([thing]) { values << _1 }
+            next unless values.any? && Value.now(thing, v).inspect == got
+
+            return [values.min_by { _1.color? ? 0 : _1.at(v) }, named.zero? && i.zero?]
+          end
+        end
+        nil
+      end
+
+      # The word again with +given+ kept within the limits it takes, as a
+      # line that runs: circle((low * 40 - 10).clamp(0, 30)).
+      def within_limits(given, name, said)
+        least = said[:min] || 0
+        most = said[:max] ? said[:max].to_s.delete(",").to_i : Sums.tidy(given.numbers.max)
+        most = least + 10 unless most > least
+        kept = "#{Sums.held(Sums.text(given.sum || :v, given.bare.code, 5), 5)}.clamp(#{least}, #{most})"
+        name = nil if word == :image && name == :size # (it has a name, and is the second)
+        "#{written_so_far}#{"#{name}: " if name}#{kept})"
+      end
+
+      # The word up to where the value goes.
+      def written_so_far
+        case word
+        when :image then "image(\"cat.jpg\", "
+        when :text then "text(\"ruby\", "
+        else Shapes::WORDS.include?(word) ? "#{word}(" : "circle.#{word}("
+        end
+      end
+    end
+
+    # The other steps: what a word written after a part does to each of its
+    # pictures. +call+ answers the picture changed; the same change is ==.
+
+    # A change of colours, lines or opacity (Asobi.restyle). Two blocks that
+    # do the same to three looks are the same change.
+    class Edit
+      LOOKS = [{}, { fill: "none", stroke: "asobi:line", stroke_width: 2.0 },
+               { fill: "asobi:fill", stroke: "asobi:line", stroke_width: 2.0, opacity: 0.5 }].each(&:freeze).freeze
+
+      attr_reader :does
+
+      def initialize(edit)
+        @edit = edit
+        @does = LOOKS.map { edit.call(_1) }.freeze
+      end
+
+      def call(picture, _v) = Asobi.restyle(picture, &@edit)
+      def ==(other) = other.is_a?(Edit) && does == other.does
+      alias eql? ==
+      def hash = does.hash
+    end
+
+    Paint = Data.define(:colors, :all) do
+      def call(picture, _v) = all ? Asobi.paint_all(picture, colors) : Asobi.paint(picture, colors)
+    end
+    Clear = Data.define(:color) do
+      def call(picture, _v) = Asobi.clear_paint(picture, color)
+    end
+    Affect = Data.define(:key, :value) do
+      def call(picture, _v) = Asobi.affect(picture, key, value)
+    end
+    Without = Data.define(:key) do # an effect, or :opacity
+      def call(picture, _v) = key == :opacity ? Clock.strip_opacity(picture) : Clock.strip(picture, key)
+    end
+    Placed = Data.define(:matrix) do
+      def call(picture, _v) = Asobi.transform(picture, matrix)
+    end
+
+    # A look that was put around a part (on a shape, or effects), as it is
+    # on one picture: a group takes its effects itself.
+    Looked = Data.define(:style) do
+      def call(picture, _v)
+        return Styled.made(picture, style) unless picture.is_a?(Many) && Style.effects_only?(style)
+
+        style[:effects].reduce(picture) { |art, (key, value)| Asobi.affect(art, key, value) }
+      end
+    end
+
+    # Flush with a side of the part's +room+ (Text.flush): a bar in a row
+    # that is lined up by its :bottom grows up from there.
+    Flush = Data.define(:x, :y, :room) do
+      def call(picture, _v)
+        picture = Text.flush(picture, x:, y:)
+        box = room && picture.box(IDENTITY)
+        return picture unless box
+
+        right = x == :left ? room.x0 - box.x0 : (x == :right ? room.x1 - box.x1 : 0.0)
+        down = y == :top ? room.y0 - box.y0 : (y == :bottom ? room.y1 - box.y1 : 0.0)
+        right.zero? && down.zero? ? picture : Asobi.transform(picture, Affine.translate(right, down))
+      end
+    end
+
+    # One picture of its groups. +style+: in the look of the group, as that
+    # changes with the value too (else it stays around the split group).
+    Pick = Data.define(:index, :style) do
+      def call(picture, _v)
+        group = Many.of(picture)
+        item = group.items[index]
+        style && !group.style.empty? ? Styled.new(item, group.style) : item
+      end
+    end
+
+    # A table with a gap that follows a value (Convert.lay_out). +lists+: is
+    # each row a list of cells, or a picture that is a row of its own?
+    Table = Data.define(:lists, :aligns, :gap, :align) do
+      def call(picture, v)
+        rows = picture.items.each_with_index.map { |row, i| lists[i] ? row.items : row }
+        Convert.lay_out(rows, aligns, gap.at(v), align)
+      end
+    end
+
+    # The parts of a motion in its pictures as they are at this moment
+    # (Room.resolve), for the picture of one moment.
+    Resolve = Data.define do
+      def call(picture, _v) = Room.resolve(picture)
+    end
+
+    # The middle of each picture's own box at the origin, and a picture put
+    # back where the middle of +part+'s picture is (Value.alone).
+    Homed = Data.define do
+      def call(picture, _v)
+        box = picture.box(IDENTITY)
+        box ? Asobi.transform(picture, Affine.translate(-box.cx, -box.cy)) : picture
+      end
+    end
+    PutBack = Data.define(:part) do
+      def call(picture, v)
+        box = part.motion.picture(v).box(IDENTITY)
+        box ? Asobi.transform(picture, Affine.translate(box.cx, box.cy)) : picture
+      end
+    end
+
+    SAME = [Placed, Resolve].freeze # as Step#wraps?
+
+    # The pictures of a part, as a motion of one second: at 0 the picture
+    # where the value is 0, at the end the one where it is 1.
+    #
+    #   value    what it follows, without a sum
+    #   base     what its word was given: a picture, or nil for a shape
+    #   step     the word (a Step, or one of the others)
+    #   chained  is the base a part that follows the same value? Then the
+    #            word gets the picture of that part where the value is now,
+    #            and the two are one part of the reel
+    class Strip < Motion
+      PLAN = Plan::Frames.new(kind: :value, every: 1.0, source: nil, stagger: nil, step: nil, effect: nil)
+      KEPT = 100_000 # the most pictures in the groups it keeps (keep)
+
+      attr_reader :value, :base, :step, :chained
+
+      # A shape's pictures are all made here, once, and measured while they
+      # are at hand, so a number that is out of range somewhere is said on
+      # the very line it is written on (Value.part tries the other words).
+      def initialize(value, base, step)
+        @value = value
+        @base = base
+        @step = step
+        @chained = base.is_a?(ValuePart) && base.value.same_source?(value)
+        setup(1.0, method(:picture), nil, PLAN, 0)
+        @room = measured { step.tried(nil, _1) } if base.nil?
+      end
+
+      # The picture where the value is at +v+ (0 to 1).
+      def picture(v)
+        return make(v) unless @kept
+
+        @kept[v] || make(v).tap { @kept[v] = _1 if @kept.size < @most }
+      end
+
+      # Keep its pictures from here on, groups of +size+: every picture of
+      # the group is a part of its own (ValuePart#many) and asks for them.
+      def keep(size)
+        @kept ||= {}
+        @most = KEPT / [size, 1].max
+      end
+
+      # The one where it is 0. What kind of picture it is (a shape, a group,
+      # what look it has) is the same at every place. A big one is made
+      # again when it is asked for: a run may have thousands of parts.
+      def sample = @sample || picture(0.0).tap { @sample = _1 if small?(_1) }
+
+      # Is each of its pictures a shape and nothing more?
+      def bare? = defined?(@bare) ? @bare : (@bare = base.nil? && sample.is_a?(Bare))
+
+      # How many pictures the reel has of it.
+      def places = @places ||= [chained ? base.motion.places : Reaction::VALUES, step.is_a?(Step) ? step.places : 0].max
+
+      # [what the first word of the part was given, the steps from there on].
+      def chain
+        return [base, [step]] unless chained
+
+        root, steps = base.motion.chain
+        [root, steps << step]
+      end
+
+      # Where any of its pictures is (Motion#room). Every one is measured,
+      # and let go.
+      def room(_range = nil) = defined?(@room) ? @room : (@room = measured { picture(_1) })
+
+      # Is the middle of every one of its pictures that of +box+?
+      def steady?(box)
+        Memo.apart do
+          moments.all? do |v|
+            now = picture(v).box(IDENTITY)
+            now.nil? || ((now.cx - box.cx).abs < 1e-6 && (now.cy - box.cy).abs < 1e-6)
+          end
+        end
+      end
+
+      # How far they get from the middle of the room: exactly for shapes that
+      # are quick to measure so, else to its corners (Motion#room_reach).
+      def room_reach(_range = nil)
+        return nil unless room
+        return @reach if defined?(@reach)
+
+        middle = Affine.translate(-room.cx, -room.cy)
+        far = Memo.during { moments.filter_map { Room.reach(picture(_1), middle) }.max } if plain?(sample)
+        @reach = Motion.capped_reach(far, room)
+      end
+
+      # The places of the value its pictures are for.
+      def moments = Array.new(places) { _1 / (places - 1.0) }
+
+      private
+
+      def make(v) = step.call(chained ? base.motion.picture(v) : base, v)
+
+      def measured
+        Memo.during do
+          Memo.apart do
+            Box.union(moments.map do |v|
+              made = yield(v)
+              if v.zero?
+                @bare = base.nil? && made.is_a?(Bare)
+                @sample ||= made if small?(made)
+              end
+              made.box(IDENTITY)
+            end)
+          end
+        end
+      end
+
+      # Little enough to be kept with the part?
+      def small?(art)
+        art = art.art while art.is_a?(Transformed) || art.is_a?(Styled)
+        !(art.is_a?(Path) && art.commands.size > 64) && !(art.is_a?(Many) && art.size > 64)
+      end
+
+      def plain?(art)
+        case art
+        when Circle, Ellipse, Rect, Space, Image, Text then true
+        when Path then art.commands.size <= 64 && art.commands.none? { _1.first == :cubic }
+        when Transformed then plain?(art.art)
+        when Styled then Style.plain?(art.style) && plain?(art.art)
+        else false
+        end
+      end
+    end
+
+    class << self
+      # The part of +step+ on +base+ (nil: a shape), which follows +value+.
+      # The same step on the same picture is the same part (Values.part).
+      def of(value, base, step)
+        inner = Value.whole(base) unless base.nil?
+        base = inner if inner&.value&.same_source?(value)
+        Values.part(base, step) { new(motion: Strip.new(value, base, step)) }
+      end
+
+      # A table with a gap that follows a value: [bars, lines].to_art(gap:
+      # low * 40) (Convert.lay_out). What is laid out is one picture, as the
+      # rows and their cells have to move together.
+      def table(rows, aligns, gap, align)
+        lists = rows.map { _1.is_a?(Array) }.freeze
+        cells = Many.new(rows.map { _1.is_a?(Array) ? Many.new(_1) : _1 })
+        of(gap.bare, cells, Table.new(lists:, aligns: aligns.dup.freeze, gap:, align:))
+      end
+    end
+
+    def initialize(motion:) = super(motion:, turn: "value", **motion.value.reaction)
+
+    # What it follows, without a sum.
+    def value = motion.value
+
+    # One more step for each of its pictures.
+    def also(step) = ValuePart.of(value, self, step)
+
+    def inspect = "#<Asobi::ValuePart #{value.code}>"
+    alias_method :to_s, :inspect
+    def pretty_print(q) = q.text(inspect)
+
+    # Is each of its pictures a shape and nothing more? Then a look goes
+    # around the part as around a shape.
+    def bare? = motion.bare?
+
+    # Are its pictures groups?
+    def group?
+      art = motion.sample
+      art.is_a?(Many) || (art.is_a?(Room) && (art.art.is_a?(Many) || Clock.many?(art.art)))
+    end
+
+    # The part with the moving parts in its pictures as they are now, for
+    # the picture of one moment (Room.resolve).
+    def resolved = Room.resolve(motion.sample).equal?(motion.sample) ? self : also(Resolve.new)
+
+    # --- the building blocks of art.rb --------------------------------------
+
+    def restyled(&edit) = bare? ? Styled.made(self, Style.clean(edit.call(Style::NONE))) : also(Edit.new(edit))
+
+    def painted(colors, all, _seen = nil)
+      return Styled.made(self, { fill: colors.first }.freeze) if bare? && !colors.first.is_a?(Gradient)
+
+      also(Paint.new(colors:, all:))
+    end
+
+    def cleared(color, _seen = nil)
+      Asobi.clear_paint(motion.sample, color).equal?(motion.sample) ? self : also(Clear.new(color:))
+    end
+
+    def affected(key, value)
+      bare? ? Styled.made(self, Style.affect(Style::NONE, key, value)) : also(Affect.new(key:, value:))
+    end
+
+    def stripped(key)
+      without = Without.new(key:)
+      without.call(motion.sample, 0.0).equal?(motion.sample) ? self : also(without)
+    end
+
+    # Lined up by a side, its pictures keep to that side of its room; by the
+    # middle, they are as they were before.
+    def flushed(x: nil, y: nil)
+      part = motion.step.is_a?(Flush) ? motion.base : self
+      return part.also(Flush.new(x:, y:, room: part.box(IDENTITY))) unless [x, y].all? { _1.nil? || _1 == :center }
+
+      Text.flush(part.motion.sample, x:, y:).equal?(part.motion.sample) ? part : part.also(Flush.new(x:, y:, room: nil))
+    end
+
+    # --- the words of Asobi::Many -------------------------------------------
+    # On a part whose pictures are groups, arranging arranges each of them,
+    # and any other word works on the group's pictures one by one, each a part
+    # of its own.
+
+    Art::ARRANGING.each do |word|
+      define_method(word) do |*args, **options, &block|
+        next super(*args, **options, &block) unless group?
+        next many.change_each(&block) if word == :change_each
+
+        options[:seed] ||= Asobi::Random.next_seed if word == :scattered
+        next Value.part(self, word, *args, **options) if Value.any?(*args, *options.values)
+
+        arranged = also(Arrange.new(word:, args: args.dup.freeze, options: options.freeze))
+        arranged.tap { _1.motion.sample } # (what is wrong with it is said now)
+      end
+    end
+
+    # An arranging word without a value.
+    Arrange = Data.define(:word, :args, :options) do
+      def call(picture, _v) = Many.of(picture).public_send(word, *args, **options)
+    end
+
+    # (one picture of a group comes without the group's look, as many[0] does)
+    (Node::PICKING + %i[[] slice]).each do |word|
+      define_method(word) do |*args, &block|
+        picked = (group? ? many : Many.new([self])).public_send(word, *args, &block)
+        step = picked.motion.step if picked.is_a?(ValuePart)
+        step.is_a?(Pick) ? also(Pick.new(index: step.index, style: false)) : picked
+      end
+    end
+
+    # Its groups' pictures, each a part: a group of parts.
+    def many
+      group = Many.of(motion.sample)
+      motion.keep(group.size)
+      changing = motion.moments.any? { Many.of(motion.picture(_1)).style != group.style }
+      items = Array.new(group.size) { also(Pick.new(index: _1, style: changing)) }
+      Many.made(items.freeze, changing ? Style::NONE : group.style)
+    end
+
+    def method_missing(name, ...)
+      return super unless Many.method_defined?(name) && group?
+
+      many.public_send(name, ...)
+    end
+
+    def respond_to_missing?(name, all = false) = (Many.method_defined?(name) && group?) || super
+  end
+
+  module Clock
+    # What the words of a part get where the reel has a hole (+art+): what
+    # they put around it is drawn around the picture in it. +part+ is that
+    # picture, a moving part (as in a Live) or any other, which is measured
+    # as it is. A word that would do more (paint what is in the picture,
+    # arrange its pictures) is Unexpressible.
+    class Held < Live
+      def self.of(node) = new(part: node, art: node)
+      def painted(colors, all) = colors.any?(Gradient) ? raise(Unexpressible) : super
+
+      def many
+        inside = art
+        inside = inside.art while inside.is_a?(Transformed) || inside.is_a?(Styled)
+        Clock.many?(inside) ? raise(Unexpressible) : Many.new([self])
+      end
+
+      private
+
+      def outside(k, m)
+        return super if k.positive? || part.is_a?(Motion) || part.is_a?(Room::Piece)
+
+        box = part.box(m)
+        box && widen.positive? ? box.grow(widen * m.stretch) : box
+      end
+    end
+
+    # The parts that follow a value (ValuePart) as Clock.of has them: a react
+    # to the value around the part's pictures, as frames.
+    class Builder
+      # The most parts of one picture that have frames of their own to follow
+      # a value: with more, each would have one frame in the reel at most
+      # (Canvas::MAX_ALL_FRAMES, shared out), and stand still.
+      MOST_VALUE_PARTS = 3_600
+
+      def value_part(part)
+        remembered(Clock.note(:value_parts), part) do
+          root, steps = part.motion.chain
+          key = shared_key(part.value, steps) if root && Clock.framing?
+          one_more(part) unless key
+          frames = held_frames(part, root, steps, key) if key || held?(root)
+          React.new(turn: "value", fields: fields_of(part), child: frames || whole_frames(part, root))
+        end
+      end
+
+      private
+
+      # +part+ as it is. One with a moving part in it is made now, so that a
+      # step that cannot be kept fails here (Unexpressible), not later.
+      def checked(part)
+        value_part(part) if Clock.moving?(part.motion.chain.first)
+        part
+      end
+
+      def one_more(part)
+        @value_parts = (@value_parts || 0) + 1
+        return if @value_parts <= MOST_VALUE_PARTS
+
+        raise Messages.error(ArgumentError, :value_many_parts, most: Check.commas(MOST_VALUE_PARTS), value: part.value.code)
+      end
+
+      # In your animate block a part is made anew for each frame, often of
+      # another picture but by the same words: s.rotate(t * 90).move(right:
+      # x * 40). When those put the same around any picture, all the parts
+      # share one table of frames (Frames#key) and differ in their hole.
+      def shared_key(value, steps)
+        return unless steps.all? { |step| step.is_a?(ValuePart::Step) ? step.wraps? : ValuePart::SAME.any? { step.is_a?(_1) } }
+
+        (Clock.note(:value_keys)[:all] ||= {})[[value, steps]] ||= Object.new
+      end
+
+      # Is it worth a hole: does it move, or are there many shapes in it that
+      # would be written again for every place?
+      def held?(root)
+        case root
+        when nil then false
+        when Transformed, Styled, Shared, Tiling then held?(root.art)
+        when Many then root.items.size > 1 || root.items.any? { held?(_1) }
+        else Clock.moving?(root)
+        end
+      end
+
+      # Frames whose hole is what the first word was given, written once and
+      # drawn on its own clock: when the words only move, turn, resize or
+      # wrap it. Else nil.
+      def held_frames(part, root, steps, key = nil)
+        child = unholed(still(root))
+        hole = HoleArt.new(children: [child])
+        given = if root.is_a?(Room) then Held.new(part: root.part, art: hole, place: root.place, widen: root.widen, ops: root.ops)
+                else Held.new(part: root, art: hole)
+                end
+        frame = place_frames { |v| steps.reduce(given) { |art, step| step.call(art, v) } }
+        node = value_frames(part, frame, child, key)
+        Clock.note(:holes)[node] = hole
+        node.count.times { frame.call(_1, node.count) } # all now: a step that cannot be kept fails here
+        node
+      rescue Unexpressible
+        nil
+      end
+
+      # Every picture whole.
+      def whole_frames(part, root)
+        node = value_frames(part, place_frames { |v| unholed(still(part.motion.picture(v))) })
+        frame = node.frame
+        if Clock.moving?(root)
+          raise Guessed if Clock.guessed?(frame.call(0, node.count))
+
+          node.count.times { frame.call(_1, node.count) }
+        end
+        node
+      end
+
+      def value_frames(part, frame, child = nil, key = nil)
+        Frames.new(every: 1.0, delay: 0.0, room: part.box(IDENTITY), child:, count: part.motion.places, frame:, value: true, key:)
+      end
+
+      # The block's picture for every place of a value: number i of n is
+      # where it is at i / (n - 1).
+      def place_frames
+        Clock.frame_lambda { |i, count| still(yield(count > 1 ? i / (count - 1.0) : 0.0)) }
+      end
+
+      # +node+ with the picture itself where the hole of the frames it is made
+      # in stands: a frames part draws its own child in a hole, so there is
+      # none in the child (DESIGN.md section 16).
+      def unholed(node)
+        case node
+        when HoleArt then node.children.size == 1 ? node.children.first : raise(Unexpressible)
+        when Ticking then node
+        else Clock.map(node) { unholed(_1) }
+        end
+      end
+    end
+  end
+
   # The words that make values, written without a receiver: by, on_beat,
   # when_pressed and on_osc (see Value). With require "asobi" they work everywhere,
   # like the shape words (Asobi::TopLevel makes them private methods of
@@ -699,6 +1461,24 @@ module Asobi
     WORDS = instance_methods(false).freeze
 
     @sliders = {} # the names of the sliders made in this run, as keys, in the order made
+    @parts = {} # [what a word was given, the word] => its ValuePart, of this run
+    @tried = {} # the words with values that were tried in this run, as keys
+
+    # The most parts, and words, that a run remembers: one more and it starts
+    # afresh.
+    KEPT = 4_096
+    # A picture with more in it than this is remembered as this very picture,
+    # not by what is in it.
+    SMALL = 500
+
+    # A big picture as part of a key (see SMALL).
+    class Same
+      attr_reader :thing
+
+      def initialize(thing) = @thing = thing
+      def hash = thing.object_id
+      def eql?(other) = other.is_a?(Same) && thing.equal?(other.thing)
+    end
 
     class << self
       # The names of the sliders made in this run of the sketch, in the
@@ -716,10 +1496,70 @@ module Asobi
         nil
       end
 
-      # A run of a sketch starts with no sliders (as Tempo.reset!).
+      # The part of +step+ on +base+ (a picture, or nil for a shape), made by
+      # the block the first time in this run. Written again it is the same
+      # part, so a circle(2 + low * 10) in an animate block, made for each of
+      # 240 frames, is one part of the reel.
+      def part(base, step)
+        return yield if base.is_a?(Room) && !base.is_a?(Clock::Live) # a motion's moment: never met again
+        return (Clock.note(:live_parts)[base] ||= {})[step] ||= yield if base.is_a?(Room)
+        return yield unless (name = name_of(base))
+
+        key = [*name, step].freeze
+        @parts.fetch(key) do
+          made = yield
+          @parts.clear if @parts.size >= KEPT
+          @parts[key] = made
+        end
+      end
+
+      # Try +step+ at every place of its value, once a run, so that what it
+      # can't take is said on the line it is written on.
+      def tried(step)
+        return if @tried.key?(step)
+
+        places = ValuePart::LIMITLESS.include?(step.word) ? Sums::PLACES.first(1) : Sums::PLACES
+        places.each { step.tried(ValuePart::ONE, _1) }
+        @tried.clear if @tried.size >= KEPT
+        @tried[step] = true
+      end
+
+      # A run of a sketch starts with no sliders (as Tempo.reset!), and no
+      # parts made before.
       def reset!
         @sliders = {}
+        @parts = {}
+        @tried = {}
         nil
+      end
+
+      private
+
+      # [+base+ as it is in a key]: itself when it is small, else a Same. nil
+      # when it holds a part of a motion's moment.
+      def name_of(base)
+        return [base] if base.nil? || base.is_a?(ValuePart)
+
+        left = SMALL
+        open = [base]
+        until open.empty?
+          case (node = open.pop)
+          when ValuePart, Reaction then left -= 1
+          when Room then return nil
+          when Clock::Ticking then return [Same.new(base)]
+          when Many
+            left = -1 if node.deep?
+            left -= node.items.size
+            open.concat(node.items) if left >= 0
+          when Transformed, Styled, Shared, Tiling then open << node.art
+          when Path then left -= node.commands.size
+          else left -= 1
+          end
+          window = node.style[:effects]&.[](:clip) if node.is_a?(Many) || node.is_a?(Styled)
+          open << window if window
+          return [Same.new(base)] if left.negative?
+        end
+        [base]
       end
     end
   end

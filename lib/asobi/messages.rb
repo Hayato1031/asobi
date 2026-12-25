@@ -158,6 +158,43 @@ module Asobi
         ja: "%{value} の計算が長すぎます（%{most} 回までです。くり返しの中で自分の答えを2回使うと、毎回2倍に増えます）。" \
             "数だけを先に計算して、値は1回だけ使ってください。例：circle(10 + %{value} * 40)"
       },
+      # A value where a word takes a number: each example is the sketch's own
+      # sum, or made with its own values.
+      two_values_in_word: {
+        en: "One word can follow one value, and this %{word} has two: %{one} and %{other}. Give each a word of its own, " \
+            "like rect(40, 40).scale(width: %{one}).scale(height: %{other})",
+        ja: "1つの言葉が追える値は1つです（いまの %{word} には %{one} と %{other} の2つがあります）。" \
+            "値ごとに言葉を分けてください。例：rect(40, 40).scale(width: %{one}).scale(height: %{other})"
+      },
+      value_out_of_range: {
+        en: "When %{value} is %{v}, the %{name} of this %{word} is %{got}, and %{word} can't take that. Keep it within " \
+            "limits with clamp, like %{example}",
+        ja: "%{value} が %{v} のとき、この %{word} の %{name} は %{got} になり、使える範囲から外れます。" \
+            "clamp で範囲を決めてください。例：%{example}"
+      },
+      value_not_picture: {
+        en: "%{got} is a number that changes, not a picture. Write it where a picture word takes a number, like %{example}",
+        ja: "%{got} は変わっていく数で、絵ではありません。絵の言葉が数を取る所に書いてください。例：%{example}"
+      },
+      value_not_color: {
+        en: "%{word} needs a colour, and %{got} is a number. Turn it into a colour with hsl, " \
+            "like star.colored(hsl(%{value} * 360, 90, 60))",
+        ja: "%{word} には色を渡してください（%{got} は数です）。hsl で、値といっしょに変わる色を作れます。" \
+            "例：star.colored(hsl(%{value} * 360, 90, 60))"
+      },
+      value_not_words: {
+        en: "text writes words that stay the same, and %{got} is a number that changes in the browser. Let the words " \
+            "follow it another way, like text(\"ruby\", size: 16 + %{value} * 40)",
+        ja: "text が書くのは変わらない言葉です。%{got} はブラウザの中で変わる数なので、書けません。" \
+            "大きさなどを値に合わせてください。例：text(\"ruby\", size: 16 + %{value} * 40)"
+      },
+      value_many_parts: {
+        en: "More than %{most} parts of this picture follow a value, each with numbers of its own. In an animate block, " \
+            "give the value the same numbers in every frame, like " \
+            "star.animate(2) { |s, t| s.rotate(t * 72).scale(1 + %{value}) }",
+        ja: "値を追う部品が %{most} 個を超えました（数が違うと、別の部品になります）。animate の中では、" \
+            "値の付く数をどのコマでも同じにしてください。例：star.animate(2) { |s, t| s.rotate(t * 72).scale(1 + %{value}) }"
+      },
       value_as_number: {
         en: "%{word} needs a number for %{name}; a value like %{got} can't stand in for one. To let a value move " \
             "a motion, write it after the motion with by, like flower.pulse(to: 3).by(by(:slider, :size))",
@@ -325,8 +362,13 @@ module Asobi
       format(table.fetch(language), **vars)
     end
 
-    # An exception carrying a message in the current language.
-    def error(klass, key, **vars) = klass.new(text(key, **vars))
+    # An exception carrying a message in the current language. It keeps its
+    # key and what was put into it (about), for whoever says more about the
+    # same mistake (a value's part: ValuePart::Step#explained).
+    def error(klass, key, **vars) = klass.new(text(key, **vars)).tap { _1.instance_variable_set(:@asobi, [key, vars]) }
+
+    # [key, vars] of an exception that error made, nil for any other.
+    def about(exception) = exception.instance_variable_get(:@asobi)
   end
 
   def self.language = Messages.language

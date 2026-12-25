@@ -141,13 +141,14 @@ module Asobi
     # part answers its picture at this moment, as 0.3 did, and a canvas
     # build draws that step as frames (Room.baked!).
     def many
-      return Many.new([self]) unless art.is_a?(Many)
+      group = art.is_a?(Many) ? art : Asobi::Value.group(art)&.many
+      return Many.new([self]) unless group
 
-      pieces = Asobi::Room.pieces(self)
-      return Many.new(pieces, art.style) if pieces
+      pieces = Asobi::Room.pieces(self, group)
+      return Many.new(pieces, group.style) if pieces
 
       Asobi::Room.baked!
-      art
+      group
     end
 
     # Anything else a picture of this moment answers (items, size, each ...)
@@ -243,14 +244,14 @@ module Asobi
         part.is_a?(Motion) ? part.scale_bound : 1.0
       end
 
-      # Room#many: one Room per picture of the group, or nil when the part
-      # cannot be split (see Motion#item_rooms).
-      def pieces(room)
+      # Room#many: one Room per picture of the +group+ it shows, or nil when
+      # the part cannot be split (see Motion#item_rooms).
+      def pieces(room, group = room.art)
         rooms = room.part.is_a?(Motion) ? room.part.item_rooms : nil
-        return nil unless rooms && rooms.size == room.art.size
+        return nil unless rooms && rooms.size == group.size
 
         moves = room.ops.select { _1.first == :transform }.freeze
-        room.art.items.each_with_index.map do |item, i|
+        group.items.each_with_index.map do |item, i|
           new(part: Piece.new(part: room.part, index: i), art: item, place: rooms[i], widen: room.widen, ops: moves)
         end
       end
@@ -316,6 +317,7 @@ module Asobi
         when Tiling
           art = resolve(node.art, seen)
           art.equal?(node.art) ? node : Tiling.new(art)
+        when ValuePart then node.resolved
         else node
         end
       end
@@ -855,7 +857,9 @@ module Asobi
         notes[:guessed] = guesses if guesses
         Thread.current[BUILDING] = true
         Thread.current[GUESSING] = !guesses.nil?
-        Builder.new.tree(thing)
+        builder = Builder.new
+        notes[:builder][:it] ||= builder
+        builder.tree(thing)
       ensure
         Thread.current[NOTE] = outer
         Thread.current[BUILDING] = building
@@ -945,6 +949,11 @@ module Asobi
       #   :changed  a Frames part's parts changed from it (Clock.each_frame)
       #   :kept     a Frames part's Kept (Builder#frames_of)
       #   :budget   under :kept, how many more pictures the build may keep
+      #   :builder  under :it, the Builder at work: it makes a ValuePart met
+      #             in a frame (see Clock.holes)
+      #   :holed    what Clock.holes made of a reacting picture or a
+      #             ValuePart: one met in every frame stays one part
+      #   (values.rb: :value_parts and :live_parts, the ValueParts made)
       # Outside Clock.of, a new empty Hash (nothing is kept).
       def note(kind) = Thread.current[NOTE]&.[](kind) || {}.compare_by_identity
 
@@ -953,7 +962,7 @@ module Asobi
         notes = Thread.current[NOTE]
         return made unless notes && !made.equal?(from)
 
-        notes.each_value { |table| table[made] = table[from] if table.key?(from) }
+        notes.each { |kind, table| table[made] = table[from] if kind != :holed && table.key?(from) }
         made
       end
 
@@ -1016,6 +1025,7 @@ module Asobi
         when Later, React then shift?(node.child)
         when Frames then shift?(node.frame.call(0, node.count)) || (node.child ? shift?(node.child) : false)
         when HoleArt then node.children.any? { shift?(_1) }
+        when ValuePart then shift?(node.motion.sample)
         else false
         end
       end
@@ -1056,6 +1066,7 @@ module Asobi
           inner && (SEE_THROUGH.include?(node.is) ? inner.merge(opacity: :clock) : inner)
         when Later then target_style(node.child)
         when React then d1?(node) ? target_style(node.child) : {}
+        when ValuePart then node.bare? ? {} : target_style(node.motion.sample)
         when Frames, Hole, HoleArt then nil
         else {}
         end
@@ -1140,6 +1151,7 @@ module Asobi
         when Frames then guessed.key?(node) || (!node.child.nil? && holds_guess?(node.child, guessed, seen))
         when Word, Later, React then holds_guess?(node.child, guessed, seen)
         when HoleArt then node.children.any? { holds_guess?(_1, guessed, seen) }
+        when ValuePart then holds_guess?(node.motion.base, guessed, seen)
         when Room, Transformed, Shared, Tiling then holds_guess?(node.art, guessed, seen)
         when Many, Styled
           window = node.style[:effects]&.[](:clip)
@@ -1196,6 +1208,7 @@ module Asobi
         when Later then node.with(child: strip_opacity(node.child))
         when React then d1?(node) ? node.with(child: strip_opacity(node.child)) : node
         when Frames then each_frame(node, same: [:strip_opacity]) { strip_opacity(_1) }
+        when ValuePart then node.stripped(:opacity)
         when HoleArt
           raise Unexpressible unless node.children.all? { (style = target_style(_1)) && !style.key?(:opacity) }
 
@@ -1213,6 +1226,7 @@ module Asobi
         when React then d1?(node) && many?(node.child)
         when Frames then many?(node.frame.call(0, node.count))
         when HoleArt then node.children.any? { many?(_1) } # a hole cannot be split
+        when ValuePart then node.group?
         else false
         end
       end
@@ -1229,6 +1243,7 @@ module Asobi
           inner = split(node.art)
           inner && [inner.first.map { Asobi.transform(_1, node.matrix) }, Style.transform(inner.last, node.matrix)]
         when Word then split_word(node)
+        when ValuePart then node.group? ? split(node.many) : nil
         end
       end
 
@@ -1286,12 +1301,17 @@ module Asobi
       # at most 3,600.
       def count_for(every) = (every * 60).round.clamp(1, 3600)
 
-      # Clock::Hole for every HoleArt in +node+ (the last step of Clock.of).
+      # Clock::Hole for every HoleArt in +node+, and a react for every
+      # ValuePart (the last step of Clock.of).
       def holes(node, seen = {}.compare_by_identity)
         seen.fetch(node) do
           seen[node] =
             case node
             when HoleArt then Hole.new
+            when ValuePart
+              note(:holed)[node] ||= holes(note(:builder)[:it].value_part(node), seen)
+            when React
+              note(:holed)[node] ||= node.with(child: holes(node.child, seen))
             when Frames
               old = node.frame
               frame = frame_lambda do |i, c|
@@ -1299,7 +1319,7 @@ module Asobi
                 holeless?(picture) ? picture : holes(picture)
               end
               node.with(child: node.child && holes(node.child, seen), frame:)
-            when Word, Later, React then node.with(child: holes(node.child, seen))
+            when Word, Later then node.with(child: holes(node.child, seen))
             when Hole then node
             else map(node) { holes(_1, seen) }
             end
@@ -1311,7 +1331,7 @@ module Asobi
       # costs no Hash and no new node (led_wall: 244,800 frames).
       def holeless?(node)
         case node
-        when HoleArt, Frames, Word, Later, React then false
+        when HoleArt, Frames, Word, Later, React, ValuePart then false
         when Many then node.layers.all? { holeless?(_1) } && holeless_window?(node.style)
         when Styled then holeless?(node.art) && holeless_window?(node.style)
         when Transformed, Shared, Tiling then holeless?(node.art)
@@ -1628,6 +1648,7 @@ module Asobi
       def still(node, resolved: false)
         node = Room.resolve(node) unless resolved
         case node
+        when ValuePart then checked(node)
         when Ticking then node
         when Reaction then remembered(@stills, node) { react_of(node) }
         else
@@ -1741,6 +1762,9 @@ module Asobi
           box = item.box(IDENTITY)
           next word_on(motion, plan, still(item), i * unit, alone: true) unless box
 
+          homed, back = Value.alone(item, box)
+          next back.call(Held.of(word_on(motion, plan, homed, i * unit, alone: true))) if back
+
           alone = still(Asobi.transform(item, Affine.translate(-box.cx, -box.cy)))
           Asobi.transform(word_on(motion, plan, alone, i * unit, alone: true), Affine.translate(box.cx, box.cy))
         end
@@ -1760,6 +1784,7 @@ module Asobi
           chain << bottom
           bottom = inner.source
         end
+        bottom = Value.many(bottom) || bottom
         return word(motion, plan) unless bottom.is_a?(Many) && bottom.size > 1
         # at(t) measures each picture turned: a pulse that stretches, or
         # grows from a point other than its centre, comes out otherwise
@@ -1894,12 +1919,18 @@ module Asobi
 
         unit = plan.stagger == :even ? plan.every / source.size : plan.stagger
         boxes = source.items.map { _1.box(IDENTITY) }
+        backs = {}
         alone = source.items.each_with_index.map do |item, i|
-          boxes[i] ? Asobi.transform(item, Affine.translate(-boxes[i].cx, -boxes[i].cy)) : item
+          next item unless boxes[i]
+
+          homed, backs[i] = Value.alone(item, boxes[i])
+          homed || Asobi.transform(item, Affine.translate(-boxes[i].cx, -boxes[i].cy))
         end
         shared = template(motion, plan, alone.map { still(_1) })
         made = alone.each_with_index.map do |item, i|
           node = shared ? shared.call(still(item), i * unit) : own_frames(motion, plan, item, i * unit)
+          next backs[i].call(Held.of(node)) if backs[i]
+
           boxes[i] ? Asobi.transform(node, Affine.translate(boxes[i].cx, boxes[i].cy)) : node
         end
         Many.new(made, source.style)
@@ -1995,6 +2026,9 @@ module Asobi
       # at the top (the words a one_by_one on a moving group went under)
       # goes outside the React, which then meets the targets below it.
       def driven(react, targets, value)
+        inside = driven_in_part(react, targets, value)
+        return inside if inside
+
         wanted = targets.to_h { [_1, true] }.compare_by_identity
         owners = Clock.note(:owners)
         met = {}.compare_by_identity
@@ -2012,6 +2046,28 @@ module Asobi
 
         inner = driven(react.with(child: top.child), targets, value)
         inner && top.with(child: inner)
+      end
+
+      # driven, when what +react+ shows is one part that follows a value
+      # (star.pulse.move(right: x * 50).when_clicked), moved and looked at or
+      # not: the react goes into the part, around what the part's words were
+      # given, as one inside the other each has its own clock. nil when there
+      # is none, or its words do more than go around it.
+      def driven_in_part(react, targets, value)
+        top = react.child
+        case top
+        when ValuePart
+          root, steps = top.motion.chain
+          return nil unless root && Clock.moving?(root) && held_frames(top, root, steps)
+
+          inner = driven(react.with(child: still(root)), targets, value)
+          inner && steps.reduce(Held.of(inner)) { |base, step| ValuePart.of(top.value, base, step) }
+        when Transformed, Styled
+          inner = driven_in_part(react.with(child: top.art), targets, value)
+          return nil unless inner
+
+          top.is_a?(Styled) ? Styled.new(inner, top.style) : Transformed.new(inner, top.matrix)
+        end
       end
 
       # A part a value moves: a word runs to its farthest point (or its

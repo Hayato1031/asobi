@@ -1,0 +1,612 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+require_relative "photo_files"
+require "json"
+require "objspace"
+
+# Values where the picture words take numbers (0.5.0, DESIGN.md section 18,
+# "値を数の所に"): circle(10 + low * 40), star.move(right: x * 50). Where the
+# value is at v, the picture is the one written with the number of that
+# place; and the reel plays it as a reaction to the value. The sums are
+# test/value_sums_test.rb's.
+class ValueWordsTest < Minitest::Test
+  include PhotoFiles
+
+  Clock = Asobi::Clock
+  ValuePart = Asobi::ValuePart
+  CHECK = File.expand_path("../lib/asobi/web/check.js", __dir__)
+  # Each line of the file is a reel: the ones the browser's check refuses.
+  CHECKER = <<~JS
+    const check = require(process.argv[1]), refused = {};
+    for (const line of require("fs").readFileSync(process.argv[2], "utf8").trim().split("\\n")) {
+      const [name, reel] = JSON.parse(line);
+      try { check.reel(reel); } catch (e) { refused[name] = e.message; }
+    }
+    console.log(JSON.stringify(refused));
+  JS
+
+  # What turns each react in Clock.at, by what it follows: "music",
+  # "mouse_x" ..., or for a click its turn.
+  Drives = Class.new(Hash) do
+    def fetch(react, _other = nil) = super(react.fields[:from] || react.turn)
+  end
+
+  def low = by(:music, :low)
+  def high = by(:music, :high)
+  def dots = (1..6).map { circle(_1) }.to_art
+
+  # Every number the picture words take, as a word with that number (one from
+  # 0 to 1, so that opacity takes it too).
+  WORDS = {
+    "circle" => ->(n) { circle(n) },
+    "circle(radius:)" => ->(n) { circle(radius: n) },
+    "ellipse, the width" => ->(n) { ellipse(n, 20) },
+    "ellipse, the height" => ->(n) { ellipse(30, n) },
+    "ellipse(width:, height:)" => ->(n) { ellipse(width: n * 3, height: n) },
+    "rect, the width" => ->(n) { rect(n, 20) },
+    "rect(height:)" => ->(n) { rect(height: n) },
+    "rect, both" => ->(n) { rect(n, n * 2) },
+    "square" => ->(n) { square(n) },
+    "square(size:)" => ->(n) { square(size: n) },
+    "triangle" => ->(n) { triangle(n) },
+    "polygon, the radius" => ->(n) { polygon(6, n) },
+    "polygon(radius:)" => ->(n) { polygon(radius: n) },
+    "star, the radius" => ->(n) { star(5, n) },
+    "star(radius:)" => ->(n) { star(radius: n) },
+    "star(inner:)" => ->(n) { star(5, 20, inner: n) },
+    "line" => ->(n) { line(n) },
+    "text(size:)" => ->(n) { text("ruby", size: n) },
+    "path, a point" => ->(n) { path([0, 0], [40, n], [80, 0]) },
+    "path(closed:, smooth:), points" => ->(n) { path([0, n], [40, 1 - n], [80, 0], closed: true, smooth: true) },
+    "path, one Array of points" => ->(n) { path([[0, 0], [n, 9], [80, 0]]) },
+    "arc, the radius" => ->(n) { arc(n) },
+    "arc(from:, to:)" => ->(n) { arc(20, from: n * 90, to: 100 + n * 90) },
+    "wave, the length" => ->(n) { wave(n) },
+    "wave, the height" => ->(n) { wave(100, n) },
+    "wave(waves:)" => ->(n) { wave(waves: n) },
+    "ring, the radius" => ->(n) { ring(5 + n, 4) },
+    "ring, the thickness" => ->(n) { ring(20, n) },
+    "heart" => ->(n) { heart(n) },
+    "petal, the length" => ->(n) { petal(n) },
+    "petal(width:)" => ->(n) { petal(width: n) },
+    "space, both" => ->(n) { space(n) + circle(4) },
+    "space, the height" => ->(n) { space(20, n) + circle(4) },
+    "hsl, the hue" => ->(n) { circle.colored(hsl(n)) },
+    "hsl, the saturation" => ->(n) { circle.colored(hsl(200, n)) },
+    "hsl, the lightness" => ->(n) { circle.colored(hsl(200, 70, n * 100)) },
+    "move(right:)" => ->(n) { star.move(right: n) },
+    "move(left:)" => ->(n) { star.move(left: n) },
+    "move(up:)" => ->(n) { star.move(up: n, right: 3) },
+    "move(down:)" => ->(n) { star.move(down: n) },
+    "rotate" => ->(n) { rect.rotate(n * 90) },
+    "rotate(around: a name)" => ->(n) { rect.rotate(n * 90, around: :bottom) },
+    "rotate(around: a point)" => ->(n) { rect.rotate(30, around: [n, 4]) },
+    "scale" => ->(n) { rect.scale(n) },
+    "scale(width:)" => ->(n) { rect.scale(width: n) },
+    "scale(height:, from: a name)" => ->(n) { rect.scale(height: n, from: :bottom) },
+    "scale(from: a point)" => ->(n) { rect.scale(2, from: [3, n]) },
+    "colored, a colour" => ->(n) { star.colored(hsl(n * 360, 90, 60)) },
+    "colored, several colours" => ->(n) { (star + circle).colored(hsl(n * 360, 90, 60), :navy) },
+    "colored(from:)" => ->(n) { star.colored(from: hsl(n * 360, 90, 60), to: :navy) },
+    "colored(to:)" => ->(n) { star.colored(from: :gold, to: hsl(n * 360, 90, 60)) },
+    "colored(angle:)" => ->(n) { star.colored(from: :gold, to: :navy, angle: n * 90) },
+    "colored(all: true)" => ->(n) { (star.colored(:gold) + circle).colored(hsl(n * 360, 90, 60), all: true) },
+    "outlined, the colour" => ->(n) { circle.outlined(hsl(n * 360, 90, 60)) },
+    "outlined(width:)" => ->(n) { circle.outlined(:gold, width: n) },
+    "stroke, the colour" => ->(n) { circle.stroke(hsl(n * 360, 90, 60), width: 3) },
+    "stroke(width:)" => ->(n) { circle.colored(:red).stroke(:gold, width: n) },
+    "opacity" => ->(n) { circle.opacity(n) },
+    "glowing" => ->(n) { circle.glowing(n) },
+    "glowing(size:)" => ->(n) { circle.glowing(size: n) },
+    "glowing(color:)" => ->(n) { circle.glowing(4, color: hsl(n * 360, 90, 60)) },
+    "blurred" => ->(n) { circle.blurred(n) },
+    "blurred(amount:)" => ->(n) { circle.blurred(amount: n) },
+    "shadowed" => ->(n) { circle.shadowed(n) },
+    "shadowed(right:)" => ->(n) { circle.shadowed(right: n) },
+    "shadowed(blur:)" => ->(n) { circle.shadowed(blur: n) },
+    "shadowed(opacity:)" => ->(n) { circle.shadowed(opacity: n) },
+    "shadowed(color:)" => ->(n) { circle.shadowed(color: hsl(n * 360, 90, 60)) },
+    "beside(gap:)" => ->(n) { star.beside(circle, gap: n) },
+    "above(gap:)" => ->(n) { star.above(circle, gap: n) },
+    "in_row" => ->(n) { dots.in_row(n) },
+    "in_row(gap:, align:)" => ->(n) { dots.in_row(gap: n, align: :bottom) },
+    "in_column" => ->(n) { dots.in_column(n) },
+    "in_column(gap:)" => ->(n) { dots.in_column(gap: n) },
+    "in_grid(gap:)" => ->(n) { dots.in_grid(3, gap: n) },
+    "in_ring" => ->(n) { dots.in_ring(n) },
+    "in_ring(radius:, facing_out:)" => ->(n) { dots.in_ring(radius: n, facing_out: true) },
+    "in_fan" => ->(n) { petal.move(up: 5).repeat(5).in_fan(n * 360) },
+    "in_spiral" => ->(n) { dots.in_spiral(n) },
+    "in_spiral(spacing:)" => ->(n) { dots.in_spiral(spacing: n) },
+    "scattered" => ->(n) { dots.scattered(n, seed: 3) },
+    "scattered(over: two)" => ->(n) { dots.scattered(over: [300, n], seed: 3) },
+    "to_art(gap:)" => ->(n) { [[star, circle], [heart, square]].to_art(gap: n) }
+  }.freeze
+
+  # The sums each word is given, and the places of the value they are looked
+  # at (all among the 61 the reel has).
+  GIVEN = { "low" => ->(v) { v }, "0.2 + low * 0.7" => ->(v) { 0.2 + v * 0.7 } }.freeze
+  PLACES = [0.0, 1 / 60.0, 0.5, 1.0].freeze
+
+  def test_every_word_shows_the_picture_written_with_the_number_of_the_place
+    WORDS.each do |word, make|
+      GIVEN.each do |sum, of|
+        picture = instance_exec(of.call(low), &make)
+        scene = Clock.of(picture)
+        PLACES.each do |v|
+          same_picture instance_exec(of.call(v), &make), at(picture, v), "#{word} with #{sum} at #{v}"
+          same_picture instance_exec(of.call(v), &make), Clock.at(scene, 0.0, v), "#{word} with #{sum} at #{v}, in the reel"
+        end
+      end
+    end
+  end
+
+  # A photo's sizes too, with its own proportions where only one is given.
+  def test_the_sizes_of_image
+    with_photo do |cat|
+      {
+        "size" => ->(n) { image(cat, 40 + n * 40) },
+        "size:" => ->(n) { image(cat, size: 40 + n * 40) },
+        "width:" => ->(n) { image(cat, width: 80 + n * 20) },
+        "height:" => ->(n) { image(cat, height: 80 + n * 20) },
+        "both, stretched" => ->(n) { image(cat, width: 80 + n * 20, height: 9) }
+      }.each do |word, make|
+        picture = instance_exec(low, &make)
+        [0.0, 0.5, 1.0].each { |v| assert_equal instance_exec(v, &make), at(picture, v), "#{word} at #{v}" }
+        big = instance_exec(1.0, &make)
+        assert_equal [big.width, big.height], [picture.width, picture.height], "#{word}: its room"
+      end
+      assert_equal image(cat, 40).svg, image(cat, 40 + low * 40).svg, "at rest"
+      e = assert_raises(ArgumentError) { image(cat, low * 40 - 10) }
+      assert_includes e.message, "the size of this image is -10"
+      assert e.message.end_with?("like image(\"cat.jpg\", (by(:music, :low) * 40 - 10).clamp(0, 30))"), e.message
+      e = assert_raises(ArgumentError) { image(cat, 40 + low, width: 3) }
+      assert_includes e.message, "width: 3", "the size twice, as with numbers"
+      assert_raises(ArgumentError) { image("dog.png", 40 + low * 40) }.then { assert_includes _1.message, "dog.png" }
+    end
+  end
+
+  # --- one value a word -------------------------------------------------------
+
+  def test_one_word_follows_one_value
+    e = assert_raises(ArgumentError) { rect(low * 40, high * 40) }
+    assert_equal "One word can follow one value, and this rect has two: by(:music, :low) and by(:music, :high). Give each a " \
+                 "word of its own, like rect(40, 40).scale(width: by(:music, :low)).scale(height: by(:music, :high))", e.message
+    assert_kind_of ValuePart, eval(e.message[/like (.*)/, 1]) # (rubocop has nothing to say here: the example runs)
+    [-> { star.scale(width: low, height: high) }, -> { hsl(low * 360, high * 100, 50) }, -> { path([low, high], [3, 4]) },
+     -> { star.colored(hsl(low * 360), hsl(high * 360)) }, -> { star.rotate(low, around: [high, 0]) }].each do |write|
+      assert_includes assert_raises(ArgumentError) { write.call }.message, "One word can follow one value"
+    end
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { rect(low * 40, high * 40) }
+      assert_includes e.message, "1つの言葉が追える値は1つです（いまの rect には by(:music, :low) と by(:music, :high) の2つがあります）。"
+    end
+  end
+
+  # move goes two ways, so it takes two: each its own part, and the plain
+  # numbers along with the first.
+  def test_move_follows_a_value_each_way
+    x = by(:mouse_x)
+    y = by(:mouse_y)
+    picture = star.move(right: x * 50, down: y * 40, up: 3)
+    scene = Clock.of(picture)
+    assert_equal %w[mouse_x mouse_y], reacts(scene).map { _1.fields[:from] }.sort
+    same_picture star.move(right: 25, down: 37), Clock.at(scene, 0.0, Drives["mouse_x" => 0.5, "mouse_y" => 1.0])
+
+    one = star.move(right: x * 50, left: x * 10, down: 7)
+    assert_kind_of ValuePart, one
+    same_picture star.move(right: 20, down: 7), at(one, 0.5)
+    both = star.scale(1 + y).move(right: x * 50, down: y * 40)
+    assert_equal 2, reacts(Clock.of(both)).size, "down: joins the value the star follows already"
+  end
+
+  # --- what it says ----------------------------------------------------------------
+
+  # A number a word can't take is said where the line is written, with the
+  # first place it goes wrong and the user's own sum kept within limits.
+  def test_a_number_out_of_range_teaches_clamp
+    {
+      -> { circle(low * 40 - 10) } =>
+        ["When by(:music, :low) is 0, the radius of this circle is -10, and circle can't take that.",
+         "circle((by(:music, :low) * 40 - 10).clamp(0, 30))"],
+      -> { circle(radius: 5 - low * 10) } =>
+        ["When by(:music, :low) is 0.52, the radius of this circle is -0.17", "circle((5 - by(:music, :low) * 10).clamp(0, 5))"],
+      -> { rect(10, low - 1) } => ["the height of this rect is -1", "rect(height: (by(:music, :low) - 1).clamp(0, 10))"],
+      -> { star.opacity(low * 2) } =>
+        ["When by(:music, :low) is 0.52, the value of this opacity is 1.03", "circle.opacity((by(:music, :low) * 2).clamp(0, 1))"],
+      -> { star.shadowed(opacity: low * 2) } => ["opacity of this shadowed", "circle.shadowed(opacity: (by(:music, :low) * 2).clamp(0, 1))"],
+      -> { text("a", size: -low) } => ["the size of this text", "text(\"ruby\", size: (-by(:music, :low)).clamp(0, 10))"],
+      -> { dots.in_ring(low * 40 - 10) } => ["radius of this in_ring is -10", "circle.in_ring((by(:music, :low) * 40 - 10).clamp(0, 30))"],
+      -> { dots.scattered(over: [9, low - 1]) } => ["over of this scattered is -1", "circle.scattered((by(:music, :low) - 1).clamp(0, 10))"],
+      -> { star.outlined(:red, width: -low) } => ["width of this outlined", "circle.outlined(width: (-by(:music, :low)).clamp(0, 10))"]
+    }.each do |write, (said, example)|
+      e = assert_raises(ArgumentError, said) { write.call }
+      assert_includes e.message, said
+      assert e.message.end_with?("like #{example}"), "#{e.message} should end with #{example}"
+      assert_kind_of ValuePart, eval(example), example
+    end
+    assert_kind_of ValuePart, circle((low * 40 - 10).clamp(0, 30))
+    in_language(:ja) do
+      e = assert_raises(ArgumentError) { circle(low * 40 - 10) }
+      assert_equal "by(:music, :low) が 0 のとき、この circle の radius は -10 になり、使える範囲から外れます。clamp で範囲を決めてください。" \
+                   "例：circle((by(:music, :low) * 40 - 10).clamp(0, 30))", e.message
+    end
+  end
+
+  # The line that is wrong is the sketch's own, not one that runs later.
+  def test_the_error_comes_from_the_line_it_is_written_on
+    [-> { circle(low - 1) }, -> { star.opacity(low * 2) }, -> { dots.in_spiral(low - 1) }].each do |write|
+      e = assert_raises(ArgumentError) { write.call }
+      assert_includes e.backtrace.find { !_1.include?("/lib/asobi") }, File.basename(__FILE__)
+    end
+  end
+
+  def test_a_number_is_no_colour_and_no_picture
+    {
+      -> { star.colored(low) } => ["colored needs a colour, and by(:music, :low) is a number.", :star],
+      -> { star.colored(from: low * 9, to: :red) } => ["colored needs a colour, and by(:music, :low) * 9 is a number.", :star],
+      -> { star.outlined(low) } => ["outlined needs a colour, and by(:music, :low) is a number.", :star],
+      -> { circle + low } => ["by(:music, :low) is a number that changes, not a picture.", :circle],
+      -> { [circle, low * 3].to_art } => ["by(:music, :low) * 3 is a number that changes, not a picture.", :circle],
+      -> { circle + hsl(low * 360) } => ["hsl(by(:music, :low) * 360, 70, 50) is a number that changes, not a picture.", :star]
+    }.each do |write, (said, word)|
+      e = assert_raises(TypeError, said) { write.call }
+      assert_includes e.message, said
+      example = e.message[/like (#{word}.*)/, 1]
+      assert_kind_of Asobi::Node, eval(example), example
+    end
+    e = assert_raises(ArgumentError) { text(low) }
+    assert_equal "text writes words that stay the same, and by(:music, :low) is a number that changes in the browser. Let the " \
+                 "words follow it another way, like text(\"ruby\", size: 16 + by(:music, :low) * 40)", e.message
+    e = assert_raises(TypeError) { star.move(right: hsl(low * 360)) }
+    assert_equal "move needs a number for right, like move(right: 10, up: 5). You gave hsl(by(:music, :low) * 360, 70, 50).", e.message
+  end
+
+  # Any other mistake in a word with a value is the one it always was.
+  def test_other_mistakes_are_as_they_were
+    {
+      -> { star.move(right: low, down: "a") } => "move needs a number for down",
+      -> { star.rotate(low, around: :middle) } => "rotate needs around: to be a point of the picture",
+      -> { dots.in_row(low, align: :nope) } => "in_row can line pictures up by",
+      -> { path([low, 0]) } => "path needs at least 2 points",
+      -> { path([low, 0], [3, "a"]) } => "path needs points as [x, y] pairs",
+      -> { star.colored(hsl(low), all: 3) } => "all: on colored can be true or false"
+    }.each { |write, said| assert_includes assert_raises(ArgumentError, TypeError, said) { write.call }.message, said }
+  end
+
+  # --- the same writing is the same part -----------------------------------------
+
+  def test_the_same_writing_is_the_same_part
+    assert_same circle(10 + low * 40), circle(10 + low * 40)
+    refute_same circle(10 + low * 40), circle(10 + low * 41)
+    refute_same circle(10 + low * 40), circle(10 + high * 40)
+    assert_same star.move(right: low * 5).colored(:red), star.move(right: low * 5).colored(:red)
+    assert_same star.scale(1 + low).glowing(low * 3), star.scale(1 + low).glowing(low * 3)
+    refute_same star.scale(1 + low), heart.scale(1 + low)
+    before = circle(10 + low * 40)
+    Asobi::Values.reset!
+    assert_equal before.motion.picture(0.5), circle(10 + low * 40).motion.picture(0.5)
+    refute_same before, circle(10 + low * 40), "a run starts afresh"
+  end
+
+  # An animate block makes thousands of parts: only so many are remembered.
+  def test_a_run_remembers_only_so_many_parts
+    parts = -> { Asobi::Values.instance_variable_get(:@parts) }
+    5_000.times { |i| star.move(right: low * i) }
+    assert_operator parts.call.size, :<=, Asobi::Values::KEPT
+    assert_operator Asobi::Values.instance_variable_get(:@tried).size, :<=, Asobi::Values::KEPT
+    big = circle.repeat(3_000).in_ring(40)
+    part = big.scale(1 + low)
+    assert_same part, big.scale(1 + low), "a big picture is known by itself"
+    refute_same part, circle.repeat(3_000).in_ring(40).scale(1 + low)
+  end
+
+  # What was given is kept as it was: the sketch may change its own Array.
+  def test_an_array_changed_later_changes_no_part
+    point = [low * 10, 0]
+    part = star.rotate(90, around: point)
+    point[1] = 50
+    same_picture star.rotate(90, around: [5, 0]), at(part, 0.5)
+  end
+
+  # --- words after words ------------------------------------------------------------
+
+  # Pictures that follow a value, and then take every other kind of word.
+  CHAINS = {
+    "a shape coloured" => ->(n) { circle(5 + n * 9).colored(:red) },
+    "a shape outlined, then glowing" => ->(n) { circle(5 + n * 9).outlined(:red, width: 2).glowing },
+    "a line in another colour" => ->(n) { line(5 + n * 9).colored(:red) },
+    "a gradient" => ->(n) { star.scale(1 + n).colored(from: :red, to: :blue) },
+    "two words of one value" => ->(n) { star.scale(1 + n).move(right: n * 30).opacity(n) },
+    "a plain word between" => ->(n) { star.scale(1 + n).colored(:red).move(right: 3).glowing(n * 5) },
+    "repeated in a ring" => ->(n) { circle(3 + n * 5).repeat(5).in_ring(40) },
+    "a ring that grows, coloured by turns" => ->(n) { dots.in_ring(40 + n * 40).colored(:red, :blue) },
+    "a ring that grows, all in one colour" => ->(n) { dots.colored(:gold).in_ring(40 + n * 40).colored(:red, all: true) },
+    "a ring that grows, glowing" => ->(n) { dots.in_ring(40 + n * 40).glowing },
+    "a ring that grows, in a row again" => ->(n) { dots.in_ring(40 + n * 40).in_row(gap: 2) },
+    "one of the ring" => ->(n) { dots.in_ring(40 + n * 40)[2] },
+    "some of the ring" => ->(n) { dots.in_ring(40 + n * 40).take(3).colored(:red) },
+    "one of a ring whose colour changes" => ->(n) { dots.in_ring(40).colored(hsl(n * 360))[2] },
+    "two of a ring whose colour changes" => ->(n) { dots.in_ring(40).colored(hsl(n * 360)).last(2) },
+    "each of the ring changed" => ->(n) { dots.in_ring(40 + n * 40).change_each { |one, t| one.opacity(1 - t * 0.5) } },
+    "clipped" => ->(n) { star(5, 40).clipped_by(circle(5 + n * 30)) },
+    "a window on it" => ->(n) { star(5, 10 + n * 30).clipped_by(circle(20)) },
+    "with other pictures" => ->(n) { circle(5 + n).beside(star, gap: 3) + heart(3 + n) }
+  }.freeze
+
+  def test_words_after_a_word_with_a_value
+    CHAINS.each do |name, make|
+      next if name == "with other pictures" # (placed by its room: test_a_row_leaves_room_for_the_biggest)
+
+      picture = instance_exec(low, &make)
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].each do |v|
+        same_picture instance_exec(v, &make), at(picture, v), "#{name} at #{v}"
+        same_picture instance_exec(v, &make), Clock.at(scene, 0.0, v), "#{name} at #{v}, in the reel"
+      end
+    end
+  end
+
+  # What stands next to a part leaves room for its biggest picture, so
+  # nothing moves aside while the music plays (as a pulse: D11).
+  def test_a_row_leaves_room_for_the_biggest
+    row = [circle(5 + low * 10), square(8)].to_art.in_row(gap: 2) # 30, 2 and 8 wide
+    assert_equal 40, row.width
+    [0.0, 1.0].each { |v| assert_box at(row, v).items.last.box(Asobi::IDENTITY), 12, -4, 20, 4 }
+    # lined up by a side, each picture keeps to it: a bar grows from its foot
+    bars = [rect(8, 4 + low * 120), rect(8, 60)].to_art.in_row(gap: 4, align: :bottom)
+    [0.0, 0.5, 1.0].each do |v|
+      a, b = at(bars, v).items.map { _1.box(Asobi::IDENTITY) }
+      assert_close b.y1, a.y1
+      assert_close 4 + v * 120, a.height
+    end
+  end
+
+  def test_objects_with_a_to_art_take_values
+    flower = Class.new do
+      include Asobi::Art
+      def to_art = petal(10 + Asobi.by(:music, :low) * 5).repeat(5).in_fan
+    end
+    [0.0, 1.0].each do |v|
+      same_picture petal(10 + v * 5).repeat(5).in_fan.move(up: v * 9), at(flower.new.move(up: low * 9), v)
+    end
+  end
+
+  # --- moving pictures ----------------------------------------------------------------
+
+  # A motion and values together, by the clock (t) and by the value (v).
+  MOVING = {
+    "a motion after a shape" => ->(n) { circle(5 + n * 9).pulse(to: 2) },
+    "a motion after a word" => ->(n) { star.move(right: 5 + n * 50).spin },
+    "a word after a motion" => ->(n) { star.spin.move(right: n * 50) },
+    "size and place after a motion" => ->(n) { star.spin.scale(1 + n).move(right: n * 50) },
+    "a colour after a motion" => ->(n) { star.spin.colored(hsl(n * 360)) },
+    "an effect after a motion" => ->(n) { star.spin.glowing(1 + n * 9) },
+    "opacity after a motion" => ->(n) { star.spin.opacity(n) },
+    "a turn around a point after a motion" => ->(n) { star.pulse.rotate(n * 90, around: :top) },
+    "a fade after opacity" => ->(n) { star.opacity(n).fade },
+    "a flash after opacity" => ->(n) { star.opacity(n).flash },
+    "a shift of colours" => ->(n) { star.scale(1 + n).shift_color(:red, :blue) },
+    "a ring that grows and turns" => ->(n) { dots.in_ring(20 + n * 40).spin },
+    "a ring of moving pictures that grows" => ->(n) { star.spin.repeat(5).in_ring(30 + n * 30) },
+    "one by one, each around its own middle" => ->(n) { circle(4).repeat(6).in_ring(20 + n * 40).pulse.one_by_one },
+    "one by one, still pictures that grow" => ->(n) { circle(1 + n * 4).repeat(6).in_ring(40).pulse.one_by_one },
+    "one by one on a moving ring" => ->(n) { circle(4).repeat(6).in_ring(20 + n * 40).spin.pulse.one_by_one },
+    "your own frames, one by one" => ->(n) { circle(4).repeat(4).in_ring(20 + n * 40).animate(1) { |s, t| s.scale(1 + t) }.one_by_one },
+    "a value in your own frames" => ->(n) { star.animate(1) { |s, t| s.move(right: t * 10).scale(1 + n) } },
+    "the clock and a value in one number" => ->(n) { star.animate(1) { |s, t| s.move(right: t * 10 + n * 40) } },
+    "a value in frames of a moving picture" => ->(n) { star.spin.animate(1) { |s, t| s.move(right: t * 10).scale(1 + n) } },
+    "a new picture in every frame" => ->(n) { star.animate(1) { |_, t| circle(1 + t * 9 + n * 5) } },
+    "a trail" => ->(n) { star.orbit(30).scale(1 + n).trail(count: 3, gap: 0.1) }
+  }.freeze
+
+  def test_values_and_motions_together
+    MOVING.each do |name, make|
+      picture = instance_exec(low, &make)
+      scene = Clock.of(picture)
+      [0.0, 0.3, 0.75].each do |t|
+        [0.0, 0.5, 1.0].each do |v|
+          same_picture instance_exec(v, &make).at(t), Clock.at(scene, t, v), "#{name} at #{t} s and #{v}"
+        end
+      end
+      same_picture instance_exec(0.0, &make).at(0.3), rest(picture.at(0.3)), "#{name}: a moment, the value at rest"
+    end
+  end
+
+  def test_a_word_that_follows_another_value_is_around_the_part
+    x = by(:mouse_x)
+    { star => :still, star.spin => :moving }.each do |thing, kind|
+      scene = Clock.of(thing.scale(1 + low).move(right: x * 30))
+      assert_equal 2, reacts(scene).size
+      turned = kind == :moving ? star.spin.at(0.5) : star
+      same_picture turned.scale(2).move(right: 15), Clock.at(scene, 0.5, Drives["music" => 1.0, "mouse_x" => 0.5]), kind.to_s
+    end
+  end
+
+  # In every frame of an animate block a value's part is another part, but
+  # one with the same words plays from the same frames.
+  def test_the_frames_of_an_animate_block_share_theirs
+    reel = canvas(star.animate(1) { |s, t| s.rotate(t * 72).move(right: low * 40).scale(1 + low) })
+    assert_equal [61, 60], frames(reel).map(&:size).sort.reverse, "one part follows the value, one turns"
+    one = canvas(star.animate(1) { |s, t| s.rotate(t * 72) + circle(1 + low * 5) })
+    assert_equal 2, frames(one).size, "the same circle in every frame is one part"
+  end
+
+  # The words around a moving part are drawn around it: it is written once,
+  # and plays on its own clock.
+  def test_a_moving_part_is_written_once
+    reel = canvas(star.spin.move(right: low * 50))
+    assert_equal 1, frames(reel).size
+    assert_equal "react", reel["scene"].first
+    kind, _, _, _, _, child = reel["scene"].last
+    assert_equal "frames", kind
+    assert_equal "word", child.first
+    assert(frames(reel).first.all? { |frame| JSON.generate(frame).include?('["hole"]') })
+  end
+
+  # A motion that reacts goes on reacting, inside a part that follows a value.
+  def test_a_reaction_in_a_part
+    clicked = star.pulse.when_clicked
+    [star.pulse.move(right: low * 50).when_clicked, clicked.move(right: low * 50)].each do |picture|
+      scene = Clock.of(picture)
+      assert_equal %w[value click], reacts(scene).map(&:turn), "the click is in the part, where its words go around it"
+      same_picture star.pulse.at(0.4).move(right: 25), Clock.at(scene, 0.0, Drives["music" => 0.5, "click" => 0.4])
+    end
+    # words that do more than go around it
+    ring = circle(4).repeat(5).pulse.in_ring(20 + low * 20).when_clicked
+    [0.0, 0.5].each do |t|
+      same_picture circle(4).repeat(5).pulse.in_ring(30).at(t), Clock.at(Clock.of(ring), 9.0, Drives["music" => 0.5, "click" => t])
+    end
+    both = star.pulse.move(right: by(:mouse_x) * 50).by(low)
+    assert_equal %w[mouse_x music], reacts(Clock.of(both)).map { _1.fields[:from] }.sort
+  end
+
+  def test_a_turn_has_as_many_pictures_as_it_takes
+    { 90 => 61, 360 => 61, 361 => 121, 720 => 121, 3_600 => 961, -720 => 121, 100_000 => 1_921 }.each do |degrees, count|
+      assert_equal count, frames(canvas(star.rotate(low * degrees))).first.size, "#{degrees} degrees"
+    end
+    assert_equal 61, frames(canvas(star.move(right: low * 9_000))).first.size
+  end
+
+  # --- the reel -------------------------------------------------------------------------
+
+  # What the browser gets passes its check (lib/asobi/web/check.js).
+  def test_the_reels_pass_the_check
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip("node is not installed") unless node
+
+    pictures = WORDS.merge(CHAINS, MOVING).transform_values { |make| instance_exec(low, &make) }
+    pictures["a click"] = star.pulse.move(right: low * 50).when_clicked
+    pictures["two values"] = star.spin.move(right: by(:mouse_x) * 50, down: by(:slider, :size) * 40).scale(1 + by(:music, bands: 4)[1])
+    Dir.mktmpdir("asobi-values") do |dir|
+      file = File.join(dir, "reels.jsonl")
+      File.write(file, pictures.map { |name, picture| JSON.generate([name, canvas(picture)]) }.join("\n"))
+      out, err, status = capture3_utf8(node, "-e", CHECKER, CHECK, file)
+      assert status.success?, err
+      assert_equal({}, JSON.parse(out))
+    end
+  end
+
+  # The SVG reel has no place for it, and says so; an .svg shows it at rest.
+  def test_the_svg_renderer
+    [circle(5 + low * 9), star.spin.move(right: low * 9), star.animate(1) { |s, t| s.scale(1 + low * t) }].each do |picture|
+      e = assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }
+      assert_includes e.message, "play only on the Canvas renderer"
+    end
+    assert_includes circle(5 + low * 9).to_svg, '<circle r="5"/>'
+    assert_equal star.move(right: low * 50).svg, star.svg
+  end
+
+  def test_too_many_parts_teach
+    many = star.animate(20) { |_, t| (0...4).map { circle(1 + low * (_1 + t)) }.to_art }
+    e = assert_raises(ArgumentError) { canvas(many) }
+    assert_includes e.message, "More than 3,600 parts of this picture follow a value"
+    example = e.message[/like (star.*)/, 1]
+    assert_operator frames(canvas(eval(example))).size, :<=, 2, example
+  end
+
+  # A whole canvas of corners for each of 61 places stays within reason.
+  def test_a_big_shape_is_not_kept_61_times
+    GC.start
+    before = ObjectSpace.memsize_of_all(Array)
+    part = star(points: 4_000, radius: 50 + low * 50)
+    part.colored(:red).width
+    GC.start
+    assert_operator ObjectSpace.memsize_of_all(Array) - before, :<, 6_000_000
+  end
+
+  private
+
+  def canvas(picture) = Asobi::Reel.of(picture, renderer: :canvas)
+  def frames(reel) = reel["frames"] || []
+
+  # +picture+ with every part in it at +v+.
+  def at(picture, v)
+    case (art = Asobi.art(picture))
+    when ValuePart then at(art.motion.picture(v), v)
+    when Asobi::Many then Asobi::Many.new(art.items.map { at(_1, v) }, windowed(art.style, v))
+    when Asobi::Transformed then Asobi.transform(at(art.art, v), art.matrix)
+    when Asobi::Styled then Asobi::Styled.new(at(art.art, v), windowed(art.style, v))
+    else art
+    end
+  end
+
+  def windowed(style, v)
+    window = style[:effects]&.[](:clip)
+    window ? style.merge(effects: style[:effects].merge(clip: at(window, v))) : style
+  end
+
+  # +picture+ as an .svg shows it: every part at rest.
+  def rest(picture) = at(picture, 0.0)
+
+  # Every React in the clock parts +node+ holds.
+  def reacts(node, found = {}.compare_by_identity)
+    case node
+    when Clock::React
+      found[node] = true
+      reacts(node.child, found)
+    when Clock::Word, Clock::Later then reacts(node.child, found)
+    when Clock::Frames
+      reacts(node.child, found) if node.child
+      reacts(node.frame.call(0, node.count), found)
+    when Asobi::Many then node.items.each { reacts(_1, found) }
+    when Asobi::Transformed, Asobi::Styled, Asobi::Shared then reacts(node.art, found)
+    end
+    found.keys
+  end
+
+  def with_photo
+    Dir.mktmpdir("asobi-photo") do |dir|
+      File.binwrite(cat = File.join(dir, "cat.png"), png([[RED, GREEN]], each: 4))
+      yield cat
+    end
+  end
+
+  # Do two pictures show the same: every shape in the same place, look and
+  # order, however they are grouped?
+  def same_picture(expected, actual, message = nil)
+    want = shapes(Asobi.art(expected))
+    got = shapes(Asobi.art(actual))
+    assert_equal want, got, message
+  end
+
+  def shapes(node, m = Asobi::IDENTITY, looks = [])
+    case node
+    when Asobi::Many then node.items.flat_map { shapes(_1, m, looks + [[node.style, node, m]]) }
+    when Asobi::Transformed then shapes(node.art, m * node.matrix, looks)
+    when Asobi::Styled then shapes(node.art, m, looks + [[node.style, node.art, m]])
+    when Asobi::Shared, Asobi::Tiling then shapes(node.art, m, looks)
+    else [[rounded(node), rounded(m), look(looks)]]
+    end
+  end
+
+  # The looks around a shape, the inner over the outer: opacities multiplied,
+  # a gradient with the box it spreads over, effects one by one.
+  def look(looks)
+    known = { opacity: 1.0 }
+    effects = []
+    looks.each do |style, art, m|
+      style.each do |key, value|
+        case key
+        when :effects then effects << value.to_h { |k, v| [k, v.is_a?(Asobi::Node) ? shapes(v, m) : rounded(v)] }
+        when :opacity then known[:opacity] = (known[:opacity] * value).round(5)
+        when :spread then next
+        else known[key] = value.is_a?(Asobi::Gradient) ? [value, rounded(style[:spread] || art.box(Asobi::IDENTITY)), rounded(m)] : rounded(value)
+        end
+      end
+    end
+    [known, effects]
+  end
+
+  def rounded(thing)
+    case thing
+    when Float, Integer then thing.round(5) + 0.0
+    when Array then thing.map { rounded(_1) }
+    when Hash then thing.transform_values { rounded(_1) }
+    when Asobi::Affine, Asobi::Box then thing.to_h.transform_values { rounded(_1) }
+    when Asobi::Node then [thing.class, thing.to_h.transform_values { rounded(_1) }]
+    else thing
+    end
+  end
+end
