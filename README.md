@@ -326,7 +326,7 @@ marbles = image("marbles.jpg", 200).rotate(by(:mouse_x) * 90).move(right: 40, up
 show marbles.kaleidoscope(8).spin(every: 30), on: :black
 ```
 
-`marbles.jpg` is in [examples/reactions](examples/reactions/). Copy it next to your sketch, or use a photo of your own. A saved `.html` or `.svg` file carries the photo inside. Cameras write notes into a photo, such as where and when it was taken. asobi leaves them out of the copy it shows and saves. In the playground, you can drop your own photo on the page. It stays in that tab and does not go into a share link.
+`marbles.jpg` is in [examples/reactions](examples/reactions/). Copy it next to your sketch, or use a photo of your own. A saved `.html` or `.svg` file carries the photo inside. Cameras write notes into a photo, such as where and when it was taken. asobi leaves them out of the copy it shows and saves. In the playground, pick your own photo with **Choose file**, or drop it on the page, and its name goes into the code. The photo stays in that tab and does not go into a share link.
 
 ### Put an effect on the whole screen
 
@@ -401,7 +401,7 @@ show rings.reduce(:+), on: :black
 
 Move the mouse, and twenty thin rings slide into a tunnel. A value can also set a screen effect (`glitch: by(:music, :low) * 0.5`) or drive a motion (`flower.pulse.by(low * 2)`). There it stays between 0 and 1. One value can move many things, so keep it in a variable.
 
-Some places need a plain number: a count (`repeat(low * 10)`), a time (`spin(every: low)`) and the numbers of a motion word (`pulse(to: low)`). The error shows what to write instead. One number follows one value; only `move` can take one value for right and another for down. Ruby's own code does not follow a value: `if low` and `"#{low}"` run only once, and `Math.sin(low)` stops with an error.
+Some places need something that stays the same: a count (`repeat(low * 10)`), a time (`spin(every: low)`), the numbers of a motion word (`pulse(to: low)`) and the background. One number follows one value; only `move` can take one value for right and another for down. Ruby's own words cannot use a value either: `Math.sin(low)`, `low.round` and `low > 0.5` stop. In each case the error says what to write instead. Only `if low` (always true) and `"#{low}"` (the text of the code) pass without a word.
 
 ### Split a song into bands
 
