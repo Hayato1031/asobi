@@ -10,10 +10,10 @@ module Asobi
   # from its clock parts (Asobi::Clock: words, frames, reacts, trails),
   # which the browser turns on the page's clock.
   #
-  # The reel is plain data, ready for JSON.generate: tables of colours,
-  # gradients, looks, shapes, fonts, shared parts and frames parts, each
-  # written once and referred to by its number, and the scene, a tree of
-  # nodes:
+  # The reel is plain data, ready for JSON.generate: tables of photos,
+  # colours, gradients, looks, shapes, fonts, shared parts and frames parts,
+  # each written once and referred to by its number, and the scene, a tree
+  # of nodes:
   #
   #   ["draw", shape, look]          one shape (numbers in shapes and looks)
   #   ["group", [node, ...]]         in order, the last on top
@@ -532,6 +532,7 @@ module Asobi
         @fonts = []
         @font_index = {}
         @font_of = {}
+        @images = [] # the photos (ImageFile), in the order they were met
         @shared = []
         @shared_index = {} # shared part => its number (Items#shared_number), of the first @shared_known
         @shared_known = 0
@@ -625,6 +626,7 @@ module Asobi
       def tables
         out = {}
         out["tracks"] = @tracks unless @tracks.empty?
+        out["images"] = ImageFile.entries(@images) unless @images.empty?
         out.merge!("colors" => @colors, "gradients" => @gradients, "looks" => @looks, "shapes" => @shapes,
                    "fonts" => @fonts, "shared" => @shared)
         out["frames"] = @tables unless @tables.empty?
@@ -723,6 +725,21 @@ module Asobi
         raise Messages.error(ArgumentError, :canvas_text_long, length:) if length > MAX_TEXT
 
         ["text", string, size, font_number(font), origin.to_s, num(x), num(y)]
+      end
+
+      # A photo: in its own colours (a look that says "own"), or painted, as
+      # much of it as you can see. Where that is the whole rectangle (a JPG),
+      # or only the line around it, a rectangle says it all, and the file
+      # need not go in.
+      def image(file, width, height)
+        fill = @context[0]
+        return rect(-width / 2.0, -height / 2.0, width, height) if fill == "none" || (file.kind == :jpg && fill != Style::OWN)
+
+        width = num(width)
+        height = num(height)
+        return nothing unless width.positive? && height.positive? && look_number(@context)
+
+        draw(["image", image_number(file), width, height])
       end
 
       def nothing
@@ -1200,14 +1217,15 @@ module Asobi
       # A shape seen through a fade, as one shape: a draw in one plain
       # colour, filled or lined (not both, and not words), faded, is that
       # shape in the colour with the fade in its alpha, pixel for pixel.
-      # nil when that does not hold.
+      # nil when that does not hold (or for a photo, which the browser
+      # paints once for each colour).
       def fade(node, alpha)
         case node[0]
         when "draw"
           look = @loose ? node[2] : @looks[node[2]]
           key = look.size == 1 ? "fill" : "stroke"
           return nil unless look.key?(key) && (look.size == 1 || look.size == 2 && look.key?("width"))
-          return nil if (@loose ? node[1] : @shapes[node[1]])[0] == "text"
+          return nil if %w[text image].include?((@loose ? node[1] : @shapes[node[1]])[0])
 
           r, g, b, a = @loose ? look[key] : @colors[look[key]]
           ["draw", node[1], look_entry(look.merge(key => color_number([r, g, b, num(a * alpha)].freeze)))]
@@ -1752,7 +1770,7 @@ module Asobi
 
         fill, stroke, width = context
         look = {}
-        paint(look, "fill", fill)
+        fill == Style::OWN ? look["own"] = true : paint(look, "fill", fill)
         width = num(width)
         if width.positive?
           before = look.size
@@ -1810,6 +1828,15 @@ module Asobi
         @font_of.fetch(font) do
           names = Canvas.font(font)
           @font_of[font] = (@font_index[names] ||= (@fonts << names).size - 1)
+        end
+      end
+
+      # The number of a photo in the reel. One too many, or too big with the
+      # others, is a teaching error at once, not after all the frames.
+      def image_number(file)
+        @images.index(file) || begin
+          ImageFile.check_together(@images + [file])
+          @images.push(file).size - 1
         end
       end
 

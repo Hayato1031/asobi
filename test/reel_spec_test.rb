@@ -98,6 +98,7 @@ class ReelSpecTest < Minitest::Test
     assert_equal fields("PART"), table("Frames", "Field of a part").to_h { [_1[0].delete("`"), _1[1] == "yes"] }
     assert_equal fields("SCREEN").keys, named("Screen effects", "Field")
     assert_equal fields("SONG").keys, ticked(TEXT[/^`\{ "id".*?`/]).first.scan(/"(\w+)":/).flatten
+    assert_equal fields("IMAGE").keys, ticked(TEXT[/each as `\{ "id".*?`/]).first.scan(/"(\w+)":/).flatten
   end
 
   def test_the_words_are_check_js_s
