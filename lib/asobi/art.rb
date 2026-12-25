@@ -488,6 +488,7 @@ module Asobi
         Transformed.new(paint_all(node.art, inside, seen), node.matrix)
       when Styled
         return Styled.new(paint_all(node.art, colors, seen), node.style) if Style.effects_only?(node.style)
+        return node.art.painted(colors, true, worn: node.style) if colors.size > 1 && node.art.is_a?(Clock::HoleArt) # (it may be a group)
 
         Styled.new(clear_paint(node.art, color, seen[color]), Style.paint(node.style, color))
       when Many

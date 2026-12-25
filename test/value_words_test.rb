@@ -364,6 +364,7 @@ class ValueWordsTest < Minitest::Test
     "a plain word between" => ->(n) { star.scale(1 + n).colored(:red).move(right: 3).glowing(n * 5) },
     "repeated in a ring" => ->(n) { circle(3 + n * 5).repeat(5).in_ring(40) },
     "a ring that grows, coloured by turns" => ->(n) { dots.in_ring(40 + n * 40).colored(:red, :blue) },
+    "a line that grows, all coloured by turns" => ->(n) { dots.in_ring(40).stroke(:white, width: 1 + n * 4).colored(:red, :blue, all: true) },
     "a ring that grows, all in one colour" => ->(n) { dots.colored(:gold).in_ring(40 + n * 40).colored(:red, all: true) },
     "a ring that grows, glowing" => ->(n) { dots.in_ring(40 + n * 40).glowing },
     "a ring that grows, in a row again" => ->(n) { dots.in_ring(40 + n * 40).in_row(gap: 2) },

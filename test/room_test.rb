@@ -256,6 +256,7 @@ class RoomTest < Minitest::Test
       "a line after an opacity" => [flower.outlined(:gold), ->(f) { f.opacity(0.5).outlined(:red, width: 3) }],
       "an opacity after a colour" => [flower.opacity(0.5), ->(f) { f.colored(:red).opacity(0.3) }],
       "a glow after a colour" => [flower.glowing(5), ->(f) { f.colored(:red).glowing(3) }],
+      "a colour each after a line" => [flower, ->(f) { f.stroke(:white).colored(:red, :blue, all: true) }],
       "one by one" => [flower.colored(:gold), ->(f) { f.stroke(:white).colored(:red) }, :one_by_one]
     }.each do |name, (picture, look, *after)|
       motion = after.empty? ? picture.spin : picture
