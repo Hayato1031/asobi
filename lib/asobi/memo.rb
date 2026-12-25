@@ -135,7 +135,7 @@ module Asobi
       end
     end
 
-    [Circle, Ellipse, Rect, Text, Space, Path, Styled, Transformed, Many].each do |picture|
+    [Circle, Ellipse, Rect, Text, Space, Image, Path, Styled, Transformed, Many].each do |picture|
       picture.prepend(Boxes)
     end
   end

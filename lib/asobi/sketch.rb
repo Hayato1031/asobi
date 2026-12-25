@@ -203,7 +203,7 @@ module Asobi
         @song = if @playground
                   Song.offered(name, @playground.is_a?(Hash) ? @playground : {}, volume:)
                 else
-                  Song.open(name, volume:, from: folder_of_caller)
+                  Song.open(name, volume:, from: ImageFile.folder_of_caller)
                 end
         push_again # irb: what shows now gets the song
         nil
@@ -466,15 +466,6 @@ module Asobi
       # In irb, what shows now again, with what play or send_osc just changed.
       def push_again
         push_to_server if !@evaluating && ENV["ASOBI_LIVE"] != "0" && @server && @shown
-      end
-
-      # The folder of the file whose code called play (the sketch), or the
-      # current folder when that code is not in a file (irb, a String run
-      # by Sketch.run).
-      def folder_of_caller
-        spot = caller_locations.find { !(_1.absolute_path || _1.path).to_s.start_with?("#{__dir__}/") }
-        file = spot && (spot.absolute_path || spot.path)
-        file && File.file?(file) ? File.dirname(expand_path(file)) : utf8_path(Dir.pwd)
       end
     end
   end

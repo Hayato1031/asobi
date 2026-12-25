@@ -89,6 +89,22 @@ module Asobi
         new(path: name, id: Digest::SHA256.hexdigest(bytes)[0, 12], kind:, width:, height:, turn:, data: data.freeze)
       end
 
+      # The folder a word that takes a file (image, play) looks in: that of
+      # the file whose code wrote the word (the sketch, also from its to_art
+      # and its blocks), or the current one when that code is not in a file
+      # (irb, a String run by Sketch.run).
+      def folder_of_caller
+        here = utf8(Dir.pwd)
+        asobi = "#{utf8(__dir__)}/"
+        Thread.each_caller_location do |spot|
+          file = utf8((spot.absolute_path || spot.path).to_s)
+          next if file.start_with?(asobi, "<internal:") # asobi's own code, and Ruby's (then, times)
+
+          return File.file?(file) ? File.dirname(File.expand_path(file, here)) : here
+        end
+        here
+      end
+
       # The picture with this id, if a sketch opened it; nil for any other
       # id. Never a path taken from anywhere else.
       def find(id) = @mutex.synchronize { @files.each_value.find { _1.id == id } }
@@ -180,8 +196,20 @@ module Asobi
       end
     end
 
+    # The file by its name, without the folder.
+    def name = File.basename(path)
+
     # The MIME type.
     def type = KINDS.fetch(".#{kind}")
+
+    # [width, height] of a picture whose long side is +long+, or +w+ wide, or
+    # +h+ tall (the other side follows), or both (stretched).
+    def fit(long, w, h)
+      return [w || h * width / height, h || w * height / width] if w || h
+
+      most = [width, height].max
+      [long * width / most, long * height / most]
+    end
 
     # The copy as a data URI, to put inside a saved page or an SVG.
     def data_uri = "data:#{type};base64,#{[data].pack("m0")}"
@@ -192,8 +220,9 @@ module Asobi
     alias eql? ==
     def hash = id.hash
 
-    def inspect = "#<Asobi::ImageFile #{File.basename(path)} #{id} #{width}x#{height}>"
+    def inspect = "#<Asobi::ImageFile #{name} #{id} #{width}x#{height}>"
     alias to_s inspect
+    def pretty_print(q) = q.text(inspect) # irb and pp: not the folder, nor all the bytes
 
     # Reads a PNG: a start, then chunks (a length, four letters that say what
     # it is, that many bytes and a checksum), IHDR first and IEND last.
@@ -810,6 +839,11 @@ module Asobi
   Messages.add(:image_needs_file,
                en: "image needs the name of a picture file, like image(\"cat.jpg\"). You gave %{got}.",
                ja: "image には絵のファイルの名前を渡してください（いまは %{got}）。例：image(\"cat.jpg\")")
+  Messages.add(:image_size_twice,
+               en: "image takes its size in one way: one number for its long side, or width: and height:. You gave %{got}. " \
+                   "Write one or the other, like image(\"cat.jpg\", 80) or image(\"cat.jpg\", width: 80)",
+               ja: "image の大きさは、長い辺の数か、width: と height: か、どちらか一方で書いてください（いまは %{got}）。" \
+                   "例：image(\"cat.jpg\", 80)、image(\"cat.jpg\", width: 80)")
   Messages.add(:image_missing,
                en: "image can't find %{file} in %{folder}%{hint}. Put the file next to the sketch, or write where it is, " \
                    "like image(\"photos/cat.jpg\")",
