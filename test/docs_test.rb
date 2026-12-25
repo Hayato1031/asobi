@@ -16,6 +16,8 @@ module DocsHelper
   # The one song the website ships (as assets/beat.wav): play "beat.wav" works
   # in every documented example, as it does on the site and in the playground.
   SONG = File.join(ROOT, "examples", "reactions", "beat.wav")
+  # And the site's sample photo, for image "marbles.jpg".
+  PHOTO = File.join(ROOT, "examples", "reactions", "marbles.jpg")
 
   module_function
 
@@ -25,12 +27,12 @@ module DocsHelper
 
   # Runs a sketch the way the live view does and answers its Reel (a Hash).
   # The sketch runs in a scratch folder, so a save inside it leaves no mess.
-  # beat.wav lies next to it, so play "beat.wav" works as on the site.
+  # beat.wav and marbles.jpg lie next to it, so they work as on the site.
   # With the default renderer, as the site, the live view and the
   # playground run it: a Canvas reel (DESIGN.md section 16).
   def run(code)
     Dir.mktmpdir("asobi-docs") do |dir|
-      FileUtils.cp(SONG, dir)
+      FileUtils.cp([SONG, PHOTO], dir)
       path = File.join(dir, "sketch.rb")
       File.write(path, %(require "asobi"\n#{code}), encoding: "UTF-8")
       Dir.chdir(dir) { Asobi::Sketch.evaluate(path) }
