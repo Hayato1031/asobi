@@ -871,7 +871,8 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 }
 .play-bar .file { color: var(--ink); display: inline-flex; align-items: center; gap: 8px; }
 .play-bar .file::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); }
-.status { color: var(--ink-3); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (The padding is room for the tails of g and y, which overflow would cut; the margin takes it back.) */
+.status { color: var(--ink-3); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 3px 0; margin: -3px 0; }
 .play-bar .fc { font-variant-numeric: tabular-nums; color: var(--ink-3); }
 /* Share: one button in the bar, and a small menu that hangs under it, over the
    code and the picture (playground.js places it inside the window). */
