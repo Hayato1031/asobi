@@ -63,11 +63,11 @@ class ValueErrorsTest < Minitest::Test
     each_place(COUNTS) do |place, word, name, given|
       assert_equal "a.rb:3  How many there are is settled when Ruby makes the picture, so a value can't change it. You gave #{word} " \
                    "#{given} for #{name}. To bring pictures in and out, fade them, " \
-                   "like dots.fade(from: 0, to: 1).by(by(:music, :low))", told(place), place
+                   "like dots.fade(from: 0, to: 1).by(:music, :low)", told(place), place
       in_language(:ja) do
         assert_equal "a.rb:3  数を増やしたり減らしたりは、絵を作るとき（Ruby の側）に決まるので、値では変えられません" \
                      "（いまは #{word} の #{name} が #{given}）。出したり消したりするなら、濃さを値に合わせます。" \
-                     "例：dots.fade(from: 0, to: 1).by(by(:music, :low))", told(place), place
+                     "例：dots.fade(from: 0, to: 1).by(:music, :low)", told(place), place
       end
     end
   end
@@ -75,11 +75,11 @@ class ValueErrorsTest < Minitest::Test
   def test_how_long_is_settled_when_ruby_makes_the_picture
     each_place(TIMES) do |place, word, name, given|
       assert_equal "a.rb:3  How long a motion takes is settled when Ruby makes the picture, so a value can't change it. You gave #{word} " \
-                   "#{given} for #{name}. Let the value move the motion itself, like star.spin.by(by(:music, :low))", told(place), place
+                   "#{given} for #{name}. Let the value move the motion itself, like star.spin.by(:music, :low)", told(place), place
       in_language(:ja) do
         assert_equal "a.rb:3  動きの1回の長さは、絵を作るとき（Ruby の側）に決まるので、値では変えられません" \
                      "（いまは #{word} の #{name} が #{given}）。動きそのものを、値で進めてください。" \
-                     "例：star.spin.by(by(:music, :low))", told(place), place
+                     "例：star.spin.by(:music, :low)", told(place), place
       end
     end
     Dir.mktmpdir do |dir|
@@ -89,14 +89,32 @@ class ValueErrorsTest < Minitest::Test
     end
   end
 
+  # A motion follows a plain value with one by, not by(by(...)), and that is
+  # the same part. (For a sum, a band or a beat there is no shorter way.)
+  def test_the_examples_say_by_once
+    moving = star.spin
+    {
+      "by(:music, :low)" => nil, "by(:mouse_x)" => nil, "by(:slider, :size)" => nil, 'by(:osc, "/note", in: 0..127)' => nil,
+      "by(:music, bands: 8)[3]" => "by(by(:music, bands: 8)[3])", "on_beat(:music)" => "by(on_beat(:music))",
+      'when_pressed("1", toggle: true)' => 'by(when_pressed("1", toggle: true))', 'on_osc("/kick")' => 'by(on_osc("/kick"))',
+      "by(:music, :low) * 2" => "by(by(:music, :low) * 2)"
+    }.each do |written, longer|
+      value = instance_eval(written)
+      assert_equal longer || written, value.follow
+      assert_equal moving.by(value), binding.eval("moving.#{value.follow}"), written
+      error = assert_raises(TypeError) { star.repeat(value) }
+      assert_includes error.message, "dots.fade(from: 0, to: 1).#{value.bare.follow}", written
+    end
+  end
+
   def test_a_number_that_stays_the_same
     each_place(FIXED) do |place, word, name, given|
       assert_equal "a.rb:3  #{word} needs a number for #{name} that stays the same. You gave #{given}, which changes while the picture " \
-                   "plays. Let a value move a motion with by, like flower.pulse(to: 3).by(by(:music, :low)), or write it where a " \
+                   "plays. Let a value move a motion with by, like flower.pulse(to: 3).by(:music, :low), or write it where a " \
                    "picture word takes a number, like flower.scale(1 + by(:music, :low))", told(place), place
       in_language(:ja) do
         assert_equal "a.rb:3  #{word} の #{name} には、変わらない数を渡してください（いまの #{given} は、動いている間に変わる値です）。" \
-                     "動きを値で進めるなら、後ろに by で付けます。例：flower.pulse(to: 3).by(by(:music, :low))。" \
+                     "動きを値で進めるなら、後ろに by で付けます。例：flower.pulse(to: 3).by(:music, :low)。" \
                      "大きさや場所などには、値をそのまま書けます。例：flower.scale(1 + by(:music, :low))", told(place), place
       end
     end
@@ -159,11 +177,11 @@ class ValueErrorsTest < Minitest::Test
     ["show star.shift_color(hsl(low * 360, 90, 60), :red)", "show star.shift_color(:red, :blue, hsl(low * 360, 90, 60))",
      "show star.shift_color(to: hsl(low * 360, 90, 60))"].each do |line|
       assert_equal "a.rb:3  The colours of shift_color stay the same while the picture plays. You gave hsl(by(:music, :low) * 360, 90, 60). " \
-                   "Let the value move the picture from one colour to the next, like star.shift_color(:navy, :gold).by(by(:music, :low))",
+                   "Let the value move the picture from one colour to the next, like star.shift_color(:navy, :gold).by(:music, :low)",
                    told(line)
       in_language(:ja) do
         assert_equal "a.rb:3  shift_color には、動いている間に変わらない色を渡してください（いまは hsl(by(:music, :low) * 360, 90, 60)）。" \
-                     "色の移り変わりを、値で進められます。例：star.shift_color(:navy, :gold).by(by(:music, :low))", told(line)
+                     "色の移り変わりを、値で進められます。例：star.shift_color(:navy, :gold).by(:music, :low)", told(line)
       end
     end
   end
@@ -217,7 +235,7 @@ class ValueErrorsTest < Minitest::Test
     "show circle(low * 9 + by(:music, :high))" => [:two_values, "circle(by(:music, :low) * 40).move(up: by(:music, :high) * 40)"],
     "show rect(low * 40, by(:mouse_x) * 40)" => [:two_values_in_word, "rect(40, 40).scale(width: by(:music, :low)).scale(height: by(:mouse_x))"],
     'show circle(low * "2")' => [:value_math, "circle(10 + by(:music, :low) * 40)"],
-    "show circle(low > 0.5 ? 5 : 9)" => [:value_compared, "by(:music, :low).clamp(0.5, 1)", "circle(9 * E)", "star.fade(from: 0, to: 1).by(by(:music, :low))"],
+    "show circle(low > 0.5 ? 5 : 9)" => [:value_compared, "by(:music, :low).clamp(0.5, 1)", "circle(9 * E)", "star.fade(from: 0, to: 1).by(:music, :low)"],
     "show circle(low * 40 - 10)" => [:value_out_of_range, "circle((by(:music, :low) * 40 - 10).clamp(0, 30))"],
     "show circle(10 / low)" => [:value_by_zero, "10 / (1 + by(:music, :low))", "circle(E)"],
     "show circle((low - 0.5) ** 0.5)" => [:value_no_number, "(by(:music, :low) - 0.5).clamp(0, 1) ** 0.5", "circle(9 * E)"],
@@ -228,11 +246,11 @@ class ValueErrorsTest < Minitest::Test
     "show text(low)" => [:value_not_words, 'text("ruby", size: 16 + by(:music, :low) * 40)'],
     "show circle(Math.sin(low))" => [:value_in_math, "circle(10 + by(:music, :low) * 40)"],
     "show circle(Math.sin(star))" => [:picture_in_math, "star.animate(2) { |s, t| s.move(up: Math.sin(t * 6.28) * 20) }"],
-    "show dots.first(low)" => [:value_count, "dots.fade(from: 0, to: 1).by(by(:music, :low))"],
-    "show star.spin(low)" => [:value_time, "star.spin.by(by(:music, :low))"],
-    "show star.pulse(to: low)" => [:value_as_number, "flower.pulse(to: 3).by(by(:music, :low))", nil, "flower.scale(1 + by(:music, :low))"],
+    "show dots.first(low)" => [:value_count, "dots.fade(from: 0, to: 1).by(:music, :low)"],
+    "show star.spin(low)" => [:value_time, "star.spin.by(:music, :low)"],
+    "show star.pulse(to: low)" => [:value_as_number, "flower.pulse(to: 3).by(:music, :low)", nil, "flower.scale(1 + by(:music, :low))"],
     "show star, on: hsl(low * 9, 5, 5)" => [:value_in_background, "show rect(400, 300).colored(hsl(by(:music, :low) * 9, 5, 5)) + flower", "E"],
-    "show star.shift_color(hsl(low), :red)" => [:value_in_shift, "star.shift_color(:navy, :gold).by(by(:music, :low))"],
+    "show star.shift_color(hsl(low), :red)" => [:value_in_shift, "star.shift_color(:navy, :gold).by(:music, :low)"],
     "by(:mouse_x) { 5 }" => [:by_no_block, "circle(by(:mouse_x) * 50)"],
     "by(:slider, :a, start: 5)" => [:bad_start, "by(:slider, :size, start: 0.5)", "circle(9 * E)"],
     "by(:slider, :a, start: 1); by(:slider, :a, start: 0.2)" => [:start_differs, "knob = by(:slider, :a, start: 0.2)", "E; show star.pulse.by(knob)"]

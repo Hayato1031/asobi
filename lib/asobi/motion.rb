@@ -1440,7 +1440,7 @@ module Asobi
       period = Motion.period(:shift_color, every, beats, 4, "shift_color(to: :crimson, every: 4)",
                              "shift_color(:navy, :gold, beats: 8)")
       css = colors.map do |color|
-        raise Messages.error(TypeError, :value_in_shift, got: color.code, value: color.bare.code) if color.is_a?(Value)
+        raise Messages.error(TypeError, :value_in_shift, got: color.code, follow: color.bare.follow) if color.is_a?(Value)
 
         Color.css(color)
       end

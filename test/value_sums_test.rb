@@ -205,7 +205,7 @@ class ValueSumsTest < Minitest::Test
       -> { low.zero? } => "by(:music, :low).zero?",
       -> { Float(low) } => "by(:music, :low).to_f"
     }.each do |write, got|
-      taught(TypeError, got, "by(:music, :low).clamp(0.5, 1)", "star.fade(from: 0, to: 1).by(by(:music, :low))",
+      taught(TypeError, got, "by(:music, :low).clamp(0.5, 1)", "star.fade(from: 0, to: 1).by(:music, :low)",
              ja: "いまの数を取り出したりできません", &write)
     end
     (Asobi::Sums::COMPARING + Asobi::Sums::ASKING).each { |word| assert_raises(TypeError, word.to_s) { low.public_send(word, 1) } }

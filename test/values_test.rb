@@ -274,9 +274,9 @@ class ValuesTest < Minitest::Test
   def test_a_value_where_a_number_belongs_teaches_by
     knob = by(:slider, :size)
     {
-      -> { dot.pulse(to: knob) } => ["pulse needs a number for to that stays the same.", "flower.pulse(to: 3).by(by(:slider, :size))"],
-      -> { dot.spin(every: knob) } => ["How long a motion takes is settled", "star.spin.by(by(:slider, :size))"],
-      -> { dot.repeat(knob) } => ["How many there are is settled", "dots.fade(from: 0, to: 1).by(by(:slider, :size))"]
+      -> { dot.pulse(to: knob) } => ["pulse needs a number for to that stays the same.", "flower.pulse(to: 3).by(:slider, :size)"],
+      -> { dot.spin(every: knob) } => ["How long a motion takes is settled", "star.spin.by(:slider, :size)"],
+      -> { dot.repeat(knob) } => ["How many there are is settled", "dots.fade(from: 0, to: 1).by(:slider, :size)"]
     }.each do |write, (said, example)|
       e = assert_raises(TypeError, said) { write.call }
       assert_includes e.message, said

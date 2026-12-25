@@ -115,7 +115,8 @@ module Asobi
             "to_art が自分を待ち続けます。値は前に Asobi. を付けて、反応は動きの言葉のすぐ後ろに書いてください。例：%{example}"
       },
       # Sums with values (0.5.0, DESIGN.md section 18). %{value}, %{one} and
-      # %{other} are the sketch's own values, so each example runs as it is.
+      # %{other} are the sketch's own values, and %{follow} the word that a
+      # motion follows one with, so each example runs as it is.
       value_math: {
         en: "Only numbers go into a sum with a value, like circle(10 + %{value} * 40). You wrote %{got}.",
         ja: "値と計算できるのは数だけです（いまは %{got}）。例：circle(10 + %{value} * 40)"
@@ -129,10 +130,10 @@ module Asobi
       value_compared: {
         en: "%{value} changes in the browser while the picture plays, so Ruby can't compare it (max, min and sort " \
             "compare too) or turn it into one number: %{got}. To keep it within limits use clamp, " \
-            "like %{value}.clamp(0.5, 1). To show something while it is high, like star.fade(from: 0, to: 1).by(%{value})",
+            "like %{value}.clamp(0.5, 1). To show something while it is high, like star.fade(from: 0, to: 1).%{follow}",
         ja: "%{value} は、絵が動いている間にブラウザの中で変わる値です。Ruby は比べたり（max・min・sort も比べる言葉です）、" \
             "いまの数を取り出したりできません（いまは %{got}）。範囲を決めるなら clamp を使います。例：%{value}.clamp(0.5, 1)。" \
-            "値が大きい間だけ見せるなら、動きの後ろに by で付けます。例：star.fade(from: 0, to: 1).by(%{value})"
+            "値が大きい間だけ見せるなら、動きの後ろに by で付けます。例：star.fade(from: 0, to: 1).%{follow}"
       },
       value_in_math: {
         en: "by(...) is a number that keeps changing while the picture plays, so Ruby's own words, such as Math.sin, " \
@@ -216,16 +217,16 @@ module Asobi
       # stays the same.
       value_count: {
         en: "How many there are is settled when Ruby makes the picture, so a value can't change it. You gave %{word} " \
-            "%{got} for %{name}. To bring pictures in and out, fade them, like dots.fade(from: 0, to: 1).by(%{value})",
+            "%{got} for %{name}. To bring pictures in and out, fade them, like dots.fade(from: 0, to: 1).%{follow}",
         ja: "数を増やしたり減らしたりは、絵を作るとき（Ruby の側）に決まるので、値では変えられません" \
             "（いまは %{word} の %{name} が %{got}）。出したり消したりするなら、濃さを値に合わせます。" \
-            "例：dots.fade(from: 0, to: 1).by(%{value})"
+            "例：dots.fade(from: 0, to: 1).%{follow}"
       },
       value_time: {
         en: "How long a motion takes is settled when Ruby makes the picture, so a value can't change it. You gave " \
-            "%{word} %{got} for %{name}. Let the value move the motion itself, like star.spin.by(%{value})",
+            "%{word} %{got} for %{name}. Let the value move the motion itself, like star.spin.%{follow}",
         ja: "動きの1回の長さは、絵を作るとき（Ruby の側）に決まるので、値では変えられません" \
-            "（いまは %{word} の %{name} が %{got}）。動きそのものを、値で進めてください。例：star.spin.by(%{value})"
+            "（いまは %{word} の %{name} が %{got}）。動きそのものを、値で進めてください。例：star.spin.%{follow}"
       },
       value_in_background: {
         en: "The background keeps one colour while the picture plays, so a value can't change it (on: %{got}). " \
@@ -235,16 +236,16 @@ module Asobi
       },
       value_in_shift: {
         en: "The colours of shift_color stay the same while the picture plays. You gave %{got}. Let the value move " \
-            "the picture from one colour to the next, like star.shift_color(:navy, :gold).by(%{value})",
+            "the picture from one colour to the next, like star.shift_color(:navy, :gold).%{follow}",
         ja: "shift_color には、動いている間に変わらない色を渡してください（いまは %{got}）。" \
-            "色の移り変わりを、値で進められます。例：star.shift_color(:navy, :gold).by(%{value})"
+            "色の移り変わりを、値で進められます。例：star.shift_color(:navy, :gold).%{follow}"
       },
       value_as_number: {
         en: "%{word} needs a number for %{name} that stays the same. You gave %{got}, which changes while the picture " \
-            "plays. Let a value move a motion with by, like flower.pulse(to: 3).by(%{value}), or write it where a " \
+            "plays. Let a value move a motion with by, like flower.pulse(to: 3).%{follow}, or write it where a " \
             "picture word takes a number, like flower.scale(1 + %{value})",
         ja: "%{word} の %{name} には、変わらない数を渡してください（いまの %{got} は、動いている間に変わる値です）。" \
-            "動きを値で進めるなら、後ろに by で付けます。例：flower.pulse(to: 3).by(%{value})。" \
+            "動きを値で進めるなら、後ろに by で付けます。例：flower.pulse(to: 3).%{follow}。" \
             "大きさや場所などには、値をそのまま書けます。例：flower.scale(1 + %{value})"
       },
       by_no_block: {
@@ -513,7 +514,8 @@ module Asobi
     def not_a_number(value, word, name, example, of = nil)
       return Messages.error(TypeError, :need_number, **talk(value, word, name, example)) unless Value.number?(value)
 
-      Messages.error(TypeError, SETTLED.fetch(of, :value_as_number), word:, name:, got: value.code, value: value.bare.code)
+      Messages.error(TypeError, SETTLED.fetch(of, :value_as_number), word:, name:, got: value.code, value: value.bare.code,
+                                                                     follow: value.bare.follow)
     end
   end
 end

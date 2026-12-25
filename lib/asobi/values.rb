@@ -100,6 +100,11 @@ module Asobi
     # it, and read as Ruby again it makes the same value.
     def code = sum ? Sums.written(sum, bare_code, 5) : bare_code
 
+    # How a motion follows it: by(:music, :low), as in star.spin.by(:music,
+    # :low). A sum, one band, a beat ... are values and nothing shorter:
+    # by(by(:music, :low) * 2).
+    def follow = sum || banded? || !bare_code.start_with?("by(") ? "by(#{code})" : code
+
     # The value itself, without its sum: by(:music, :low) of 10 + by(:music, :low) * 40.
     def bare = sum ? Value.new(source:, args:) : self
 
@@ -678,7 +683,7 @@ module Asobi
               "#{shown(left, 5)}.#{word}#{"(#{given.map { shown(_1) }.join(", ")})" unless given.empty?}"
             else attempted(word, left, given.first)
             end
-      Messages.error(TypeError, :value_compared, value: value.bare.code, got: short(got))
+      Messages.error(TypeError, :value_compared, value: value.bare.code, follow: value.bare.follow, got: short(got))
     end
   end
 
