@@ -469,6 +469,17 @@ class ValueWordsTest < Minitest::Test
     assert_equal [61], frame_counts(canvas(star.move(right: low * 9_000)))
   end
 
+  # An effect your block puts on a moving picture, which is drawn in a hole of
+  # the frames (on Canvas it was lost until 0.5.0).
+  def test_an_effect_of_your_own_block_on_a_moving_picture
+    alone, both = [star.spin.animate(1) { |s, t| s.glowing(3 + t) }, star.spin.animate(1) { |s, t| (s + circle(2)).shadowed(3 + t) }].map do |picture|
+      whole_frames(canvas(picture)).first.first.first
+    end
+    assert_equal ["look", "glow", ["hole"]], [alone[0], alone[1]["effects"][0][0], alone[2]]
+    assert_equal ["look", "shadow", "group"], [both[0], both[1]["effects"][0][0], both[2][0]]
+    assert_operator both[1]["region"][2], :>, 20, "room for the star, not only for the circle"
+  end
+
   # --- the reel -------------------------------------------------------------------------
 
   # What the browser gets passes its check (lib/asobi/web/check.js).

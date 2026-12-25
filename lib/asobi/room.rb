@@ -747,11 +747,18 @@ module Asobi
     end
 
     # ["hole"]: inside a frame only, where the frames part's child is drawn.
+    # It takes the room of what it stands for (HoleArt's +children+), or an
+    # effect around it would have nothing to paint on. All holes are ==.
     Hole = Data.define do
       include Node
       include Ticking
 
-      def box(_m) = nil
+      def initialize(children: [])
+        @children = children
+        super()
+      end
+
+      def box(m) = Box.union(@children.map { _1.box(m) })
       def restyled(*) = raise(Unexpressible)
       def painted(*) = raise(Unexpressible)
       def cleared(*) = raise(Unexpressible)
@@ -1307,7 +1314,7 @@ module Asobi
         seen.fetch(node) do
           seen[node] =
             case node
-            when HoleArt then Hole.new
+            when HoleArt then Hole.new(children: node.children)
             when ValuePart
               note(:holed)[node] ||= holes(note(:builder)[:it].value_part(node), seen)
             when React
