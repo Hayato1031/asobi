@@ -17,6 +17,7 @@ require_relative "cycle"
 require_relative "effects"
 require_relative "drawing"
 require_relative "svg"
+require_relative "tracks"
 require_relative "canvas"
 require_relative "memo"
 

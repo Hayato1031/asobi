@@ -946,9 +946,9 @@ class LiveTest < Minitest::Test
     assert_equal "word", words["scene"][0]
     write "show circle(radius: 3).animate(1) { |c, t| c.scale(1 + t) }\n"
     first = stream.next_event
-    assert_equal ["canvas", true, [1]], [first["asobi"], first["pending"], first["frames"].map(&:size)]
+    assert_equal ["canvas", true, [1]], [first["asobi"], first["pending"], frame_counts(first)]
     whole = stream.next_event
-    assert_equal ["canvas", nil, [60]], [whole["asobi"], whole["pending"], whole["frames"].map(&:size)]
+    assert_equal ["canvas", nil, [60]], [whole["asobi"], whole["pending"], frame_counts(whole)]
     write "show circle(radius: 9)\n"
     back = stream.next_event
     assert_equal ["canvas", [["circle", 9]]], back.values_at("asobi", "shapes")

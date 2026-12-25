@@ -6,9 +6,10 @@
 //   node test/web/clock-check.mjs lib/asobi/web/paint.js lib/asobi/web/check.js < input.json
 //
 // input.json: { reel, width, height, clicks: { first, every }, values:
-// { from: seconds a turn }, toggles: { first, every } } (test/clock_test.rb).
+// { from: seconds a turn }, toggles: { first, every }, whole } (test/clock_test.rb).
 // The reel goes through check.js first, and its copy is drawn, as the player
-// draws. Each react is driven as the player drives it: a click starts at first
+// draws. (whole: the same reel with every frame written out, read back from
+// its items by tools/canvas/whole.rb; this file works from it.) Each react is driven as the player drives it: a click starts at first
 // and every so often and rests after its length; a value goes 0 → 1 → 0
 // smoothly in its seconds; a toggle (DESIGN.md section 16, "トグル") is
 // pressed at toggles.first and every so often, each key's once and each
@@ -32,8 +33,8 @@ const require = createRequire(import.meta.url);
 const { load, Recorder } = require("./paint-check.js");
 const page = load(process.argv[2], process.argv[3], () => Recorder(1, 1));
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
-const { reel, width, height } = input;
-const checked = page.AsobiCheck.reel(reel);
+const { whole: reel = input.reel, width, height } = input;
+const checked = page.AsobiCheck.reel(input.reel);
 
 // ---- the clock again, from DESIGN.md: the rules and formulas of the parts
 

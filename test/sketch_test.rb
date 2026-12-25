@@ -269,7 +269,7 @@ class SketchTest < Minitest::Test
     assert_includes Asobi::Reel.json(moving), '["word",{"is":"pulse","every":1'
     framed = "show (circle(radius: 2) * 12).scattered(over: 200).animate(1) { |c, t| c.rotate(90 * t) }\n"
     assert_equal Asobi::Sketch.run(framed), Asobi::Sketch.run(framed)
-    assert_equal [60], Asobi::Sketch.run(framed)["frames"].map(&:size)
+    assert_equal [60], frame_counts(Asobi::Sketch.run(framed))
   end
 
   def test_evaluate_and_run_agree
@@ -506,7 +506,7 @@ class SketchTest < Minitest::Test
     }.each do |source, first_frames|
       first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
       assert_equal true, first["pending"]
-      assert_equal first_frames, first["asobi"] ? first["frames"].map(&:size) : first["frames"].size
+      assert_equal first_frames, first["asobi"] ? frame_counts(first) : first["frames"].size
       assert_equal source, first["code"]
       assert Asobi::Sketch.waiting?
       whole = Asobi::Sketch.finish
@@ -595,7 +595,7 @@ class SketchTest < Minitest::Test
     assert_nil Asobi::Sketch.finish_some(0)
     assert Asobi::Sketch.waiting?
     whole, = finish_in_slices
-    assert_equal [60], whole["frames"].map(&:size)
+    assert_equal [60], frame_counts(whole)
     assert_nil Asobi::Sketch.finish_some(0), "nothing left"
   end
 
@@ -621,10 +621,10 @@ class SketchTest < Minitest::Test
   def test_a_canvas_motion_with_frames_is_previewed_then_finished
     source = "show circle(radius: 3).animate(1) { |c, t| c.scale(1 + t) }, renderer: :canvas\n"
     first = Asobi::Sketch.run(source, name: "play.rb", preview: true)
-    assert_equal [true, [1]], [first["pending"], first["frames"].map(&:size)]
+    assert_equal [true, [1]], [first["pending"], frame_counts(first)]
     assert Asobi::Sketch.waiting?
     whole = Asobi::Sketch.finish
-    assert_equal [60], whole["frames"].map(&:size)
+    assert_equal [60], frame_counts(whole)
     assert_equal Asobi::Sketch.run(source, name: "play.rb"), whole
     Asobi::Sketch.run(source, name: "play.rb", preview: true)
     sliced, slices = finish_in_slices
@@ -664,6 +664,6 @@ class SketchTest < Minitest::Test
   def test_evaluate_with_preview
     first = Asobi::Sketch.evaluate(sketch("show star.animate(1) { |s, t| s.rotate(72 * t) }\n"), preview: true)
     assert first["pending"]
-    assert_equal [60], Asobi::Sketch.finish["frames"].map(&:size)
+    assert_equal [60], frame_counts(Asobi::Sketch.finish)
   end
 end

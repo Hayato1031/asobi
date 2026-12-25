@@ -8,7 +8,8 @@ require "json"
 # purpose without a line of lib/asobi: the tests and tools/canvas/same.rb hold
 # canvas.rb, check.js and paint.js to it.
 #
-#   WholeReel.of(reel)            the same reel with every frame written out, no tracks
+#   WholeReel.of(reel)            the same reel with every frame written out, no tracks (a move
+#                                 whose tracks are at 0, 0 is left out, as canvas.rb does)
 #   WholeReel.pictures(reel)      what each frame draws, for == whatever the tables' order
 #   WholeReel.numbers("1fy+[8")   a track's numbers
 module WholeReel
@@ -102,7 +103,8 @@ module WholeReel
   # what their numbers point to in the tables in their place: equal exactly
   # when the frames are, whatever the order of the tables. +book+ makes a
   # node once: two reels compared share it. (["shared", ...] and
-  # ["frames", ...] stand in their places as what they draw.)
+  # ["frames", ...] stand in their places as what they draw, and a move by
+  # 0, 0 as what it moves: an item has one where its way goes through 0, 0.)
   def pictures(reel, book = {}) = Reader.new(reel, book).pictures
 
   class Reader
@@ -115,15 +117,19 @@ module WholeReel
       @tables = TABLES.to_h { |name| [name, reel.fetch(name).dup] }
       @places = TABLES.to_h { |name| [name, {}] } # what is in a table by now: { entry => its place }
       @tracked = TABLES.to_h { |name| [name, {}] } # { place in the reel's table => has it tracks? }
+      @given = TABLES.to_h { |name| [name, {}] } # { place of an entry with tracks => it is given to a plain one }
       @made = {}
     end
 
     def reel
       frames = @reel.fetch("frames", []).map { |part| frames_of(part) }
-      # no frame names an entry with tracks now: its first numbers in its place, the ones it points to after it
-      # (a shared part: any other, as those it uses may be after it)
+      # no frame names an entry with tracks now: where no plain one took its place, one that nothing names
       %w[shared looks gradients shapes colors].each do |name|
-        @reel[name].each_with_index { |entry, i| @tables[name][i] = name == "shared" ? ["draw", 0, 0] : plain(name, entry, 0) if tracked?(name, i) }
+        @reel[name].each_with_index do |entry, i|
+          next if !tracked?(name, i) || @given[name][i]
+
+          @tables[name][i] = name == "shared" ? ["draw", 0, 0] : plain(name, entry, 0)
+        end
       end
       out = @reel.except("tracks").merge(@tables, "frames" => frames)
       out.delete("frames") unless @reel.key?("frames")
@@ -145,7 +151,9 @@ module WholeReel
       case kind
       when "draw" then ["draw", entry("shapes", rest[0], t), entry("looks", rest[1], t)]
       when "group", "tiles" then [kind, rest[0].map { at(_1, t) }]
-      when "move" then ["move", number(rest[0], t), number(rest[1], t), at(rest[2], t)]
+      when "move"
+        x, y = rest.first(2).map { number(_1, t) }
+        rest.first(2).any?(Array) && x == 0 && y == 0 ? at(rest[2], t) : ["move", x, y, at(rest[2], t)]
       when "place" then ["place", rest[0].map { number(_1, t) }, at(rest[1], t)]
       when "look" then ["look", layer(rest[0], t), at(rest[1], t)]
       when "use" then ["use", entry("shared", rest[0], t)]
@@ -179,18 +187,26 @@ module WholeReel
       [kind, *rest.map { number(_1, t) }, *colour]
     end
 
-    # The place in table +name+ of its entry +index+ at +t+: itself, or a plain
-    # one made of its numbers then.
+    # The place in table +name+ of its entry +index+ at +t+: itself, or that of
+    # a plain one made of its numbers then.
     def entry(name, index, t)
       return index unless tracked?(name, index)
 
-      @made[[name, index, t]] ||= place(name, plain(name, @reel[name][index], t))
+      @made[[name, index, t]] ||= place(name, plain(name, @reel[name][index], t), index)
     end
 
-    def place(name, made)
+    # The first plain one takes the place of the one with tracks, the others
+    # come at the end (all of the shared parts: those they use come before them).
+    def place(name, made, index)
       places = @places[name]
-      @tables[name].each_with_index { |entry, i| places[entry] ||= i } if places.empty?
-      places[made] ||= @tables[name].push(made).size - 1
+      @tables[name].each_with_index { |entry, i| places[entry] ||= i unless tracked?(name, i) } if places.empty?
+      places[made] ||=
+        if name == "shared" || @given[name][index] then @tables[name].push(made).size - 1
+        else
+          @given[name][index] = true
+          @tables[name][index] = made
+          index
+        end
     end
 
     def plain(name, entry, t)
@@ -277,7 +293,7 @@ module WholeReel
           case kind
           when "draw" then note(["draw", @whole["shapes"][rest[0]].then { |s| s[0] == "text" ? [*s[0, 3], @whole["fonts"][s[3]], *s[4..]] : s }, look(@whole["looks"][rest[1]])])
           when "group", "tiles" then note([kind, *rest[0].map { seen(_1) }])
-          when "move" then note(["move", rest[0], rest[1], seen(rest[2])])
+          when "move" then rest[0, 2] == [0, 0] ? seen(rest[2]) : note(["move", rest[0], rest[1], seen(rest[2])])
           when "place", "later" then note([kind, rest[0], seen(rest[1])])
           when "react" then note(["react", rest[0], seen(rest[1])])
           when "word" then note(["word", word(rest[0]), seen(rest[1]), rest[2]])

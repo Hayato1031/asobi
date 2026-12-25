@@ -6,6 +6,7 @@ $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 require "asobi"
 require "minitest/autorun"
 require "open3"
+require_relative "../tools/canvas/whole"
 
 module AsobiTestHelper
   # Run a block with the message language fixed, then restore it.
@@ -44,6 +45,13 @@ module AsobiTestHelper
     Asobi::Reel.default_renderer = before
   end
   module_function :with_renderer
+
+  # The frames parts of a Canvas reel written out: each the list of its
+  # frames, each frame the list of its nodes (tools/canvas/whole.rb reads
+  # items and tracks back, with nothing of asobi's); and how many frames
+  # each has.
+  def whole_frames(reel) = WholeReel.of(reel)["frames"]
+  def frame_counts(reel) = whole_frames(reel).map(&:size)
 
   def assert_close(expected, actual, delta = 1e-6)
     assert_in_delta expected, actual, delta
