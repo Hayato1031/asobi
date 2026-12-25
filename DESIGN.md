@@ -2991,9 +2991,9 @@ image("logo.png").colored(:hotpink)    # 見えている所を全部塗る
 image("cat.jpg").kaleidoscope(12).spin
 ```
 
-- 種類は PNG・JPG(`.jpg` `.jpeg`)・SVG。大きさは 1 枚 10 MB・5,000 万画素、1 つの絵に 16 枚まで。
+- 種類は PNG・JPG(`.jpg` `.jpeg`)・SVG。大きさは 1 枚 10 MB・5,000 万画素、1 つの絵に 16 枚・合わせて 40 MB まで。
 - 探す場所は、スケッチのファイルのフォルダから(`play` と同じ)。
-- 色:`image` は自分の色を持った形として扱う。だから、まとまりに付けた `colored` では変わらず、`all: true` か、写真に直接付けた `colored` で変わる(いまの `colored` の決まりのまま)。グラデーションも同じ。`outlined` と `stroke` の線は、写真の四角のまわり。
+- 色:`image` は自分の色を持った形として扱う。だから、まとまりに付けた `colored` では変わらず、`all: true` か、写真に直接付けた `colored` で変わる(いまの `colored` の決まりのまま)。まとまりに付けたグラデーションは、ほかの形と同じく 1 枚の紙として全部を覆う(写真も見えなくなる)。`outlined` と `stroke` の線は、写真の四角のまわり。
 - 大きさの数に値も書ける(`image("cat.jpg", 40 + low * 40)`)。
 - 大きさと `width:` `height:` を両方書いたら `:image_size_twice`。
 
@@ -3004,10 +3004,13 @@ image("cat.jpg").kaleidoscope(12).spin
 - **渡す写真には、記録を入れない**。ライブ表示・`.html`・`.svg` のどれでも、同じ1つの関数が写しを作る:
   - JPG は APP0(JFIF)・`ICC_PROFILE` の APP2・`Adobe` の APP14 だけを残し、ほかの APPn(EXIF・XMP・IPTC など)と COM を捨てる。
   - PNG は `tEXt` `zTXt` `iTXt` `eXIf` `tIME` と、動く PNG の `acTL` `fcTL` `fdAT` を捨てる。
-  - 画素の中身(JPG の走査、PNG の IDAT)には触らない。
+  - 色のプロファイル(ICC)は、色に要る項目だけで組み直す。画面用のプロファイルには、画面の名前・製造番号・日付が入っていて、スクリーンショットに付いて回るため。著作権の行は残し、名前は "asobi" にする。
+  - SVG は、残すタグと属性の一覧だけで組み立てる。`metadata`・作ったアプリの名前・フォルダの道・ほかのファイルへの参照・`foreignObject`・`<font>` は残らない。中に入った写真も、PNG・JPG として同じように記録を落とす。
+  - 残すものの一覧で作る(知らないものは捨てる)。捨てるものの一覧では、アプリごとの印を取りこぼす。
+  - 画素の中身(JPG の走査、PNG の IDAT)には触らない。終わりの印のない JPG は `:image_broken`(画素の終わりが分からず、その後ろに時刻や国を書くカメラがある)。
 - 向き(EXIF の 1〜8)は Ruby が読み、**asobi が自分で回す**。写しには向きの印が残らないので、見る道具ごとの差が出ない。幅と高さは回した後の数。
 - SVG:画像としてだけ使う。`viewBox` か `width` と `height`(数か px)が要り、どちらもなければ `:image_no_size`(ファイルに `viewBox` を足す例を見せる)。
-- 配り方:`GET /image/ID`。`Content-Type` は種類どおり、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`(SVG を直接開かれても、中の仕掛けは動かない)。`.html` と `.svg` には data URI で埋め込む。
+- 配り方:`GET /image/ID`。`Content-Type` は種類どおり、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`(SVG を直接開かれても、中の仕掛けは動かない)、`Cross-Origin-Resource-Policy: same-origin`(ほかのサイトのページから呼べない。`/song/ID` も同じ)。`.html` と `.svg` には data URI で埋め込む。
 - `.svg` と、`renderer: :svg` の動かない絵は `<image>`(向きは `transform`)。同じ写真は1回だけ埋め込む。塗った写真は、受け継いだ色で塗った四角を、写真の透け具合で切り抜く(`<mask>`)。
 - `renderer: :svg` の**動く絵**に写真は使えない(コマごとに写真が入り、大きくなりすぎる)。`:svg_image` で、`renderer: :svg` を消すと動くことを教える。
 
@@ -3133,13 +3136,17 @@ image("cat.jpg").kaleidoscope(12).spin
 
 数えるために先に全部作ることはしない。
 
-### 描き方(画素を変えない近道)
+### 描き方(目で見て同じ近道)
 
-1. **透ける 1 つの形は、下書きの紙(層)を使わない**。`alpha` だけの look の子が、1 色の塗りか線だけの形 1 つ(か 1 文字の文字)のとき、`globalAlpha` で直に描く。
-2. **透ける集まりを 1 本の輪郭で塗る**。全部の形が「同じ 1 色・不透明・線なし・出っぱりだけの輪郭・同じ回り方」のときだけ。塗ったあと透明度を戻す。
-3. **止まっている字は画素を写す**。前のコマで字を 256 個以上描いた絵だけ。置き方・色・大きさが前のコマと同じ字を、2,048 × 2,048 の紙に1回描いて写す。書体が届いたとき・大きさが変わったときに空にする。数えるのは描くときだけ(`hit` では数えない)。
+1. **透ける 1 つの形は、下書きの紙(層)を使わない**。1 色の塗りか線だけの形 1 つ(か 1 文字の文字。アクセントつきは除く)に付いた透明度は、`globalAlpha` で直に描く。間に動き・反応・時間差・別の透明度・`hole` があっても。
+2. **離れている透ける集まりも、層を使わない**。1 色の塗りか線だけの形(文字は除く)が 64 個までで、どの 2 つも画面で約 2 画素より離れているとき、1 つずつ `globalAlpha` で描く。ふれる・重なる・65 個以上は層のまま。
+   - はじめは「1 本の輪郭にまとめて塗る」としていた。Chrome の GPU は 1 本の輪郭の縁を 4 段階でしかなめらかにせず、縁が荒れたのでやめた(2026-12-25)。
+3. **止まっている字は画素を写す**。字を 256 個以上描いた絵だけ。最後に描いたときと置き方・色・大きさが同じ字を、2,048 × 2,048 の紙に 1 回描いて写す(3 コマ目に載せ、4 コマ目から写す)。直前の字と向きも大きさも同じ字は、もともと速いので数えない。大きさが変わった・書体が届いた・GPU が失われた/戻ったときに作り直す。数えるのは描くときだけ(`hit` では数えない)。
 
 - どれも条件に合わなければ、いままでの描き方のまま。
+- 作例 44 本のうち 39 本は最後の 1 画素まで同じ。5 本(crt_radar・hanabi・orbits・self_portrait・tunnel)は縁が目に見えないほどだけ違う(8/255 を超えて違う画素は、いちばん多い tunnel で 0.09 %)。Firefox でも同じ。
+- 遅かった 5 本は、2,880 × 1,800 画素で 1 コマ 32〜166 ms だったのが 9〜12 ms になり、コマの遅れが 0 になった(M4、Chrome、2026-12-25)。
+- 数が動く形や写真を足すとき:`n.one` は「形が 1 つ」なら `true`、「いつも離れている」とは言えないので 2 にしない。形の数を替えたら `p.shapes[s]` を新しい配列にし、`p.paths[s]`・`p.words[s]`・親までの `n.box` を空にする。
 
 ### OSC を送る:書き方
 
@@ -3254,6 +3261,8 @@ end
 | `:bad_start` `:start_differs` | `start: 5`、`by(:mouse_x, start: 0.5)`、同じつまみに違う始まり | `by(:slider, :size, start: 0.5)` |
 | `:image_needs_file` `:image_missing` `:image_kind` | 名前なし、見つからない、種類違い | `image("cat.jpg")`、`image("photos/cat.jpg")` |
 | `:image_too_big` | 10 MB・5,000 万画素を超える | 書き出すときの大きさ |
+| `:images_too_big` | 1 つの絵の写真が合わせて 40 MB を超える | いちばん大きい 1 枚の名前と、書き出すときの大きさ |
+| `:reel_image_missing` | 別の所で作ったリールの写真が手元にないまま、`.html` に保存する | `flower.save("flower.html")` |
 | `:image_no_size` `:image_broken` `:image_size_twice` `:too_many_images` | 大きさのない SVG、読めない、大きさを2通り、17 枚目 | `<svg viewBox="0 0 100 100" …>`、`image("cat.jpg", width: 80)` |
 | `:image_in_playground` | 遊び場にないファイル | `image("sunset.jpg")` とドロップの案内 |
 | `:sending_needs_moment` | `circle.sending("/a")`、`by(値)` の後ろ | `dot.pulse.when_clicked.sending("/note", 60)`、`send_osc "/cutoff", by(:slider, :cutoff)` |

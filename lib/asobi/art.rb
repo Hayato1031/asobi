@@ -296,7 +296,7 @@ module Asobi
     # The SVG of this picture alone, without the page around it (what one
     # frame of a reel is). Asobi::SVG writes it; the picture only asks.
     # Written in one Memo.during, so a part met many times is written once.
-    def svg = Memo.during { SVG.fragment(Asobi.art(self)) }
+    def svg = Memo.during { SVG.with_photos(SVG.fragment(Asobi.art(self))) }
 
     def save(path, **options)
       saver = SAVERS[File.extname(path.to_s).downcase]
@@ -559,7 +559,8 @@ module Asobi
 
   # Styles are small frozen Hashes: :fill, :stroke, :stroke_width, :opacity,
   # and :effects (an ordered Hash of glow, blur, shadow, clip, blend). Fill
-  # and stroke are CSS colour strings or a Gradient.
+  # and stroke are CSS colour strings or a Gradient (or, for a photo in its
+  # own colours, a fill that is OWN).
   module Style
     # +spread+: the Box a gradient spreads over, when that is not the box
     # of what it paints: a gradient on a moving picture is one sheet over
@@ -568,6 +569,13 @@ module Asobi
     PAINT = %i[fill stroke stroke_width opacity].freeze
 
     NONE = {}.freeze # of a picture that was given no look
+
+    # The fill of a photo in its own colours (image). It stands where
+    # colored writes a colour, so the rules for colours are its rules too:
+    # a colour given to the photo itself takes its place, one given to a
+    # group around it does not, unless with all: true. No CSS colour is
+    # called that, so colored cannot say it.
+    OWN = "own"
 
     module_function
 

@@ -119,6 +119,19 @@ module Asobi
     def box(m) = Asobi::Box.of_rect(w, h, m)
   end
 
+  # A photo or a logo from a file (an ImageFile), +w+ by +h+ whatever its
+  # own shape. Like any shape it is painted in the colour around it, where
+  # you can see something of it; in its own colours, as the word image
+  # makes it, it has a style that says so (see Style::OWN).
+  Image = Picture.define(:file, :w, :h) do
+    def box(m) = Asobi::Box.of_rect(w, h, m)
+
+    # The file by its name only: its folder is nobody else's business.
+    def inspect = "#<Asobi::Image #{file.name} #{Asobi.fmt(w)}x#{Asobi.fmt(h)}>"
+    alias_method :to_s, :inspect
+    def pretty_print(q) = q.text(inspect)
+  end
+
   # Any outline made of straight and curved pieces, possibly several of them
   # (a ring is two circles with fill_rule: :evenodd, so the hole is clear).
   #
@@ -283,7 +296,7 @@ module Asobi
     end
   end
 
-  [Circle, Ellipse, Rect, Text, Space, Path].each { _1.include(Bare) }
+  [Circle, Ellipse, Rect, Text, Space, Image, Path].each { _1.include(Bare) }
 
   # A picture with colours, lines or opacity. Built by Asobi.restyle.
   Styled = Picture.define(:art, :style) do
