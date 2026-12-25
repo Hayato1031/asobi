@@ -258,7 +258,7 @@ Comparing rotation speed: one line of string 1 and one of string 8 are highlight
 
 Finally, try your own music.
 
-In the playground, click "Choose song" at the top—or drag and drop an audio file straight onto the page. The `play` line updates automatically to your file's name. Click the picture to start listening.
+In the playground, click "Choose file" at the top—or drag and drop an audio file straight onto the page. The `play` line updates automatically to your file's name. Click the picture to start listening.
 
 Good to know before you choose a file:
 

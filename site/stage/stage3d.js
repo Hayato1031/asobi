@@ -336,7 +336,7 @@ export class Stage3D {
     this.probing++;
     const how = reel.asobi === "canvas" ? measureCanvasExtent : measureExtent;
     run = how(reel, () => this.running && (this.pendingReel === reel || this.frames.reel === reel || this.nextFrames.reel === reel ||
-      this.mirrorReel === reel || this.art.reel === reel), stats)
+      this.mirrorReel === reel || this.art.reel === reel), stats, this.art.imageUrl)
       .catch(() => null)
       .then((e) => {
         this.probing--;

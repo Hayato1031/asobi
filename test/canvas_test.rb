@@ -667,14 +667,14 @@ class CanvasTest < Minitest::Test
 
   # Runs the block with Canvas's limit +name+ at +value+, to reach it with a
   # small picture.
-  def with_limit(name, value)
-    old = Asobi::Canvas.const_get(name)
-    Asobi::Canvas.send(:remove_const, name)
-    Asobi::Canvas.const_set(name, value)
+  def with_limit(name, value, place = Asobi::Canvas)
+    old = place.const_get(name)
+    place.send(:remove_const, name)
+    place.const_set(name, value)
     yield
   ensure
-    Asobi::Canvas.send(:remove_const, name)
-    Asobi::Canvas.const_set(name, old)
+    place.send(:remove_const, name)
+    place.const_set(name, old)
   end
 
   # The uses and the frames nodes in +node+, not in the parts they point
@@ -1405,9 +1405,9 @@ class CanvasTest < Minitest::Test
   # A preview does not wait for the room of a frames part: it takes the
   # boxes of 8 of its frames, evenly over the loop (Clock.picks). The guess
   # is never bigger, and it is not the room: its boxes are kept for the
-  # room, which then measures only the other frames. The preview's frames
-  # are the whole reel's first frames, and the whole reel is the same as
-  # ever.
+  # room, which then measures only the other frames, and its pictures for
+  # the whole reel's frames. The preview's frames are the whole reel's
+  # first frames, and the whole reel is the same as ever.
   def test_a_preview_guesses_the_rooms_of_its_frames_parts_from_a_few_frames
     assert_equal [0, 15, 30, 45, 60, 75, 90, 105], Asobi::Clock.picks(120)
     assert_equal [0, 1, 2, 3, 4], Asobi::Clock.picks(5)
@@ -1425,7 +1425,7 @@ class CanvasTest < Minitest::Test
     frames = 0
     full = reel(moving)
     assert moving.room_known?
-    assert_equal 120, frames, "each frame once: the room keeps the 112 it measures for their frames, the guess's 8 are made again"
+    assert_equal 120 - 8, frames, "each frame once: the 8 pictures of the guess are there still"
     frames = 0
     assert_equal json(reel(slide.call)), json(full), "the whole reel is the one made without a preview"
     assert_equal 120, frames, "each frame once without a preview too"
@@ -1468,10 +1468,9 @@ class CanvasTest < Minitest::Test
     assert_equal 3 * (120 - 8), counted.first - counted.last, "the 120 frames of each light once, its guess's 8 among them"
   end
 
-  # A whole reel's frames take the pictures their rooms were measured from
-  # (Clock::Kept): the block runs once a moment, not twice, and the reel
-  # is the same as when the frames run it again (the rooms known before
-  # the build, nothing is kept).
+  # A room is measured from the very pictures that are its frames
+  # (Clock::Film), so the block runs once a moment, not twice, and the reel
+  # is the same as when the rooms were known before the build.
   def test_a_whole_reel_runs_the_block_once_a_moment
     frames = 0
     lights = lambda do
@@ -1493,19 +1492,302 @@ class CanvasTest < Minitest::Test
     assert_equal 3 * 120, frames, "the rooms known, the frames run the block"
   end
 
+  # The same for every way your block gets into a reel, and across a
+  # preview and the whole reel after it: [for the reel alone, for a
+  # preview, for the reel after that].
+  def kinds_of_frames(run)
+    counted = ->(picture, every = 2, &block) { picture.animate(every) { |p, t| run.call && block.(p, t) } }
+    slide = ->(every = 2) { counted.(circle(3), every) { |c, t| c.move(right: 10 * t) } }
+    turning = -> { square(3).spin(every: 3) }
+    dots = -> { circle(3).repeat(3).in_row(gap: 2) }
+    look = ->(c, t) { [c.items.first, c].to_art.move(right: 9 * t) }
+    twice = ->(c, t) { c.colored(:red) + c.move(right: 9 * t).colored(:blue) }
+    green = -> { square(3).colored(:green).spin(every: 3) }
+    {
+      "12 seconds" => [-> { slide.(12) }, [720, 8, 712]],
+      "by a value" => [-> { slide.().by(:mouse_x) }, [61, 0, 61]],
+      "a word, by a value" => [-> { slide.().opacity(0.5).by(:mouse_x) }, [61, nil, nil]],
+      "clicked" => [-> { slide.().when_clicked }, [120, 0, 120]],
+      "hovered" => [-> { slide.().spin(every: 2).while_hovered }, [120, 8, 112]],
+      "words after it" => [-> { slide.().colored(:red).move(up: 5).glowing(2).spin(every: 4) }, [120, 8, 112]],
+      "words that measure" => [-> { slide.().outlined(:red, width: 2).opacity(0.5) }, [120, 120, 0]],
+      "a gradient over it" => [-> { slide.().colored(from: :red, to: :blue) }, [120, 120, 0]],
+      "side by side" => [-> { slide.() + slide.() + circle(9) }, [240, 16, 224]],
+      "copies" => [-> { slide.().then { |a| a + a.move(right: 9) + a.scale(2) } }, [120, 8, 112]],
+      "a trail" => [-> { slide.().trail(3) }, [120, 8, 112]],
+      "a moving picture" => [-> { counted.(turning.()) { |c, t| c.scale(1 + t) } }, [120, 8, 120]],
+      "a moving picture, by a value" => [-> { counted.(turning.()) { |c, t| c.scale(1 + t) }.by(:mouse_x) }, [61, nil, nil]],
+      "a moving picture, clicked" => [-> { counted.(turning.()) { |c, t| c.scale(1 + t) }.when_clicked }, [120, nil, nil]],
+      "a moving picture twice" => [-> { counted.(turning.(), &twice) }, [120, 8, 120]],
+      "a moving picture twice, by a value" => [-> { counted.(turning.(), &twice).by(:mouse_x) }, [61, 68, 61]],
+      "a moving picture, faded by what a later frame shows" => # (the block, and a fade that cannot go into it: frames of both)
+        [-> { counted.(square(3).opacity(0.5).spin(every: 3)) { |c, t| t > 0.5 ? c.scale(2) : circle(1 + t) }.fade(from: 0.2) }, [600, 8, 600]],
+      "a moving picture, painted over" =>
+        [-> { (counted.(green.()) { |c, t| c.scale(1 + t) }.opacity(0.4) + circle(2)).colored(:gold, all: true) }, [120, nil, 120]],
+      # (the first frame says that the block looks inside: the pictures of the whole loop then)
+      "a moving picture, looked inside" => [-> { counted.(dots.().spin(every: 2), &look) }, [121, 121, 1]],
+      "a moving picture, looked inside, another loop" => [-> { counted.(dots.().spin(every: 3), &look) }, [361, 361, 1]],
+      # (the row measures its parts where it is written, before there is a build)
+      "a row" => [-> { [slide.(), slide.(), slide.()].to_art.in_row }, [360 + 363, 360, 0]],
+      "one by one" => [-> { counted.(dots.()) { |c, t| c.scale(1 + t) }.one_by_one }, [120, 120, 120]],
+      "one by one, by a value" => [-> { counted.(dots.()) { |c, t| c.scale(1 + t) }.one_by_one.by(:mouse_x) }, [61, nil, nil]],
+      # (one call says that the block measures its picture: each has frames of its own)
+      "one by one, measured" => [-> { counted.(dots.()) { |c, t| c.move(up: t * c.width) }.one_by_one }, [361, 361, 361]],
+      "one by one, measured, by a value" =>
+        [-> { counted.(dots.()) { |c, t| c.move(up: t * c.width) }.one_by_one.by(:mouse_x) }, [1 + (3 * 61), nil, nil]]
+    }
+  end
+
+  def test_the_block_runs_once_a_frame_in_every_kind_of_frames_part
+    runs = 0
+    kinds_of_frames(-> { runs += 1 }).each do |name, (make, (alone, first, after))|
+      runs = 0
+      expected = json(reel(make.call))
+      assert_equal alone, runs, name
+      picture = make.call
+      runs = 0
+      Asobi::Reel.preview(picture, renderer: :canvas)
+      assert_equal first, runs, "#{name}: a preview" if first
+      runs = 0
+      assert_equal expected, json(reel(picture)), name
+      assert_equal after, runs, "#{name}: after a preview" if after
+    end
+  end
+
+  # However many frames one piece of the work makes, whether to stop is
+  # asked in between: no block runs more than once a part before it is (and
+  # once more to see whether it measures its picture). A picture that was
+  # stopped is as good as new.
+  def test_a_build_can_be_stopped_before_the_next_frame
+    runs = 0
+    kinds_of_frames(-> { runs += 1 }).each do |name, (make, _)|
+      expected = json(reel(make.call))
+      steps = Asobi::Reel.steps(make.call, renderer: :canvas)
+      runs = asked = most = 0
+      look = -> { most = [most, runs].max and runs = 0 }
+      until steps.done?
+        Asobi::Clock.unless_stopped(-> { (asked += 1) && look.call && false }) { steps.step(0) }
+        look.call
+      end
+      assert_operator most, :<=, 4, name
+
+      [1, (asked / 2) + 1, asked].uniq.each do |last|
+        picture = make.call
+        steps = Asobi::Reel.steps(picture, renderer: :canvas)
+        count = 0
+        assert_nil Asobi::Clock.unless_stopped(-> { (count += 1) == last }) { steps.step }, "#{name}: #{last}"
+        assert_equal last, count, "#{name}: asked no more"
+        assert_equal expected, json(reel(picture)), "#{name}: #{last}"
+      end
+    end
+  end
+
   # A frame takes its kept picture by its moment (the very same Float, at
-  # any frame rate), and lets it go with the ones before it; the last
-  # frame lets them all go.
+  # any frame rate), and lets it go with the ones before it. At the end of
+  # the build they are all let go.
   def test_kept_pictures_are_taken_once_in_order
-    kept = Asobi::Clock::Kept.new(:motion, 2.0, 120)
-    120.times { kept[_1] = :"picture#{_1}" }
-    assert_equal :picture0, kept.take(0, 120)
-    assert_nil kept.take(0, 120), "taken: let go"
-    assert_equal :picture4, kept.take(2, 60), "30 frames a second: frame 2 is frame 4 of 120"
-    assert_nil kept.take(1, 60), "before the last one taken: let go"
-    assert_nil kept.take(7, 13), "a moment not kept"
-    assert_equal :picture118, kept.take(59, 60), "the last frame"
-    assert_nil kept.take(119, 120), "the last frame let all go"
+    made = []
+    film = Asobi::Clock::Film.new(2.0, 120) { |t, _end| circle(1 + made.push(t).last) }
+    keeping = Asobi::Clock::Keeping.new(1000)
+    taken = lambda do |i, count|
+      made.clear
+      picture = Asobi::Clock.keeping(keeping) { film.call(i, count) }
+      assert_equal circle(1 + (2.0 * i / count)), picture
+      made.empty? ? :kept : :made
+    end
+    refute film.done?
+    Asobi::Clock.keeping(keeping) { assert_equal circle(1 + (2.0 * 119 / 120)).box(Asobi::IDENTITY), film.box }
+    assert_equal [120, true], [made.size, film.done?]
+    assert_equal %i[kept made], [taken.(0, 120), taken.(0, 120)], "taken: let go"
+    assert_equal :kept, taken.(2, 60), "30 frames a second: frame 2 is frame 4 of 120"
+    assert_equal :made, taken.(1, 60), "before the last one taken: let go"
+    assert_equal :made, taken.(7, 13), "a moment that is not one of its own"
+    assert_equal %i[kept kept], [taken.(5, 120), taken.(58, 60)]
+    keeping.finish
+    assert_equal :made, taken.(119, 120), "the build is done"
+  end
+
+  # The seconds of a frame are the very ones every * i / count comes to, at
+  # any frame rate: 7 / 20 of a loop is not 21 / 60 of it to the last bit.
+  def test_a_frame_is_made_at_its_own_moment
+    every = 0.7
+    refute_equal every * 7 / 20, every * 21 / 60
+    film = Asobi::Clock::Film.new(every, 60) { |t, _end| circle(1 + t) }
+    Asobi::Clock.keeping(Asobi::Clock::Keeping.new(1000)) do
+      film.box
+      20.times { |i| assert_equal circle(1 + (every * i / 20)), film.call(i, 20), "frame #{i} of 20" }
+    end
+  end
+
+  # A frame shown twice counts once: the room is known when every frame has
+  # told its box, whichever comes when.
+  def test_a_room_is_known_when_every_frame_has_told_its_box
+    film = Asobi::Clock::Film.new(1.0, 4) { |t, _end| circle(1).move(right: 40 * t) }
+    show = lambda do |k, times = 1|
+      pictures, at = film.loose(k, 4)
+      times.times { film.tell(at, pictures.first.box(Asobi::IDENTITY)) } if at
+    end
+    [2, 0, 2, 0].each(&show)
+    show.(1, 2)
+    refute film.done?, "frame 3 has not been made"
+    show.(3)
+    assert film.done?
+    assert_equal Asobi::Box.new(-1.0, -1.0, 31.0, 1.0), film.box
+  end
+
+  # A build keeps so many pictures and no more; those it has no place for
+  # are made again. A big picture counts for more than a small one.
+  def test_a_build_keeps_only_so_many_pictures
+    made = 0
+    film = ->(&block) { Asobi::Clock::Film.new(1.0, 60) { |t, _end| (made += 1) && block.(t) } }
+    runs = lambda do |left, &block|
+      made = 0
+      shown = film.(&block)
+      Asobi::Clock.keeping(Asobi::Clock::Keeping.new(left)) do
+        shown.box
+        60.times { shown.call(_1, 60) }
+      end
+      made
+    end
+    dot = ->(t) { circle(1).move(right: t) }
+    assert_equal [60, 60 + 20, 120], [runs.(60, &dot), runs.(40, &dot), runs.(0, &dot)]
+    three = ->(t) { circle(1).repeat(3).in_row.move(right: t) }
+    assert_equal [60, 60 + 45], [runs.(240, &three), runs.(60, &three)], "a group of 3 counts for 4"
+
+    made = 0
+    Asobi::Clock.keeping(Asobi::Clock::Keeping.new(60)) do
+      Array.new(2) { film.(&dot) }.each do |one|
+        one.box
+        60.times { one.call(_1, 60) }
+      end
+    end
+    assert_equal 120, made, "what a frame has taken makes place for the next film"
+    made = 0
+    shown = film.(&dot)
+    Asobi::Clock.keeping(Asobi::Clock::Keeping.new(1000, staying: true)) do
+      shown.box
+      2.times { shown.call(0, 60) }
+      assert_equal 60, made, "a preview keeps the first frame, the one it shows"
+      shown.call(1, 60)
+    end
+    assert_equal 61, made, "and no other"
+
+    weigh = Asobi::Clock::Keeping.method(:weight)
+    assert_equal [1, 1, 4], [circle(1), circle(1).move(right: 3).colored(:red).glowing(2), circle(1).repeat(3)].map(&weigh)
+    assert_operator weigh.(heart), :>, 1, "a path"
+    sum = Array.new(20_000) { |i| circle(1).move(right: i) }.reduce(:+)
+    assert_equal 39_999, weigh.(sum), "a group in a group for each +"
+  end
+
+  # A part whose frames a word has changed is measured through its own
+  # frames, and those it changes tell their boxes on the way: also where
+  # nothing can be kept, the block runs once for the room (a word around
+  # the part needs it before the frames), and once more for the frames.
+  def test_a_changed_part_is_measured_through_its_own_frames
+    frames = 0
+    make = -> { circle(3).animate(2) { |c, t| (frames += 1) && c.move(right: 10 * t) }.outlined(:red, width: 2).spin(every: 3) }
+    expected = json(reel(make.call))
+    assert_equal 120, frames
+    frames = 0
+    assert_equal expected, json(with_limit(:ALL, 0, Asobi::Clock::Keeping) { reel(make.call) })
+    assert_equal 2 * 120, frames
+  end
+
+  # What is measured from the rooms of others (Clock::Late): only as many
+  # frames are made as are needed to answer, and one at a time.
+  def test_a_room_made_of_others_asks_for_no_more_frames_than_it_needs
+    made = 0
+    film = -> { Asobi::Clock::Film.new(1.0, 60) { |t, _end| (made += 1) && circle(1).move(right: 60 * t) } }
+    together = -> { film.call.then { |one| Asobi::Clock::Late.new([nil, one]) { one.box } } }
+    assert together.call.any?
+    assert_equal 1, made, "one frame draws something"
+    made = 0
+    late = together.call
+    59.times { |i| refute late.step, "frame #{i}" }
+    assert_equal 59, made
+    late.step until late.step
+    assert_equal [60, Asobi::Box.new(-1.0, -1.0, 60.0, 1.0)], [made, late.box]
+
+    nothing = film.call
+    window = Asobi::Clock::Late.new([nothing], any: false) { nothing.box && nil }
+    refute window.any?, "a window may leave nothing of what is there"
+  end
+
+  # Moving parts in windows where they never come draw nothing, and there
+  # is nothing of them in the reel.
+  def test_parts_that_never_come_into_their_windows_are_not_in_the_reel
+    gone = Array.new(4) { |i| circle(3).animate(1) { |c, t| c.move(right: 5 * t) }.clipped_by(circle(2).move(right: 50 + i)) }
+    made = reel(gone.to_art + circle(2))
+    refute made.key?("frames")
+    assert_equal ["draw", 0, 0], made["scene"]
+  end
+
+  # The same part in three colours: each in its own (0.4 drew them all in
+  # the first one here).
+  def test_one_part_in_several_colours
+    grow = circle(3).animate(2) { |c, t| c.scale(1 + t) }
+    turn = square(3).spin(every: 3).animate(2) { |c, t| c.scale(1 + t) }
+    [grow, turn].each do |part|
+      made = reel([part, part.colored(:red), part.colored(:blue)].to_art.in_row)
+      assert_equal [[0, 0, 0, 1], [0, 0, 255, 1], [255, 0, 0, 1]], made["colors"].sort
+      assert_equal 3, made["looks"].size
+    end
+  end
+
+  # A block that does not answer the same for the same moment, so that a
+  # frame which could be kept once cannot be kept the next time: there is
+  # no right picture then, but a reel all the same.
+  def test_a_block_that_changes_its_mind_still_makes_a_reel
+    pair = [circle(1).move(right: 10), circle(1)].to_art.spin(every: 3)
+    [1, 2, 8, 9, 10, 40, 130].each do |last|
+      calls = 0
+      picture = pair.animate(2) { |c, t| (calls += 1) <= last ? c.scale(1 + t) : c.items.first.move(right: t) }
+      Asobi::Reel.preview(picture, renderer: :canvas)
+      assert_equal 1, reel(picture)["frames"].size, "the first #{last} calls"
+    end
+  end
+
+  # A block may make motions itself, new ones for every frame, and measure
+  # them (a row of them). Nobody asks for the frames of those: their
+  # pictures are not kept until the reel is done.
+  def test_motions_made_in_a_block_are_not_kept
+    kept = []
+    keeping = Asobi::Clock::Keeping
+    watch = Module.new { define_method(:keep?) { |film, k, picture| super(film, k, picture).tap { |yes| kept << film if yes } } }
+    keeping.prepend(watch)
+    inner = -> { circle(2).animate(1) { |c, s| c.move(right: 10 * s) } }
+    row = square(4).animate(0.1) { |s, t| [s, inner.call].to_art.in_row.at(t) }
+    reel(row.colored(from: :red, to: :blue)) # (the gradient needs the room: the outer pictures are kept)
+    Asobi::Reel.preview(square(4).animate(0.1) { |s, t| [s, inner.call].to_art.in_row.at(t) }, renderer: :canvas)
+    refute_empty kept
+    assert_equal [6], kept.map(&:count).uniq, "the 6 frames of the outer block only"
+  ensure
+    watch&.send(:remove_method, :keep?)
+  end
+
+  # Fewer frames a second: some of the frames the rooms are measured from
+  # are not made then, and the rooms and the view are the same all the same.
+  def test_fewer_frames_leave_the_rooms_as_they_are
+    # (its farthest point is at an odd frame of the 60 a second)
+    make = lambda do |known|
+      jump = ->(t) { ((t * 60).round - 31).abs < 1 ? 50 : 10 * t }
+      hop = circle(3).animate(1) { |c, t| c.move(right: jump.(t)) }
+      swing = square(3).spin(every: 2).animate(1) { |c, t| c.move(down: jump.(t)) }
+      moved = [hop, swing].to_art.move(right: 20)
+      moved.room if known
+      moved
+    end
+    rooms = ->(made) { json([made["view"], frames_nodes(made).map { _1[4] }]) }
+    full = reel(make.(true))
+    assert_equal [60, 60], frame_counts(full)
+    [30, 8, 1].each do |rate|
+      slow = with_limit(:RATES, [rate]) { reel(make.(false)) }
+      assert_equal [rate, rate], frame_counts(slow)
+      assert_equal rooms.(full), rooms.(slow), "#{rate} a second"
+      value = with_limit(:RATES, [rate]) { reel(make.(false).by(:mouse_x)) }
+      assert_equal [rate + 1], frame_counts(value).uniq
+      assert_equal rooms.(reel(make.(true).by(:mouse_x))), rooms.(value), "by a value, #{rate} a second"
+    end
   end
 
   # Where a guessed room would go into a frame (frames are in the reel as

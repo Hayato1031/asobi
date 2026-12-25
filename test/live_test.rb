@@ -390,6 +390,40 @@ class LiveTest < Minitest::Test
     Asobi::Sketch.forget
   end
 
+  # A room that is needed first has every frame made in one slice (what goes
+  # one by one). A newer save stops that at the next frame.
+  FRAMES = Queue.new # one for each frame the block is asked for
+  GATE = Queue.new # the block takes one before it answers
+
+  def test_a_newer_save_stops_the_frames_of_one_long_slice
+    server = Asobi::Live.start(port: 0, open: false)
+    @server = server
+    120.times { GATE << true } # (the preview's)
+    first = Asobi::Sketch.run(<<~RUBY, preview: true)
+      show circle(3).repeat(2).in_row.animate(2) { |c, t|
+        LiveTest::GATE.pop
+        LiveTest::FRAMES << t
+        c.scale(1 + t)
+      }.one_by_one, renderer: :canvas
+    RUBY
+    assert first["pending"], first["error"]
+    GATE.clear
+    FRAMES.clear
+    helper = Asobi::Live.finish_later(server, code: first["code"])
+    3.times { GATE << true }
+    3.times { FRAMES.pop }
+    stopping = Thread.new { helper.stop } # while the block waits at the gate for its fourth
+    Thread.pass until helper.send(:cancelled?)
+    200.times { GATE << true } # enough for all of them
+    stopping.join
+    assert_operator FRAMES.size, :<=, 1, "no frame after the one that was being made"
+    refute Asobi::Sketch.waiting?
+  ensure
+    GATE.clear
+    FRAMES.clear
+    Asobi::Sketch.forget
+  end
+
   def test_irb_show_pushes_a_preview_then_the_whole_reel
     server = Asobi::Live.start(port: 0, open: false)
     @server = server
@@ -519,6 +553,7 @@ class LiveTest < Minitest::Test
     assert_equal "audio/mpeg", headers["Content-Type"]
     assert_equal SONG.bytesize.to_s, headers["Content-Length"]
     assert_equal "bytes", headers["Accept-Ranges"]
+    assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], "not for a page of another site"
     refute headers.key?("Content-Range")
     assert_equal SONG, body
   end
@@ -542,6 +577,7 @@ class LiveTest < Minitest::Test
       assert_equal "bytes #{from}-#{to}/#{size}", headers["Content-Range"], range
       assert_equal (to - from + 1).to_s, headers["Content-Length"], range
       assert_equal "bytes", headers["Accept-Ranges"]
+      assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], range
       assert_equal SONG.byteslice(from..to), body, range
     end
   end
@@ -552,6 +588,7 @@ class LiveTest < Minitest::Test
       status, headers, body = request(song["src"], "range: #{range}")
       assert_equal "HTTP/1.1 416 Range Not Satisfiable", status, range
       assert_equal "bytes */#{SONG.bytesize}", headers["Content-Range"]
+      assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], range
       assert_equal "", body.to_s
     end
   end
@@ -629,6 +666,7 @@ class LiveTest < Minitest::Test
       # An SVG opened by itself is a page: nothing in it may run or ask for anything.
       assert_equal "nosniff", headers["X-Content-Type-Options"]
       assert_equal "default-src 'none'; style-src 'unsafe-inline'; sandbox", headers["Content-Security-Policy"]
+      assert_equal "same-origin", headers["Cross-Origin-Resource-Policy"], "not for a page of another site"
       # The same address is always the same picture.
       assert_equal "private, max-age=3600", headers["Cache-Control"]
       assert_equal Asobi::ImageFile.find(id).data, body
@@ -664,6 +702,35 @@ class LiveTest < Minitest::Test
     write "show image(\"dog.png\")\n"
     refute stream.next_event["error"]
     assert_match(%r{\AHTTP/1.1 200}, get("/image/#{dog}"))
+  end
+
+  # In headless Chrome (test/web/photos-pixels.mjs): the photo of a Canvas reel
+  # in the live view, its side view and its stage window, turned the right way
+  # up; nothing for a page of another address; and a saved page with the
+  # network cut.
+  def test_photos_show_in_our_own_windows_and_nowhere_else
+    node = node_with_chrome
+    Asobi::Reel.default_renderer = :canvas
+    photo = picture_file("cat.jpg", jpg(QUARTERS, each: 4, turn: 6))
+    song = picture_file("beat.wav", "RIFF#{[836].pack("V")}WAVEfmt #{[16, 1, 1, 8000, 8000, 1, 8].pack("VvvVVvv")}data#{[800].pack("V")}#{"\x80" * 800}")
+    write "play \"beat.wav\"\nshow image(\"cat.jpg\", 60), on: \"#102030\", paper: [100, 100]\n"
+    start_run
+    saved = File.join(@dir, "saved.html")
+    Asobi.image(File.join(@dir, "cat.jpg"), 60).save(saved, on: "#102030", paper: [100, 100])
+    refute_includes File.binread(saved), "cat.jpg"
+    out, err, status = capture3_utf8(node, File.expand_path("web/photos-pixels.mjs", __dir__), @server.url, photo, song, saved)
+    skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
+    assert status.success?, err
+
+    r = JSON.parse(out)
+    turned = [BLUE, RED, WHITE, GREEN] # QUARTERS, a quarter turn to the right
+    %w[flat side stage saved].each do |window|
+      assert r[window], "#{window}: the photo shows"
+      r[window].zip(turned) { |seen, color| seen.zip(color) { |a, b| assert_in_delta b, a, 6, "#{window}: #{r[window]}" } }
+    end
+    assert_empty r["asked"], "a saved page asks the network for nothing"
+    assert_equal({ "photo" => "shown", "song" => "shown" }, r["own"])
+    assert_equal({ "photo" => "refused", "song" => "refused" }, r["other"], "a page of another address")
   end
 
   def test_byte_range_reads_the_header
@@ -1289,6 +1356,25 @@ class LiveTest < Minitest::Test
     assert_in_delta 61, rec["frames"], 1, "a frame when it starts, then 60 a second"
     assert_in_delta 60, rec["fast"], 1, "60 a second at 120 Hz too"
     assert_equal({ "frames" => 30, "prepared" => 2 }, rec["renewed"], "a new reel while recording: its own picture again")
+  end
+
+  # Photos in the same pretend page, with pictures that come when told
+  # (DESIGN.md section 18): read where the page's image: says, drawn once
+  # more when they are there, also in a still or a paused picture and in a
+  # recording. [how often the picture was drawn, how often its photo] each.
+  def test_a_photo_is_drawn_when_it_comes
+    r = pending_check["photos"]
+    still = r["still"]
+    assert_equal ["user/000000000001"], still["asked"], "the function is given the checked src"
+    assert_equal "blob:user/000000000001", still["src"], "and what it answers is read"
+    assert_equal [[1, 0], [1, 0], [2, 1]], still.values_at("before", "waiting", "after"), "a still picture: without it, then once with it"
+    assert_equal({ "read" => 1, "after" => [3, 2] }, r["saved"], "the sketch saved again: not read again, and there at once")
+    draws, = r["paused"]["before"]
+    assert_equal({ "src" => "user/000000000002", "before" => [draws, 0], "after" => [draws + 1, 1] }, r["paused"], "paused, without a function, without sound")
+    assert_equal({ "asked" => false, "seen" => [1, 0], "error" => false }, r["none"], "null: nothing is read, and the rest is drawn")
+    shown = { "early" => true, "late" => true, "read" => 0 }
+    assert_equal({ "still" => shown, "moving" => shown, "comes" => shown.merge("early" => false) }, r["films"],
+                 "a recording shows the photo of the screen without reading it again, also one that comes while it runs")
   end
 
   # The bands of a Canvas reel's values (DESIGN.md section 16, 値) and its

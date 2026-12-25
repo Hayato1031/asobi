@@ -313,7 +313,7 @@ class SiteTest < Minitest::Test
     externals.reject! { _1.start_with?("http://www.w3.org/") } # the SVG namespace, not a download
     assert externals.all? { _1.start_with?("https://cdn.jsdelivr.net/npm/@ruby/") }, externals.inspect
     %w[playground.html ja/playground.html].each do |file|
-      assert_includes read(file), "@ruby/3.4-wasm-wasi@#{AsobiSite::RUBY_WASM_VERSION}", file
+      assert_includes read(file), "@ruby/4.0-wasm-wasi@#{AsobiSite::RUBY_WASM_VERSION}", file
     end
   end
 
@@ -459,10 +459,11 @@ class SiteTest < Minitest::Test
     assert File.exist?(part("screen.js"))
   end
 
-  # site.js with a pretend page and player: how the pages mount a player.
+  # site.js with a pretend page, player and painter: how the pages mount a player,
+  # and look into a picture (sketch-engine.js, which a page loads before site.js).
   SITE_JS_MOUNT = <<~'JS'
     const fs = require("fs");
-    const [file, lang, knobs] = process.argv.slice(1);
+    const [file, lang, knobs, engine] = process.argv.slice(1);
     const attrs = { "data-root": lang === "ja" ? "../" : "" };
     if (knobs === "1") attrs["data-knobs"] = "";
     const mounted = [];
@@ -477,7 +478,8 @@ class SiteTest < Minitest::Test
     globalThis.addEventListener = () => {};
     globalThis.matchMedia = () => ({ matches: false });
     globalThis.AsobiPlayer = { mount: (host, options) => { mounted.push(options); return { update() {}, destroy() {} }; } };
-    (0, eval)(fs.readFileSync(file, "utf8"));
+    globalThis.AsobiPaint = { prepare: (reel, image) => ({ image, reacts: [] }) };
+    [engine, file].forEach((name) => (0, eval)(fs.readFileSync(name, "utf8")));
     const S = window.AsobiSite;
     const reel = { asobi: "canvas", song: { id: "3ff79180f05b", src: "assets/beat.wav", volume: 0.5 } };
     window.asobiReel("r00000000", reel);
@@ -490,26 +492,29 @@ class SiteTest < Minitest::Test
     console.log(JSON.stringify({
       names: Object.keys(o).sort(), controls: o.controls, keys: o.keys, language: o.language, knobs: o.knobs,
       sameSong: mounted.length === 2 && mounted[1].song === o.song, urls: forms.map((s) => o.song(s)),
+      images: [o, AsobiSketch.picture(reel)].map(({ image }) => ["assets/marbles.jpg", ...forms.slice(1)].map((s) => image(s))),
       untouched: got === reel && got.song.src === "assets/beat.wav",
       clock: S.clock() >= 0, loops: [S.inLoop(2.45, 4), S.inLoop(6.4, 4), S.inLoop(75.25, 0), S.inLoop(0, 2), S.inLoop(-0.004, 4)]
     }));
   JS
 
-  # The pages never rewrite a reel's song (check.js refuses other forms): the
-  # player gets a song function that turns only "assets/<name>" into a URL
-  # from the page's root, so the site's song plays from / and /ja/ alike.
-  # No buttons, no keys; the sliders with data-knobs.
-  def test_pages_mount_players_with_the_song_through_the_page
+  # The pages never rewrite a reel's song or its pictures (check.js refuses
+  # other forms): the player gets a function for each that turns only
+  # "assets/<name>" into a URL from the page's root, so the site's song and
+  # its pictures come to / and /ja/ alike. No buttons, no keys; the sliders
+  # with data-knobs.
+  def test_pages_mount_players_with_the_song_and_the_pictures_through_the_page
     site_js = part("site.js")
-    { %w[ja 1] => "../assets/beat.wav", %w[en 0] => "assets/beat.wav" }.each do |(lang, knobs), url|
-      out, err, status = capture3_utf8(node, "-e", SITE_JS_MOUNT, site_js, lang, knobs)
+    { %w[ja 1] => "../assets/", %w[en 0] => "assets/" }.each do |(lang, knobs), assets|
+      out, err, status = capture3_utf8(node, "-e", SITE_JS_MOUNT, site_js, lang, knobs, part("sketch-engine.js"))
       assert status.success?, err
       got = JSON.parse(out)
-      assert_equal (knobs == "1" ? %w[controls keys knobs language song] : %w[controls keys language song]), got["names"], lang
+      assert_equal (knobs == "1" ? %w[controls image keys knobs language song] : %w[controls image keys language song]), got["names"], lang
       assert_equal [false, false, lang], got.values_at("controls", "keys", "language")
       knobs == "1" ? assert_equal(true, got["knobs"]) : assert_nil(got["knobs"])
       assert got["sameSong"], "one function for every player"
-      assert_equal [url] + [nil] * 9, got["urls"], lang
+      assert_equal ["#{assets}beat.wav"] + [nil] * 9, got["urls"], lang
+      assert_equal [["#{assets}marbles.jpg"] + [nil] * 9] * 2, got["images"], "#{lang}: for a player, and to look into a picture"
       assert got["untouched"], "the reel keeps its src"
       assert got["clock"]
       assert_equal %w[2.4 2.4 75.2 0.0 0.0], got["loops"]
@@ -1331,6 +1336,28 @@ class SiteTest < Minitest::Test
     assert_nil random
   end
 
+  # ruby.wasm's Ruby 4.0 starts without what Ruby loads by itself before a
+  # program: a word with a typo gets its suggestion all the same, and nothing
+  # is loaded for it before the first mistake.
+  def test_browser_bundle_suggests_words_in_a_ruby_that_starts_bare
+    script = <<~RUBY
+      eval(File.read(ARGV[0], encoding: "UTF-8"), TOPLEVEL_BINDING, "asobi.rb", 1)
+      said = ->(code, lang = "en") { JSON.parse(Asobi::Web.run(code, lang))["error"] }
+      fine = said.("show circle(3)\\n")
+      loaded = $LOADED_FEATURES.grep(/did_you_mean/)
+      puts JSON.generate([fine, loaded, said.("show circel\\n"), said.("show circle(3).colord(:red)\\n", "ja"), said.("show circle(3).colored(:crimsn)\\n")])
+    RUBY
+    out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil, "RUBYOPT" => nil }, RbConfig.ruby, "--disable=gems,did_you_mean",
+                                     "-e", script, part("asobi.rb"))
+    assert status.success?, err
+    fine, loaded, word, method, colour = JSON.parse(out)
+    assert_nil fine
+    assert_empty loaded
+    assert_includes word, "Did you mean: circle?"
+    assert_includes method, "もしかして：colored"
+    assert_includes colour, "did you mean :crimson?"
+  end
+
   # The playground has nowhere to put a file, and none of the files a page
   # is made of: a sketch that saves shows its picture all the same, writes
   # nothing, and still hears about a mistake in what it gave to save.
@@ -1476,7 +1503,7 @@ class SiteTest < Minitest::Test
     assert_match(%r{\Aassets/\h{12}/\z}, folder)
     everywhere = %w[site.css check.js paint.js player.js code-url.js site.js]
     only = { "index" => %w[home.js films.js], "reference" => %w[screen.js sketch-engine.js], # (it has a picture with a slider)
-             "playground" => %w[tint.js safe-reel.js sketch-engine.js steps.js playground.js],
+             "playground" => %w[tint.js safe-reel.js sketch-engine.js files.js steps.js playground.js],
              "integrations/sonic-pi" => %w[screen.js sonic-pi.js] }
     PAGES.each do |page|
       up = "../" * page.count("/")
@@ -1792,19 +1819,23 @@ class SiteTest < Minitest::Test
   end
 
   # ---- songs chosen on the playground page (play "my-song.mp3") ----------------
+  # (photos go the same way: test/playground_test.rb)
 
-  def test_playground_has_a_choose_song_button_in_both_languages
-    { "playground.html" => ["Choose song", "Playing "], "ja/playground.html" => ["曲を選ぶ", "を流します"] }.each do |file, (label, ready)|
+  # One button, for songs and photos alike.
+  def test_playground_has_a_choose_file_button_in_both_languages
+    { "playground.html" => ["Choose file", "Playing "], "ja/playground.html" => ["ファイルを選ぶ", "を流します"] }.each do |file, (label, ready)|
       html = read(file)
-      assert_match(%r{<button type="button" id="song" class="small" title="[^"]+">#{label}</button>}, html, file)
-      assert_includes html, '<input type="file" id="song-file" accept=".mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.flac,.webm,audio/*" hidden>'
+      assert_match(%r{<button type="button" id="choose" class="small" title="[^"]+">#{label}</button>}, html, file)
+      assert_includes html, '<input type="file" id="file" accept=".png,image/png,.jpg,image/jpeg,.jpeg,.svg,image/svg+xml,' \
+                            '.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.flac,.webm,audio/*" hidden>'
       config = play_config(file)
       assert_equal Asobi::Song::KINDS, config["songKinds"]
+      assert_equal Asobi::ImageFile::KINDS, config["photoKinds"]
       assert_equal Asobi::Song::EMBED_LIMIT, config["songEmbedLimit"]
       assert_includes config["ui"]["song_ready"], ready
-      assert_includes config["ui"]["song_kind"], Asobi::Song::KINDS.keys.join(" ")
+      assert_includes config["ui"]["file_kind"], Asobi::Song::KINDS.keys.join(" ")
       assert_includes config["ui"]["song_too_big"], "20 MB"
-      assert config["ui"]["song_unread"]
+      assert config["ui"]["file_unread"]
     end
     assert_match(/\.play\.dropping::after/, read_part("site.css"))
   end
@@ -1827,8 +1858,8 @@ class SiteTest < Minitest::Test
       assert_includes menu, %(id="share-x" role="menuitem" tabindex="-1" href="https://x.com/intent/tweet" target="_blank" rel="noopener"), file
       assert_includes menu, %(id="share-art" role="menuitem" tabindex="-1" href="#{AsobiSite::SUBMIT_ART_URL}" target="_blank" rel="noopener"), file
       assert_includes menu, %(<span class="note">GitHub</span>), file
-      # no more buttons than before: the words link, Start again, Choose song, Share, Stage window, Save HTML
-      assert_equal %w[words reset song share stage-window download],
+      # no more buttons than before: the words link, Start again, Choose file, Share, Stage window, Save HTML
+      assert_equal %w[words reset choose share stage-window download],
                    bar.scan(/<(?:a|button) ([^>]*class="small"[^>]*)>/).map { _1[0][/id="([^"]+)"/, 1] || "words" }, file
 
       config = play_config(file)
@@ -1947,7 +1978,7 @@ class SiteTest < Minitest::Test
     ui = play_config["ui"]
 
     not_song = songs["notSong"]
-    assert_equal fill(ui["song_kind"], "notes.txt"), not_song["status"]
+    assert_equal fill(ui["file_kind"], "notes.txt"), not_song["status"]
     assert_equal 0, not_song["told"], "a file of another kind is not offered"
     assert_equal 0, not_song["read"], "nor read"
     assert_equal %(require "asobi"\n\nshow circle\n), not_song["code"]
@@ -2046,15 +2077,15 @@ class SiteTest < Minitest::Test
     assert_match(/\Ablob:/, playground_check["pageEngine"]["src"])
   end
 
-  # In a plain Ruby: offer_song takes a plain file name of a kind play takes
-  # and 12 hex digits, and a song the playground does not have names the
-  # songs it has and the button.
+  # In a plain Ruby: offer_song takes a file name of a kind play takes (with
+  # folders in it, too: a link's code may say play "songs/mine.mp3") and 12 hex
+  # digits, and a song the playground does not have names the songs it has and
+  # the button.
   def test_browser_bundle_offers_songs_chosen_on_the_page
     script = <<~RUBY
       eval(File.read(ARGV[0], encoding: "UTF-8"), TOPLEVEL_BINDING, "asobi.rb", 1)
       offered = Asobi::Web.offer_song("my song.mp3", "0123456789ab")
-      refused = [["../x.mp3", "0123456789ab"], ["a/b.mp3", "0123456789ab"], ["a\\\\b.mp3", "0123456789ab"],
-                 ["a\\nb.mp3", "0123456789ab"], ["x.txt", "0123456789ab"], [".mp3", "0123456789ab"], ["", "0123456789ab"],
+      refused = [["a\\nb.mp3", "0123456789ab"], ["x.txt", "0123456789ab"], [".mp3", "0123456789ab"], ["", "0123456789ab"],
                  ["x.mp3", "0123456789AB"], ["x.mp3", "0123456789a"], ["x.mp3", "0123456789ab\\n"], ["x.mp3", "../../x"]]
                 .map { |name, id| Asobi::Web.offer_song(name, id) }
       mine = JSON.parse(Asobi::Web.run(%(play "my song.mp3", volume: 0.5\\nshow circle\\n), "en"))["song"]
@@ -2063,34 +2094,36 @@ class SiteTest < Minitest::Test
       still = JSON.parse(Asobi::Web.run(%(play "my song.mp3"\\nshow circle\\n), "en"))["song"]
       en = JSON.parse(Asobi::Web.run(%(play "missing.mp3"\\nshow circle\\n), "en"))["error"]
       ja = JSON.parse(Asobi::Web.run(%(play "missing.mp3"\\nshow circle\\n), "ja"))["error"]
-      puts JSON.generate([offered, refused, mine, beat, still, en, ja, Asobi::Sketch.playground.frozen?])
+      folder = Asobi::Web.offer_song("songs/mine.mp3", "cccccccccccc") && JSON.parse(Asobi::Web.run(%(play "songs/mine.mp3"\nshow circle\n), "en"))["song"]
+      puts JSON.generate([offered, refused, mine, beat, still, en, ja, Asobi::Sketch.playground.frozen?, folder])
     RUBY
     out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, part("asobi.rb"))
     assert status.success?, err
-    offered, refused, mine, beat, still, en, ja, frozen = JSON.parse(out.force_encoding(Encoding::UTF_8))
+    offered, refused, mine, beat, still, en, ja, frozen, folder = JSON.parse(out.force_encoding(Encoding::UTF_8))
     assert offered
-    assert_equal [false] * 11, refused
+    assert_equal [false] * 8, refused
     assert_equal({ "id" => "0123456789ab", "src" => "user/0123456789ab", "volume" => 0.5 }, mine)
     assert_equal({ "id" => AsobiSite.song_id, "src" => "assets/beat.wav" }, beat, "the site's song stays")
     assert_equal "user/0123456789ab", still["src"], "an earlier song stays when another is offered"
+    assert_equal({ "id" => "cccccccccccc", "src" => "user/cccccccccccc" }, folder)
     assert frozen
     assert_includes en, 'play.rb:1  The playground has no song "missing.mp3". It can play "beat.wav", "my song.mp3", "other.ogg" now'
-    assert_includes en, "“Choose song”"
-    assert_includes en, "drop it on the playground"
+    assert_includes en, "“Choose file”"
+    assert_includes en, "drop it here"
     refute_includes en, "on your computer"
     assert_includes ja, '遊び場に "missing.mp3" という曲はありません。いま流せる曲は "beat.wav", "my song.mp3", "other.ogg" です。'
-    assert_includes ja, "「曲を選ぶ」"
+    assert_includes ja, "「ファイルを選ぶ」"
   end
 
-  def test_build_stops_when_the_runner_does_not_name_the_choose_song_button
+  def test_build_stops_when_the_runner_does_not_name_the_choose_file_button
     original = AsobiSite::PLAYGROUND
     Dir.mktmpdir do |dir|
       FileUtils.cp_r(Dir.glob(File.join(original, "*")), dir)
-      edit(File.join(dir, "runner.rb")) { _1.sub("「曲を選ぶ」", "「曲」") }
+      edit(File.join(dir, "runner.rb")) { _1.gsub("「ファイルを選ぶ」", "「ファイル」") }
       AsobiSite.send(:remove_const, :PLAYGROUND)
       AsobiSite.const_set(:PLAYGROUND, dir)
       error = assert_raises(AsobiSite::BuildError) { AsobiSite::Bundle.source }
-      assert_includes error.message, "曲を選ぶ"
+      assert_includes error.message, "site/playground/runner.rb: the :play_choose_song message (ja) must name the button as 「ファイルを選ぶ」"
     ensure
       AsobiSite.send(:remove_const, :PLAYGROUND)
       AsobiSite.const_set(:PLAYGROUND, original)
@@ -2530,8 +2563,8 @@ class SiteTest < Minitest::Test
       bundle = read_part("asobi.rb", out)
       assert_includes bundle, %("beat.wav" => Song.new(path: "beat.wav", id: "#{Digest::SHA256.file(song).hexdigest[0, 12]}", src: "assets/beat.wav"))
       # and the reel keeps that src: the pages hand the player a function that
-      # puts their own root in front of it (test_pages_mount_players_with_the_song_through_the_page)
-      assert_match(/cfg\.assets \+ s\.src\.slice\(7\)/, read_part("playground.js", out))
+      # puts their own root in front of it (test_pages_mount_players_with_the_song_and_the_pictures_through_the_page)
+      assert_match(/cfg\.assets \+ src\.slice\(7\)/, read_part("files.js", out))
     end
   end
 
@@ -2544,6 +2577,28 @@ class SiteTest < Minitest::Test
     assert_includes message, "words.yml, ring, example 1: the site has only one song"
   ensure
     FileUtils.rm_rf(File.dirname(other))
+  end
+
+  # image finds the two the site ships, as assets/<name>; any other stops the build.
+  def test_an_example_shows_only_the_pictures_the_site_ships
+    snippet = AsobiSite::Snippet.new(code: "", file: "words.yml", entry: "image, example 1", label: "image")
+    builder = AsobiSite::Builder.new(data: FIXTURES, out: Dir.mktmpdir, log: nil)
+    logo, marbles = AsobiSite.images.values_at("logo.svg", "marbles.jpg")
+    reel = { "asobi" => "canvas", "images" => [logo, marbles].map { |file| { "id" => file.id, "src" => "/image/#{file.id}" } }, "scene" => ["draw", 0, 0] }
+    shipped = builder.send(:site_images, reel, snippet)
+    assert_equal [{ "id" => logo.id, "src" => "assets/logo.svg" }, { "id" => marbles.id, "src" => "assets/marbles.jpg" }], shipped["images"]
+    assert_equal reel.except("images"), shipped.except("images")
+    [logo, marbles].each { assert_equal _1.data, File.binread(File.join(@out, _1.src)), "#{_1.src}: the copy asobi makes, whose size and way round the reels go by" }
+    other = reel.merge("images" => [{ "id" => "0123456789ab", "src" => "/image/0123456789ab" }])
+    error = assert_raises(AsobiSite::BuildError) { builder.send(:site_images, other, snippet) }
+    assert_equal 'words.yml, image, example 1: the site has only two pictures; use image "marbles.jpg" or image "logo.svg"', error.message
+
+    { %(show image("cat.jpg", 40)) => 'The site has only two pictures; use image "marbles.jpg" or image "logo.svg"',
+      %(show image("marbles.jpg", 40), renderer: :svg) => "the playground does not draw image with renderer: :svg; leave renderer: :svg out" }.each do |code, words|
+      message = build_error { |data| edit(File.join(data, "words.yml")) { _1.sub("show ring.colored(:teal)", code) } }
+      assert_includes message, "ring, example 1", code
+      assert_includes message, words, code
+    end
   end
 
   # A heavy motion is drawn again at a lower fps, with everything show and

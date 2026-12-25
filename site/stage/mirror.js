@@ -18,8 +18,9 @@ import { Flat } from "./flat.js";
 import { withoutGrainAtEnd, withViewBox } from "./svgframe.js";
 
 export class MirrorFlat extends Flat {
-  constructor(root, onShown) {
-    super(root);
+  // image: the player's option of that name (main.js)
+  constructor(root, onShown, image) {
+    super(root, { controls: false, keys: false, sound: false, image });
     this.onShown = onShown || (() => {});
     this.observer = null;
     this.ticking = 0;        // a Canvas reel's animation frame (see watch)

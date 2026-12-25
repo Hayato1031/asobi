@@ -45,7 +45,8 @@ module AsobiSite
     #                  this Ruby's binary, its libruby and its standard
     #                  library (not its gems: the child runs with
     #                  --disable-gems); asobi's lib/; site/piece.rb; and the
-    #                  child's own scratch folder (the code, beat.wav).
+    #                  child's own scratch folder (the code, and the files
+    #                  the site ships: beat.wav and its pictures).
     #   file-read-metadata
     #                  the folders above those, each by itself (Ruby looks at
     #                  each step of a path); not what is in them.
@@ -278,6 +279,8 @@ module AsobiSite
         scratch = Dir.mktmpdir("asobi-piece")
         File.write(File.join(scratch, "code.rb"), code)
         FileUtils.cp(SONG, scratch) # so play "beat.wav" finds the site's song, as in the build
+        # (and image its pictures: the piece is refused for them below, by name)
+        AsobiSite.image_files.each { |name, bytes| File.binwrite(File.join(scratch, name), bytes) }
         outcome, status, out, err = @sandbox.run(scratch, ["run", "code.rb", "#{piece["id"]}.rb"], limit: @limit)
         case outcome
         when :timeout then raise BuildError, "took longer than #{@limit} seconds, so it was stopped"

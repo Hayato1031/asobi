@@ -152,6 +152,10 @@ module AsobiSite
   # Reel is from the site's root; the page's script puts its root in front.
   SONG = File.join(ROOT, "examples", "reactions", "beat.wav")
   SONG_SRC = "assets/beat.wav"
+  # The photo the site ships (as assets/marbles.jpg), and next to it a logo, the
+  # site's own flower (assets/logo.svg, Decor): image "marbles.jpg" and image
+  # "logo.svg" are for the examples, like the song (AsobiSite.images).
+  PHOTO = File.join(ROOT, "examples", "reactions", "marbles.jpg")
 
   class BuildError < StandardError; end
 
@@ -159,12 +163,23 @@ module AsobiSite
   # playground, from the jsDelivr CDN, at a pinned version.
   # Docs: https://github.com/ruby/ruby.wasm/blob/main/docs/cheat_sheet.md
   RUBY_WASM_VERSION = "2.10.1"
-  RUBY_WASM_RUBY = "@ruby/3.4-wasm-wasi" # Ruby 3.4 with the standard library (json, Data)
+  RUBY_WASM_RUBY = "@ruby/4.0-wasm-wasi" # Ruby 4.0 with the standard library (json, Data)
   RUBY_WASM_API = "@ruby/wasm-wasi"
   RUBY_WASM = {
     "api" => "https://cdn.jsdelivr.net/npm/#{RUBY_WASM_API}@#{RUBY_WASM_VERSION}/dist/browser.umd.js",
     "wasm" => "https://cdn.jsdelivr.net/npm/#{RUBY_WASM_RUBY}@#{RUBY_WASM_VERSION}/dist/ruby+stdlib.wasm",
-    "bytes" => 30_635_497 # of the wasm file, unpacked: how far its download has come (view.js). It changes with the version
+    # About that one file, unpacked: both change with the version.
+    "bytes" => 32_555_374, # how far its download has come (view.js)
+    # What the browser changes in it on its way in (patcher in ruby-engine.js):
+    # the bytes from byte "at" on, as they are and as they become. As Ruby 4.0
+    # starts, it asks for 256 MB for a cache that it also does without when it
+    # does not get them (Init_default_shapes in its shape.c). In WebAssembly all
+    # of it would really be taken, so here it asks for 0 bytes, which always
+    # fails: the second of the two mmap(0, size, 3, 0x22, -1, 0) in there. (The
+    # first, 144 bytes before it, is for the shapes themselves.)
+    "patch" => { "at" => 6_126_286,
+                 "was" => "41 00 20 03 41 03 41 22 41 7f 42 00 10 f6 4e",
+                 "now" => "41 00 41 00 41 03 41 22 41 7f 42 00 10 f6 4e" }
   }.freeze
   # Cloudflare puts its Web Analytics script into the pages on the real
   # domain; it sends what it counts to cloudflareinsights.com.
@@ -225,12 +240,14 @@ module AsobiSite
       beside_swap: "Swap: edit this one", beside_drop: "Remove this one",
       stage_window: "Stage window",
       stage_window_hint: "Opens a window that mirrors the code and the picture, to put on a projector.",
-      choose_song: "Choose song",
-      choose_song_hint: "Play a song file from your computer: choose it here or drop it on the playground, and the code plays it " \
-                        "with play \"…\". The file stays in this browser tab; nothing is uploaded.",
+      choose_file: "Choose file",
+      choose_file_hint: "Use a photo or a song from your computer: choose it here or drop it on the playground, and the code shows it " \
+                        "with image \"…\" or plays it with play \"…\". The file stays in this browser tab; nothing is uploaded.",
+      photo_ready: "%s is here now: write image \"%s\"",
+      photo_reading: "Reading %s…",
       song_ready: "Playing %s (click the picture if you hear nothing)",
-      song_kind: "play can't play %s. Choose a file of one of these kinds: #{Asobi::Song::KINDS.keys.join(" ")}",
-      song_unread: "Could not read %s.",
+      file_kind: "%s can't be used here. Choose a picture (#{Asobi::ImageFile::KINDS.keys.join(" ")}) or a song (#{Asobi::Song::KINDS.keys.join(" ")}).",
+      file_unread: "Could not read %s.",
       song_too_big: "%s is %s MB, too big to save inside the page (#{Asobi::Song::EMBED_LIMIT / 1024 / 1024} MB at most). " \
                     "Use a shorter or more compressed file.",
       remix: "Remix", remix_hint: "Opens this code in the playground, to change it. The link you were given stays as it is.",
@@ -363,12 +380,14 @@ module AsobiSite
       beside_swap: "大きい絵と入れ替えて、こっちを編集", beside_drop: "この絵を消す",
       stage_window: "別ウィンドウ",
       stage_window_hint: "コードと絵をそのまま映すウィンドウを開きます。プロジェクター用です。",
-      choose_song: "曲を選ぶ",
-      choose_song_hint: "パソコンにある曲のファイルを流します。ここで選ぶか遊び場にドロップすると、コードの play \"…\" で流れます。" \
-                        "ファイルはこのタブの中だけで使い、アップロードはしません。",
+      choose_file: "ファイルを選ぶ",
+      choose_file_hint: "パソコンにある写真や曲を使います。ここで選ぶか遊び場にドロップすると、写真はコードの image \"…\" で出て、" \
+                        "曲は play \"…\" で流れます。ファイルはこのタブの中だけで使い、アップロードはしません。",
+      photo_ready: "%s を使えます。コードに image \"%s\" と書いてください",
+      photo_reading: "%s を読み込み中…",
       song_ready: "%s を流します（聞こえないときは絵をクリックしてください）",
-      song_kind: "%s は流せません。play で流せるファイルの種類は #{Asobi::Song::KINDS.keys.join(" ")} です。",
-      song_unread: "%s を読み込めませんでした。",
+      file_kind: "%s は使えません。写真（#{Asobi::ImageFile::KINDS.keys.join(" ")}）か曲（#{Asobi::Song::KINDS.keys.join(" ")}）を選んでください。",
+      file_unread: "%s を読み込めませんでした。",
       song_too_big: "%s は %s MB あり、ページに入れて保存するには大きすぎます（#{Asobi::Song::EMBED_LIMIT / 1024 / 1024} MB まで）。" \
                     "短いファイルか、もっと圧縮したファイルにしてください。",
       remix: "Remix", remix_hint: "このコードを遊び場で開いて、書き換えます。受け取ったリンクはそのまま残ります。",
@@ -714,6 +733,20 @@ module AsobiSite
   # The id of the site's song (the same as play gives it: Asobi::Song).
   def song_id = @song_id ||= Digest::SHA256.file(SONG).hexdigest[0, 12]
 
+  # The files of the pictures the site ships: name => bytes. The examples run
+  # next to them.
+  def image_files = @image_files ||= { "marbles.jpg" => File.binread(PHOTO), "logo.svg" => Decor.logo }.freeze
+
+  # The same as image sees them (Asobi::ImageFile), by name. What the site
+  # serves is their copies, as everywhere, and their src in a Reel is from the
+  # site's root.
+  def images
+    @images ||= image_files.to_h { |name, bytes| [name, Asobi::ImageFile.read(bytes, name:).with(src: "assets/#{name}")] }.freeze
+  end
+
+  # For an error: image "marbles.jpg" or image "logo.svg".
+  def images_to_write = images.keys.map { "image #{_1.inspect}" }.join(" or ")
+
   # FNV-1a (32 bit) of the UTF-8 bytes: names a reel file. The playground
   # computes the same in JavaScript to find a pre-rendered picture.
   def code_key(code)
@@ -907,7 +940,8 @@ module AsobiSite
   #
   #   - in Ruby: its size, its JSON, its keys and their types, its id, the
   #     SHA-256 of the piece's code (a stale file stops the build), the
-  #     reel's code, REEL_BUDGET, and the site's one song (beat.wav);
+  #     reel's code, REEL_BUDGET, the site's one song (beat.wav), and no
+  #     picture files (image);
   #   - in node, once for all pieces (site/community_check.cjs), with the
   #     checkers the pages themselves use: AsobiCheck.reel
   #     (lib/asobi/web/check.js) for a Canvas reel, AsobiSafeReel.reel
@@ -1038,6 +1072,8 @@ module AsobiSite
         raise Invalid, "its reel plays a song other than the site's own (beat.wav): the site has only one song; " \
                        "the piece must use play \"beat.wav\""
       end
+      # (check.js lets a photo through that is inside the reel: nobody here has looked at it.)
+      raise Invalid, "its reel shows a picture file (image): the pieces people send have none for now" if reel.key?("images")
 
       size = Asobi::Reel.json(reel).bytesize
       if size > REEL_BUDGET
@@ -1771,17 +1807,29 @@ module AsobiSite
         raise BuildError, "site/playground/runner.rb must offer beat.wav with its id #{AsobiSite.song_id} and src #{SONG_SRC} " \
                           "(the id is the first 12 characters of the SHA-256 of #{SONG.delete_prefix("#{ROOT}/")})"
       end
-      # Its message for a song the playground does not have names the button that adds one.
+      # The messages for a song and for a picture the playground does not have name the button that adds one.
       { en: "“%s”", ja: "「%s」" }.each do |lang, quoted|
-        button = format(quoted, UI.fetch(lang).fetch(:choose_song))
-        next if runner.include?(button)
+        button = format(quoted, UI.fetch(lang).fetch(:choose_file))
+        { "site/playground/runner.rb: the :play_choose_song message" => runner,
+          "lib/asobi/messages.rb: :image_in_playground" => Asobi::Messages::TEXTS.dig(:image_in_playground, lang) }.each do |where, words|
+          next if words.include?(button)
 
-        raise BuildError, "site/playground/runner.rb: the :play_choose_song message (#{lang}) must name the button " \
-                          "as #{button} (UI[:#{lang}][:choose_song])"
+          raise BuildError, "#{where} (#{lang}) must name the button as #{button} (UI[:#{lang}][:choose_file])"
+        end
       end
-      text = prelude + parts.join("\n") + "\n" + epilogue + "\n" + runner
+      text = prelude + parts.join("\n") + "\n" + epilogue + "\n" + runner + "\n" + shipped
       check(text)
       text
+    end
+
+    # The pictures the site ships, offered as the page offers yours: what
+    # image has to know of a file is worked out here, once.
+    def shipped
+      "# ---- the site's own pictures " + "-" * 40 + "\n" + AsobiSite.images.map do |name, file|
+        photo = { "id" => file.id, "kind" => file.kind.to_s, "width" => file.width, "height" => file.height, "turn" => file.turn,
+                  "size" => file.data.bytesize }
+        "Asobi::Web.offer_photo(#{name.inspect}, #{photo.inspect}, src: #{file.src.inspect})\n"
+      end.join
     end
 
     def transform(code, rel)
@@ -1808,12 +1856,15 @@ module AsobiSite
   module Decor
     module_function
 
+    # A fan of petals: the browser-tab icon, and the logo for image "logo.svg".
+    def flower = Asobi.petal(length: 20, width: 9).repeat(6).in_fan.colored(:deeppink, :cyan)
+    def logo = Asobi::SVG.document(flower, margin: 2, background: nil).freeze
+
     def pictures
       a = Asobi
       plus = a.line(length: 5).outlined("#ffffff", width: 0.6) + a.line(length: 5).rotate(90).outlined("#ffffff", width: 0.6)
       {
-        # a fan of petals: the browser-tab icon
-        "favicon.svg" => [a.petal(length: 20, width: 9).repeat(6).in_fan.colored(:deeppink, :cyan), { margin: 2, background: :black }],
+        "favicon.svg" => [flower, { margin: 2, background: :black }],
         # the registration mark pinned to the corners of paper cards
         "mark.svg" => [a.ring(radius: 5, thickness: 0.8).colored("#9a9aa6") + a.line(length: 18).outlined("#9a9aa6", width: 0.8) +
                        a.line(length: 18).rotate(90).outlined("#9a9aa6", width: 0.8), { margin: 0, background: nil }],
@@ -1941,6 +1992,7 @@ module AsobiSite
       Asobi.language = :en
       scratch = Dir.mktmpdir("asobi-site") # a sketch that saves a file saves it here, not in the project
       FileUtils.cp(SONG, scratch)           # so play "beat.wav" finds the site's song
+      AsobiSite.image_files.each { |file, bytes| File.binwrite(File.join(scratch, file), bytes) } # and image its pictures
       snippets.group_by(&:code).each do |code, same|
         first = same.first
         name = first.label.to_s.gsub(/[^\w]+/, "_") + ".rb"
@@ -1950,10 +2002,10 @@ module AsobiSite
           Asobi::Reel.error("took longer than #{RUN_TIMEOUT} seconds")
         end
         if reel["error"]
-          same.each { failures << [_1, reel["error"]] }
+          same.each { failures << [_1, reel["error"] + other_image(code)] }
           next
         end
-        reel = site_song(lighter(reel, code, same.first), same.first)
+        reel = site_images(site_song(lighter(reel, code, same.first), same.first), same.first)
         key = AsobiSite.code_key(code)
         if (other = @results.values.find { _1.key == key })
           raise BuildError, "two different examples have the same picture key #{key}; change one of them slightly (#{other.reel["code"].lines.first})"
@@ -1988,6 +2040,33 @@ module AsobiSite
       end
 
       reel.merge("song" => song.merge("src" => SONG_SRC))
+    end
+
+    # The pictures of image come from the site itself, too (assets/marbles.jpg),
+    # and it has only two. Not in a SVG reel (renderer: :svg): there the picture
+    # is inside every frame, and the playground does not draw it.
+    def site_images(reel, snippet)
+      where = "#{snippet.file}, #{snippet.entry}"
+      if reel["asobi"] != "canvas"
+        return reel unless reel["frames"].any? { _1.include?("<image ") }
+
+        raise BuildError, "#{where}: the playground does not draw image with renderer: :svg; leave renderer: :svg out"
+      end
+      return reel unless reel["images"]
+
+      reel.merge("images" => reel["images"].map do |image|
+        file = AsobiSite.images.each_value.find { _1.id == image["id"] }
+        raise BuildError, "#{where}: the site has only two pictures; use #{AsobiSite.images_to_write}" unless file
+
+        image.merge("src" => file.src)
+      end)
+    end
+
+    # What to add to the error of an example that names a picture the site does
+    # not have, else "".
+    def other_image(code)
+      names = code.scan(/\bimage[ (]+["']([^"'\n]+)["']/).flatten - AsobiSite.images.keys
+      names.empty? ? "" : "\nThe site has only two pictures; use #{AsobiSite.images_to_write}"
     end
 
     # Pages must stay light. A Canvas reel heavier than REEL_BUDGET stops the
@@ -2072,6 +2151,7 @@ module AsobiSite
       assets = File.join(@out, "assets")
       Dir.glob(File.join(ASSETS, "*")).reject { part?(_1) }.each { FileUtils.cp(_1, assets) }
       FileUtils.cp(SONG, File.join(@out, SONG_SRC))
+      AsobiSite.images.each_value { File.binwrite(File.join(@out, _1.src), _1.data) }
       cards = (@content.examples.map { _1["id"] } + ["sonic_pi"] + @content.articles.map { "learn-#{_1.slug}" }).map { File.join(CARDS, "#{_1}.png") }.select { File.file?(_1) }
       FileUtils.mkdir_p(File.join(@out, "cards"))
       FileUtils.cp(cards, File.join(@out, "cards"))
@@ -3357,7 +3437,7 @@ module AsobiSite
       ratio = (w.to_f / [hgt.to_f, 1e-9].max).clamp(0.6, 2.4).round(3)
       bg = r.background
       still = if file then %(<img class="pic-still" src="#{root}reels/#{r.key}.svg" alt="" loading="lazy">)
-              else r.still('class="pic-still"', ' aria-hidden="true" focusable="false"')
+              else from_assets(r.still('class="pic-still"', ' aria-hidden="true" focusable="false"'))
               end
       player = ""
       if live && r.live?
@@ -3370,6 +3450,14 @@ module AsobiSite
       kind = AsobiSite.light?(bg) ? "paper" : "screen"
       pic = %(<div class="pic" role="img" aria-label="#{h(ui(:picture_of, label))}" style="background:#{h(bg)};--r:#{ratio}"#{player}>#{still}</div>)
       %(<div class="shot #{kind} #{css}" style="--r:#{ratio}">#{pic}#{readout ? readout_for(r) : ""}</div>)
+    end
+
+    # Inline SVG that shows the site's own pictures by their address, not with the
+    # whole file inside (as asobi writes it): a page can have many.
+    def from_assets(svg)
+      return svg unless svg.include?("<image ")
+
+      AsobiSite.images.each_value.reduce(svg) { |text, file| text.gsub(file.data_uri) { "#{root}#{file.src}" } }
     end
 
     # Does this page show a picture with screen effects (so it loads screen.js)?
@@ -3499,14 +3587,13 @@ module AsobiSite
       ui_keys = %i[loading_ruby ruby_ready running ruby_failed effects_failed crashed blocked copied copy_failed
                    share_text art_code_copied art_code_copy_failed art_code_note reset_confirm
                    save_svg save_html saved_svg saved_html wait_to_save save_failed every still reacts saving_svg
-                   song_ready song_kind song_unread song_too_big]
+                   song_ready song_too_big photo_ready photo_reading]
       engine_config(ui_keys).merge(
         "stage" => stage_href,
         "view" => href("view"), # the page Share's links open
         "reels" => "#{root}reels/",
         "defaultCode" => default_play_code,
         "defaultKey" => result_for(default_play_code).key,
-        "songKinds" => Asobi::Song::KINDS,            # the files "Choose song" takes, and their MIME types
         "songEmbedLimit" => Asobi::Song::EMBED_LIMIT, # the biggest song a saved asobi.html takes inside it
         # Share → Post on X and Send to Made with asobi (the issue form)
         "postOnX" => X_POST_URL,
@@ -3520,12 +3607,26 @@ module AsobiSite
       engine_config(%i[loading_ruby running ruby_failed blocked view_crashed]).merge("playground" => href("playground"))
     end
 
-    # What a page needs to run a sketch (sketch-engine.js), with these UI texts.
+    # What the button that chooses a file takes. (By MIME type, too: then a
+    # phone turns its own kind of photo into a JPG.)
+    def chosen_kinds
+      (Asobi::ImageFile::KINDS.to_a.flatten + Asobi::Song::KINDS.keys + ["audio/*"]).uniq.join(",")
+    end
+
+    # What a page needs to run a sketch (sketch-engine.js) and to take the
+    # files it names (files.js), with these UI texts.
     def engine_config(ui_keys)
+      photo_too_big = format(Asobi::Messages::TEXTS.dig(:image_too_big, @lang), file: '"%s"', size: "%s MB")
       {
         "lang" => @lang.to_s,
-        "ui" => ui_keys.to_h { [_1.to_s, ui(_1)] }.merge("too_slow" => ui(:too_slow, PLAY_TIMEOUT),
-                                                         "too_slow_whole" => ui(:too_slow, PLAY_WHOLE_TIMEOUT)),
+        "ui" => (ui_keys + %i[file_kind file_unread]).to_h { [_1.to_s, ui(_1)] }
+                                                     .merge("too_slow" => ui(:too_slow, PLAY_TIMEOUT),
+                                                            "too_slow_whole" => ui(:too_slow, PLAY_WHOLE_TIMEOUT),
+                                                            "photo_too_big" => photo_too_big),
+        "songKinds" => Asobi::Song::KINDS, # ending => MIME type
+        "photoKinds" => Asobi::ImageFile::KINDS,
+        "photoLimit" => Asobi::ImageFile::LIMIT,
+        "photos" => AsobiSite.images.keys, # image knows these without a file
         "timeout" => PLAY_TIMEOUT * 1000,
         "finishTimeout" => PLAY_WHOLE_TIMEOUT * 1000,
         "assets" => "#{root}assets/",

@@ -24,7 +24,7 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
 const WORKER = `
   const config = JSON.parse(atob(location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/")));
   const answers = ${JSON.stringify(answers)};
-  if (config.progress) postMessage({ type: "loading", got: 15317748 });
+  if (config.progress) postMessage({ type: "loading", got: 16277687 });
   const ready = fetch("/go").then(() => postMessage({ type: "ready" }));
   onmessage = (e) => ready.then(() => (answers[e.data.code] || []).forEach((m) => postMessage({ ...m, id: e.data.id })));`;
 

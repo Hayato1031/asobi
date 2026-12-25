@@ -27,7 +27,9 @@
 //
 // Each picture gets the criterion of what it has (DESIGN.md section 16):
 //   text      99 % of the pixels within 32/255 (words anywhere in it)
-//   effects   99 % within 16/255 (glow, blur or shadow, no words)
+//   photos    the same (photos or logos, no words: a browser smooths their edges
+//             one way in an SVG and another on a canvas)
+//   effects   99 % within 16/255 (glow, blur or shadow, neither of those)
 //   shapes    99.5 % within 8/255 (the rest)
 // A picture with grain is compared without it (X.nograin.svg against the
 // painter with grain off), and its grain alone (with minus without) must have
@@ -53,6 +55,7 @@ let OUT = path.join(ROOT, "tmp/pixels");
 const CRITERIA = {
   shapes: { threshold: 8, required: 99.5 },
   text: { threshold: 32, required: 99 },
+  photos: { threshold: 32, required: 99 },
   effects: { threshold: 16, required: 99 },
 };
 const GRAIN = { mean: 2, sd: 0.25 };
@@ -74,7 +77,7 @@ function parseArgs(argv) {
   return o;
 }
 
-// What a reel has: words, effects that blur, grain.
+// What a reel has: words, photos, effects that blur, grain.
 function kindOf(reel) {
   let effects = false;
   const visit = (n) => {
@@ -85,7 +88,7 @@ function kindOf(reel) {
   visit(reel.scene);
   (reel.shared || []).forEach(visit);
   const text = (reel.shapes || []).some((s) => s[0] === "text");
-  return { category: text ? "text" : effects ? "effects" : "shapes", grain: reel.grain > 0 };
+  return { category: text ? "text" : reel.images ? "photos" : effects ? "effects" : "shapes", grain: reel.grain > 0 };
 }
 
 function items(only) {
@@ -193,7 +196,7 @@ async function siteMain(o) {
   const { found, stills } = sitePictures(dir);
   const pictures = found.filter((p) => !o.only || `${p.page}#${p.key}`.includes(o.only));
   const liveKeys = new Set(found.filter((p) => p.key).map((p) => p.key));
-  const stillReels = fs.readdirSync(path.join(dir, "reels")).map((f) => f.replace(/\.js$/, "")).filter((k) => !liveKeys.has(k))
+  const stillReels = fs.readdirSync(path.join(dir, "reels")).filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3)).filter((k) => !liveKeys.has(k))
     .map((key) => { const text = readSiteReel(dir, key); return { key, text, reel: JSON.parse(text) }; });
   const matched = new Set();
   if (!pictures.length) throw new Error(`no pictures with a player in ${o.site}`);
@@ -379,7 +382,7 @@ async function main() {
   }
 }
 
-function hasBlur(reel) { return kindOf({ ...reel, shapes: [] }).category === "effects"; }
+function hasBlur(reel) { return kindOf({ ...reel, shapes: [], images: undefined }).category === "effects"; }
 
 function summarize(results, o, seconds) {
   const by = {};

@@ -93,6 +93,7 @@ Options of `mount`, all optional:
 | `code` | `true` | `false` leaves out the button that shows `code` |
 | `language` | `"auto"` | `"en"` or `"ja"`, for the player's own words |
 | `song` | none | a function from the Reel's `song.src` to the URL to play ([Song](#song)) |
+| `image` | none | a function from a photo's `src` to the URL to read, or `null` for no picture ([Photos](#photos)). Since 0.5.0 |
 
 To show an error where the picture is, call `update({ error: "what went wrong", code: null })`. The last good picture stays behind it. This is a message to the player and not a Reel, so `AsobiCheck.reel` refuses it.
 
@@ -160,6 +161,7 @@ A Reel holds these fields and no others. An unknown field is an error, never ign
 | `error` | yes | `null` | |
 | `frames` | no | table of [frames parts](#frames). Never empty | no frames parts |
 | `tracks` | no | table of [tracks](#tracks): numbers that change from frame to frame. Since 0.5.0 | no tracks |
+| `images` | no | table of [photos and logos](#photos). 1 to 16. Since 0.5.0 | no photos |
 | `values` | no | what the reactions use: [sliders, switches, bands and OSC addresses](#values) | none are used |
 | `sends` | no | the [OSC messages it sends](#sending). 1 to 16. Since 0.5.0 | it sends nothing |
 | `grain` | no | film grain, 0 to 1. asobi's `grain: true` is 0.12 | no grain |
@@ -176,7 +178,7 @@ Numbers are any finite JSON numbers. asobi's Ruby rounds positions and sizes to 
 - Units are your own. The player scales `view` to fit inside its element without stretching it, and centres it, like SVG's `xMidYMid meet`.
 - `background` covers the whole element. Things outside `view` can show where the element is wider or taller than `view`.
 - Angles are in degrees. A positive angle turns clockwise on the screen.
-- A circle and an ellipse have their centre at (0, 0). Put them somewhere else with `move` or `place`.
+- A circle, an ellipse and a photo have their centre at (0, 0). Put them somewhere else with `move` or `place`.
 
 ## Tables: colours, shapes and looks
 
@@ -204,6 +206,7 @@ Numbers are any finite JSON numbers. asobi's Ruby rounds positions and sizes to 
 | `["rect", x, y, width, height]` | (x, y) is the top left corner |
 | `["path", [number, ...], rule]` | any outline. `rule` is `"nonzero"` or `"evenodd"` |
 | `["text", words, size, font, origin, x, y]` | words, in font number `font` |
+| `["image", photo, width, height]` | [photo](#photos) number `photo`, around (0, 0). Since 0.5.0 |
 
 Radii, widths, heights and sizes are greater than 0.
 
@@ -242,6 +245,7 @@ A look says how to paint a shape: a fill, a line or both. The fill is painted fi
 
 | Field | Value |
 |---|---|
+| `own` | `true`: a [photo](#photos)'s own colours. For an `image` only. Since 0.5.0 |
 | `fill` | a colour |
 | `fill_gradient` | a gradient |
 | `fill_shift` | `true`: the colour of the nearest [`shift_color`](#motion) above |
@@ -250,11 +254,39 @@ A look says how to paint a shape: a fill, a line or both. The fill is painted fi
 | `stroke_shift` | `true`, like `fill_shift` |
 | `width` | the line's width, greater than 0. Required with a line, refused without one |
 
-Use at most one `fill…` and one `stroke…`. Line ends and corners are round.
+Use at most one `fill…` (or `own`) and one `stroke…`. Line ends and corners are round.
 
 ```json
 { "looks": [{ "fill": 0, "stroke": 1, "width": 3 }], "colors": [[255, 210, 60, 1], [30, 30, 60, 1]] }
 ```
+
+### Photos
+
+Since asobi 0.5.0. `images` lists the picture files a Reel shows, 1 to 16 of them, each as `{ "id": ..., "src": ..., "turn": ... }`. The shape `["image", 0, 60, 40]` is the first one, 60 wide and 40 high.
+
+```json
+{
+  "images": [{ "id": "0123456789ab", "src": "assets/cat.jpg" }],
+  "shapes": [["image", 0, 60, 40]],
+  "looks": [{ "own": true, "stroke": 0, "width": 2 }]
+}
+```
+
+With `"own": true` the photo keeps its colours. With a `fill…` instead, all that shows of it is painted in that colour or gradient, and what is see-through stays see-through: a black logo can be gold.
+
+- `id` is 12 characters from `0` to `9` and `a` to `f`, another one for each file.
+- `src` is one of these four and nothing else, because a Reel can come from a stranger:
+  - `assets/` and a file name that ends in `.png`, `.jpg`, `.jpeg` or `.svg`
+  - `user/` and the `id`
+  - `/image/` and the `id`
+  - a `data:image/…;base64,…` URI (`png`, `jpeg` or `svg+xml`)
+- `turn` can be left out. It is one of EXIF's numbers for how the camera was held, from 2 to 8, and the player turns the photo by it. Browsers already turn a photo whose EXIF says so. So write `turn` only for a file without EXIF: asobi's Ruby takes it out of the file, with the place and the date in it. The width and height of the shape are those after the turn.
+
+Until the file is there, nothing is drawn in its place. When a file cannot be read, its place stays empty and the console says so. A click hits the whole rectangle.
+
+To read a photo from anywhere else, write one of the first three and let your page choose the URL: `mount(element, { image: (src) => "/pictures/cat.jpg" })`. Take one on your own site, or a `blob:` or `data:` URL: browsers do not let a page record or change pictures of another site.
+
+An SVG file is only a picture: nothing in it runs, and it loads no other files. It needs a `width` and a `height`. The player makes pixels of it once, as many as they say and at most 2,048 a side, so write large ones there (asobi's Ruby does).
 
 ## Nodes: the scene
 
@@ -415,7 +447,7 @@ Four frames. The first circle's radius is 10, 10.5, 11 and 11.5. The second circ
 | Where | In the place of |
 |---|---|
 | nodes of an item | the x and y of a `move`; the six numbers of a `place`; in a `look`, its `alpha`, the four numbers of its `sheet`, any number of its `effects` and of its `region` |
-| `shapes` | any number: a radius, a size, a place, the numbers of a path (not its commands) |
+| `shapes` | any number: a radius, a size, a place, the width and height of a photo, the numbers of a path (not its commands) |
 | `colors` | `r`, `g`, `b` and `a` |
 | `gradients` | the numbers before the list of colours |
 | `looks` | `width` |
@@ -524,7 +556,7 @@ To write a track, take any way: it changes the length of the string and not the 
 | `value` | one source | see [Values](#values) | follows a value from 0 to 1 |
 
 - Before and after it plays, the node rests as it is at time 0.
-- A click hits what is drawn: the fill or the line of the topmost shape, or the box of a text. Being see-through does not matter.
+- A click hits what is drawn: the fill or the line of the topmost shape, or the box of a text or a photo. Being see-through does not matter.
 - `key` is one character (`"a"`, `" "`) or a name from `KeyboardEvent.key` (`"Enter"`, `"ArrowUp"`). Capitals do not matter. `"space"` is the space bar.
 - `"toggle": true` is a switch: on with one press, off with the next. On, the motion loops. Off, it finishes its loop and rests. A toggle on `key` needs its `key`, and the key must be in `values.toggles`. `false` is refused, leave it out.
 - `"once": true` is for `hover` only. The motion plays to its end when the pointer leaves, and starts again when the pointer comes back, also while it plays. A fast pointer plays all it passes: the player looks at every pixel of its way, at up to 32 places a frame, so only a very fast pointer can miss a thin line. `false` is refused, leave it out. Since 0.5.0.
@@ -669,7 +701,7 @@ A Reel past any of these is refused. The names are the constants of `AsobiCheck`
 | `MAX_NODES` | 200,000 | nodes drawn in one frame. A shared part counts each time it is used; a frames part counts as its largest frame |
 | `MAX_DEPTH` | 1,000 | nodes inside nodes |
 | `MAX_WORK` | 20,000,000 | numbers of paths and characters of texts drawn in one frame, every copy counted |
-| `MAX_CHARS` | 20,000,000 | about the length of the JSON. The song's `src` is not counted here |
+| `MAX_CHARS` | 20,000,000 | about the length of the JSON. The `src` of the song and of the photos is not counted here |
 | `MAX_TEXT` | 10,000 | characters in one text |
 | `MAX_FONT` | 100 | characters in one font name |
 | `MAX_NAMES` | 32 | names in one font |
@@ -678,6 +710,7 @@ A Reel past any of these is refused. The names are the constants of `AsobiCheck`
 | `MAX_TRACKED` | 8,000,000 | numbers in all tracks together. Counted before they are read |
 | `MAX_BANDS` | 64 | bands |
 | `MAX_SONG` | 28,000,000 | characters of `song.src` |
+| `MAX_IMAGE` | 14,000,000 | characters of one photo's `src` |
 
 Characters are counted as JavaScript counts them (`"…".length`), so most emoji are 2.
 
@@ -703,7 +736,7 @@ The messages are short and do not say where. When a big Reel is refused, try its
 | `bad v` | `{ "v": 2 }` | `v`, `asobi`, `fps`, `error`, `controls` and `pending` each have one allowed value |
 | `bad list` | `{ "colors": ["red"] }` | a list was expected, of a certain length. Colours are `[r, g, b, a]` |
 | `bad value (a)` | `{ "colors": [[220, 20, 60, 255]] }` | the letter is the kind of value, see below. Here: alpha is 0 to 1 |
-| `bad draw` | `{ "scene": ["draw", 1, 0] }` | the shape or the look is not in its table |
+| `bad draw` | `{ "scene": ["draw", 1, 0] }` | the shape or the look is not in its table, or a look with `own` is on a shape that is no photo |
 | `bad node` | `{ "scene": ["rotate", 45, ["draw", 0, 0]] }` | no such node |
 | `bad group` | `{ "scene": ["group", [["draw", 0, 0]]] }` | a group has two or more nodes |
 | `bad look` | `{ "looks": [{ "stroke": 0 }] }` | a line needs a `width`, and a `width` needs a line |
@@ -724,6 +757,8 @@ The messages are short and do not say where. When a big Reel is refused, try its
 | `bad screen` | `{ "screen": { "crt": { "turn": "click" } } }` | a strength is 0 to 1 or a `value` |
 | `bad sends` | `{ "sends": ["/note"] }` | 1 to 16 lists, each an address and up to 8 `value`s |
 | `bad song` | `{ "song": { "id": "0123456789ab", "src": "https://example.com/a.mp3" } }` | see [Song](#song) |
+| `bad image` | `{ "images": [{ "id": "0123456789ab", "src": "https://example.com/cat.jpg" }] }` | see [Photos](#photos) |
+| `bad images` | `{ "images": [] }` | 1 to 16 photos. Leave `images` out when there are none |
 | `an error reel` | `{ "error": "oops" }` | `error` is `null` in a picture |
 
 The letter in `bad value (…)`:
@@ -740,14 +775,16 @@ The letter in `bad value (…)`:
 | `c` | a colour: its place in `colors` |
 | `g` | a gradient: its place in `gradients` |
 | `f` | a font: its place in `fonts` |
+| `s` | a photo: its place in `images` |
 | `O` | a text's origin |
 | `R` | `"nonzero"` or `"evenodd"` |
 | `B` | a blend |
 | `W` | words, 1 to 10,000 characters |
 | `m` | a font's name, without quotes |
 | `Z` | a string or `null` (`code`) |
-| `I` | a song's `id` |
-| `Y` | a song's `src` |
+| `I` | the `id` of a song or a photo |
+| `Y` | the `src` of a song or a photo |
+| `+` | a photo's `turn`, 2 to 8 |
 | `t` | `true`, or the field left out |
 | `x` | `false`, or the field left out (`clockwise`) |
 | `k` | a key |
@@ -795,6 +832,6 @@ asobi's Ruby writes Reels too, but how it writes them is not covered: which shap
 |---|---|
 | 0.4.0 | the first Canvas Reel |
 | 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
-| 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover` |
+| 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover`; photos: `images`, the shape `image`, `own` in a look, and the player's option `image` |
 
 The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.
