@@ -196,7 +196,7 @@ async function siteMain(o) {
   const { found, stills } = sitePictures(dir);
   const pictures = found.filter((p) => !o.only || `${p.page}#${p.key}`.includes(o.only));
   const liveKeys = new Set(found.filter((p) => p.key).map((p) => p.key));
-  const stillReels = fs.readdirSync(path.join(dir, "reels")).map((f) => f.replace(/\.js$/, "")).filter((k) => !liveKeys.has(k))
+  const stillReels = fs.readdirSync(path.join(dir, "reels")).filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3)).filter((k) => !liveKeys.has(k))
     .map((key) => { const text = readSiteReel(dir, key); return { key, text, reel: JSON.parse(text) }; });
   const matched = new Set();
   if (!pictures.length) throw new Error(`no pictures with a player in ${o.site}`);
