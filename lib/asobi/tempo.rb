@@ -27,7 +27,7 @@ module Asobi
 
       # Make +value+ (a number above 0) the tempo, and answer it as a Float.
       def set(value)
-        Check.number(value, word: :bpm, name: :tempo, example: "bpm 128")
+        Check.number(value, word: :bpm, name: :tempo, example: "bpm 128", of: :time)
         raise Messages.error(ArgumentError, :bad_bpm, got: value.inspect) unless value.positive?
 
         @bpm = value.to_f
@@ -52,7 +52,7 @@ module Asobi
       # above 0; +word+, +name+ and +example+ say where it was given, for
       # the teaching error.
       def seconds(count, word: :beats, name: :count, example: "beats(4)")
-        Check.number(count, word:, name:, example:)
+        Check.number(count, word:, name:, example:, of: :time)
         raise Messages.error(ArgumentError, :need_beats, word:, name:, example:, got: count.inspect) unless count.positive?
 
         count * 60.0 / @bpm

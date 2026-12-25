@@ -499,6 +499,50 @@ const hand = {};
   hand.sliders = { first, swapped, labels, back, kept, forgotten };
 }
 
+// ---- where the sliders start (0.5.0, DESIGN.md section 18): as each new Reel says, but one that
+// was moved stays where it is; forgotten, it starts anew. A stage window shows the same at each step
+{
+  const pg = page(1e12), h = pg.mount(), sp = page(1e12), st = sp.mount({ controls: false, keys: false, sound: false }), apart = [];
+  const save = (names, starts) => {
+    const reel = canvasReel(names.map((n) => ({ turn: "value", slider: n })), Object.assign({ sliders: names }, starts && { starts }));
+    [h, st].forEach((one) => one.player.update(reel));
+    return places();
+  };
+  const places = () => {
+    [pg, sp].forEach((one) => one.frame(one.now + 20));
+    const drive = pg.last().drive.slice(), inputs = h.knobs.children.map((l) => +l.children[0].value);
+    if (String(drive) !== String(sp.last().drive)) apart.push([drive, sp.last().drive.slice()]);
+    return String(drive) === String(inputs) ? drive : { drive, inputs };
+  };
+  save(["a", "b"], [0.5, 0]);
+  const alone = [pg, sp].map((one) => one.last().drive.slice()); // the stage window has no lead yet
+  h.player.lead((m) => st.player.follow(structuredClone(m)));
+  const opened = places(), changed = save(["a", "b"], [0.7, 0.2]);
+  h.knob(0, 0.9);
+  const moved = save(["a", "b"], [0.1, 0.4]), without = save(["a", "b"]);
+  h.knob(1, 0); // moved to where it is
+  const same = save(["a", "b"], [0.1, 0.6]), other = save(["c"], [1]), back = save(["a", "c"], [0.3, 0.8]);
+  for (let i = 1; i <= 65; i++) save(["z" + i], [0.5]);
+  const forgotten = save(["a"], [0.3]), again = save(["a"], [0.6]);
+  hand.starts = { alone, opened, changed, moved, without, same, other, back, forgotten, again, apart };
+}
+
+// ---- a value read along its curve (0.5.0, DESIGN.md section 18): a line of 2 numbers, of 3
+// and of 61, none; of a slider (paused too), and of a key, which falls the other way round
+{
+  const pg = page(1e12), h = pg.mount();
+  const curves = [[0, 0.5], [1, 0], [0.25, 0.25], [0, 1, 0.5], Array.from({ length: 61 }, (_, i) => Math.pow(i / 60, 2)), undefined];
+  const of = (source, curve) => Object.assign({ turn: "value" }, source, curve && { curve });
+  h.player.update(canvasReel(curves.map((curve) => of({ slider: "s" }, curve)).concat(of({ key: "v" }, [1, 0])), { sliders: ["s"] }));
+  pg.frame(0);
+  const at = (v) => (h.knob(0, v), pg.frame(pg.now + 20), pg.last().drive.slice(0, -1));
+  const slid = [0, 0.125, 0.5, 0.75, 0.999, 1].map((v) => [v, at(v)]);
+  pg.now = 1000; pg.key("v");
+  const pressed = [0, 250, 500, 600].map((ms) => (pg.frame(1000 + ms), pg.last().drive[curves.length]));
+  pg.key("p");
+  hand.curves = { curves, slid, pressed, paused: at(0.5) };
+}
+
 // ---- sliders on show: the Reel's controls: false keeps them, the page's hides them
 {
   const pg = page(1e12);
@@ -879,6 +923,13 @@ const fx = {};
   const n = pg.fx.length;
   h.knob(0, 0.7); pg.run(720, 900);
   fx.redraw.pausedAt = { draws: pg.fx.length - n, t: pg.fx.slice(n).map((d) => d.t), crt: pg.lastFx().L.crt };
+}
+
+// ---- a strength read along its curve (0.5.0) ---------------------------------
+{
+  const pg = screenPage(1e12), h = pg.mount();
+  h.player.update(fxReel({ chromatic: { turn: "value", slider: "k", curve: [1, 0.5] } }, { sliders: ["k"] }));
+  fx.curve = [0, 0.5, 1].map((v) => (h.knob(0, v), pg.frame(pg.now + 20), pg.lastFx().L.chromatic));
 }
 
 // ---- the size the effects work at: at most 1920 x 1080's pixels ----------------

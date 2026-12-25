@@ -103,7 +103,7 @@ module Asobi
       # flower.spin.pulse.when_clicked.sending("/note", 60); and once:
       # flower.spin.pulse.when_hovered).
       React = Data.define(:source, :targets, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands,
-                          :osc, :lo, :hi, :hit, :sent, :once)
+                          :osc, :lo, :hi, :hit, :sent, :once, :curve)
     end
 
     # The plan of this motion (a Plan::...). Internal: for a canvas build.
@@ -164,7 +164,7 @@ module Asobi
 
     # The picture at +seconds+ (any number; it repeats every +every+ seconds).
     def at(seconds = 0)
-      Check.number(seconds, word: :at, name: :seconds, example: "motion.at(0.5)")
+      Check.number(seconds, word: :at, name: :seconds, example: "motion.at(0.5)", of: :time)
       made = Room.made
       found = Motion.quietly(@seed) { Motion.node_at(@function.call(seconds.to_f), seconds.to_f) }
       Room.made == made ? found : Room.resolve(found)
@@ -406,7 +406,7 @@ module Asobi
     #
     #   dot.repeat(12).in_ring.pulse(every: 1).one_by_one
     def one_by_one(gap_ = nil, gap: gap_)
-      Check.number(gap, word: :one_by_one, name: :gap, example: "one_by_one(gap: 0.1)", min: 0) unless gap.nil?
+      Check.number(gap, word: :one_by_one, name: :gap, example: "one_by_one(gap: 0.1)", min: 0, of: :time) unless gap.nil?
       raise Messages.error(ArgumentError, :no_motion_word) unless @stagger
 
       @stagger.call(gap.nil? ? :even : gap.to_f)
@@ -433,7 +433,8 @@ module Asobi
     def trail(count_ = nil, count: count_ || 5, gap: nil)
       n = Check.whole(count, word: :trail, name: :count, example: "trail(count: 5, gap: 0.1)", min: 1, max: Check::MOST_PARTS)
       tidy = gap.nil?
-      gap = tidy ? TRAIL_GAP : Check.number(gap, word: :trail, name: :gap, example: "trail(count: 5, gap: 0.1)", min: 0)
+      Check.number(gap, word: :trail, name: :gap, example: "trail(count: 5, gap: 0.1)", min: 0, of: :time) unless tidy
+      gap = tidy ? TRAIL_GAP : gap.to_f
       source = self
       stagger = @stagger && ->(g) { source.stagger_by(g).trail(count: n, gap: tidy ? nil : gap) }
       # (no peak of its own: a reaction by value goes through it, see peak)
@@ -558,7 +559,10 @@ module Asobi
         every = source.is_a?(Motion) ? lcm_period([source.every, period]) : period
         live = is.nil? && source.is_a?(Motion)
         make = lambda do |gap|
+          # (a group whose places follow a value is one part, but one_by_one wants its pictures)
+          given = (Value.many(source) if gap) || source
           step = lambda do |node, t, own|
+            node = Value.many(node) || node if gap
             if gap && node.is_a?(Many) && node.size > 1
               unit = gap == :even ? period / node.size : gap
               items = node.items.each_with_index.map do |item, i|
@@ -571,13 +575,13 @@ module Asobi
           end
           plan =
             if is
-              Plan::Word.new(is:, every: period, params: params.freeze, farthest:, source:, stagger: gap, step:,
+              Plan::Word.new(is:, every: period, params: params.freeze, farthest:, source: given, stagger: gap, step:,
                              effect:)
             else
-              Plan::Frames.new(kind: :animate, every: period, source:, stagger: gap, step:, effect:)
+              Plan::Frames.new(kind: :animate, every: period, source: given, stagger: gap, step:, effect:)
             end
           build(every, stagger: gap ? nil : make, plan:) do |t|
-            node = source.is_a?(Motion) ? source.at(t) : source
+            node = given.is_a?(Motion) ? given.at(t) : given
             node = Room.make(source, node) if live
             step.call(node, t, t)
           end
@@ -590,6 +594,9 @@ module Asobi
       def on_its_own(item, t)
         box = item.box(IDENTITY)
         return node_at(yield(item), t) unless box
+
+        homed, back = Value.alone(item, box)
+        return back.call(node_at(yield(homed), t)) if back
 
         x = box.cx
         y = box.cy
@@ -850,6 +857,12 @@ module Asobi
           box = item.box(IDENTITY)
           next nil unless box
 
+          homed, back = Value.alone(item, box)
+          if back
+            r = (local = homed.box(IDENTITY)) && word_room(plan.is, alone_params(plan.params, local), local, homed)
+            next r && back.call(Asobi.transform(Space.new(r.width, r.height), Affine.translate(r.cx, r.cy))).box(IDENTITY)
+          end
+
           home = Affine.translate(-box.cx, -box.cy)
           local = Box.new(box.x0 - box.cx, box.y0 - box.cy, box.x1 - box.cx, box.y1 - box.cy)
           moved = Asobi.transform(item, home)
@@ -872,7 +885,7 @@ module Asobi
         return nil unless plan.is_a?(Plan::Word)
         return staggered_rooms(motion) if plan.stagger
 
-        source = plan.source
+        source = Value.many(plan.source) || plan.source
         if source.is_a?(Motion)
           inner, reaches = items_of(source)
           inner&.each_with_index&.map do |b, i|
@@ -914,7 +927,7 @@ module Asobi
         return nil unless rooms
 
         plan = motion.plan
-        source = plan.source
+        source = Value.many(plan.source) || plan.source
         found =
           if source.is_a?(Motion)
             inner_rooms, inner = items_of(source)
@@ -924,7 +937,7 @@ module Asobi
           elsif plan.stagger && source.is_a?(Many) && source.size > 1
             source.items.each_with_index.map do |item, i|
               box = item.box(IDENTITY)
-              next nil unless box && rooms[i]
+              next nil unless box && rooms[i] && !Value.alone(item, box)
 
               home = ->(b) { Box.new(b.x0 - box.cx, b.y0 - box.cy, b.x1 - box.cx, b.y1 - box.cy) }
               word_reach(plan.is, alone_params(plan.params, home.call(box)), home.call(box), reach_about(item, box),
@@ -982,7 +995,7 @@ module Asobi
       # A reaction word on +motion+ (when_clicked ...): a Reaction when
       # nothing is left on the page clock, else a Motion (D1).
       def react(motion, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil,
-                bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil)
+                bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil)
         word = Reactions.word(turn, once)
         early = sent_by(motion) and raise sent_early(early, word)
 
@@ -994,12 +1007,20 @@ module Asobi
         moving = moved.to_h { [_1, true] }.compare_by_identity
         unless page_clock?(motion, moving)
           return Reaction.new(motion:, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:, band:, bands:, osc:, lo:, hi:,
-                              hit:, sent:, once:)
+                              hit:, sent:, once:, curve:)
         end
 
         plan = Plan::React.new(source: motion, targets: moved.freeze, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:,
-                               band:, bands:, osc:, lo:, hi:, hit:, sent:, once:)
-        build(lcm_period(page_loops(motion, moving)), plan:, seed: motion.seed) { |t| motion.moment(t, moving) }
+                               band:, bands:, osc:, lo:, hi:, hit:, sent:, once:, curve:)
+        build(lcm_period(page_loops(motion, moving)), plan:, seed: motion.seed) { |t| motion.moment(t, resting(plan)) }
+      end
+
+      # The second of its own loop at which each motion that +plan+ (a
+      # Plan::React) moves waits for it: 0, or for a value where that starts
+      # (a hair before the end of a loop, which is its start again).
+      def resting(plan)
+        place = plan.turn == "value" ? Value.resting(plan) : 0.0
+        plan.targets.to_h { |motion| [motion, place * (motion.peak || (motion.every * (1 - 1e-8)))] }.compare_by_identity
       end
 
       # Where in its loop a motion of +period+ is at time +t+: 0.0 up to 1.0.
@@ -1037,7 +1058,7 @@ module Asobi
 
       # A number of seconds (more than 0), or a teaching error.
       def seconds(value, word, name, example)
-        Check.number(value, word:, name:, example:, min: 0)
+        Check.number(value, word:, name:, example:, min: 0, of: :time)
         unless value.positive?
           raise Messages.error(ArgumentError, :need_positive, word:, name:, example:, got: value.inspect)
         end
@@ -1052,7 +1073,7 @@ module Asobi
       def period(word, every, beats, default, example, in_beats)
         return seconds(every.nil? ? default : every, word, :every, example) if beats.nil?
         unless every.nil?
-          raise Messages.error(ArgumentError, :every_and_beats, word:, every: every.inspect, beats: beats.inspect,
+          raise Messages.error(ArgumentError, :every_and_beats, word:, every: Check.shown(every), beats: Check.shown(beats),
                                                                  example: in_beats)
         end
 
@@ -1094,15 +1115,15 @@ module Asobi
 
     # The picture at page time +t+, with the motions in +rest+ (a Hash of
     # them, compare_by_identity) held on the clock of a reaction that has
-    # not started: at +react+ seconds of it, 0 unless a trail's copy is
-    # drawn earlier (the picture of a D1 reaction before it plays,
-    # Plan::React). Rooms are not resolved. With nothing in +rest+ it is
-    # at(t). Internal.
+    # not started, each at its second there (Motion.resting), +react+ seconds
+    # later: 0 unless a trail's copy is drawn earlier (the picture of a D1
+    # reaction before it plays, Plan::React). Rooms are not resolved. With
+    # nothing in +rest+ it is at(t). Internal.
     def moment(t, rest, react = 0.0)
       Motion.quietly(@seed) do
         case (plan = @plan)
         when Plan::Word, Plan::Frames
-          own = rest.key?(self) ? react : t
+          own = rest.key?(self) ? rest[self] + react : t
           next Motion.node_at(plan.step.call(own), t) if plan.kind_of?(Plan::Frames) && plan.kind == :motion
 
           node = plan.source.is_a?(Motion) ? Room.resolve(plan.source.moment(t, rest, react)) : plan.source
@@ -1116,7 +1137,7 @@ module Asobi
           end
           Motion.trail_layers(plan.count, plan.gap, t, moment)
         when Plan::React
-          plan.source.moment(t, rest.merge(plan.targets.to_h { [_1, true] }), react)
+          plan.source.moment(t, rest.merge(Motion.resting(plan)), react)
         end
       end
     end
@@ -1374,7 +1395,11 @@ module Asobi
       end
       period = Motion.period(:shift_color, every, beats, 4, "shift_color(to: :crimson, every: 4)",
                              "shift_color(:navy, :gold, beats: 8)")
-      css = colors.map { Color.css(_1) }
+      css = colors.map do |color|
+        raise Messages.error(TypeError, :value_in_shift, got: color.code, follow: color.bare.follow) if color.is_a?(Value)
+
+        Color.css(color)
+      end
       all = Asobi.all_option(all, word: :shift_color, example: "row.shift_color(:navy, :gold, all: true)")
       eased = Ease.check(ease, word: :shift_color, default: :smooth)
       source = Motion.reach(self)

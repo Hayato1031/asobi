@@ -65,10 +65,11 @@ class SettingsTest < Minitest::Test
       codes = [FLOWER["code"], FEWER, SWITCHES].map { AsobiSite.display_code(_1) }
       first = JSON.parse(page("playground.html")[%r{id="play-config">(.*?)</script>}m, 1])["defaultCode"]
       plain = "show circle(20)\n"
-      answers = (codes + [first, plain]).to_h { |code| [code, Asobi::Reel.json(honest("piece", code)["reel"])] }
+      started = "show circle(20 + by(:slider, :size, start: 0.5) * 40)\n"
+      answers = (codes + [first, plain, started]).to_h { |code| [code, Asobi::Reel.json(honest("piece", code)["reel"])] }
       file = File.join(built, "answers.json")
       File.write(file, JSON.generate(answers))
-      ask = { flower: codes[0], fewer: codes[1], plain:, sent: "fewer", switches: "switches", word: "spin" }
+      ask = { flower: codes[0], fewer: codes[1], plain:, started:, sent: "fewer", switches: "switches", word: "spin" }
       out, err, status = capture3_utf8({ "ASK" => JSON.generate(ask) }, AsobiSite.node, CHECK, File.join(built, "out"), file)
       skip "Chrome is not installed (set CHROME=/path/to/chrome)" if status.exitstatus == 2
       assert status.success?, err
@@ -104,6 +105,13 @@ class SettingsTest < Minitest::Test
 
   def test_a_link_without_settings_opens_as_before
     assert_equal [0, nil], seen["plain"]
+  end
+
+  # What is as the sketch starts it is not in the link; 0 is, when that is not the start.
+  def test_a_slider_with_a_start
+    (start, untouched), (moved, sent) = seen["started"]
+    assert_equal [0.5, nil], [start, untouched]
+    assert_equal [0, { "s" => { "size" => 0 } }], [moved, JSON.parse(sent)]
   end
 
   def test_ai_agents_get_links_that_open_from_every_kind_of_page

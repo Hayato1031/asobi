@@ -103,9 +103,18 @@ module WholeReel
   # what their numbers point to in the tables in their place: equal exactly
   # when the frames are, whatever the order of the tables. +book+ makes a
   # node once: two reels compared share it. (["shared", ...] and
-  # ["frames", ...] stand in their places as what they draw, and a move by
-  # 0, 0 as what it moves: an item has one where its way goes through 0, 0.)
-  def pictures(reel, book = {}) = Reader.new(reel, book).pictures
+  # ["frames", ...] stand in their places as what they draw, a place that
+  # only moves as a move, and a move by 0, 0 as what it moves: an item has
+  # one where its way goes through 0, 0.)
+  # +ends+: the parts of which only the first frame and the last count (what
+  # a whole reel has of those that straight(reel) says of the other one).
+  def pictures(reel, book = {}, ends: []) = Reader.new(reel, book).pictures(ends)
+
+  # The numbers of the parts that follow a value straight: they have two
+  # frames, and the browser shows what is between those.
+  def straight(reel)
+    reel.fetch("frames", []).each_index.select { |i| reel["frames"][i].then { _1.is_a?(Hash) && _1["between"] && _1["n"] == 2 } }
+  end
 
   class Reader
     TABLES = %w[colors gradients looks shapes shared].freeze
@@ -273,8 +282,9 @@ module WholeReel
 
     # --- pictures -----------------------------------------------------------
 
-    def pictures
+    def pictures(ends = [])
       @whole = reel
+      ends.each { |i| @whole["frames"][i] = @whole["frames"][i].values_at(0, -1) }
       @parts = {}
       @shared = {}
       @seen = {}.compare_by_identity
@@ -294,7 +304,10 @@ module WholeReel
           when "draw" then note(["draw", @whole["shapes"][rest[0]].then { |s| s[0] == "text" ? [*s[0, 3], @whole["fonts"][s[3]], *s[4..]] : s }, look(@whole["looks"][rest[1]])])
           when "group", "tiles" then note([kind, *rest[0].map { seen(_1) }])
           when "move" then rest[0, 2] == [0, 0] ? seen(rest[2]) : note(["move", rest[0], rest[1], seen(rest[2])])
-          when "place", "later" then note([kind, rest[0], seen(rest[1])])
+          when "place"
+            *turn, x, y = rest[0]
+            turn == [1, 0, 0, 1] ? seen(["move", x, y, rest[1]]) : note(["place", rest[0], seen(rest[1])])
+          when "later" then note(["later", rest[0], seen(rest[1])])
           when "react" then note(["react", rest[0], seen(rest[1])])
           when "word" then note(["word", word(rest[0]), seen(rest[1]), rest[2]])
           when "use" then @shared[rest[0]] ||= seen(@whole["shared"][rest[0]])

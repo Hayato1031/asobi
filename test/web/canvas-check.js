@@ -863,6 +863,31 @@ const MOVING_ATTACKS = [
     ["as a string", "0"], ["as an address", "/note"], ["null", null], ["true", true], ["in a list", [0]], ["Infinity", INF], ["1e20", 1e20]]),
   ["a react's send with no sends in the reel", "react", (r) => { reactOf(r, "click").send = 0; }],
   ["a value's send", "sends", (r) => { reactOf(r, "value").send = 0; }],
+  // 0.5.0's curves (DESIGN.md section 18): 2 to 61 numbers from 0 to 1, on a value only, and on none of a send's
+  ...fields("curves", "a curve", (r) => [reactOf(r, "value", (f) => f.slider === "size"), "curve"], [["empty", []], ["of 1", [1]],
+    ["of 62", Array(62).fill(0.5)], ["past 1", [0, 1.001]], ["below 0", [-0.001, 1]], ["of a NaN", [0, NaN]], ["of a text", [0, "1"]],
+    ["of a null", [null, 1]], ["of true", [true, 1]], ["in a list", [[0, 1]]], ["as an object", { 0: 0, 1: 1, length: 2 }], ["as a number", 1],
+    ["as 0", 0], ["as a string", "01"], ["''", ""], ["true", true], ["false", false], ["null", null], ["30,000,000 long", sparse(30000000)]]),
+  ["a curve to Infinity", "curves", (r) => raw(r, (x) => { reactOf(r, "value", (f) => f.slider === "size").curve[1] = x; }, "1e999")],
+  ["a hole in a curve", "curves", (r) => { reactOf(r, "value", (f) => f.slider === "size").curve.length += 1; }],
+  ["a curve of __proto__", "curves", (r) => text(JSON.stringify(r).replace('"curve":', '"__proto__":'))],
+  ...[["click", {}], ["hover", {}], ["key", { key: "1", toggle: true }], ["beat", { from: "mic" }], ["osc", { osc: "/kick" }]]
+    .map(([turn, more]) => [`a ${turn} with a curve`, "curves", (r) => { push(r, ["react", { turn, ...more, curve: [0, 1] }, ["draw", 0, 0]]); }]),
+  ["a curve on a word", "curves", (r) => { wordOf(r, "pulse").curve = [0, 1]; }],
+  ["a curve of no source", "curves", (r) => { push(r, ["react", { turn: "value", curve: [0, 1] }, ["draw", 0, 0]]); }],
+  ...[["of 1", [1]], ["past 1", [0, 2]], ["as a number", 0.5]]
+    .map(([name, v]) => [`a screen effect's curve ${name}`, "curves", (r) => { r.screen.glitch.curve = v; }]),
+  ["a send's value with a curve", "sends", (r) => { r.sends[1][2].curve = [0, 0.5]; }],
+  // where the sliders start (0.5.0): a number from 0 to 1 for each of them, and none without them
+  ...fields("curves", "starts", (r) => [r.values, "starts"], [["of 1 for 2 sliders", [0.5]], ["of 3 for 2 sliders", [0.5, 0, 0]], ["empty", []],
+    ["past 1", [0.5, 1.001]], ["below 0", [-0.001, 0]], ["of a NaN", [NaN, 0]], ["of a text", ["0.5", 0]], ["of a null", [0.5, null]],
+    ["of true", [true, 0]], ["in a list", [[0.5, 0]]], ["as an object", { 0: 0.5, 1: 0, length: 2 }], ["as a number", 0.5], ["as a string", "00"],
+    ["null", null], ["true", true], ["30,000,000 long", sparse(30000000)]]),
+  ["starts to Infinity", "curves", (r) => raw(r, (x) => { r.values.starts[0] = x; }, "1e999")],
+  ["a hole in the starts", "curves", (r) => { r.values.starts.length = 1; r.values.starts.length = 2; }],
+  ["starts of a slider gone", "curves", (r) => { r.values.sliders.pop(); }],
+  ...[["empty", []], ["of 1", [0.5]]].map(([name, v]) => [`starts ${name} without sliders`, "words", (r) => { r.values = { starts: v }; }]),
+  ["starts instead of sliders", "react", (r) => { push(r, ["react", { turn: "value", slider: "size" }, ["draw", 0, 0]]); (r.values ||= {}).starts = [0.5]; }],
   ["a word's send", "sends", (r) => { wordOf(r, "bounce").send = 0; }],
   ["a screen effect's send", "sends", (r) => { r.screen = { crt: { turn: "value", slider: "size", send: 0 } }; }],
   // laters
@@ -1344,6 +1369,7 @@ function wrong(r) {
     if (f.turn === "osc" && !("osc" in f)) problems.push("a turn osc of no address");
     if (("lo" in f || "hi" in f) && !(typeof f.lo === "number" && typeof f.hi === "number" && f.lo !== f.hi && "osc" in f)) problems.push("in: of an OSC value");
     if ("hit" in f && !(f.hit === true && "osc" in f && !("lo" in f))) problems.push(`a hit ${f.hit}`);
+    if ("curve" in f && !(f.turn === "value" && f.curve.length > 1 && f.curve.length <= 61 && f.curve.every((n) => n >= 0 && n <= 1))) problems.push("a curve");
     if ("send" in f) f.turn === "value" ? problems.push("a value's send") : within(f.send, (r.sends || []).length, "send");
   };
   if ("sends" in r) {
@@ -1351,7 +1377,7 @@ function wrong(r) {
     if (!Array.isArray(sends) || !sends.length || sends.length > 16) problems.push("sends");
     else for (const [address, ...sent] of sends) {
       if (typeof address !== "string" || !/^\/[A-Za-z0-9_.\/-]{1,63}$/.test(address) || sent.length > 8) problems.push(`a send ${address}`);
-      sent.forEach((f) => (f && f.turn === "value" ? head(f) : problems.push(`a send's value ${JSON.stringify(f)}`)));
+      sent.forEach((f) => (f && f.turn === "value" && !("curve" in f) ? head(f) : problems.push(`a send's value ${JSON.stringify(f)}`)));
     }
   }
   if ("screen" in r) {
@@ -1429,6 +1455,8 @@ function wrong(r) {
   frames.forEach((part, m) => part.flat().forEach((c) => walk(c, r.shared.length, null, true, [`frames ${m}`])));
   walk(r.scene, r.shared.length, false, false, []);
   if (budget < 0) problems.push("too big to look through");
+  if ("starts" in values && !(Array.isArray(values.starts) && values.sliders && values.starts.length === values.sliders.length &&
+                              values.starts.every((n) => n >= 0 && n <= 1))) problems.push(`starts ${JSON.stringify(values.starts)}`);
   for (const k of ["sliders", "toggles", "osc"]) {
     const list = values[k] || [];
     if (list.length > 16 || new Set(list).size !== list.length || list.length !== used[k].size || !list.every((x) => used[k].has(x))) {

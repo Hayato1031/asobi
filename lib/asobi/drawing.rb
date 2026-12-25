@@ -395,11 +395,12 @@ module Asobi
     # "music") or osc: (an OSC address, with lo: and hi:, the ends of its
     # in:, or with hit: true for on_osc); toggle: true is a switch (a
     # click's, a key's, or a value of a key's). turn "osc" has its osc:.
-    # once: true is a hover that plays once (when_hovered).
+    # once: true is a hover that plays once (when_hovered). curve: is what a
+    # sum makes of a value, by(low * 0.5) (Value#curve).
     # Only the fields it has, in this order (the order the browser's check
     # copies a react in: DESIGN.md section 16, "Canvas リール v1", and
-    # section 17); none of once:, slider:, beat:, osc: and toggle: is in a
-    # reel of SVG frames (it cannot play them: Reel.svg_values!).
+    # section 17); none of once:, slider:, beat:, osc:, curve: and toggle: is
+    # in a reel of SVG frames (it cannot play them: Reel.svg_values!).
     def turn(reaction)
       out = { turn: reaction.turn }
       out[:once] = true if reaction.once
@@ -416,6 +417,7 @@ module Asobi
         out[:hi] = reaction.hi unless reaction.hi.nil?
         out[:hit] = true if reaction.hit
       end
+      out[:curve] = reaction.curve if reaction.curve
       out[:toggle] = true if reaction.toggle
       case reaction.sound
       when String then out[:sound] = reaction.sound
@@ -534,7 +536,7 @@ module Asobi
       strength = grain_strength(grain)
       view = view(art.box(IDENTITY), margin:, paper:)
       size = paper && paper_size(paper)
-      background = Color.css(on)
+      background = Color.background(on)
       background = nil if %w[none transparent].include?(background)
       { view:, paper: size, background:, grain: strength,
         line_join: LINE_JOIN, line_cap: LINE_CAP, defaults: DEFAULTS, picture: art }
@@ -557,10 +559,13 @@ module Asobi
     end
 
     def paper_size(paper)
-      ok = paper.is_a?(Array) && paper.size == 2 && paper.all? { Check.number?(_1) && _1.positive? }
-      raise Messages.error(ArgumentError, :bad_paper, got: paper.inspect) unless ok
+      sides = paper.is_a?(Array) && paper.size == 2
+      return paper.map(&:to_f) if sides && paper.all? { Check.number?(_1) && _1.positive? }
 
-      paper.map(&:to_f)
+      follows = sides && paper.index { Value.number?(_1) }
+      raise Check.not_a_number(paper[follows], :paper, %i[width height][follows], nil) if follows
+
+      raise Messages.error(ArgumentError, :bad_paper, got: Check.shown(paper))
     end
 
     # true is 0.12; false or nil is none; a number from 0 to 1.

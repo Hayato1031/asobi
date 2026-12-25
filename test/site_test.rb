@@ -2254,6 +2254,20 @@ class SiteTest < Minitest::Test
     assert_equal [["b", "b", "range", 1], ["c", "c", "range", 1]], sl["labels"], "the name as text and aria-label; a range 0..1"
     assert_equal [[0.3], [0.9], [0]], sl.values_at("back", "kept", "forgotten"), "gone and back; 64 gone names kept, the 65th forgets the oldest"
 
+    st = hand["starts"]
+    assert_equal [[0.5, 0], [0.5, 0]], st["alone"], "values.starts, in both windows"
+    assert_equal [[0.5, 0], [0.7, 0.2]], st.values_at("opened", "changed"), "a new start: there, while nobody moved it"
+    assert_equal [[0.9, 0.4], [0.9, 0], [0.9, 0]], st.values_at("moved", "without", "same"), "moved, it stays"
+    assert_equal [[1], [0.9, 0.8]], st.values_at("other", "back"), "gone and back: moved or not, as it was"
+    assert_equal [[0.3], [0.6]], st.values_at("forgotten", "again"), "the 65th gone name starts anew"
+    assert_empty st["apart"], "a stage window shows the same"
+
+    cu = hand["curves"]
+    assert_equal 6, cu["slid"].size
+    cu["slid"].each { |v, drives| near.(cu["curves"].map { Asobi::Value.along(_1, v) }, drives, "along their curves at #{v}, as Ruby reads them") }
+    assert_equal [0.25, 0.5, 0.25, 1, 0.25, 0.5], cu["paused"], "paused, the slider moved: along them too"
+    near.([0, 0.75, 1, 1], cu["pressed"], "1 - a press: 1 less (1 - t / 0.5)^2")
+
     assert_equal({ "reelOff" => { "knobs" => 1, "on" => true, "buttons" => false }, "pageOff" => { "knobs" => 0, "on" => false } }, hand["controls"],
                  "the Reel's controls: false keeps the sliders; the page's hides them")
 
@@ -2351,6 +2365,7 @@ class SiteTest < Minitest::Test
     assert_equal 1, r["pausedAt"]["draws"]
     assert_in_delta 0.5, r["pausedAt"]["t"][0], 1e-9, "at the paused moment"
     assert_in_delta 0.7, r["pausedAt"]["crt"], 1e-9
+    near.([1, 0.75, 0.5], fx["curve"], "chromatic by a slider, along its curve")
 
     size = fx["size"]
     assert_equal({ "source" => [1920, 1080], "painted" => [1920, 1080], "side" => 960, "out" => true }, size["uhd"], "3840 x 2160: at 1920 x 1080")

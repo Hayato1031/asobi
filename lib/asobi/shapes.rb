@@ -10,32 +10,37 @@ module Asobi
   #
   # With require "asobi" they work everywhere, like puts. With
   # require "asobi/pure" write Asobi.circle(...).
+  #
+  # A number that is not a count may be a value (see Asobi::Value):
+  # circle(10 + by(:music, :low) * 40). Shapes.size answers nil for one, and
+  # the word makes a part of it.
   module Shapes
     def circle(radius_ = nil, radius: radius_ || 10)
-      Circle.new(Shapes.size(radius, :circle, :radius, "circle(radius: 10)"))
+      r = Shapes.size(radius, :circle, :radius, "circle(radius: 10)") or return Value.part(nil, :circle, radius)
+      Circle.new(r)
     end
 
     def ellipse(width_ = nil, height_ = nil, width: width_ || 30, height: height_ || 20)
       w = Shapes.size(width, :ellipse, :width, "ellipse(width: 30, height: 20)")
       h = Shapes.size(height, :ellipse, :height, "ellipse(width: 30, height: 20)")
-      Ellipse.new(w / 2.0, h / 2.0)
+      w && h ? Ellipse.new(w / 2.0, h / 2.0) : Value.part(nil, :ellipse, width, height)
     end
 
     def rect(width_ = nil, height_ = nil, width: width_ || 30, height: height_ || 20)
       w = Shapes.size(width, :rect, :width, "rect(width: 30, height: 20)")
       h = Shapes.size(height, :rect, :height, "rect(width: 30, height: 20)")
-      Rect.new(w, h)
+      w && h ? Rect.new(w, h) : Value.part(nil, :rect, width, height)
     end
 
     def square(size_ = nil, size: size_ || 20)
-      s = Shapes.size(size, :square, :size, "square(size: 20)")
+      s = Shapes.size(size, :square, :size, "square(size: 20)") or return Value.part(nil, :square, size)
       Rect.new(s, s)
     end
 
     # Equilateral, pointing up; +size+ is the length of a side. Centred on
     # its bounding box, so it lines up with other shapes.
     def triangle(size_ = nil, size: size_ || 20)
-      s = Shapes.size(size, :triangle, :size, "triangle(size: 20)")
+      s = Shapes.size(size, :triangle, :size, "triangle(size: 20)") or return Value.part(nil, :triangle, size)
       h = s * Math.sqrt(3) / 2
       Path.through([[0.0, -h / 2], [s / 2.0, h / 2], [-s / 2.0, h / 2]], closed: true)
     end
@@ -44,25 +49,34 @@ module Asobi
     def polygon(sides_ = nil, radius_ = nil, sides: sides_ || 6, radius: radius_ || 10)
       n = Check.whole(sides, word: :polygon, name: :sides, example: "polygon(sides: 6)", min: 3, max: Check::MOST_CORNERS)
       r = Shapes.size(radius, :polygon, :radius, "polygon(sides: 6, radius: 10)")
+      return Value.part(nil, :polygon, n, radius) unless r
+
       Path.through(Array.new(n) { |i| Geometry.polar(r, i * 360.0 / n) }, closed: true)
     end
 
     def star(points_ = nil, radius_ = nil, points: points_ || 5, radius: radius_ || 10, inner: nil)
       n = Check.whole(points, word: :star, name: :points, example: "star(points: 5)", min: 2, max: Check::MOST_CORNERS)
       r = Shapes.size(radius, :star, :radius, "star(points: 5, radius: 10)")
-      inner = Shapes.size(inner || r * 0.45, :star, :inner, "star(radius: 10, inner: 4)")
-      corners = Array.new(n * 2) { |i| Geometry.polar(i.even? ? r : inner, i * 180.0 / n) }
+      dent = Shapes.size(inner || r * 0.45, :star, :inner, "star(radius: 10, inner: 4)") if inner || r
+      return Value.part(nil, :star, n, radius, inner:) unless r && dent
+
+      corners = Array.new(n * 2) { |i| Geometry.polar(i.even? ? r : dent, i * 180.0 / n) }
       Path.through(corners, closed: true)
     end
 
     # A straight black line lying flat.
     def line(length_ = nil, length: length_ || 20)
-      l = Shapes.size(length, :line, :length, "line(length: 20)")
+      l = Shapes.size(length, :line, :length, "line(length: 20)") or return Value.part(nil, :line, length)
       Path.through([[-l / 2, 0.0], [l / 2, 0.0]]).outlined(:black, width: 1)
     end
 
     def text(string = "asobi", size: 16, font: nil)
-      Text.new(string.to_s, Shapes.size(size, :text, :size, "text(\"ruby\", size: 16)"), font)
+      if string.is_a?(Value)
+        raise Messages.error(ArgumentError, :value_not_words, got: string.code, value: string.bare.code)
+      end
+
+      s = Shapes.size(size, :text, :size, "text(\"ruby\", size: 16)")
+      s ? Text.new(string.to_s, s, font) : Value.part(nil, :text, string.to_s, size:, font:)
     end
 
     # Joins the points in order, centred on the origin.
@@ -72,7 +86,8 @@ module Asobi
     def path(*points, closed: false, smooth: false)
       points = points.first if points.size == 1 && points.first.is_a?(Array) && points.first.first.is_a?(Array)
       points = [[0, 0], [40, -30], [80, 0]] if points.empty?
-      points = Shapes.points(points)
+      given = points
+      points = Shapes.points(given) or return Value.part(nil, :path, *given, closed:, smooth:)
       cx = (points.map(&:first).minmax.sum) / 2.0
       cy = (points.map(&:last).minmax.sum) / 2.0
       points = points.map { |x, y| [x - cx, y - cy] }
@@ -87,6 +102,8 @@ module Asobi
     #   arc(30, from: 90, to: 360)   three quarters
     #   arc(from: 0, to: 360)        a whole circle (as a line)
     def arc(radius_ = nil, radius: radius_ || 20, from: 0, to: 180)
+      return Value.part(nil, :arc, radius, from:, to:) if Value.any?(radius, from, to)
+
       r = Shapes.size(radius, :arc, :radius, "arc(radius: 20, from: 0, to: 180)")
       a = Check.number(from, word: :arc, name: :from, example: "arc(from: 0, to: 180)")
       b = Check.number(to, word: :arc, name: :to, example: "arc(from: 0, to: 180)")
@@ -107,6 +124,9 @@ module Asobi
     def wave(length_ = nil, height_ = nil, waves_ = nil,
              length: length_ || 100, height: height_ || 10, waves: waves_ || 3)
       example = "wave(length: 100, height: 10, waves: 3)"
+      raise Check.not_a_number(waves, :wave, :waves, example, :count) if waves.is_a?(Value) # (how many, though 2.5 is fine)
+      return Value.part(nil, :wave, length, height, waves) if Value.any?(length, height)
+
       l = Shapes.size(length, :wave, :length, example)
       h = Shapes.size(height, :wave, :height, example)
       w = Check.number(waves, word: :wave, name: :waves, example:, min: 0)
@@ -129,6 +149,7 @@ module Asobi
       example = "ring(radius: 20, thickness: 4)"
       r = Shapes.size(radius, :ring, :radius, example)
       t = Shapes.size(thickness, :ring, :thickness, example)
+      return Value.part(nil, :ring, radius, thickness) unless r && t
       return Circle.new(r) if t >= r
 
       Path.build(fill_rule: :evenodd) do |pen|
@@ -142,7 +163,7 @@ module Asobi
 
     # +size+ is the width of the whole heart.
     def heart(size_ = nil, size: size_ || 20)
-      s = Shapes.size(size, :heart, :size, "heart(size: 20)")
+      s = Shapes.size(size, :heart, :size, "heart(size: 20)") or return Value.part(nil, :heart, size)
       raw, box = Shapes.heart_outline
       k = s / box.width
       Shapes.map_path(raw) { |x, y| [(x - box.cx) * k, (y - box.cy) * k] }
@@ -154,6 +175,8 @@ module Asobi
       example = "petal(length: 20, width: 10)"
       l = Shapes.size(length, :petal, :length, example)
       w = Shapes.size(width, :petal, :width, example)
+      return Value.part(nil, :petal, length, width) unless l && w
+
       raw, box = Shapes.petal_outline
       Shapes.map_path(raw) { |x, y| [x * w / box.width, y * l] }
     end
@@ -169,12 +192,15 @@ module Asobi
       long = size.nil? ? nil : Shapes.size(size, :image, :size, "image(\"cat.jpg\", 80)")
       w = width.nil? ? nil : Shapes.size(width, :image, :width, "image(\"cat.jpg\", width: 80)")
       h = height.nil? ? nil : Shapes.size(height, :image, :height, "image(\"cat.jpg\", height: 80)")
-      if long && (w || h)
-        got = [size.inspect, *{ width:, height: }.compact.map { |name, value| "#{name}: #{value.inspect}" }]
+      if size && (width || height)
+        got = [Check.shown(size), *{ width:, height: }.compact.map { |name, value| "#{name}: #{Check.shown(value)}" }]
         raise Messages.error(ArgumentError, :image_size_twice, got: got.join(", "))
       end
 
-      file = ImageFile.open(file, from: ImageFile.folder_of_caller)
+      # (opened here also for a part: its pictures are made from other lines)
+      file = ImageFile.open(file, from: ImageFile.folder_of_caller) unless file.is_a?(ImageFile)
+      return Value.part(nil, :image, file, size, width:, height:) if Value.any?(size, width, height)
+
       long ||= 100.0 unless w || h
       w, h = file.fit(long, w, h)
       Styled.made(Image.new(file, w, h), { fill: Style::OWN }.freeze)
@@ -184,7 +210,7 @@ module Asobi
     def space(width_ = nil, height_ = nil, width: width_ || 10, height: height_ || width)
       w = Shapes.size(width, :space, :width, "space(width: 10)")
       h = Shapes.size(height, :space, :height, "space(width: 10, height: 20)")
-      Space.new(w, h)
+      w && h ? Space.new(w, h) : Value.part(nil, :space, width, height)
     end
 
     # The empty picture.
@@ -289,8 +315,11 @@ module Asobi
       Path.new(commands:, fill_rule: path.fill_rule)
     end
 
+    # A length as a Float, or nil when it is a value (or no colour: Check
+    # says what else it is).
     def self.size(value, word, name, example)
       return value.to_f if Check.plain?(value) && value >= 0
+      return if value.is_a?(Value) && !value.color?
 
       Check.number(value, word:, name:, example:, min: 0)
     end
@@ -299,7 +328,8 @@ module Asobi
       clean = list.map do |point|
         x, y = point if point.is_a?(Array) && point.size == 2
         next [x.to_f, y.to_f] if Check.plain?(x) && Check.plain?(y)
-        raise Messages.error(ArgumentError, :bad_point, got: point.inspect) unless Check.number?(x) && Check.number?(y)
+        return if Value.any?(point)
+        raise Messages.error(ArgumentError, :bad_point, got: Check.shown(point)) unless Check.number?(x) && Check.number?(y)
 
         [x.to_f, y.to_f]
       end
