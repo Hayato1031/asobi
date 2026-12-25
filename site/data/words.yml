@@ -408,7 +408,7 @@
     en: |-
       The copies are all in the same place, so you cannot see the difference yet. Arrange them with `in_row`, `in_ring`, `in_fan` and the other arranging words.
 
-      The result is a group of pictures (a `Many`): one picture that is also a list. `a * 12` is the same as `a.repeat(12)`.
+      The result is a group of pictures (a `Many`): one picture that is also a list. `a * 12` is the same as `a.repeat(12)`. The most is 1,000,000 copies: a mistyped number stops with an error before it can freeze your computer.
 
       Because it is a list, you can pick some of it: `take(4)`, `drop(4)`, `first(3)`, `last(3)`, `dots[2..5]`, and `select { }` or `reject { }`. The answer is again a group, with each picture where it was and the colours given to the whole group, so it is still a picture: `dots.take(4).colored(:gold)` paints the first four, and `dots[2..5].pulse` sets them in motion. One picture alone, `dots[0]`, `first` or `last`, is just that picture.
 
@@ -416,7 +416,7 @@
     ja: |-
       増えた絵はみんな同じ場所に重なっているので、そのままでは違いが見えません。`in_row`、`in_ring`、`in_fan` などの並べる言葉で並べます。
 
-      できあがりは「絵の集まり」(`Many`)です。1枚の絵でもあり、リストでもあります。`a * 12` は `a.repeat(12)` と同じです。
+      できあがりは「絵の集まり」(`Many`)です。1枚の絵でもあり、リストでもあります。`a * 12` は `a.repeat(12)` と同じです。増やせるのは 1,000,000 個までです。打ちまちがえた大きな数は、パソコンが固まる前にエラーになります。
 
       リストなので、一部を選び出せます。`take(4)`、`drop(4)`、`first(3)`、`last(3)`、`dots[2..5]`、それに `select { }` と `reject { }`。答えもまた絵の集まりで、絵はそれぞれ元の場所のまま、集まり全体に付けた色もそのままです。だからそのまま絵として使えます。`dots.take(4).colored(:gold)` は最初の4つを金色にし、`dots[2..5].pulse` はその4つを動かします。1つだけ選ぶ `dots[0]`、`first`、`last` は、その1枚の絵です。
 
@@ -1857,7 +1857,7 @@
 
       The address is written as in `on_osc`. Up to 8 numbers and texts can go with it, like `sending("/note", 60, "piano")`. After a reaction word, a value can go too, as it is at that moment: `sending("/x", by(:mouse_x))`. One picture can send 16 different messages, and its motions up to 1,000 a second in all.
 
-      The live view (`asobi sketch.rb`) does the sending, to Sonic Pi on your computer (port 4560). To send somewhere else, say so in the command: `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another computer. In Sonic Pi, wait for the message with `sync "/osc*/step"`. In the playground and in a saved `.html` page the picture moves the same, and nothing is sent.
+      The live view (`asobi sketch.rb`) does the sending, to Sonic Pi on your computer (port 4560). To send somewhere else, say so in the command: `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another computer. In Sonic Pi, wait for the message with `sync "/osc*/step"`. In the playground and in a saved `.html` page the picture moves the same, and nothing is sent. `sending` needs a motion or a reaction before it: a still picture has no moment to send.
     ja: |-
       `sounding` はブラウザの中で音を鳴らします。`sending` は、何かが起きたことを Sonic Pi などの音楽のソフトに知らせます。OSC のメッセージを送ります(`on_osc` を見てください)。
 
@@ -1865,7 +1865,7 @@
 
       アドレスの書き方は `on_osc` と同じです。数と文字を8個までいっしょに送れます。`sending("/note", 60, "piano")`。反応の後ろなら、そのときの値も送れます。`sending("/x", by(:mouse_x))`。1つの絵で送れるのは16種類まで、くり返す動きからは合わせて1秒に1,000回までです。
 
-      送るのはライブ表示(`asobi sketch.rb`)です。送り先は、このコンピューターの Sonic Pi(4560 番)です。ほかへ送るときはコマンドで書きます。`asobi sketch.rb --osc-to 9000`、ほかのコンピューターへは `--osc-to 192.168.1.5:9000`。Sonic Pi の側では `sync "/osc*/step"` で待ちます。遊び場と保存した `.html` のページでは、絵は同じように動き、何も送りません。
+      送るのはライブ表示(`asobi sketch.rb`)です。送り先は、このコンピューターの Sonic Pi(4560 番)です。ほかへ送るときはコマンドで書きます。`asobi sketch.rb --osc-to 9000`、ほかのコンピューターへは `--osc-to 192.168.1.5:9000`。Sonic Pi の側では `sync "/osc*/step"` で待ちます。遊び場と保存した `.html` のページでは、絵は同じように動き、何も送りません。`sending` の前には、動きか反応の言葉が要ります。止まった絵には、送る瞬間がないからです。
   examples:
     - code: |
         dots = circle(8).colored(:cyan).repeat(8).in_row(gap: 8)
@@ -1874,6 +1874,12 @@
     - code: |
         show circle(20).colored(:tomato).pulse(every: 0.3, to: 1.5).when_clicked.sending("/note", 60)
       caption: { en: "In the live view, each click sends /note 60.", ja: "ライブ表示では、クリックするたびに /note 60 を送ります。" }
+    - code: |
+        strings = 8.times.map do |i|
+          rect(2, 120).colored(:gold).pulse(every: 0.5, width: 4).when_hovered.sending("/pluck", i)
+        end
+        show strings.to_art.in_row(gap: 14), on: :black
+      caption: { en: "In the live view, stroke the strings: each one sends /pluck and its number.", ja: "ライブ表示で弦をなぞると、弦ごとに /pluck と番号を送ります。" }
   see: [on_osc, send_osc, sounding, one_by_one]
 
 - word: send_osc

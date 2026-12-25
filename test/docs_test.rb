@@ -313,6 +313,18 @@ class DocsTest < Minitest::Test
     end
   end
 
+  # The Sonic Pi page's two programs for the other way round (asobi sends):
+  # the sketch is written with its require line, as it is pasted into a file.
+  def test_the_sonic_pi_pages_own_programs_match
+    programs = DocsHelper.data("sonic_pi").dig("back", "programs")
+    reel = assert_runs(programs["art"].delete_prefix(%(require "asobi"\n)), "sonic_pi.yml back art")
+    assert_equal [["/step"]], JSON.parse(Asobi::Reel.json(reel))["sends"]
+    assert_equal ["/kick"], reel.dig("values", "osc")
+    assert_includes programs["sound"], %(sync "/osc*/step")
+    assert_includes programs["sound"], %(osc "/kick")
+    assert_includes programs["sound"], %(use_osc "127.0.0.1", 4568)
+  end
+
   def test_runs_home_hero_code
     assert_runs HOME["hero_code"], "home.yml hero_code"
   end

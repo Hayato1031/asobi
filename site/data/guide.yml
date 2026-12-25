@@ -595,6 +595,39 @@
         en: "If nothing moves, press `L` in the live view: it lists each address the picture listens to, with the last number that came, and a lamp that lights when a message arrives. If an address never lights, check the port and the spelling. In Sonic Pi, write `\"127.0.0.1\"` and not `\"localhost\"`: with `\"localhost\"`, asobi 0.4.1 and older may receive nothing from Sonic Pi 5.1. When a message arrives that the sketch does not use, the terminal says so, with the addresses it does use, like `/Bass arrived, but this sketch doesn't use it (it uses /bass /kick)`. The playground and a saved `.html` page take no OSC, so there every OSC value stays at 0."
         ja: "動かないときは、ライブ表示で `L` キーを押します。絵が聞いているアドレスごとに、届いた最後の数と、メッセージが届くと灯るランプが出ます。いつまでも灯らないアドレスは、ポートとつづりを確かめてください。Sonic Pi では、`\"localhost\"` ではなく `\"127.0.0.1\"` と書きます。`\"localhost\"` だと、asobi 0.4.1 までは Sonic Pi 5.1 から何も届かないことがあります。スケッチが使っていないアドレスが届くと、ターミナルが、使っているアドレスといっしょに知らせます。たとえば「/Bass が届きましたが、このスケッチは使っていません（使っているのは /bass /kick）」。遊び場と保存した `.html` のページは OSC を受けないので、そこでは OSC の値はずっと 0 です。"
 
+    - text:
+        en: "OSC goes the other way, too: your picture can ring a music program. Write `sending(\"/step\")` after a motion, and it sends a message each time the motion starts over. With `one_by_one`, each dot sends on its own turn, with its number at the end: `/step 0`, `/step 1`, and so on. In Sonic Pi, `sync \"/osc*/step\"` waits for the next one. (Nothing is sent from this page. Run it with `asobi`.)"
+        ja: "OSC は逆向きにも使えます。絵から、音楽のソフトを鳴らせます。動きの後ろに `sending(\"/step\")` と書くと、動きが1周するたびにメッセージを送ります。`one_by_one` があれば、点が1つずつ自分の番で送り、最後に番号が付きます。`/step 0`、`/step 1` という形です。Sonic Pi では、`sync \"/osc*/step\"` で次の1つを待ちます。(このページからは送りません。`asobi` で動かすと送ります。)"
+      code: |
+        # In Sonic Pi:
+        #   use_bpm 120
+        #   live_loop :steps do
+        #     use_real_time
+        #     i, = sync "/osc*/step"
+        #     synth :pluck, note: scale(:e3, :minor_pentatonic, num_octaves: 3)[i]
+        #   end
+        dots = circle(5).colored(:hotpink).repeat(16).in_ring(70)
+        show dots.flash(beats: 4).one_by_one.sending("/step"), on: :black
+      words: [sending]
+      link:
+        page: integrations/sonic-pi
+        text: { en: "Tutorial: asobi × Sonic Pi", ja: "チュートリアル：asobi × Sonic Pi 連携" }
+    - text:
+        en: "`sending` can also follow a reaction word, and sends each time the reaction plays. `send_osc`, on a line of its own, sends a value each time it changes, like a knob you turn. Here, stroking a string sends `/pluck` with the string's number, and the knob sends `/size`."
+        ja: "`sending` は反応の言葉の後ろにも書けます。反応するたびに送ります。`send_osc` は1行で書き、つまみのような値が変わるたびに送ります。ここでは、弦をなぞると `/pluck` と弦の番号を送り、つまみを回すと `/size` を送ります。"
+      code: |
+        size = by(:slider, :size)
+        send_osc "/size", size
+        strings = 8.times.map do |i|
+          rect(2, 120).colored(:gold).pulse(every: 0.5, width: 4).when_hovered.sending("/pluck", i)
+        end
+        halo = circle(20).colored(:hotpink).pulse(to: 3).by(size)
+        show halo + strings.to_art.in_row(gap: 14), on: :black
+      words: [sending, send_osc, when_hovered]
+    - text:
+        en: "The messages go to Sonic Pi on the same computer (port 4560). To send them elsewhere, say so in the command: `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another computer. A sketch cannot set this itself, so a sketch someone gave you cannot choose where to send. Only the live view sends: in the playground and a saved `.html` page, the picture moves and nothing goes out. Press `L` to see where it sends and which addresses."
+        ja: "送り先は、同じパソコンの Sonic Pi(4560 番)です。ほかへ送るときは、コマンドで書きます。`asobi sketch.rb --osc-to 9000`、別のパソコンへは `--osc-to 192.168.1.5:9000`。スケッチの中からは変えられないので、もらったスケッチが勝手に送り先を選ぶことはありません。送るのはライブ表示だけです。遊び場と保存した `.html` のページでは、絵は動きますが、何も送りません。`L` キーを押すと、送り先とアドレスが出ます。"
+
 - id: own_class
   title: { en: "Make your own class a picture", ja: "自分のクラスを絵にする" }
   steps:

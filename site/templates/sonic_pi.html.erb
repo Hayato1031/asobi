@@ -27,6 +27,12 @@
 <%= partial("_steps", steps: words["connect"]["steps"], id: "connect", level: 3, file: "sonic_pi") %>
 </section>
 
+<section class="sp-part" id="back" aria-labelledby="back-title">
+  <h2 id="back-title"><%= h(t(words["back"]["title"])) %></h2>
+  <p><%= prose(words["back"]["lead"], words: false) %></p>
+<%= partial("_steps", steps: words["back"]["steps"], id: "back", level: 3, file: "sonic_pi") %>
+</section>
+
 <section class="sp-part" id="own" aria-labelledby="own-title">
   <h2 id="own-title"><%= h(t(words["own"]["title"])) %></h2>
   <p><%= prose(words["own"]["text"]) %></p>

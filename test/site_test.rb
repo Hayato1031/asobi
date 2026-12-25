@@ -1024,7 +1024,7 @@ class SiteTest < Minitest::Test
         (step["trouble"] || []).each { assert_includes part, "<dt><code>#{_1["says"]}</code></dt>" }
       end
     end
-    { ["code", "drums"] => %(step 2, code: should be art or sound, got "drums"), ["doen", "x"] => %(step 2: unknown key "doen") }.each do |(key, value), message|
+    { ["code", "drums"] => %(step 2, code: should be art, sound, back_art or back_sound, got "drums"), ["doen", "x"] => %(step 2: unknown key "doen") }.each do |(key, value), message|
       broken = steps.map(&:dup).tap { _1[1][key] = value }
       assert_equal "here, #{message}", assert_raises(AsobiSite::BuildError) { AsobiSite.check_steps(broken, "here") }.message
     end
