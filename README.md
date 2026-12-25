@@ -141,7 +141,7 @@ show flower.spin(every: 8)
 <details>
 <summary>Open another sketch or choose a port</summary>
 
-To open another sketch, pass its path to `asobi`, for example `asobi sketch.rb`. A file that contains `require "asobi"` and calls `show` also runs with `ruby sketch.rb`. Add `--no-open` to the `asobi` command to open the URL printed in the terminal yourself. The server looks for a free port starting at 4567. Use `--port 5000` to start the search at 5000. A sketch that listens for OSC uses port 4568; `--osc 9000` picks another, and `--osc-lan` also takes OSC from other devices on your network.
+To open another sketch, pass its path to `asobi`, for example `asobi sketch.rb`. A file that contains `require "asobi"` and calls `show` also runs with `ruby sketch.rb`. Add `--no-open` to the `asobi` command to open the URL printed in the terminal yourself. The server looks for a free port starting at 4567. Use `--port 5000` to start the search at 5000. A sketch that listens for OSC uses port 4568; `--osc 9000` picks another, and `--osc-lan` also takes OSC from other devices on your network. A sketch that sends OSC sends to port 4560; `--osc-to 9000` picks another.
 
 </details>
 
@@ -352,7 +352,7 @@ The gradient from cyan to hot pink is mixed in the Oklab colour space, so its mi
 
 ### React to clicks, the pointer and sound
 
-Write who drives a motion after it, and a click, the pointer or sound turns it instead of the clock. `when_clicked` plays the motion once on a click, `while_hovered` plays it while the pointer is over the picture, `when_hovered` plays it once, to its end, each time the pointer comes over it, and `when_pressed("a")` plays it once when the key is pressed. `by` picks a moment of the motion from a value: `by(:mouse_x)` follows the pointer from left to right.
+Write who drives a motion after it, and a click, the pointer or sound turns it instead of the clock. `when_clicked` plays the motion once on a click, and `when_pressed("a")` once when the key is pressed. `when_hovered` plays it once each time the pointer comes over the picture, and goes on to the end after the pointer leaves. `while_hovered` plays it only while the pointer is there, and stops when it leaves. On a touch screen, a sliding finger works as the pointer. `by` picks a moment of the motion from a value: `by(:mouse_x)` follows the pointer from left to right.
 
 ```ruby
 dot = circle(8).colored(:deeppink)
@@ -418,9 +418,9 @@ show flower.spin(every: 2).when_pressed("1", toggle: true), on: :black,
 
 Drag the knob to swell the flower, press **1** to start and stop the spin, and press **G** for the glitch. Knobs show in the live view, the playground, a saved HTML page and the website's pages, even with `controls: false`. **P** pauses the whole picture and its song while the knobs still work, and **L** shows a meter of the sound the picture hears, to check the microphone before a set. The Stage window shows no knobs, but follows yours.
 
-### Listen to other music tools: OSC
+### Play together with other music tools: OSC
 
-Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton (through Max for Live or TouchOSC) can send OSC messages. `by(:osc, "/bass")` is a value from 0 to 1, the first number sent to the address `/bass`; `on_osc("/kick")` jumps to 1 on every message to `/kick` and falls back in half a second. Both work in a screen effect too, and `ring.flash.on_osc("/kick")` plays a motion once for every message.
+OSC is a simple way for music tools to send each other short messages: an address such as `/kick`, with numbers or words. Sonic Pi, TidalCycles, Strudel, TouchOSC and Ableton (through Max for Live or TouchOSC) can send them. `by(:osc, "/bass")` is a value from 0 to 1, the first number sent to the address `/bass`; `on_osc("/kick")` jumps to 1 on every message to `/kick` and falls back in half a second. Both work in a screen effect too, and `ring.flash.on_osc("/kick")` plays a motion once for every message.
 
 ```ruby
 bass = by(:osc, "/bass")
@@ -442,6 +442,10 @@ end
 
 `by(:osc, "/note", in: 0..127)` turns a note number into 0 to 1. Press **L** to see which addresses arrive, and with what number. A message the sketch does not use is named in the terminal. Add `--osc-lan` to take OSC from a phone or a tablet on the same network, on a network you trust. The playground and a saved HTML page take no OSC, so there the values stay at 0. A bigger piece is in [examples/reactions/sonic_pi.rb](examples/reactions/sonic_pi.rb).
 
+asobi can send OSC too. Write `.sending("/step")` after a motion, and `/step` goes out each time the loop starts. With `one_by_one`, every copy sends when its own turn starts, with its number, counting from 0. After a reaction such as `when_clicked` or `when_hovered`, it sends at that moment: `.when_clicked.sending("/note", 60)`. `send_osc "/cutoff", by(:slider, :cutoff)` sends a value each time it changes.
+
+Messages go to Sonic Pi on the same computer (127.0.0.1, port 4560). To send them elsewhere, run `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another device. Only the command can choose this, not the sketch, so a sketch someone gave you cannot quietly send messages around your network. The playground and a saved HTML page send nothing, and the picture still moves. Press **L** to see where the messages go and the numbers sent.
+
 ### Save the file, see the change
 
 While a sketch runs, asobi watches its file. Save it in your editor and the picture in the browser is replaced without a page reload. The animation clock keeps running, so you can tune a number while watching the motion. While a new motion is being built, the old one keeps playing and a small dot lights up in the corner; the new one, with its song, takes over the moment it is ready.
@@ -455,7 +459,7 @@ While a sketch runs, asobi watches its file. Save it in your editor and the pict
 | Press **F** | Switch to full screen. Press again to go back. |
 | Press **M** | Mute the sound asobi plays. Press again to hear it. |
 | Press **P** | Pause the whole picture, its song and the sound it follows; the knobs still work. Press again to go on from there. |
-| Press **L** | Show or hide a small meter of the sound the picture hears: low, mid and high, and a lamp for the beat, and a line for each OSC address the picture listens to. |
+| Press **L** | Show or hide a small meter of the sound the picture hears: low, mid and high, and a lamp for the beat, and a line for each OSC address the picture listens to or sends to. |
 | Move the mouse | A small bar appears at the top for a few seconds, with the same choices and a **Stage window** button. |
 | Select **Stage window** | A second, clean window for a projector: the same picture and code, no buttons, and no sound, so the song plays once, from your own window. Pictures that react still move on the stage. It shows no knobs, but follows yours. |
 | Save a sketch with an error | The last picture stays visible, with the error message underneath. The message includes an example of how to fix it. |
@@ -523,6 +527,7 @@ Look up arguments and defaults in the [method reference](https://asobi.myura.me/
 | **React** | `when_clicked` `while_hovered` `when_hovered` `when_pressed` `on_beat`, and `by` to follow a value (`:mouse_x` `:mouse_y` `:mic` `:music`), with `by(:music, bands: 32)` for a value per band |
 | **Play by hand** | `by(:slider, :size)` for a knob, `toggle: true` on `when_pressed` and `when_clicked` for a switch, and `by(...)`, `on_beat` or `when_pressed("1")` on their own for a value to share; **P** to pause and **L** for a sound meter |
 | **Listen to OSC** | `by(:osc, "/bass")` and `by(:osc, "/note", in: 0..127)` for a value, `on_osc("/kick")` for a jump (or after a motion, to play it once); `asobi --osc N` and `--osc-lan`; **L** to see what arrives |
+| **Send OSC** | `sending("/step")` after a motion or a reaction, `send_osc` for a value; `asobi --osc-to N`; **L** to see what goes out |
 | **Make sound** | `play` for a song, `sounding` for effect sounds and notes |
 | **Turn values into pictures** | `to_art` on numbers, arrays, ranges, hashes, strings and symbols, and the `to_art` you define in your own class |
 | **Effects on the screen** | `crt:` `chromatic:` `glitch:` `pixelated:` `feedback:` in `show`, each `true`, a strength from 0 to 1, or a value |
@@ -585,7 +590,7 @@ p5.js and Processing draw imperatively inside `setup` and `draw` loops with muta
 
 **Q: Can asobi react to clicks, music, or a microphone, and can it make sound?**
 
-Yes. A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_pressed("a")`, `on_beat`, and `by(:mouse_x)`, `by(:mic, :low)` or `by(:music)`. `play "song.mp3"` plays a song in a loop, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a drum sound or a note made in the browser, with no sound files. Editing the code does not restart the song, so it suits live coding and VJ sets, and a saved HTML page still reacts and carries its song.
+Yes. A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed("a")`, `on_beat`, and `by(:mouse_x)`, `by(:mic, :low)` or `by(:music)`. `play "song.mp3"` plays a song in a loop, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a drum sound or a note made in the browser, with no sound files. Editing the code does not restart the song, so it suits live coding and VJ sets, and a saved HTML page still reacts and carries its song.
 
 **Q: How does asobi draw in the browser, and can I still get the 0.3 drawing?**
 
