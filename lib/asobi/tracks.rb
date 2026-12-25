@@ -150,7 +150,9 @@ module Asobi
 
       # These bones with +token+ under them.
       def [](token)
-        (@under ||= {}.compare_by_identity)[token] ||= Bones.new(self, token)
+        return @last if @last && @last.token.equal?(token)
+
+        @last = (@under ||= {}.compare_by_identity)[token] ||= Bones.new(self, token)
       end
 
       def tokens
@@ -172,6 +174,434 @@ module Asobi
       def turns = @turns ||= places.each_index.select { places[_1] == :turn }
     end
 
+    # The way of most pictures into the bones and the row of a frame, with no
+    # nodes on the way: shapes and words in plain colours and lines, what
+    # moves them, fades them and puts them together. The answer is the one
+    # their nodes give (Builder#build, then Reader#read_picture: the rules are
+    # those of Builder#painted, #many, #transformed and #fade). A picture with
+    # anything else in it (an effect, a gradient, a part with a clock) is read
+    # from its nodes.
+    #
+    # With +measure+ it works out the box of the frame too, as the pictures
+    # themselves do (the same sums in the same order: the same number to the
+    # last bit).
+    #
+    # No Ruby block is around a call that goes deeper: the browser's Ruby has
+    # little room for those (Many.each_layer).
+    module Walk
+      AT = Token.new(:at, %i[turn number number number number number])
+      CIRCLE = Token.new(:circle, %i[number])
+      ELLIPSE = Token.new(:ellipse, %i[number number])
+      RECT = Token.new(:rect, %i[number number number number])
+      FILL = Token.new(:look, %i[color], [["fill"]].freeze)
+      LINE = Token.new(:look, %i[color number], [["stroke"], ["width"]].freeze)
+      BOTH = Token.new(:look, %i[color color number], [["fill"], ["stroke"], ["width"]].freeze)
+      FADED = Token.new(:layer, %i[number], [["alpha"]].freeze)
+      NOTHING = [].freeze
+      NO_LINE = "none" # (the very String of Builder::DEFAULT, most of the time)
+      COLORS = 4096 # colours it remembers
+
+      private
+
+      # The pictures of +items+ into the frame, each a picture of its own: a
+      # group that is plain, or only in a colour, is laid into it.
+      def walk_all(items, fill, stroke, width, spill)
+        i = 0
+        open = nil # the plain groups we are in: their pictures, and which one is next
+        while true
+          if i == items.size
+            return if open.nil? || open.empty?
+
+            i = open.pop
+            items = open.pop
+            next
+          end
+          art = items[i]
+          i += 1
+          if art.is_a?(Many) && !tiles?(art.items)
+            style = art.style
+            if style.empty?
+              (open ||= []).push(items, i) if i < items.size
+              items = art.items
+              i = 0
+              next
+            end
+            line = Style.stroked?(style) ? Style.stroke_width(style) / 2.0 : 0.0
+            if only_colors?(style) && (line.zero? || spill.zero?)
+              walk_all(art.items, style.fetch(:fill, fill), style.fetch(:stroke, stroke), style.fetch(:stroke_width, width),
+                       spill + line)
+              next
+            end
+          end
+          walk_one(art, fill, stroke, width, spill)
+          within_limits
+        end
+      end
+
+      # The slices of a kaleidoscope (Drawing.slices?), asked in short: each of
+      # them has an effect.
+      def tiles?(items)
+        last = items.last
+        last = last.art while last.is_a?(Transformed)
+        last.is_a?(Styled) && last.style.key?(:effects) && Drawing.slices?(items)
+      end
+
+      def only_colors?(style) = Style.plain?(style) && (style[:opacity].nil? || num(style[:opacity]) >= 1)
+
+      # One picture of the frame.
+      def walk_one(art, fill, stroke, width, spill)
+        size = @row.size
+        nodes = @nodes
+        work = @work
+        @bones = @root
+        @placed = nil
+        found = walk(art, fill, stroke, width, spill, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        return lay_into(@list, size) if found
+        return if found.nil?
+
+        @row.slice!(size..)
+        @nodes = nodes
+        @work = work
+        reach(art.box(IDENTITY), spill) if @measure # (all that was measured of it is in there)
+        read_nodes(art, fill, stroke, width)
+      end
+
+      # The picture just read (from +size+ on in the row) into the pictures
+      # of a group: of a group in it, each picture.
+      def lay_into(list, size)
+        token = @bones.token
+        return list << @bones unless token.kind == :group && @placed == :here && @bones.up.up.equal?(@root)
+
+        @row.slice!(size, 6)
+        @nodes -= 1
+        list.concat(token.data)
+      end
+
+      def within_limits
+        raise Messages.error(ArgumentError, :canvas_too_many) if @nodes > MAX_NODES
+        raise Messages.error(ArgumentError, :canvas_too_much) if @work > MAX_WORK
+      end
+
+      # What +art+ draws in a look (+fill+, +stroke+, +width+) and under a
+      # transform (+a+ to +f+). nil: nothing, and nothing of it is in the row.
+      # false: its nodes have to say. Otherwise where in the row its colour is,
+      # when it is one shape in one plain colour (what a fade goes into), or
+      # true. +spill+: half the width of the line around it, for its box.
+      def walk(art, fill, stroke, width, spill, a, b, c, d, e, f)
+        case art
+        when Transformed then walk_moved(art, fill, stroke, width, spill, a, b, c, d, e, f)
+        when Styled, Many then walk_styled(art, fill, stroke, width, spill, a, b, c, d, e, f)
+        when Circle
+          r = art.r
+          around(e, f, Math.hypot(a * r, c * r), Math.hypot(b * r, d * r), spill) if @measure
+          r = num(r)
+          return nil unless r.positive?
+
+          found = look(fill, stroke, width) or return found
+          @row << r
+          paint(CIRCLE)
+        when Rect
+          x = art.w / 2.0
+          y = art.h / 2.0
+          around(e, f, (a * x).abs + (c * y).abs, (b * x).abs + (d * y).abs, spill) if @measure
+          w = num(art.w)
+          h = num(art.h)
+          return nil unless w.positive? && h.positive?
+
+          found = look(fill, stroke, width) or return found
+          @row.push(num(-x), num(-y), w, h)
+          paint(RECT)
+        when Path, Text
+          reach(art.box(Affine.new(a, b, c, d, e, f)), spill) if @measure
+          token, numbers, work = @outlines[art] ||= @outlines_before[art] || outline(art)
+          return nil unless token
+
+          found = look(fill, stroke, width) or return found
+          @work += work
+          @row.concat(numbers)
+          found = paint(token)
+          art.is_a?(Text) ? true : found
+        when Ellipse
+          rx = art.rx
+          ry = art.ry
+          around(e, f, Math.hypot(a * rx, c * ry), Math.hypot(b * rx, d * ry), spill) if @measure
+          rx = num(rx)
+          ry = num(ry)
+          return nil unless rx.positive? && ry.positive?
+
+          found = look(fill, stroke, width) or return found
+          @row.push(rx, ry)
+          paint(ELLIPSE)
+        when Space
+          reach(art.box(Affine.new(a, b, c, d, e, f)), spill) if @measure
+          nil
+        else false
+        end
+      end
+
+      # Moves directly inside each other are one.
+      def walk_moved(art, fill, stroke, width, spill, a, b, c, d, e, f)
+        m = nil
+        while art.is_a?(Transformed)
+          n = art.matrix
+          m = m ? m * n : n
+          if @measure
+            a, b, c, d, e, f = (a * n.a) + (c * n.b), (b * n.a) + (d * n.b), (a * n.c) + (c * n.d), (b * n.c) + (d * n.d),
+                               (a * n.e) + (c * n.f) + e, (b * n.e) + (d * n.f) + f
+          end
+          art = art.art
+        end
+        x = num(m.e)
+        y = num(m.f)
+        if m.translation?
+          return walk(art, fill, stroke, width, spill, a, b, c, d, e, f) if x.zero? && y.zero?
+
+          @row.push(true, 0, 0, 1, x, y)
+        else @row.push(num(m.a), num(m.b), num(m.c), num(m.d), x, y)
+        end
+        step(AT)
+        @placed = :moved
+        found = walk(art, fill, stroke, width, spill, a, b, c, d, e, f)
+        if found then @nodes += 1
+        elsif found.nil? then @row.pop(6)
+        end
+        found
+      end
+
+      # In the colours of a style, and through its opacity.
+      def walk_styled(art, fill, stroke, width, spill, a, b, c, d, e, f)
+        style = art.style
+        if style.size == 1 && style[:fill].is_a?(String) then fill = style[:fill] # most of them
+        elsif !style.empty?
+          return false unless Style.plain?(style)
+
+          alpha = style[:opacity] && num(style[:opacity])
+          if alpha && !alpha.positive?
+            reach(art.box(Affine.new(a, b, c, d, e, f)), spill) if @measure
+            return nil
+          end
+          if @measure && Style.stroked?(style)
+            return false unless spill.zero? # a line around a line
+
+            spill = Style.stroke_width(style) / 2.0 * Math.sqrt(((a * d) - (b * c)).abs)
+          end
+          fill = style.fetch(:fill, fill)
+          stroke = style.fetch(:stroke, stroke)
+          width = style.fetch(:stroke_width, width)
+          return walk_faded(art, alpha, fill, stroke, width, spill, a, b, c, d, e, f) if alpha && alpha < 1
+        end
+        return walk(art.art, fill, stroke, width, spill, a, b, c, d, e, f) if art.is_a?(Styled)
+
+        walk_group(art.items, fill, stroke, width, spill, a, b, c, d, e, f)
+      end
+
+      # Several pictures as one: a group of those that draw something (the
+      # pictures of a group in it are laid into it).
+      def walk_group(items, fill, stroke, width, spill, a, b, c, d, e, f)
+        return walk(items[0], fill, stroke, width, spill, a, b, c, d, e, f) if items.size == 1
+
+        placed = @placed
+        bones = @bones
+        @row.push(true, 0, 0, 1, 0, 0) unless placed
+        list = []
+        i = 0
+        open = nil # as in walk_all
+        while true
+          if i == items.size
+            break if open.nil? || open.empty?
+
+            i = open.pop
+            items = open.pop
+            next
+          end
+          art = items[i]
+          i += 1
+          if art.is_a?(Many) && art.style.empty?
+            (open ||= []).push(items, i) if i < items.size
+            items = art.items
+            i = 0
+            next
+          end
+          size = @row.size
+          @bones = @root
+          @placed = nil
+          found = walk(art, fill, stroke, width, spill, a, b, c, d, e, f)
+          next if found.nil?
+          return false unless found
+
+          lay_into(list, size)
+          within_limits
+        end
+        @bones = bones
+        @placed = placed
+        return false if list.size == 1 # the one picture itself
+
+        if list.empty?
+          @row.pop(6) unless placed
+          return nil
+        end
+        unless placed
+          step(AT)
+          @placed = :here
+        end
+        step(token(:group, list, nil))
+        @nodes += 1
+        true
+      end
+
+      # Seen through a fade: one shape in one plain colour has it in that
+      # colour, anything else is a layer. Which of the two it is, is known
+      # once it is in the row, as a picture of its own.
+      def walk_faded(art, alpha, fill, stroke, width, spill, a, b, c, d, e, f)
+        art = art.is_a?(Styled) ? art.art : Many.made(art.items)
+        if (art.is_a?(Circle) || art.is_a?(Rect) || art.is_a?(Path)) && !(color(fill) && color(stroke)) # one colour at most
+          found = walk(art, fill, stroke, width, spill, a, b, c, d, e, f)
+          faded(found, alpha) if found
+          return found
+        end
+
+        placed = @placed
+        bones = @bones
+        size = @row.size
+        @bones = @root
+        @placed = nil
+        found = walk(art, fill, stroke, width, spill, a, b, c, d, e, f)
+        inside = @bones
+        moved = @placed
+        @bones = bones
+        @placed = placed
+        return found unless found
+
+        dropped = 0 # of the tokens of what is inside
+        if found == true
+          @row.insert(size, alpha)
+          unless placed
+            @row.insert(size, true, 0, 0, 1, 0, 0)
+            step(AT)
+            @placed = :here
+          end
+          step(FADED)
+          @nodes += 1
+        else
+          faded(found, alpha)
+          if placed && moved == :here # it is where the fade is: one place is enough
+            @row.slice!(size, 6)
+            found -= 6
+            dropped = 1
+          end
+          @placed = placed || moved
+        end
+        inside.tokens.each_with_index { |token, i| step(token) if i >= dropped }
+        found
+      end
+
+      # The colour at +place+ in the row, seen through a fade.
+      def faded(place, alpha)
+        r, g, b, seen = @row[place]
+        @row[place] = [r, g, b, num(seen * alpha)].freeze
+      end
+
+      # The colours a shape is drawn in, kept for paint; its place is in the
+      # row then, before its own numbers. nil when it cannot be seen, false
+      # when its nodes have to say (a gradient or a shift_color around it).
+      def look(fill, stroke, width)
+        @fill = color(fill)
+        @line = stroke.equal?(NO_LINE) ? nil : color(stroke)
+        return false if @fill == false || @line == false
+
+        if @line
+          @wide = num(width)
+          @line = nil unless @wide.positive?
+        end
+        return nil unless @fill || @line
+
+        unless @placed
+          @row.push(true, 0, 0, 1, 0, 0)
+          step(AT)
+          @placed = :here
+        end
+        @nodes += 1
+        true
+      end
+
+      # The shape +token+, whose numbers are in the row, in those colours.
+      def paint(token)
+        step(token)
+        if @line
+          @row << @fill if @fill
+          @row.push(@line, @wide)
+          step(@fill ? BOTH : LINE)
+          @fill ? true : @row.size - 2
+        else
+          @row << @fill
+          step(FILL)
+          @row.size - 1
+        end
+      end
+
+      # A CSS colour as numbers, nil when it cannot be seen.
+      def color(css)
+        @colors.fetch(css) do
+          @colors.clear if @colors.size >= COLORS
+          found = css.is_a?(String) && css != Clock::SHIFT && Canvas.rgba(css)
+          @colors[css] = found && !found[3].positive? ? nil : found
+        end
+      end
+
+      # What there is to know of a path or of words: [the token, the numbers,
+      # how much they draw], NOTHING when they draw nothing.
+      def outline(art)
+        if art.is_a?(Text)
+          shape = @words.call(art) or return NOTHING
+          _, string, size, font, origin, x, y = shape
+          return [token(:text, [string, font, origin], %i[number number number]), [size, x, y], Canvas.length(string)]
+        end
+        return NOTHING if art.commands.empty?
+
+        names = []
+        points = []
+        art.commands.each do |command|
+          names << PATH.fetch(command[0])
+          i = 0
+          points << num(command[i]) while (i += 1) < command.size
+        end
+        [token(:path, [names, art.fill_rule.to_s], %i[points]), [points], names.size + points.size]
+      end
+
+      # --- the box ---------------------------------------------------------------
+
+      # A shape that reaches +w+ and +h+ from +x+, +y+, in a line that is
+      # +spill+ wide on each side.
+      def around(x, y, w, h, spill)
+        left = x - w - spill
+        top = y - h - spill
+        right = x + w + spill
+        bottom = y + h + spill
+        @x0 = left if left < @x0
+        @y0 = top if top < @y0
+        @x1 = right if right > @x1
+        @y1 = bottom if bottom > @y1
+      end
+
+      def reach(box, spill)
+        return unless box
+
+        @x0 = [@x0, box.x0 - spill].min
+        @y0 = [@y0, box.y0 - spill].min
+        @x1 = [@x1, box.x1 + spill].max
+        @y1 = [@y1, box.y1 + spill].max
+      end
+
+      # Canvas.num, here again: it is asked for every number of every picture.
+      def num(number)
+        rounded = number.to_f.round(3)
+        return 0 if rounded.zero?
+
+        whole = rounded.to_i
+        whole == rounded ? whole : rounded
+      end
+    end
+
     # Reads the nodes of a frame, loose ones (Builder#loosely: a node holds
     # the shape, look, colour or shared part itself, not its number in a
     # table), into the bones of each and one row of all their numbers.
@@ -180,11 +610,8 @@ module Asobi
     # when it has none), so a picture whose way goes through the origin
     # stays the same one.
     class Reader
-      AT = Token.new(:at, %i[turn number number number number number])
-      CIRCLE = Token.new(:circle, %i[number])
-      ELLIPSE = Token.new(:ellipse, %i[number number])
-      RECT = Token.new(:rect, %i[number number number number])
-      FILL = Token.new(:look, %i[color], [["fill"]].freeze)
+      include Walk
+
       A_HOLE = Token.new(:hole)
       PATH_NUMBERS = { 0 => 2, 1 => 2, 2 => 6, 3 => 4, 4 => 0 }.freeze # after each of Canvas::PATH's commands
 
@@ -192,28 +619,58 @@ module Asobi
       # (see read_react).
       attr_reader :heads
 
-      # +framed+ is the builder's: what its frames nodes were made of.
-      def initialize(framed)
+      # Whether it works out the box of each frame.
+      attr_writer :measure
+
+      # +framed+ is the builder's: what its frames nodes were made of. It is
+      # asked for the +nodes+ of a picture in a look (Builder#nodes_in), and
+      # for the shape of a Text (+words+: Builder#words).
+      def initialize(framed, nodes:, words:)
         @framed = framed
+        @nodes_of = nodes
+        @words = words
         @root = Bones.new
-        @tokens = {} # kind => { data => Token }
+        @tokens = { look: { LINE.data => LINE, BOTH.data => BOTH }, layer: { FADED.data => FADED } } # kind => { data => Token }
+        @colors = {}
+        @outlines = {}.compare_by_identity # a Path or a Text => what outline says of it, of this frame
         @frames = {}.compare_by_identity # a frames part => the tokens of the nodes that point to it
         @heads = []
         @known = {}.compare_by_identity # node => [bones, numbers, whether it has shared parts], of this frame
-        @known_before = @known # and of the one before
       end
 
-      # [the bones of each node of +list+, the row of their numbers]
-      def read(list)
+      # A frame, the picture +art+ drawn in a look: [the bones of each picture
+      # in it, the row of their numbers].
+      def read(art, fill, stroke, width)
+        @list = []
         @row = []
+        @nodes = @work = 0 # of the frame, as the limits count them
         @reacts = 0 # met so far in this frame
         @shares_met = 0
-        @known_before = @known
+        @known_before = @known # those of the frame before
         @known = {}.compare_by_identity
-        [list.map { read_picture(_1) }, @row]
+        @outlines_before = @outlines
+        @outlines = {}.compare_by_identity
+        @x0 = @y0 = Float::INFINITY
+        @x1 = @y1 = -Float::INFINITY
+        Build.by_nodes ? read_nodes(art, fill, stroke, width) : walk_all([art], fill, stroke, width, 0.0)
+        raise Messages.error(ArgumentError, :canvas_too_many) if @nodes == MAX_NODES && @list.size > 1 # (and the group of them)
+
+        [@list, @row]
       end
 
+      # The box of the frame just read, as the picture itself has it
+      # (art.box(IDENTITY)); nil when it has none.
+      def box = @x0 <= @x1 ? Box.new(@x0, @y0, @x1, @y1) : nil
+
       private
+
+      # A picture that Walk leaves: from its nodes.
+      def read_nodes(art, fill, stroke, width)
+        list, nodes, work = @nodes_of.call(art, fill, stroke, width)
+        list.each { @list << read_picture(_1) }
+        @nodes += nodes
+        @work += work
+      end
 
       # The bones of +node+, its numbers put into the row. A node met again,
       # in this frame or the one before, is not read again; one with a

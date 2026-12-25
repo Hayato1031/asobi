@@ -266,9 +266,10 @@ module Asobi
     # with the real rooms has.
     class Build
       class << self
-        # Whether every reel is written with whole frames: for the tests
-        # and tools that compare the two (nothing a sketch can say).
-        attr_accessor :whole
+        # Whether every reel is written with whole frames, and whether the
+        # items are read from the nodes of those only (without Walk): for the
+        # tests and tools that compare them (nothing a sketch can say).
+        attr_accessor :whole, :by_nodes
       end
 
       def initialize(art, view: nil, paper: nil, clock: false, background: "white", grain: nil, code: nil,
@@ -491,6 +492,11 @@ module Asobi
       # it was drawn in.
       Framed = Struct.new(:clock, :context)
 
+      # Asks +builder+ only for the shape of a Text (Drawing.text).
+      Words = Struct.new(:builder) do
+        def text(...) = builder.words(...)
+      end
+
       # What a react sends (an Asobi::Sending), until it has its number (see
       # numbered).
       Sent = Struct.new(:sending) do
@@ -702,14 +708,20 @@ module Asobi
         draw(["path", numbers, fill_rule.to_s])
       end
 
-      def text(string, size, font, origin, x, y)
+      def text(...)
+        shape = words(...)
+        shape ? draw(shape) : nothing
+      end
+
+      # The shape of some words, or nil when they draw nothing.
+      def words(string, size, font, origin, x, y)
         size = num(size)
-        return nothing if string.empty? || !size.positive?
+        return nil if string.empty? || !size.positive?
 
         length = Canvas.length(string)
         raise Messages.error(ArgumentError, :canvas_text_long, length:) if length > MAX_TEXT
 
-        draw(["text", string, size, font_number(font), origin.to_s, num(x), num(y)])
+        ["text", string, size, font_number(font), origin.to_s, num(x), num(y)]
       end
 
       def nothing
@@ -1305,7 +1317,7 @@ module Asobi
         part.contexts = []
         if @whole then part.frames = []
         else
-          part.reader = Reader.new(@framed)
+          part.reader = Reader.new(@framed, nodes: method(:nodes_in), words: ->(art) { Drawing.text(art, Words.new(self)) })
           part.follower = Follower.new
         end
         @making = part
@@ -1320,13 +1332,12 @@ module Asobi
         seen = counted?(part) && @foreseen[key_of(part)]
         seen.left -= 1 if seen
         holes = @holes_made
-        list = within_frame(part.context, part.hollow, part.contexts, part.inline) do
-          @whole ? nodes_of(picture_of(part, i)) : loosely { nodes_of(picture_of(part, i)) }
-        end
-        if @whole
-          part.frames << list
-          measure(list, seen) if part.top && @holes_made == holes && !@first_only
-        else follow(part, list, seen)
+        within_frame(part.context, part.hollow, part.contexts, part.inline) do
+          if @whole
+            part.frames << (list = nodes_of(picture_of(part, i)))
+            measure(list, seen) if part.top && @holes_made == holes && !@first_only
+          else loosely { follow(part, picture_of(part, i), seen) }
+          end
         end
         return if part.made < (@first_only ? 1 : part.count)
 
@@ -1342,10 +1353,21 @@ module Asobi
         node[0] == "group" ? node[1] : [node]
       end
 
+      # The nodes of +art+ in a look, and how many nodes they are and how much
+      # they draw: for a Reader.
+      def nodes_in(art, fill, stroke, width)
+        outer = @context
+        @context = context_with(outer, { fill:, stroke:, stroke_width: width })
+        list = nodes_of(art)
+        [list, list.size > 1 ? @nodes - 1 : @nodes, @work]
+      ensure
+        @context = outer
+      end
+
       # A frame of items: which of its pictures were there before, and how
       # much it makes the reel longer (of a part the estimates count).
-      def follow(part, list, seen)
-        part.follower.add(*part.reader.read(list))
+      def follow(part, picture, seen)
+        part.follower.add(*part.reader.read(picture, *part.context))
         frames, length, grown, numbers = part.follower.news if seen
         return unless frames
 

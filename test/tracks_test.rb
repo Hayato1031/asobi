@@ -173,6 +173,105 @@ class TracksTest < Minitest::Test
     assert_equal [[0, 0], [1, 1], [2, 2], [4, 4], [0, 4]], lives(follow(frames)).map { [_1.from, _1.to] }
   end
 
+  # --- the short way (Walk) -----------------------------------------------------
+
+  COLORS = ["red", "none", "transparent", "#ff000000", "#12345678", "hsl(200, 50, 50)", "white"].freeze
+
+  # A picture at random, with everything the short way reads by itself and
+  # some of what it leaves to the nodes.
+  def random_picture(r, depth)
+    pick = ->(*those) { those[r.rand(those.size)] }
+    some = ->(size) { pick.(0, 0.0, 0.0004, 1, r.rand(-size..size).round(2), r.rand(-size..size)) }
+    inside = ->(count) { Array.new(count) { random_picture(r, depth - 1) } }
+    case depth.positive? ? r.rand(9) : 8
+    when 0, 1
+      Asobi::Transformed.new(random_picture(r, depth - 1),
+                             case r.rand(4)
+                             when 0, 1 then Asobi::Affine.translate(some.(50.0), some.(50.0))
+                             when 2 then Asobi::Affine.rotate(pick.(0, 90, r.rand * 360))
+                             else Asobi::Affine.translate(some.(9.0), 3) * Asobi::Affine.scale(pick.(0, 1, r.rand), pick.(-1, r.rand * 3))
+                             end)
+    when 2, 3, 4
+      style = {}
+      style[:fill] = pick.(*COLORS) if r.rand(2).zero?
+      style[:fill] = Asobi::Gradient.new(from: "red", to: "blue", angle: 90, around: false) if r.rand(30).zero?
+      style[:stroke] = pick.(*COLORS) if r.rand(4).zero?
+      style[:stroke_width] = pick.(0, 0.0003, 1, 2.5) if r.rand(4).zero?
+      style[:opacity] = pick.(0, 0.0004, 0.5, r.rand, 1, 0.99999) if r.rand(3).zero?
+      style[:effects] = { glow: { size: 4.0, color: nil } }.freeze if r.rand(14).zero?
+      r.rand(3).zero? ? Asobi::Many.new(inside.(pick.(1, 2, 3)), style) : Asobi::Styled.new(random_picture(r, depth - 1), style)
+    when 5, 6 then Asobi::Many.new(inside.(pick.(0, 1, 2, 3, 5)))
+    when 7 then r.rand(4).zero? ? Asobi::Shared.new(random_picture(r, depth - 1)) : Asobi::Many.new(inside.(2))
+    else
+      case r.rand(8)
+      when 0, 1 then Asobi::Circle.new(pick.(0, 0.0004, 3, r.rand * 9))
+      when 2 then Asobi::Rect.new(pick.(0, 4, r.rand * 9), pick.(5, r.rand * 9))
+      when 3 then Asobi::Ellipse.new(pick.(0, r.rand * 5), pick.(1, r.rand * 5))
+      when 4 then Asobi::Path.polyline([[0, 0], [r.rand * 9, 1], [3, r.rand * 9]], closed: r.rand(2).zero?)
+      when 5 then Asobi::Path.new(commands: [])
+      when 6 then Asobi::Text.new(string: pick.("", "ab"), size: pick.(0, r.rand * 9), align: pick.(:center, :bottom_right))
+      else Asobi::Space.new(r.rand * 9, 4)
+      end
+    end
+  end
+
+  # What is rare among those: a fade of a moved fade, and a line around a line
+  # (its box, to the last bit).
+  def rare_picture(r)
+    x = r.rand * 99
+    dot = Asobi::Styled.new(Asobi::Circle.new(1 + r.rand), { fill: "red" })
+    moved = Asobi::Transformed.new(r.rand(2).zero? ? Asobi::Styled.new(dot, { opacity: 0.3 }) : dot, Asobi::Affine.translate(x, 1))
+    return Asobi::Styled.new(moved, { opacity: 0.7 }) if r.rand(2).zero?
+
+    Asobi::Many.new([Asobi::Many.new([moved], { stroke: "red", stroke_width: r.rand })], { stroke: "blue", stroke_width: r.rand })
+  end
+
+  # The frame of a picture that is read straight from it is the one its nodes
+  # give (the bones, the numbers, and how much it draws), and its box the one
+  # it has itself.
+  def test_a_picture_is_read_as_its_nodes_are
+    builder = Asobi::Canvas::Builder.new
+    left = 0 # pictures with something the nodes had to say
+    nodes = ->(*picture) { left += 1; builder.send(:nodes_in, *picture) }
+    words = ->(text) { Asobi::Drawing.text(text, Asobi::Canvas::Builder::Words.new(builder)) }
+    reader = Asobi::Canvas::Reader.new({}.compare_by_identity, nodes:, words:)
+    random = Random.new(50)
+    drawn = walked = 0
+    2000.times do |i|
+      art = i < 1800 ? random_picture(random, random.rand(1..6)) : rare_picture(random)
+      look = random.rand(2).zero? ? ["black", "none", 1.0] : [COLORS.sample(random:), COLORS.sample(random:), [0, 1, 3.3].sample(random:)]
+      before = left
+      (bones, row, box, *much), (others, numbers, _, *whole) = [false, true].map do |by_nodes|
+        Asobi::Canvas::Build.by_nodes = by_nodes
+        reader.measure = !by_nodes
+        read = builder.send(:loosely) { reader.read(art, *look) }
+        walked += 1 if !by_nodes && left == before
+        [*read, reader.box, *%i[@nodes @work].map { reader.instance_variable_get(_1) }]
+      end
+      drawn += 1 unless bones.empty?
+      assert(bones.size == others.size && bones.zip(others).all? { |a, b| a.equal?(b) }, "picture #{i}: #{art.inspect}")
+      assert_equal [numbers, whole], [row, much], "picture #{i}: #{art.inspect}"
+      if (own = art.box(Asobi::IDENTITY)) then assert_equal own, box, "picture #{i}: #{art.inspect}"
+      else assert_nil box
+      end
+    end
+    assert_operator drawn, :>, 800
+    assert_operator walked, :>, 1200, "most have no nodes at all"
+    assert_operator walked, :<, 1900
+  ensure
+    Asobi::Canvas::Build.by_nodes = nil
+  end
+
+  # And so are whole reels.
+  def test_reels_are_the_same_with_and_without_the_short_way
+    [false, true].map do |by_nodes|
+      Asobi::Canvas::Build.by_nodes = by_nodes
+      moving_pictures.transform_values { Asobi::Reel.json(Asobi::Reel.of(_1, renderer: :canvas)) }
+    end.then { |walked, read| walked.each { |name, reel| assert_equal read[name], reel, name.to_s } }
+  ensure
+    Asobi::Canvas::Build.by_nodes = nil
+  end
+
   # --- items and whole frames are the same frames ------------------------------
 
   # The Canvas reel of +art+ with items, and with whole frames.
