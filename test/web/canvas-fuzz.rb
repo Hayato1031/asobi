@@ -21,6 +21,7 @@
 # painter can draw the ones check.js lets through.
 require "json"
 require_relative "../../tools/canvas/whole"
+require_relative "../photo_files"
 
 module CanvasFuzz
   SEED = 20_261_211
@@ -39,6 +40,15 @@ module CanvasFuzz
   KEYS = %w[__proto__ constructor prototype toString fill width alpha region effects src volume x].freeze
 
   module_function
+
+  # The block's answer, given image of three small files, each by its size:
+  # a photo that lies on its side, one half clear, and a logo.
+  def with_photos
+    files = Object.new.extend(PhotoFiles)
+    all = { "lying.jpg" => files.jpg([[PhotoFiles::RED, PhotoFiles::GREEN]], turn: 6), "clear.png" => files.png([[PhotoFiles::RED, PhotoFiles::CLEAR]]),
+            "logo.svg" => files.svg_file('<circle cx="5" cy="5" r="5"/>') }
+    files.in_folder(all) { |dir| yield(*all.keys.map { |name| ->(size) { Asobi.image(File.join(dir, name), size) } }) }
+  end
 
   # Small reels with every kind of node, shape, look and effect, a song,
   # grain and code: { name => reel }. Needs asobi loaded.
