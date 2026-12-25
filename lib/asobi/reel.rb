@@ -493,16 +493,32 @@ module Asobi
     # A complete page that plays the reel by itself, full window. With a
     # song (song: an Asobi::Song), the whole file goes inside the page, so
     # the page plays it anywhere; a song over Song::EMBED_LIMIT is a
-    # teaching error. A Canvas reel brings its check and painter (PAINTER)
-    # into the page too, and is drawn with its grain, and with screen.js
-    # when it has "screen" (the screen effects); the page of an SVG reel is
-    # as it always was.
+    # teaching error. The photos of the reel ("images") go inside as well,
+    # each once, as the copies asobi makes. A Canvas reel brings its check
+    # and painter (PAINTER) into the page too, and is drawn with its grain,
+    # and with screen.js when it has "screen" (the screen effects); the page
+    # of an SVG reel is as it always was.
     def html(thing, title: "asobi", song: nil, **options)
       Reel.renderer(options[:renderer])
       src = Reel.song(song) && song.data_uri # the song is checked before the work of the reel
       reel = reel?(thing) ? thing : of(thing, song:, **options)
       reel = reel.merge("song" => song.entry(src)) if song
+      reel = reel.merge("images" => reel["images"].map { embedded(_1) }) if reel["images"]
       page(reel, title)
+    end
+
+    # One of the "images" of a reel with the photo itself in it: a saved page
+    # has no live view to ask. A reel that was made somewhere else may name a
+    # photo asobi doesn't have. That is a teaching error, not a page with a
+    # hole in it, unless the photo can stand next to the page ("assets/...").
+    def embedded(image)
+      return image if image["src"].start_with?("data:")
+
+      file = ImageFile.find(image["id"])
+      return image.merge("src" => file.data_uri) if file
+      return image if image["src"].start_with?("assets/")
+
+      raise Messages.error(ArgumentError, :reel_image_missing, id: image["id"])
     end
 
     # Write the page of Reel.html to +path+. Unless song: says otherwise, a
@@ -608,6 +624,12 @@ module Asobi
                    "file. Leave out renderer: :svg, like show image(\"cat.jpg\").spin",
                ja: "renderer: :svg では、動く絵や反応する絵に写真を入れられません（コマごとに写真が丸ごと入り、" \
                    "大きくなりすぎるため）。renderer: :svg を消せば動きます。例：show image(\"cat.jpg\").spin")
+
+  Messages.add(:reel_image_missing,
+               en: "A photo of this reel is not here (%{id}), and a saved page needs the photo itself. Save the picture " \
+                   "instead of its reel, like flower.save(\"flower.html\")",
+               ja: "このリールの写真（%{id}）が、いま手元にありません。保存するページには、写真そのものが要ります。" \
+                   "リールではなく、絵のほうを保存してください。例：flower.save(\"flower.html\")")
 
   Messages.add(:bad_controls,
                en: "controls can be true or false, like show flower, controls: false. You gave %{got}.",

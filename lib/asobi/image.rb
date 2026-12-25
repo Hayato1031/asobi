@@ -12,6 +12,9 @@ module Asobi
   #   turn    how it has to be turned to be the right way up (EXIF's 1..8;
   #           1: not at all)
   #   data    the copy asobi hands out (frozen, binary)
+  #   src     where a page finds it, or nil for the live view's "/image/ID".
+  #           The website sets it: "assets/logo.svg" for a file the site
+  #           ships, "user/ID" for one you dropped on the playground.
   #
   # The pixels are never opened here; the browser draws them. asobi reads
   # what stands around them, for two reasons: to know the size, and to leave
@@ -20,7 +23,9 @@ module Asobi
   # the file. It is put together from a list of the parts a picture needs
   # (KEPT, and TAGS and ATTRIBUTES, in the readers below), and everything
   # else stays behind, whether asobi knows it or not.
-  ImageFile = Data.define(:path, :id, :kind, :width, :height, :turn, :data)
+  ImageFile = Data.define(:path, :id, :kind, :width, :height, :turn, :data, :src) do
+    def initialize(path:, id:, kind:, width:, height:, turn:, data:, src: nil) = super
+  end
 
   class ImageFile
     # The kinds of file image takes, and their MIME types.
@@ -33,7 +38,7 @@ module Asobi
     MOST = 16
     TOGETHER = 40 * 1024 * 1024
     # How many files asobi remembers: those one picture may show, twice
-    # (the picture on show, and the one before it).
+    # (the picture on show, and the one before it: see entries).
     REMEMBERED = MOST * 2
 
     # Kinds asobi can tell but not draw, by how the file starts, and by the
@@ -112,6 +117,22 @@ module Asobi
       # The picture with this id, if a sketch opened it; nil for any other
       # id. Never a path taken from anywhere else.
       def find(id) = @mutex.synchronize { @files.each_value.find { _1.id == id } }
+
+      # The different +files+ of one picture as its Canvas reel carries them
+      # ("images"), or a teaching error (check_together). They are remembered
+      # as opened just now: a page asks for them once it has the reel, and
+      # the sketch may have opened any number of others.
+      def entries(files)
+        check_together(files)
+        @mutex.synchronize do
+          files.each do |file|
+            key = @files.key(file) || file.id
+            @files[key] = @files.delete(key) || file
+          end
+          @files.shift while @files.size > REMEMBERED
+        end
+        files.map(&:entry)
+      end
 
       # A teaching error when +files+, the different ones of one picture, are
       # too many, or too big together: whoever looks at the picture gets them
@@ -225,6 +246,16 @@ module Asobi
 
       most = [width, height].max
       [long * width / most, long * height / most]
+    end
+
+    # Where a page finds it: src, or where the live view serves it.
+    def url = src || "/image/#{id}"
+
+    # The picture as a Canvas reel carries it. A turn of 1 is left out.
+    def entry
+      out = { "id" => id, "src" => url }
+      out["turn"] = turn unless turn == 1
+      out
     end
 
     # The copy as a data URI, to put inside a saved page or an SVG.
