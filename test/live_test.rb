@@ -496,6 +496,48 @@ class LiveTest < Minitest::Test
     end
   end
 
+  # A line longer than we read does not become two: what follows in it is no
+  # Host line. One as long as the cookies of others on this computer is fine.
+  def test_the_rest_of_a_long_line_is_no_line_of_its_own
+    write "show circle\n"
+    start_run
+    host = "Host: 127.0.0.1:#{@server.port}"
+    ask = lambda do |*lines|
+      socket = TCPSocket.new("127.0.0.1", @server.port)
+      socket.write "GET / HTTP/1.1\r\n#{lines.join("\r\n")}\r\n\r\n"
+      Timeout.timeout(5) { socket.read(12) }
+    ensure
+      socket&.close
+    end
+    [8192, 65_536].each { |size| assert_equal "HTTP/1.1 403", ask.("Cookie: ".ljust(size, "a") + host), size }
+    assert_equal "HTTP/1.1 200", ask.("Cookie: ".ljust(40_000, "a"), host)
+    assert_equal "HTTP/1.1 403", ask.(host, "Cookie: ".ljust(70_000, "a")), "nobody has that many"
+  end
+
+  # Half a request holds a thread and a socket: not for longer than this.
+  def test_half_a_request_is_not_waited_for_forever
+    @server = Asobi::Live::Server.new(port: 0)
+    ["", "GET / HTT", "GET / HTTP/1.1\r\nHost: 127"].each do |half|
+      there, here = UNIXSocket.pair
+      waits = []
+      here.define_singleton_method(:timeout=) { |seconds| waits << seconds and super(seconds && 0.02) }
+      there.write half
+      Timeout.timeout(5) { assert_raises(IO::TimeoutError, half) { @server.send(:read_request, here) } }
+      assert_equal [5], waits
+    ensure
+      [there, here].each(&:close)
+    end
+  end
+
+  # When a caller cannot be let in (too many files are open), the next one can.
+  def test_the_server_goes_on_after_a_caller_it_could_not_take
+    @server = Asobi::Live::Server.new(port: 0)
+    errors = [Errno::EMFILE, Errno::ECONNABORTED, Errno::ENFILE]
+    @server.instance_variable_get(:@listener).define_singleton_method(:accept) { (e = errors.shift) ? raise(e) : super() }
+    2.times { assert_match(%r{\AHTTP/1.1 200}, get("/")) } # (the first was waited for already)
+    assert_empty errors
+  end
+
   def test_two_host_lines_are_forbidden_in_either_order
     write "show circle\n"
     start_run
@@ -676,6 +718,27 @@ class LiveTest < Minitest::Test
     assert_equal "no-store", request("/")[1]["Cache-Control"], "the page itself is asked for every time"
   end
 
+  # A page of another site asks for an address without seeing the answer, but
+  # its browser says whether it may: always the same, whatever is there.
+  def test_no_answer_tells_another_site_what_is_here
+    photo = picture_file("cat.png", png([[RED]]))
+    write "show image(\"cat.png\")\n"
+    start_run
+    refute events.next_event["error"]
+    { "/" => 200, "/stage" => 200, "/words" => 200, "/web/flat.js" => 200, "/image/#{photo}" => 200, "/image/#{"0" * 12}" => 404,
+      "/song/#{"0" * 12}" => 404, "/web/none.js" => 404, "/none" => 404 }.each do |path, code|
+      status, headers, = request(path)
+      assert_equal [code, "same-origin"], [status[/ (\d+)/, 1].to_i, headers["Cross-Origin-Resource-Policy"]], path
+    end
+    refused = get_as("example.com")
+    assert_match(%r{\AHTTP/1.1 403.*^Cross-Origin-Resource-Policy: same-origin\r$}m, refused)
+    socket = TCPSocket.new("127.0.0.1", @server.port)
+    socket.write "GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+    assert_includes Timeout.timeout(5) { Array.new(3) { socket.gets } }, "Cross-Origin-Resource-Policy: same-origin\r\n"
+  ensure
+    socket&.close
+  end
+
   def test_only_photos_a_sketch_named_are_served
     song = picture_file("song.mp3", SONG)
     photo = picture_file("cat.png", png([[RED]]))
@@ -741,6 +804,27 @@ class LiveTest < Minitest::Test
     assert_equal [:unsatisfiable, nil], Asobi::Live.byte_range("bytes=0-", 0)
     assert_equal [:unsatisfiable, nil], Asobi::Live.byte_range("bytes=-5", 0)
     assert_equal [:unsatisfiable, nil], Asobi::Live.byte_range("bytes=10-12", 10)
+  end
+
+  # A tab its browser has put to sleep takes nothing in. The pictures saved
+  # meanwhile are not all kept for it: it is let go, and asks for the newest.
+  def test_a_tab_that_sleeps_does_not_pile_up_pictures
+    @server = Asobi::Live::Server.new(port: 0)
+    asleep = TCPSocket.new("127.0.0.1", @server.port)
+    asleep.write "GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+    awake = events
+    waiting = -> { @server.instance_variable_get(:@clients).map { _1.queue.size }.max }
+    most = 0
+    50.times do |n|
+      @server.push({ "frames" => ["#{n} #{"a" * 500_000}"] })
+      assert_equal n, awake.next_event["frames"][0].to_i
+      most = [most, waiting.call].max
+    end
+    assert_operator most, :<=, Asobi::Live::LATE
+    Timeout.timeout(10) { asleep.read } # it wakes up: what was on its way, and the end
+    assert_equal 49, events.next_event["frames"][0].to_i
+  ensure
+    asleep&.close
   end
 
   def test_stop_closes_event_streams

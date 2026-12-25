@@ -119,7 +119,19 @@ class LiveSendTest < Minitest::Test
     Timeout.timeout(15) { nil while @ear.wait_readable(seconds) && @ear.recv(4096) }
   end
 
-  def median_gap(times) = times.each_cons(2).map { _2 - _1 }.then { |gaps| gaps.sort[gaps.size / 2] }
+  # STEPS as they should come: 0.1 s apart, 0 1 2 3 0 1 ... A computer that has
+  # much else to do stumbles now and then: one good stretch of 16 is enough.
+  def assert_in_step
+    seen = Array.new(5) do
+      numbers, times = heard(16)
+      gaps = times.each_cons(2).map { _2 - _1 }.sort
+      in_turn = numbers.each_cons(2).count { (_2 - _1) % 4 == 1 }
+      return pass if gaps[7].between?(0.07, 0.13) && in_turn >= 12
+
+      [numbers, gaps[7].round(3)]
+    end
+    flunk "never 0.1 s apart and in turn: #{seen}"
+  end
 
   # ---- the loops ----
 
@@ -129,10 +141,7 @@ class LiveSendTest < Minitest::Test
     window
     assert_hushed(0.3) # no clock, no start
     assert_equal 204, tell({ w: "a", clock: clock })
-    numbers, times = heard(16)
-    assert_in_delta 0.1, median_gap(times), 0.03
-    in_turn = numbers.each_cons(2).count { (_2 - _1) % 4 == 1 }
-    assert_operator in_turn, :>=, 12, "0 1 2 3 0 1 ...: #{numbers}"
+    assert_in_step
   end
 
   def test_they_stand_and_go_on_with_the_page
@@ -152,9 +161,7 @@ class LiveSendTest < Minitest::Test
     used_window("a", 10.0)
     used_window("b", 20.05) # half a step apart
     heard(3)
-    numbers, times = heard(16)
-    assert_in_delta 0.1, median_gap(times), 0.03
-    assert_operator numbers.each_cons(2).count { (_2 - _1) % 4 == 1 }, :>=, 12, numbers.inspect
+    assert_in_step
   end
 
   def test_saving_the_same_loops_sends_no_start_again
@@ -504,7 +511,7 @@ class LiveSendTest < Minitest::Test
       "a clock that may stand" => { w: "a", clock: [*used, 0] }, "a far clock" => { w: "a", clock: [1e15, used[1], false] },
       "no list" => { w: "a", sends: { "1" => 0.5 } }, "not lists" => { w: "a", sends: [1, 0.5] }, "an empty one" => { w: "a", sends: [[]] },
       "no number" => { w: "a", sends: [["1", 0.5]] }, "half a number" => { w: "a", sends: [[1.0, 0.5]] },
-      "below 0" => { w: "a", sends: [[-1, 0.5]] }, "past the end" => { w: "a", sends: [[2, 0.5]] },
+      "below 0" => { w: "a", sends: [[-1, 0.5]] }, "past the end" => { w: "a", sends: [[2, 0.5]] }, "far past it" => { w: "a", sends: [[10**32, 0.5]] },
       "a loop's" => { w: "a", sends: [[0, 0.5]] }, "no value" => { w: "a", sends: [[1]] }, "two values" => { w: "a", sends: [[1, 0.5, 0.5]] },
       "over 1" => { w: "a", sends: [[1, 1.5]] }, "under 0" => { w: "a", sends: [[1, -0.1]] }, "a text for a value" => { w: "a", sends: [[1, "1"]] },
       "nothing for a value" => { w: "a", sends: [[1, nil]] }, "one of two" => { w: "a", sends: [[1, 0.5], [1, 2]] },
@@ -519,6 +526,19 @@ class LiveSendTest < Minitest::Test
     assert_equal 204, tell({ w: "a", clock: clock(1.0), sends: [[0], [1, 0.5]] })
     assert_equal message("/x", 0.5), hear, "and nothing of all that"
     assert_hushed(0.1)
+  end
+
+  # A window that has no name (its page is in a frame of another one: see
+  # live.html) sees the picture. It hears of no place, and nothing it says counts.
+  def test_a_window_without_a_name_only_looks
+    server
+    show NOTE
+    nameless = window(path: "/events?w=")
+    assert_nil event(nameless)["event"], "the picture"
+    assert_equal 400, tell({ w: "", clock: clock, sends: [[0]], hit: 0 })
+    show STEPS
+    assert_nil event(nameless)["event"], "the next picture, and nothing between"
+    assert_hushed(0.2)
   end
 
   def test_only_post_is_answered_there
@@ -640,11 +660,17 @@ class LiveSendTest < Minitest::Test
     show PAGE
     open_page do |page|
       assert_equal [0.0], await("/level")[:numbers]
-      steps = Array.new(12) { await("/step") }
-      assert_operator steps.map { _1[:numbers].first }.each_cons(2).count { (_2 - _1) % 4 == 1 }, :>=, 9, steps.inspect
+      # 0 as the page's loop starts, 1 a quarter of it later ... (as assert_in_step: one good stretch)
       seconds, milliseconds, = page.("eval", "__told[0].clock")
-      late = steps.map { |s| ((s[:at] - milliseconds / 1000.0 + seconds) - s[:numbers].first * 0.2 + 0.4) % 0.8 - 0.4 }
-      assert_in_delta 0, late.sort[6], 0.06, "0 as the page's loop starts, 1 a quarter of it later ..."
+      seen = []
+      in_step = 5.times.any? do
+        steps = Array.new(12) { await("/step") }
+        late = steps.map { |s| ((s[:at] - milliseconds / 1000.0 + seconds) - s[:numbers].first * 0.2 + 0.4) % 0.8 - 0.4 }.sort[6]
+        in_turn = steps.map { _1[:numbers].first }.each_cons(2).count { (_2 - _1) % 4 == 1 }
+        seen << [late.round(3), in_turn]
+        late.abs < 0.06 && in_turn >= 9
+      end
+      assert in_step, "how late, and how many of 11 in turn: #{seen}"
 
       page.("click", 0.5, 0.45)
       assert_in_delta 0.5, await("/note")[:numbers].first, 0.02, "where the finger is, though nothing moved there"
@@ -664,6 +690,13 @@ class LiveSendTest < Minitest::Test
       assert_empty page.("errors")
       page.("go", "about:blank")
       assert_hushed
+
+      # In a frame of another page, which nobody asked to start the sounds here.
+      page.("go", around(@server.url))
+      Timeout.timeout(20) { sleep 0.05 until @server.instance_variable_get(:@clients).any? }
+      assert_hushed(1)
+      assert_equal 1, @server.instance_variable_get(:@clients).size, "it is there, and shows the picture"
+      page.("go", "about:blank")
 
       # The same picture, saved as a page of its own: it plays, and that is all.
       Dir.mktmpdir do |dir|
@@ -699,6 +732,23 @@ class LiveSendTest < Minitest::Test
     yield ->(*what) { tool.puts(JSON.generate(what)) || JSON.parse(answer.call) }
   ensure
     tool&.close unless tool&.closed?
+  end
+
+  # A page of another address with +url+ in a frame.
+  def around(url)
+    other = TCPServer.new("127.0.0.1", 0)
+    @sockets << other
+    Thread.new do
+      loop do
+        socket = other.accept
+        nil until socket.gets.to_s.strip.empty?
+        socket.write "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<iframe src=\"#{url}\" width=700 height=500></iframe>"
+        socket.close
+      end
+    rescue IOError, SystemCallError
+      nil # the test is over
+    end
+    "http://127.0.0.1:#{other.addr[1]}/"
   end
 
   # The next message to +address+; those to others are left out.

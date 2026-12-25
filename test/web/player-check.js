@@ -1307,8 +1307,8 @@ const osc = {};
 // /stage alike; one not JSON, or before there is a player, dropped.
 // Its module script run with stand-ins for the page (a ghost: any field, any call): its Flat,
 // its EventSources, what it was given to play, its requests but /words, and a page to set (now,
-// Date.now(); focus, whether the window has it).
-function livePage(pathname) {
+// Date.now(); focus, whether the window has it). framed: it is in a frame of another page.
+function livePage(pathname, framed) {
   const html = fs.readFileSync(path.join(path.dirname(process.argv[2]), "live.html"), "utf8");
   const code = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import .*$/gm, "");
   const ghost = () => new Proxy(function () {}, {
@@ -1324,7 +1324,7 @@ function livePage(pathname) {
   const ctx = vm.createContext({ Flat, Subtitles: function () { return ghost(); }, SideCode: function () { return ghost(); }, EventSource, fetch, document,
     location: { pathname, hash: "" }, navigator: { language: "en" }, history: ghost(), Date: { now: () => page.now },
     requestAnimationFrame() {}, setInterval() {}, addEventListener() {}, open() {}, performance, MutationObserver: function () { return ghost(); },
-    BroadcastChannel: function () { return ghost(); }, JSON, Object, String, Error });
+    BroadcastChannel: function () { return ghost(); }, JSON, Object, String, Error, self: page, top: framed ? null : page });
   vm.runInContext(code, ctx);
   return { flat, sources, played, posts, page, events: sources.find((x) => /^\/events\?w=/.test(x.url)) };
 }
@@ -1462,6 +1462,11 @@ const sends = {};
     return { w: events.url.slice("/events?w=".length), requests, first, soon, reel, moving: moving.map((m) => [m.at, m.sends[1][1]]), hits, told, back, kept, played: played.length };
   };
   sends.live = run("/"); sends.stage = run("/stage");
+  sends.framed = ["/", "/stage"].map((pathname) => {
+    const { flat, sources, played, events } = livePage(pathname, true);
+    events.onmessage({ data: '{"asobi":"canvas"}', lastEventId: "3" });
+    return { events: sources.map((x) => x.url), tells: !!flat.options.send, played: played.length };
+  });
 }
 
 out.sends = sends;

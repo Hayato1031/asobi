@@ -108,14 +108,14 @@ module Asobi
     # Where --osc-to sends, as [host, port]: "9000" is a port of this computer,
     # "192.168.1.5:9000" and "ipad.local:9000" are other devices'. Nil when
     # +text+ is neither. A device's number has all its four parts: "1.5" would
-    # be looked up as 1.0.0.5, somebody else's computer.
+    # be looked up as 1.0.0.5, somebody else's computer (and "0x1.5" too).
     def osc_to(text)
       host, port = text.scrub.match(/\A(?:(\w[\w-]*(?:\.[\w-]+)*):)?(\d{1,5})\z/)&.captures
       return unless (1..65_535).cover?(port.to_i)
 
       host = Live::HOST if host.nil? || host.casecmp?("localhost")
       parts = host.split(".")
-      [host, port.to_i] if parts.size == 4 && parts.all?(BYTE) || !parts.all?(/\A\d+\z/)
+      [host, port.to_i] if parts.size == 4 && parts.all?(BYTE) || !parts.all?(/\A(?:\d+|0x\h*)\z/i)
     end
 
     def main(argv)

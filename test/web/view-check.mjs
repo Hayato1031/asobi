@@ -137,6 +137,7 @@ await move("wide", 1);
 out.slid = (await there()).address;
 await press("2");
 out.pressed = (await there()).address;
+await until(`document.querySelector("#stage svg.asobi-svg")?.viewBox.baseVal.width > 0`);
 const [x, y] = await c.evaluate(`(() => { const s = document.querySelector("#stage svg.asobi-svg"), r = s.getBoundingClientRect(), v = s.viewBox.baseVal, k = Math.min(r.width / v.width, r.height / v.height);
   return [r.left + r.width / 2 - (v.x + v.width / 2) * k, r.top + r.height / 2 - (v.y + v.height / 2) * k]; })()`);
 for (const type of ["mousePressed", "mouseReleased"]) await c.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });

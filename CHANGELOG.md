@@ -13,12 +13,13 @@ Numbers can move now: do sums with a value and write the result where a number g
 - Writings whose meaning changes:
   - Sums with a value, and a value where a number goes, were teaching errors. Now they work.
   - Where Ruby has to know the number (`Math.sin(low)`, `low > 0.5`, `low.round`, `repeat(low * 10)`), the error says why and what to write. `if low` is always true, and `"#{low}"` is the text of the code.
-  - A number so large that it would fill the computer's memory, such as `repeat(100_000_000)` or `arc(to: 1e300)`, is an error right away.
+  - A number so large that it would fill the computer's memory, such as `repeat(100_000_000)` or `arc(to: 1e300)`, is an error right away. So is a repeat of a repeat of a repeat that makes more than 1,000,000,000 characters of SVG.
 - Live view:
   - OSC goes to Sonic Pi on this computer (127.0.0.1, port 4560). `asobi sketch.rb --osc-to 9000` or `--osc-to 192.168.1.5:9000` sends it elsewhere. A sketch cannot choose this, so one you were given cannot send into your network by itself. The playground and a saved `.html` page send nothing.
   - Key `L` also shows where OSC goes, and the addresses the picture sends to.
   - A saved file is noticed sooner, and a new save stops the work on the old one.
-  - A page of another site cannot show your sketch's photos or play its songs.
+  - A page of another site cannot show your sketch's photos or play its songs, nor find out which are there. When it shows the live view itself in a frame, no OSC goes out from there.
+  - Nothing that connects to it and falls silent can stop it from answering, and a browser tab that sleeps no longer has every picture saved meanwhile kept for it.
 - Playground:
   - "Choose song" is now "Choose file": pick a photo, a logo or a song, or drop it on the page, and its name goes into the code. The file stays in that tab. A share link does not carry it, and asks whoever opens it to choose a photo.
   - It runs Ruby 4.0 (it was 3.4), which builds a picture about a fifth faster.

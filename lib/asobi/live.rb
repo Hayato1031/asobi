@@ -100,9 +100,11 @@ module Asobi
     OSC_ADDRESS = %r{\A/[A-Za-z0-9_.\/-]{1,63}\z}
     OSC_MAX = 16
     TELL_UNUSED = 32 # unused addresses told about while the sketch uses the same ones (a flood says no more)
+    LATE = 32        # pictures a tab may be behind; after that it is let go, and asks for the newest
     BEHIND = 4_096   # OSC events a tab may be behind; more are not queued for it (a picture always is)
     BATCH = 256      # events written to a tab at once
     TELLING = 4_096  # bytes of JSON in one POST /send, at most
+    LINE = 65_536    # bytes in one header of a request, at most (cookies of others on this computer come too)
     HEARTBEAT = 15    # seconds between keep-alive comments
     POLL = 0.05       # seconds between looks at the sketch files
     SETTLE = 0.05     # seconds a saved file has to stay as it is before it is read
@@ -122,13 +124,14 @@ module Asobi
       ["/web/#{name}", [File.join(__dir__, "web", name), type].freeze]
     end.freeze
 
-    # A header of photos and songs: a page of another site cannot show or play
-    # them, and so find out what is in a sketch on this computer.
+    # A header of every answer: a page of another site cannot show or play what
+    # is here. Nor can it find out what is in a sketch on this computer: its
+    # browser says the same of a photo that is not there.
     OURS = "Cross-Origin-Resource-Policy: same-origin\r\n"
     # The headers of a photo (GET /image/ID). The address is made of what is
     # in the file, so a browser may keep it for an hour. An SVG that somebody
     # opens by itself is a page: one that runs nothing and asks for nothing.
-    IMAGE_HEADERS = "#{OURS}Cache-Control: private, max-age=3600\r\nX-Content-Type-Options: nosniff\r\n" \
+    IMAGE_HEADERS = "Cache-Control: private, max-age=3600\r\nX-Content-Type-Options: nosniff\r\n" \
                     "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n"
 
     # Raised by Timeout inside Live so a sketch's own `rescue` cannot swallow it.
@@ -806,7 +809,7 @@ module Asobi
         return false unless list.is_a?(Array)
 
         number, *values = list
-        number.is_a?(Integer) && number >= 0 && values.all? { _1.is_a?(Numeric) && _1.between?(0, 1) }
+        number.is_a?(Integer) && number.between?(0, Canvas::MAX_SENDS - 1) && values.all? { _1.is_a?(Numeric) && _1.between?(0, 1) }
       end
 
       # ---- what is sent ----
@@ -986,11 +989,14 @@ module Asobi
         @sending.use(sends, number) unless reel["error"] || reel["pending"]
         said = @mutex.synchronize do
           @reel = frame
-          @clients.each { _1.queue << frame }
+          @clients.each { picture(_1, frame) }
           next if reel["error"]
 
           @good = frame
-          to_all(@sent_to = osc_event("to" => @sending.to)) unless sends.empty? || @sent_to
+          unless sends.empty? || @sent_to
+            @sent_to = osc_event("to" => @sending.to)
+            @clients.each { _1.queue << @sent_to if _1.window }
+          end
           use_osc(Live.osc_addresses(reel))
         end
         say(*said) if said
@@ -1015,8 +1021,19 @@ module Asobi
 
       private
 
-      # +window+: its name, when it may send (nil: it only looks).
-      Client = Struct.new(:socket, :queue, :window)
+      # +window+: its name, when it may send (nil: it only looks). +late+: the
+      # pictures queued since something was last written to it.
+      Client = Struct.new(:socket, :queue, :window, :late)
+
+      # Under the lock: a picture for a tab. One that takes nothing in (its
+      # browser has put it to sleep) would have all of them kept for it: it is
+      # let go, and as it wakes up its browser asks again, for the newest.
+      def picture(client, frame)
+        return client.queue << frame if (client.late += 1) <= LATE
+
+        client.queue.clear
+        client.queue << :stop
+      end
 
       def listen(port)
         return TCPServer.new(HOST, port) if port.zero?
@@ -1127,13 +1144,19 @@ module Asobi
       end
 
       def accept_loop
-        loop do
-          socket = @listener.accept
-          thread = Thread.new(socket) { |s| serve(s) }
-          thread.report_on_exception = false
+        until @stopped
+          begin
+            socket = nil
+            socket = @listener.accept
+            thread = Thread.new(socket) { |s| serve(s) }
+            thread.report_on_exception = false
+          rescue SystemCallError, ThreadError # too many are open, or it has gone again: the next one may get in
+            socket&.close
+            sleep 0.05
+          end
         end
-      rescue IOError, SystemCallError
-        nil
+      rescue IOError
+        nil # closed
       end
 
       def serve(socket)
@@ -1183,7 +1206,7 @@ module Asobi
 
         socket.timeout = 2
         case @sending.hear(json(socket.read(length), length))
-        when :ok then socket.write "HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        when :ok then socket.write "HTTP/1.1 204 No Content\r\n#{OURS}Cache-Control: no-store\r\nConnection: close\r\n\r\n"
         when :unknown then refuse(socket, "409 Conflict")
         else refuse(socket, "400 Bad Request")
         end
@@ -1197,17 +1220,16 @@ module Asobi
       end
 
       # The request line, and the headers as { "range" => "bytes=0-" }
-      # (names in small letters).
+      # (names in small letters). Nobody stays with half a request: after five
+      # silent seconds it is closed (IO::TimeoutError, an IOError: serve).
       def read_request(socket)
-        return [nil, {}] unless IO.select([socket], nil, nil, 5)
-
-        first = socket.gets("\n", 4096).to_s
+        socket.timeout = 5
+        first = socket.gets("\n", 4096)
         headers = {}
         32.times do
-          break unless IO.select([socket], nil, nil, 2)
-
-          line = socket.gets("\n", 8192)
+          line = socket.gets("\n", LINE)
           break if line.nil? || line.strip.empty?
+          return [nil, {}] unless line.end_with?("\n") # too long: its rest must not pass for the next header
 
           name, value = line.split(":", 2)
           next unless value
@@ -1216,6 +1238,7 @@ module Asobi
           # A second Host is a bad request; keep a value no one accepts.
           headers[name] = ONCE.include?(name) && headers.key?(name) ? "twice" : value.strip
         end
+        socket.timeout = nil
         [first, headers]
       end
 
@@ -1225,7 +1248,7 @@ module Asobi
       def respond(socket, status, type, body, headers = "Cache-Control: no-store\r\n")
         body = body.b
         socket.write "HTTP/1.1 #{status}\r\nContent-Type: #{type}\r\nContent-Length: #{body.bytesize}\r\n" \
-                     "#{headers}Connection: close\r\n\r\n"
+                     "#{OURS}#{headers}Connection: close\r\n\r\n"
         socket.write body
       end
 
@@ -1302,14 +1325,14 @@ module Asobi
       # the picture uses ("was": the page sets the value, but nothing hits).
       def stream(socket, window = nil)
         socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
-        client = Client.new(socket, Queue.new, window)
+        client = Client.new(socket, Queue.new, window, 0)
         @sending.open(window) if window
         @mutex.synchronize do
           return if @stopped
 
           client.queue << @good if @good && @good != @reel
           client.queue << @reel if @reel
-          client.queue << @sent_to if @sent_to
+          client.queue << @sent_to if @sent_to && window
           if @osc
             client.queue << osc_event("on" => @osc.port)
             @osc_last.each { |address, number| client.queue << osc_event("a" => address, "v" => number, "was" => 1) }
@@ -1317,7 +1340,7 @@ module Asobi
           @clients << client
         end
         socket.write "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n" \
-                     "Cache-Control: no-store\r\nConnection: keep-alive\r\n\r\nretry: 1000\n\n"
+                     "#{OURS}Cache-Control: no-store\r\nConnection: keep-alive\r\n\r\nretry: 1000\n\n"
         watch(client) if window
         pump(client)
       ensure
@@ -1341,6 +1364,7 @@ module Asobi
           batch << client.queue.pop while batch.size < BATCH && !client.queue.empty?
           stop = batch.delete(:stop)
           client.socket.write(*batch) unless batch.empty?
+          client.late = 0
           return if stop
         end
       end

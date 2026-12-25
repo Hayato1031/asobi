@@ -2541,6 +2541,7 @@ class SiteTest < Minitest::Test
       assert_equal 1, l["back"], "#{name}: also when the computer's clock was put back"
       assert_equal %w[3 3], l["kept"], "#{name}: a reel the player did not take is not the one it shows; no answer, no error"
     end
+    assert_equal [{ "events" => ["/events?w="], "tells" => false, "played" => 1 }] * 2, s["framed"], "in another page's frame: it plays, and tells nothing"
   end
 
   # ---- the site's song (play "beat.wav") -----------------------------------------
