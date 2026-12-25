@@ -168,7 +168,18 @@ module AsobiSite
   RUBY_WASM = {
     "api" => "https://cdn.jsdelivr.net/npm/#{RUBY_WASM_API}@#{RUBY_WASM_VERSION}/dist/browser.umd.js",
     "wasm" => "https://cdn.jsdelivr.net/npm/#{RUBY_WASM_RUBY}@#{RUBY_WASM_VERSION}/dist/ruby+stdlib.wasm",
-    "bytes" => 32_555_374 # of the wasm file, unpacked: how far its download has come (view.js). It changes with the version
+    # About that one file, unpacked: both change with the version.
+    "bytes" => 32_555_374, # how far its download has come (view.js)
+    # What the browser changes in it on its way in (patcher in ruby-engine.js):
+    # the bytes from byte "at" on, as they are and as they become. As Ruby 4.0
+    # starts, it asks for 256 MB for a cache that it also does without when it
+    # does not get them (Init_default_shapes in its shape.c). In WebAssembly all
+    # of it would really be taken, so here it asks for 0 bytes, which always
+    # fails: the second of the two mmap(0, size, 3, 0x22, -1, 0) in there. (The
+    # first, 144 bytes before it, is for the shapes themselves.)
+    "patch" => { "at" => 6_126_286,
+                 "was" => "41 00 20 03 41 03 41 22 41 7f 42 00 10 f6 4e",
+                 "now" => "41 00 41 00 41 03 41 22 41 7f 42 00 10 f6 4e" }
   }.freeze
   # Cloudflare puts its Web Analytics script into the pages on the real
   # domain; it sends what it counts to cloudflareinsights.com.

@@ -137,7 +137,7 @@
         stop: function () { if (!dead) stop(function () { return { restart: true }; }); }
       };
       try {
-        var where = JSON.stringify({ api: cfg.rubyWasm.api, wasm: cfg.rubyWasm.wasm, progress: !!progress });
+        var where = JSON.stringify({ api: cfg.rubyWasm.api, wasm: cfg.rubyWasm.wasm, patch: cfg.rubyWasm.patch, progress: !!progress });
         worker = new Worker(cfg.parts + "ruby-worker.js#" + b64(where));
       } catch (e) { reject(e); return; }
       worker.onmessage = function (e) {
@@ -209,7 +209,7 @@
     return addScript(cfg.rubyWasm.api)
       .then(function () { return addScript(cfg.parts + "asobi-ruby.js"); })
       .then(function () { return addScript(cfg.parts + "ruby-engine.js"); })
-      .then(function () { R = window.AsobiRubyEngine; return R.boot(cfg.rubyWasm.wasm); })
+      .then(function () { R = window.AsobiRubyEngine; return R.boot(cfg.rubyWasm.wasm, cfg.rubyWasm.patch); })
       .then(function () {
         return {
           run: function (code, lang, onFirst) {

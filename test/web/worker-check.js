@@ -16,11 +16,12 @@ const source = fs.readFileSync(process.argv[2], "utf8");
 // each about 5 ms of work.
 // "broken ..." throws on its second slice, as a crashed ruby.wasm would.
 // order: every start, offerSong and offerPhoto, in the order the engine got them.
+// booted: what boot was given.
 // A picture file named "crash..." breaks it, one named "bad..." cannot be read.
-function fakeEngine(log, order) {
+function fakeEngine(log, order, booted) {
   let waiting = null;
   return {
-    boot: () => Promise.resolve(),
+    boot: (...given) => { booted.push(...given.map((g) => (typeof g === "function" ? "a function" : g))); return Promise.resolve(); },
     run: (code) => "whole:" + code,
     start: (code) => {
       order.push("start " + code);
@@ -59,17 +60,18 @@ class QueuedChannel {
   }
 }
 
-function startWorker() {
+function startWorker({ progress = false } = {}) {
   const out = [];
   const log = [];
   const order = [];
   const imports = [];
-  const hash = Buffer.from(JSON.stringify({ api: "api.js", wasm: "ruby.wasm" })).toString("base64").replace(/=+$/, "");
+  const booted = [];
+  const hash = Buffer.from(JSON.stringify({ api: "api.js", wasm: "ruby.wasm", patch: { at: 1, was: "00", now: "01" }, progress })).toString("base64").replace(/=+$/, "");
   const sandbox = {
     location: { hash: "#" + hash },
     atob: (s) => Buffer.from(s, "base64").toString("binary"),
     MessageChannel: QueuedChannel,
-    importScripts: (...names) => { imports.push(names); sandbox.AsobiRubyEngine = fakeEngine(log, order); },
+    importScripts: (...names) => { imports.push(names); sandbox.AsobiRubyEngine = fakeEngine(log, order, booted); },
     postMessage: (m, moved) => { if (m.photo) m = { ...m, moved: (moved || []).length, photo: { ...m.photo, bytes: m.photo.bytes && [...m.photo.bytes] } }; out.push(m); }
   };
   sandbox.self = sandbox;
@@ -77,7 +79,7 @@ function startWorker() {
   vm.runInContext(source, sandbox);
   // Messages arrive as their own tasks, like in a real worker.
   const send = (m) => setTimeout(() => sandbox.onmessage({ data: m }), 0);
-  return { out, log, order, send, imports };
+  return { out, log, order, send, imports, booted };
 }
 
 async function until(fn, ms = 2000) {
@@ -119,8 +121,12 @@ async function until(fn, ms = 2000) {
     result.fatal = { out: w.out, log: w.log };
   }
 
-  // 4. What the worker loads: the pinned CDN file and the site's own two scripts.
+  // 4. What the worker loads: the pinned CDN file and the site's own two
+  //    scripts. And what it starts the engine with: where Ruby is, what to
+  //    change in it, and, only when the page asked for it, whom to tell how
+  //    much has come.
   result.imports = startWorker().imports;
+  result.booted = [false, true].map((progress) => startWorker({ progress }).booted);
 
   // 5. A song chosen on the page ({ type: "song" }) is offered before the
   //    run sent after it, and gets no answer.

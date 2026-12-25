@@ -216,6 +216,16 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
 
       node test/web/ruby-string-check.js _site/assets/VERSION/ruby-engine.js
 
+- `ruby-wasm-check.js` (run by `test/playground_test.rb`) checks how `ruby-engine.js` takes ruby.wasm
+  in: two of its bytes are changed on the way to the compiler (`RUBY_WASM["patch"]` in
+  `site/build.rb`: Ruby 4.0 then does not take 256 MB that it does not need). With a pretend file and
+  a pretend download: cut one byte at a time, in and around the place and anywhere, only these bytes
+  change and progress is told the same; another file at the place, or one that ends too soon, stays as
+  it is, with one word in the console; browsers without `compileStreaming` or `TransformStream`, and
+  those where compiling on the way fails, get the same in one piece.
+
+      node test/web/ruby-wasm-check.js _site/assets/VERSION/ruby-engine.js '{"at":…,"was":"…","now":"…"}'
+
 - `parts-check.mjs` (run by `test/parts_test.rb`) opens a built site in headless Chrome from a
   server where some of the site's parts (`assets/VERSION/`) are a 404 for a while, or for good, as
   they are for some seconds after a deploy: the page opens itself again (`again.js`) until they are

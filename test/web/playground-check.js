@@ -194,7 +194,7 @@ function page(options) {
   // The page engine's Ruby (file:// only), when options.pageEngine.
   const pageRuby = {
     calls: [], songs: {}, photos: {},
-    boot: () => Promise.resolve(),
+    boot: (...given) => { pageRuby.booted = given; return Promise.resolve(); },
     run: (code) => pageRuby.start(code).json,
     start: (code) => {
       pageRuby.calls.push("start:" + code);
@@ -945,6 +945,8 @@ async function photoScenarios() {
     await write(q, 'show image("marbles.jpg")\n');
     q.choose([photo(q, "cat.jpg")]);
     await sleep(200);
+    // (Both start the Ruby of the page's config, with what to change in its file.)
+    result.starts = { worker: JSON.parse(Buffer.from(fresh.url.split("#")[1], "base64url")), onThePage: q.pageRuby.booted };
     result.crash.onThePage = { calls: q.pageRuby.calls.map((c) => c.replace(/:[0-9a-f]{12}$/, ":ID")), shows: last(q.shown).images.map((i) => i.src.replace(/[0-9a-f]{12}$/, "ID")) };
   }
 

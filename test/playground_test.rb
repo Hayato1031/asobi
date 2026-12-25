@@ -353,6 +353,35 @@ class PlaygroundTest < Minitest::Test
     assert_empty got["ran"], "it runs no sketch"
   end
 
+  # ---- how Ruby itself comes in -------------------------------------------------------------
+
+  # Ruby 4.0 asks for 256 MB as it starts, which it does not need; two bytes of
+  # ruby.wasm are changed while it comes down (RUBY_WASM["patch"]).
+  def test_the_patch_is_made_wherever_the_download_is_cut_and_only_in_the_file_it_is_for
+    patch = AsobiSite::RUBY_WASM["patch"]
+    out, err, status = capture3_utf8(AsobiSite.node, File.join(WEB, "ruby-wasm-check.js"), part("ruby-engine.js"), JSON.generate(patch))
+    assert status.success?, err
+    got = JSON.parse(out)
+    assert_equal [463, []], got["pieces"].values_at("tried", "wrong"), "one byte at a time, in and around the place, and anywhere"
+    assert_equal [114, []], got["unknown"].values_at("tried", "wrong"), "another file is left as it is, with one word in the console"
+    assert_includes got["unknown"]["says"], "RUBY_WASM in site/build.rb"
+    assert_equal({ "no compileStreaming" => ["changed", "one piece", 0], "compileStreaming fails" => ["changed", "one piece", 0],
+                   "no TransformStream" => ["changed", "one piece", 0], "nobody counts" => ["changed", "stream", 0],
+                   "the file ends with the place" => ["changed", "stream", 0] }, got["ways"])
+    assert_equal ["same", "stream", 0, [300, 700, 1000], ["same", "stream", 0]], got["plain"], "a Ruby that needs none"
+  end
+
+  def test_every_ruby_the_pages_start_gets_the_patch
+    config = JSON.parse(read("playground.html")[%r{id="play-config">(.*?)</script>}m, 1])["rubyWasm"]
+    assert_equal AsobiSite::RUBY_WASM, config
+    assert_equal config.slice("api", "wasm", "patch").merge("progress" => false), page["starts"]["worker"]
+    assert_equal config.values_at("wasm", "patch"), page["starts"]["onThePage"], "on file://"
+    out, err, status = capture3_utf8(AsobiSite.node, File.join(WEB, "worker-check.js"), part("ruby-worker.js"))
+    assert status.success?, err
+    given = ["ruby.wasm", { "at" => 1, "was" => "00", "now" => "01" }]
+    assert_equal [given + [false], given + ["a function"]], JSON.parse(out)["booted"], "and whom to tell how much has come, when the page asks"
+  end
+
   # ---- in Chrome ----------------------------------------------------------------------------
 
   OSC = %(show square(60).colored(:red).pulse.when_clicked.sending("/note", 60)\n)

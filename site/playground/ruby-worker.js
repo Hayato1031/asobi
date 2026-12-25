@@ -1,5 +1,5 @@
 /* asobi playground: runs Ruby off the page, so typing never freezes.
- * Started as  new Worker("assets/<version>/ruby-worker.js#<base64url of JSON {api, wasm, progress}>").
+ * Started as  new Worker("assets/<version>/ruby-worker.js#<base64url of JSON {api, wasm, patch, progress}>").
  * The site's own two scripts come from the same folder, so they are from the same build.
  *
  * Messages in:  { id, code, lang }                 one step: answers the whole Reel
@@ -40,7 +40,7 @@ try {
   // ruby.wasm's browser API from the jsDelivr CDN (pinned version; the only external resource).
   importScripts(config.api, "asobi-ruby.js", "ruby-engine.js");
   var told = 0;
-  ready = self.AsobiRubyEngine.boot(config.wasm, config.progress === true && function (got) {
+  ready = self.AsobiRubyEngine.boot(config.wasm, config.patch, config.progress === true && function (got) {
     var now = Date.now();
     if (now - told < 100) return;
     told = now;
