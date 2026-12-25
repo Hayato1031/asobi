@@ -243,7 +243,7 @@ show weeks.to_art.in_ring(190), on: "#0a0e24"
 
 ## What becomes what
 
-Here is what `to_art` handles out of the box in asobi 0.4.2:
+Here is what `to_art` handles out of the box in asobi 0.5.0:
 
 | Object | Picture |
 |---|---|

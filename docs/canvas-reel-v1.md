@@ -51,7 +51,7 @@ All 14 fields are required, even when a table is empty.
 
 ## Play it
 
-Take these files from [`lib/asobi/web/`](../lib/asobi/web) of one asobi release (a tag, such as `v0.4.1`). They are plain scripts with no dependencies, under the [MIT licence](../LICENSE): keep its notice with them.
+Take these files from [`lib/asobi/web/`](../lib/asobi/web) of one asobi release (a tag, such as `v0.5.0`). They are plain scripts with no dependencies, under the [MIT licence](../LICENSE): keep its notice with them.
 
 | File | What it does | Needed |
 |---|---|---|
