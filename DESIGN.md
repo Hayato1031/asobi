@@ -2991,7 +2991,7 @@ image("logo.png").colored(:hotpink)    # 見えている所を全部塗る
 image("cat.jpg").kaleidoscope(12).spin
 ```
 
-- 種類は PNG・JPG(`.jpg` `.jpeg`)・SVG。大きさは 1 枚 10 MB・5,000 万画素、1 つの絵に 16 枚まで。
+- 種類は PNG・JPG(`.jpg` `.jpeg`)・SVG。大きさは 1 枚 10 MB・5,000 万画素、1 つの絵に 16 枚・合わせて 40 MB まで。
 - 探す場所は、スケッチのファイルのフォルダから(`play` と同じ)。
 - 色:`image` は自分の色を持った形として扱う。だから、まとまりに付けた `colored` では変わらず、`all: true` か、写真に直接付けた `colored` で変わる(いまの `colored` の決まりのまま)。グラデーションも同じ。`outlined` と `stroke` の線は、写真の四角のまわり。
 - 大きさの数に値も書ける(`image("cat.jpg", 40 + low * 40)`)。
@@ -3004,7 +3004,10 @@ image("cat.jpg").kaleidoscope(12).spin
 - **渡す写真には、記録を入れない**。ライブ表示・`.html`・`.svg` のどれでも、同じ1つの関数が写しを作る:
   - JPG は APP0(JFIF)・`ICC_PROFILE` の APP2・`Adobe` の APP14 だけを残し、ほかの APPn(EXIF・XMP・IPTC など)と COM を捨てる。
   - PNG は `tEXt` `zTXt` `iTXt` `eXIf` `tIME` と、動く PNG の `acTL` `fcTL` `fdAT` を捨てる。
-  - 画素の中身(JPG の走査、PNG の IDAT)には触らない。
+  - 色のプロファイル(ICC)は、色に要る項目だけで組み直す。画面用のプロファイルには、画面の名前・製造番号・日付が入っていて、スクリーンショットに付いて回るため。著作権の行は残し、名前は "asobi" にする。
+  - SVG は、残すタグと属性の一覧だけで組み立てる。`metadata`・作ったアプリの名前・フォルダの道・ほかのファイルへの参照・`foreignObject`・`<font>` は残らない。中に入った写真も、PNG・JPG として同じように記録を落とす。
+  - 残すものの一覧で作る(知らないものは捨てる)。捨てるものの一覧では、アプリごとの印を取りこぼす。
+  - 画素の中身(JPG の走査、PNG の IDAT)には触らない。終わりの印のない JPG は `:image_broken`(画素の終わりが分からず、その後ろに時刻や国を書くカメラがある)。
 - 向き(EXIF の 1〜8)は Ruby が読み、**asobi が自分で回す**。写しには向きの印が残らないので、見る道具ごとの差が出ない。幅と高さは回した後の数。
 - SVG:画像としてだけ使う。`viewBox` か `width` と `height`(数か px)が要り、どちらもなければ `:image_no_size`(ファイルに `viewBox` を足す例を見せる)。
 - 配り方:`GET /image/ID`。`Content-Type` は種類どおり、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`(SVG を直接開かれても、中の仕掛けは動かない)。`.html` と `.svg` には data URI で埋め込む。
@@ -3257,7 +3260,7 @@ end
 | `:by_no_block` | `by(:mouse_x) { … }` | `by(:mouse_x) * 50` |
 | `:bad_start` `:start_differs` | `start: 5`、`by(:mouse_x, start: 0.5)`、同じつまみに違う始まり | `by(:slider, :size, start: 0.5)` |
 | `:image_needs_file` `:image_missing` `:image_kind` | 名前なし、見つからない、種類違い | `image("cat.jpg")`、`image("photos/cat.jpg")` |
-| `:image_too_big` | 10 MB・5,000 万画素を超える | 書き出すときの大きさ |
+| `:image_too_big` | 10 MB・5,000 万画素を超える。1 つの絵の写真が合わせて 40 MB を超える | 書き出すときの大きさ |
 | `:image_no_size` `:image_broken` `:image_size_twice` `:too_many_images` | 大きさのない SVG、読めない、大きさを2通り、17 枚目 | `<svg viewBox="0 0 100 100" …>`、`image("cat.jpg", width: 80)` |
 | `:image_in_playground` | 遊び場にないファイル | `image("sunset.jpg")` とドロップの案内 |
 | `:sending_needs_moment` | `circle.sending("/a")`、`by(値)` の後ろ | `dot.pulse.when_clicked.sending("/note", 60)`、`send_osc "/cutoff", by(:slider, :cutoff)` |
