@@ -63,6 +63,7 @@ def frames_nodes(reel)
   stack = [reel["scene"], reel["shared"], reel.fetch("frames", [])]
   until stack.empty?
     node = stack.pop
+    node = node["items"] if node.is_a?(Hash) && node.key?("items")
     next unless node.is_a?(Array)
 
     found << node if node[0] == "frames" && node[1].is_a?(Integer)
@@ -71,12 +72,15 @@ def frames_nodes(reel)
   found
 end
 
+# How many frames each frames part has: items say so, whole frames are as many.
+def frame_counts(reel) = reel.fetch("frames", []).map { _1.is_a?(Hash) ? _1["n"] : _1.size }
+
 # The frames parts of +reel+ made with fewer frames than 60 a second
 # gives them (a value's 61 frames are 61 at any every): [[every, frames]].
 def below_60(reel)
-  table = reel.fetch("frames", [])
+  counts = frame_counts(reel)
   frames_nodes(reel).filter_map do |node|
-    frames = table[node[1]].size
+    frames = counts[node[1]]
     full = (node[2] * 60).round.clamp(1, Asobi::Canvas::MAX_FRAMES)
     [node[2], frames] if frames < full && frames != 61
   end.uniq
@@ -117,7 +121,7 @@ begin
     write(dir, "#{name}.preview.canvas.json", Asobi::Reel.json(first)) if first["pending"]
     write(dir, "#{name}.id.txt", item[:id])
     summary["moving"] << { "id" => item[:id], "name" => name, "seconds" => seconds.round(3), "bytes" => json.bytesize,
-                           "frames" => reel.fetch("frames", []).sum(&:size), "below_60" => below_60(reel) }
+                           "frames" => frame_counts(reel).sum, "below_60" => below_60(reel) }
   end
 ensure
   Asobi::Sketch.forget

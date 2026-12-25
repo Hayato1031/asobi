@@ -428,7 +428,7 @@ class ValueWordsTest < Minitest::Test
   # one with the same words plays from the same frames.
   def test_the_frames_of_an_animate_block_share_theirs
     reel = canvas(star.animate(1) { |s, t| s.rotate(t * 72).move(right: low * 40).scale(1 + low) })
-    assert_equal [61, 60], frames(reel).map(&:size).sort.reverse, "one part follows the value, one turns"
+    assert_equal [61, 60], frame_counts(reel).sort.reverse, "one part follows the value, one turns"
     one = canvas(star.animate(1) { |s, t| s.rotate(t * 72) + circle(1 + low * 5) })
     assert_equal 2, frames(one).size, "the same circle in every frame is one part"
   end
@@ -442,7 +442,7 @@ class ValueWordsTest < Minitest::Test
     kind, _, _, _, _, child = reel["scene"].last
     assert_equal "frames", kind
     assert_equal "word", child.first
-    assert(frames(reel).first.all? { |frame| JSON.generate(frame).include?('["hole"]') })
+    assert(whole_frames(reel).first.all? { |frame| JSON.generate(frame).include?('["hole"]') })
   end
 
   # A motion that reacts goes on reacting, inside a part that follows a value.
@@ -464,9 +464,9 @@ class ValueWordsTest < Minitest::Test
 
   def test_a_turn_has_as_many_pictures_as_it_takes
     { 90 => 61, 360 => 61, 361 => 121, 720 => 121, 3_600 => 961, -720 => 121, 100_000 => 1_921 }.each do |degrees, count|
-      assert_equal count, frames(canvas(star.rotate(low * degrees))).first.size, "#{degrees} degrees"
+      assert_equal [count], frame_counts(canvas(star.rotate(low * degrees))), "#{degrees} degrees"
     end
-    assert_equal 61, frames(canvas(star.move(right: low * 9_000))).first.size
+    assert_equal [61], frame_counts(canvas(star.move(right: low * 9_000)))
   end
 
   # --- the reel -------------------------------------------------------------------------
