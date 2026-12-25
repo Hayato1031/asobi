@@ -229,6 +229,7 @@ class HoveredTest < Minitest::Test
     out, err, status = capture3_utf8(node, File.expand_path("web/hovered-check.mjs", __dir__), server.url)
     skip "Chrome or this node cannot run the page: #{err.lines.first}" if status.exitstatus == 2
     assert status.success?, err
+    puts "", err if err.include?("tried again:")
     r = JSON.parse(out)
     puts "", JSON.pretty_generate(r) if ENV["VERBOSE"]
     assert_empty r["errors"]

@@ -16,23 +16,23 @@ const WIDTH = 800, HEIGHT = 600, LONG = 400, middle = HEIGHT / 2, url = process.
 if (!findChrome()) { console.error("Chrome not found (set CHROME=/path/to/chrome)"); process.exit(2); }
 if (typeof WebSocket === "undefined") { console.error("this node has no WebSocket (Node 22 or later)"); process.exit(2); }
 
-const chrome = await launch({ width: WIDTH, height: HEIGHT, extraArgs: ["--disable-audio-output"] }); // its sounds are counted, not heard (CI has no sound card)
-const ev = chrome.evaluate, errors = [];
-chrome.on((m) => {
-  if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
-  if (m.method === "Runtime.consoleAPICalled" && /error|warning/.test(m.params.type)) errors.push(JSON.stringify(m.params.args.map((a) => a.value ?? a.description)));
-  if (m.method === "Log.entryAdded" && m.params.entry.level === "error") errors.push("log: " + m.params.entry.text);
-});
-await chrome.send("Log.enable");
+let chrome, ev; // (see open)
+const errors = [];
 const fail = (why) => { chrome.close(); console.error(why, ...errors); process.exit(1); };
-// Asks the page until it says so (a minute at most).
-const until = async (what, js) => {
-  for (const end = Date.now() + 60_000; !(await ev(js)); await new Promise((r) => setTimeout(r, 20))) if (Date.now() > end) fail("waited in vain: " + what);
+// Asks the page until it says so; false when it does not within +ms+.
+const says = async (js, ms) => {
+  for (const end = performance.now() + ms; !(await ev(js)); await new Promise((r) => setTimeout(r, 20))) if (performance.now() > end) return false;
+  return true;
 };
+const until = async (what, js) => { if (!(await says(js, 60_000))) fail(`waited in vain: ${what}, seen: ${await seen()}`); };
+// For a wait in vain, of the page and its stage window: the frames drawn, the moment of the last, how many ms
+// after the page the window began, is it hidden, is it loaded?
+const seen = () => ev(`JSON.stringify([window, window.__stage].map((w) => w && [w.__frames, w.__now,
+  Math.round(w.performance.timeOrigin - performance.timeOrigin), w.document.hidden, w.document.readyState]))`).catch(String);
 
 // Before the page's scripts, in both windows: the picture on screen, its last moment, and each play as it
 // is drawn. (A drive that goes up from 0, or falls back: it begins.)
-await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: `{
+const HOOK = `{
   let real, before = [];
   Object.assign(window, { __frames: 0, __plays: [], __now: 0, __rests: true });
   const drawn = ({ t, drive }) => {
@@ -50,14 +50,35 @@ await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: `{
       return pic;
     } };
   } });
-}` });
-await chrome.goto(url);
-await until("the picture", "__frames > 5");
-await ev(`{ const f = document.createElement("iframe"); f.src = "/stage";
-  f.style.cssText = "position:fixed;right:0;bottom:0;width:200px;height:150px;border:0;pointer-events:none";
-  document.body.append(f); window.__stage = f.contentWindow; 0; }`);
-// It follows once both draw the same moment (its own clock began later).
-await until("the stage window", "__stage.__frames > 5 && Math.abs(performance.timeOrigin - __stage.performance.timeOrigin) > 100 && Math.abs(__now - __stage.__now) < 0.05");
+}`;
+
+// A new Chrome with the live view, and then its stage window; false when that does not follow in time. It
+// follows once both draw the same moment (its own clock began later).
+const open = async () => {
+  chrome = await launch({ width: WIDTH, height: HEIGHT, extraArgs: ["--disable-audio-output"] }); // its sounds are counted, not heard (CI has no sound card)
+  ev = chrome.evaluate;
+  chrome.on((m) => {
+    if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+    if (m.method === "Runtime.consoleAPICalled" && /error|warning/.test(m.params.type)) errors.push(JSON.stringify(m.params.args.map((a) => a.value ?? a.description)));
+    if (m.method === "Log.entryAdded" && m.params.entry.level === "error") errors.push("log: " + m.params.entry.text);
+  });
+  await chrome.send("Log.enable");
+  await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: HOOK });
+  await chrome.goto(url);
+  await until("the picture", "__now > 0.3"); // (so the clock of the next window begins that much later)
+  await ev(`{ const f = document.createElement("iframe"); f.src = "/stage";
+    f.style.cssText = "position:fixed;right:0;bottom:0;width:200px;height:150px;border:0;pointer-events:none";
+    document.body.append(f); window.__stage = f.contentWindow; 0; }`);
+  return says("__stage.__frames > 5 && Math.abs(performance.timeOrigin - __stage.performance.timeOrigin) > 100 && Math.abs(__now - __stage.__now) < 0.05", 30_000);
+};
+// It takes 2 seconds or so, but one of GitHub's machines waited a minute in vain (2026-12-26), and why was
+// not found. So it is tried again in a new Chrome, and never in silence: the test prints what was seen.
+for (let tries = 1; !(await open()); tries++) {
+  const why = `the stage window does not follow, seen: ${await seen()}`;
+  if (tries === 3) fail(why);
+  console.error("tried again:", why, ...errors.splice(0));
+  chrome.close();
+}
 
 // Where each bar is, from left to right, halfway down the window.
 const bars = await ev(`(() => { const c = document.querySelector("canvas.asobi-canvas"), b = c.getBoundingClientRect(), at = [];
