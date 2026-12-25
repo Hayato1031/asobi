@@ -409,6 +409,10 @@
   text: { en: "Draw the mouse across the strings. `when_hovered` plays a motion once each time the mouse comes onto a string, and to its end, so every string you pass goes on ringing behind you. `sounding` gives each its note.", ja: "弦の上で、マウスを左右に動かしてみてください。`when_hovered` は、マウスが弦に乗るたびに、動きを1回、最後まで再生します。通りすぎた弦も、うしろで鳴りつづけます。音は `sounding` で、弦ごとに決めています。" }
   since: "0.5"
   near: [chimes, bloom, knob_flower]
+  try:
+    from: "2.5)"
+    to: "0.5)"
+    title: { en: "One wide swing", ja: "弦を1つの大きなふくらみで揺らす" }
   code: |
     notes = %i[d3 f3 g3 a3 c4 d4 f4 g4 a4 c5 d5 f5 g5 a5 c6]
     strings = notes.each_with_index.map do |note, i|
