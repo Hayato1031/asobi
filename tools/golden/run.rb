@@ -75,7 +75,8 @@ end
 
 scratch = Dir.mktmpdir("golden-run")
 Dir.glob(File.join(Golden::ROOT, "examples", "reactions", "*.wav")).each { FileUtils.cp(_1, scratch) }
-FileUtils.cp(Golden::SONG, scratch)
+FileUtils.cp([Golden::SONG, Golden::PHOTO], scratch)
+File.write(File.join(scratch, "logo.svg"), Golden::LOGO)
 
 items = Golden.items
 items = items.select { _1[:id].include?(only) } if only
