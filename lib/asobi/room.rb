@@ -770,29 +770,29 @@ module Asobi
     # Where a frames part's child goes while Clock.of makes its frames (a
     # Hole at the end): +children+ are the pictures it stands for. A word
     # on it is kept only when wrapping the hole in it draws what 0.3 drew
-    # by changing the picture inside (see Clock.wraps?).
+    # by changing the picture inside (see Clock.wraps?). +worn+: the look
+    # that a word before put around it (f.stroke(:white).colored(:red)).
     HoleArt = Data.define(:children) do
       include Node
       include Ticking
 
       def box(m) = Box.union(children.map { _1.box(m) })
 
-      def restyled(&edit)
-        probe = edit.call({})
-        raise Unexpressible unless children.all? { Clock.wraps?(_1, probe, edit) }
+      # The pictures that a look on the hole is for.
+      def dressed = children
+
+      def restyled(worn = Style::NONE, &edit)
+        probe = Style.clean(edit.call(worn))
+        raise Unexpressible unless dressed.all? { Clock.wraps?(_1, probe, edit, worn) }
 
         Styled.new(self, probe)
       end
 
-      def painted(colors, all, _seen = nil)
+      def painted(colors, all, _seen = nil, worn: Style::NONE)
         color = colors.first
         raise Unexpressible if all || colors.size > 1 || color.is_a?(Gradient)
 
-        edit = ->(style) { Style.paint(style, color) }
-        probe = edit.call({})
-        raise Unexpressible unless children.all? { Clock.wraps?(_1, probe, edit) }
-
-        Styled.new(self, probe)
+        restyled(worn) { Style.paint(_1, color) }
       end
 
       def cleared(color, _seen) = children.all? { Asobi.clear_paint(_1, color).equal?(_1) } ? self : raise(Unexpressible)
@@ -965,12 +965,13 @@ module Asobi
       # Outside Clock.of, a new empty Hash (nothing is kept).
       def note(kind) = Thread.current[NOTE]&.[](kind) || {}.compare_by_identity
 
-      # +made+ (made from +from+ by with) with +from+'s notes.
+      # +made+ (made from +from+ by with) with +from+'s notes, but not what
+      # was made of it: red.glowing is not what blue.glowing is.
       def noted(made, from)
         notes = Thread.current[NOTE]
         return made unless notes && !made.equal?(from)
 
-        notes.each { |kind, table| table[made] = table[from] if kind != :holed && table.key?(from) }
+        notes.each { |kind, table| table[made] = table[from] if kind != :holed && kind != :changed && table.key?(from) }
         made
       end
 
@@ -1082,10 +1083,10 @@ module Asobi
 
       # Is wrapping +child+ in +probe+ the picture +edit+ makes of it? Yes
       # when the style +edit+ changes has none of its keys and +edit+ only
-      # adds them.
-      def wraps?(child, probe, edit)
+      # adds them. (+worn+: the look it is wrapped in already.)
+      def wraps?(child, probe, edit, worn = Style::NONE)
         style = target_style(child)
-        style && (probe.keys & style.keys).empty? && edit.call(style) == style.merge(probe)
+        style && (probe.keys & (style.keys - [:effects])).empty? && edit.call(style.merge(worn)) == style.merge(probe)
       end
 
       # Does a turn (spin, sway) of +node+ spread a gradient in it again?
@@ -1178,6 +1179,7 @@ module Asobi
           inner.equal?(node.art) ? node : Transformed.new(inner, node.matrix)
         when Styled
           effects = node.style[:effects]
+          strip(node.art, key) if node.art.is_a?(HoleArt) # (what is in it may have it)
           return node unless effects
 
           inner = strip(node.art, key)
@@ -1186,6 +1188,11 @@ module Asobi
 
           style = rest.empty? ? node.style.except(:effects) : node.style.merge(effects: rest.freeze)
           style.empty? ? inner : Styled.new(inner, style)
+        when Many # (its own, as Asobi.affect puts the new one in its place)
+          return node unless (effects = node.style[:effects])&.key?(key)
+
+          rest = effects.reject { |k, _| k == key }
+          Many.new(node.items, rest.empty? ? node.style.except(:effects) : node.style.merge(effects: rest.freeze))
         when Ticking then node.stripped(key)
         else node
         end
@@ -1205,7 +1212,9 @@ module Asobi
           elsif node.style.key?(:opacity)
             rest = node.style.except(:opacity)
             rest.empty? ? node.art : Styled.new(node.art, rest)
-          else node
+          else
+            strip_opacity(node.art) if node.art.is_a?(HoleArt) # (what is in it may have one)
+            node
           end
         when Many then node.style.key?(:opacity) ? Many.new(node.items, node.style.except(:opacity)) : node
         when Word

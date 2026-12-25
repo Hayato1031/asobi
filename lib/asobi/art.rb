@@ -420,6 +420,7 @@ module Asobi
       when Styled
         # Effects put around a moved picture stay outside; colours go in.
         return Styled.made(restyle(node.art, &edit), node.style) if Style.effects_only?(node.style)
+        return node.art.restyled(node.style, &edit) if node.art.is_a?(Clock::HoleArt) # (what is in it has a look too)
 
         Styled.made(node.art, Style.clean(edit.call(node.style)))
       when Many then Many.made(node.items, Style.clean(edit.call(node.style)), node.nesting)
@@ -454,6 +455,7 @@ module Asobi
         Transformed.new(paint(node.art, colors), node.matrix)
       when Styled
         return Styled.made(paint(node.art, colors), node.style) if Style.effects_only?(node.style)
+        return node.art.painted(colors, false, worn: node.style) if node.art.is_a?(Clock::HoleArt)
 
         Styled.made(node.art, Style.clean(Style.paint(node.style, colors.first)))
       when Many
