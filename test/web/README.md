@@ -266,6 +266,17 @@ standard deviation against the SVG's. Pictures with effects are also painted as 
 missing. Writes `tmp/pixels/summary.json` and `tmp/pixels/report.html` (worst first, with the images of the
 worst 16). `test/paint_test.rb` checks the painter in plain Node on fake canvases (`paint-check.js`).
 
+## The painter's shortcuts: `shortcuts-check.mjs` (`test/shortcuts_test.rb`)
+
+    VERBOSE=1 ruby -Ilib -Itest test/shortcuts_test.rb                    # without a GPU, as CI has it
+    VERBOSE=1 SHORTCUTS=--gpu ruby -Ilib -Itest test/shortcuts_test.rb    # with one
+
+Pictures made to catch the shortcuts of `paint.js` that must change no picture (DESIGN.md section 18: no
+layer for see-through shapes that share no pixel, letters that stay copied from a sheet), each drawn by the
+painter, by the same painter without them, and by one that takes them blindly, to see that a mistake would
+show. At most 0.02 % of the pixels (0.1 % where there are only letters) are more than 8/255 apart.
+`paint-check.js` (`test/paint_test.rb`) counts which picture goes which way.
+
 ## Painter speed: `paint-bench.mjs`
 
     node test/web/paint-bench.mjs [--draws 30] [--paint other-paint.js]
