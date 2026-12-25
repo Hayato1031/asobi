@@ -546,7 +546,7 @@
       words: [image, colored]
     - text:
         en: "In a kaleidoscope, a photo becomes a pattern that changes as it turns. In the playground, press Choose file or drop a photo of your own on it: its name goes into the code by itself."
-        ja: "写真を万華鏡に入れると、回るにつれて形を変える模様になります。遊び場では、「ファイルを選ぶ」を押すか、自分の写真をドロップします。名前はコードに自分で入ります。"
+        ja: "写真を万華鏡に入れると、回るにつれて形を変える模様になります。遊び場では、「ファイルを選ぶ」を押すか、自分の写真をドロップします。名前は自動でコードに入ります。"
       code: |
         show image("marbles.jpg", 200).spin(every: 24).kaleidoscope(8), on: :black
       words: [image, kaleidoscope]

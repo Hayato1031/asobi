@@ -389,7 +389,7 @@
 
 - id: marbles
   title: { en: "Marbles in a kaleidoscope", ja: "ビー玉の万華鏡" }
-  text: { en: "A photo of glass marbles, folded by eight mirrors. Move the mouse, and the photo slides behind them. Click the picture for sound, and the bass brings it closer. `image` takes a PNG, a JPG or an SVG: in the playground, drop a photo of your own, and write its name.", ja: "ガラス玉の写真を、8枚の鏡で折りたたみます。マウスを動かすと、鏡の奥で写真がすべります。絵をクリックすると音が出て、低い音で写真が近づきます。`image` には、PNG・JPG・SVG のファイルを書けます。遊び場に自分の写真をドロップして、その名前に書きかえてみてください。" }
+  text: { en: "A photo of glass marbles, folded by eight mirrors. Move the mouse, and the photo slides behind them. Click the picture for sound, and the bass brings it closer. `image` takes a PNG, a JPG or an SVG. In the playground, drop a photo of your own, and it takes the place of this one.", ja: "ガラス玉の写真を、8枚の鏡で折りたたみます。マウスを動かすと、鏡の奥で写真がすべります。絵をクリックすると音が出て、低い音で写真が近づきます。`image` には、PNG・JPG・SVG のファイルを書けます。遊び場に自分の写真をドロップすると、この写真と入れかわります。" }
   since: "0.5"
   near: [kaleidoscope_lace, bloom, through_a_heart]
   try:
@@ -410,8 +410,8 @@
   since: "0.5"
   near: [chimes, bloom, knob_flower]
   try:
-    from: "2.5)"
-    to: "0.5)"
+    from: "wave(long, n * swing / 2, 2.5)"
+    to: "wave(long, n * swing / 2, 0.5)"
     title: { en: "One wide swing", ja: "弦を1つの大きなふくらみで揺らす" }
   code: |
     notes = %i[d3 f3 g3 a3 c4 d4 f4 g4 a4 c5 d5 f5 g5 a5 c6]
