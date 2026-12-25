@@ -1162,10 +1162,10 @@ module Asobi
       def serve(socket)
         request, headers = read_request(socket)
         return forbidden(socket) unless request.to_s.end_with?("\n") && local_host?(headers["host"])
+        return forbidden(socket) unless request.match?(PAGES) || ASKERS.include?(headers["sec-fetch-site"])
 
         case request
-        when %r{\AGET / }, %r{\AGET /\?\S* }, %r{\AGET /stage[ ?]}
-          respond(socket, "200 OK", "text/html; charset=utf-8", Live.page)
+        when PAGES then respond(socket, "200 OK", "text/html; charset=utf-8", Live.page)
         when %r{\AGET /events[ ?]} then stream(socket, request[/[?&]w=([a-z0-9]{1,32})[& ]/, 1])
         when %r{\APOST /send } then told(socket, headers)
         when %r{\AGET /song/([0-9a-f]{12})[ ?]} then song(socket, Regexp.last_match(1), headers["range"])
@@ -1179,6 +1179,13 @@ module Asobi
       ensure
         socket.close unless socket.closed?
       end
+
+      # What a page of another site may open, or show in a frame. The rest is
+      # for these pages only: from an <object> of its own, another page would
+      # learn whether a photo is there. Browsers say who asks (nil: an old
+      # browser, or a program; none: somebody typed the address).
+      PAGES = %r{\AGET /(?:stage)?[ ?]}
+      ASKERS = [nil, "none", "same-origin"].freeze
 
       # A web page on another site can point its own name at this computer
       # (DNS rebinding) and then read the sketch. Browsers always send the

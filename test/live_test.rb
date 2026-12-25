@@ -729,6 +729,11 @@ class LiveTest < Minitest::Test
       "/song/#{"0" * 12}" => 404, "/web/none.js" => 404, "/none" => 404 }.each do |path, code|
       status, headers, = request(path)
       assert_equal [code, "same-origin"], [status[/ (\d+)/, 1].to_i, headers["Cross-Origin-Resource-Policy"]], path
+      # Newer browsers also say who asks: such a page may open ours, and that is all.
+      %w[cross-site same-site].each do |asker|
+        assert_equal path.match?(%r{\A/(stage)?\z}) ? 200 : 403, request(path, "Sec-Fetch-Site: #{asker}").first[/ (\d+)/, 1].to_i, "#{path} #{asker}"
+      end
+      %w[same-origin none].each { |asker| assert_equal status, request(path, "sec-fetch-site: #{asker}").first, "#{path} #{asker}" }
     end
     refused = get_as("example.com")
     assert_match(%r{\AHTTP/1.1 403.*^Cross-Origin-Resource-Policy: same-origin\r$}m, refused)
@@ -792,8 +797,8 @@ class LiveTest < Minitest::Test
       r[window].zip(turned) { |seen, color| seen.zip(color) { |a, b| assert_in_delta b, a, 6, "#{window}: #{r[window]}" } }
     end
     assert_empty r["asked"], "a saved page asks the network for nothing"
-    assert_equal({ "photo" => "shown", "song" => "shown" }, r["own"])
-    assert_equal({ "photo" => "refused", "song" => "refused" }, r["other"], "a page of another address")
+    assert_equal({ "photo" => "shown", "song" => "shown", "object" => "shown" }, r["own"])
+    assert_equal({ "photo" => "refused", "song" => "refused", "object" => "refused" }, r["other"], "a page of another address")
   end
 
   def test_byte_range_reads_the_header

@@ -9,7 +9,8 @@
 //   saved              the same of the saved page, opened with the network cut,
 //                      and asked: what it asked for besides itself
 //   own, other         whether the photo and the song load in a page of the
-//                      live view's and in one of another address
+//                      live view's and in one of another address (the photo
+//                      also as an <object>, which tells what an <img> does not)
 // test/live_test.rb runs it.
 import http from "node:http";
 import path from "node:path";
@@ -39,13 +40,16 @@ const quarters = () => chrome.evaluate(`(async () => {
   return null;
 })()`);
 const loads = () => chrome.evaluate(`(async () => {
+  const photo = ${JSON.stringify(`${live}image/${photo}`)}, song = ${JSON.stringify(`${live}song/${song}`)};
   const load = (tag, src, there) => new Promise((r) => {
     const e = document.createElement(tag);
     e.addEventListener(there, () => r("shown"));
     e.addEventListener("error", () => r("refused"));
-    e.src = src;
+    if (tag !== "object") return e.src = src;
+    e.data = src;
+    document.body.append(e);
   });
-  return { photo: await load("img", ${JSON.stringify(`${live}image/${photo}`)}, "load"), song: await load("audio", ${JSON.stringify(`${live}song/${song}`)}, "loadedmetadata") };
+  return { photo: await load("img", photo, "load"), song: await load("audio", song, "loadedmetadata"), object: await load("object", photo, "load") };
 })()`);
 const press = (key) => chrome.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true }))`);
 
@@ -59,7 +63,7 @@ try {
   out.side = await quarters();
   await chrome.goto(live + "stage");
   out.stage = await quarters();
-  await chrome.goto(`http://127.0.0.1:${other.address().port}/`);
+  await chrome.goto(`http://localhost:${other.address().port}/`); // (another port alone is the same site, with the same cache)
   out.other = await loads();
 
   const asked = [];
