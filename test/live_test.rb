@@ -641,7 +641,7 @@ class LiveTest < Minitest::Test
   def test_only_photos_a_sketch_named_are_served
     song = picture_file("song.mp3", SONG)
     photo = picture_file("cat.png", png([[RED]]))
-    secret = picture_file("secret.png", png([[BLUE]]))
+    secret = picture_file("secret.png", png([[[1, 2, 3]]])) # a colour no other test shows: asobi remembers those it showed
     write "play \"song.mp3\"\nshow image(\"cat.png\")\n"
     start_run
     events.next_event
