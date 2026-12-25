@@ -216,7 +216,8 @@ class ValueErrorsTest < Minitest::Test
       "show star.spin.by([N, 5])", "by(:music, N)", "by(:mouse_x, N)", "by(:slider, N)", "by(:slider, :size, start: N)", "by(:osc, N)",
       'by(:osc, "/a", in: N)', "by(:mouse_x, in: N)", "by(N, bands: 8)", "on_beat(N)", "on_osc(N)", 'send_osc N, 5', 'send_osc "/a", hsl(N)',
       'send_osc "/a", *[N] * 9',
-      'show star.spin.when_clicked.sending("/a", [N])', "show text(N)", "show N", "show star + N", "show [1, N].to_art",
+      'show star.spin.when_clicked.sending("/a", [N])', "show text(N)", 'show text("a", font: N)', "show image(N)", "show image(N, 40)",
+      "show N", "show star + N", "show [1, N].to_art",
       'N + "a"', "N + star", 'N ** nil', "N > 0.5", "[N, 5].max", "N.clamp(5)"
     ]
     lines.each do |line|
