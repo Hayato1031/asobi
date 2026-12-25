@@ -1597,6 +1597,11 @@ module Asobi
       def dressed = once(:look) { pictures.uniq { Clock.target_style(_1) } }
       def stripped(key) = once(key) { children.all? { Clock.free?(_1, key) } } ? self : raise(Unexpressible)
 
+      # (Text.flush: only words change.)
+      def flushed(x:, y:)
+        once([x, y]) { pictures.all? { Text.flush(_1, x:, y:).equal?(_1) } } ? self : raise(Unexpressible)
+      end
+
       private
 
       def once(what)

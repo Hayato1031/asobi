@@ -671,6 +671,20 @@ class ValueWordsTest < Minitest::Test
     end
   end
 
+  # A row lines its pictures up by a side, which matters to words only: the
+  # frames of an animate block in it are there once, not for each size.
+  def test_a_row_leaves_an_animate_block_its_frames
+    moving = flower.animate(1) { |f, t| f.rotate(t * 60) }
+    assert_equal [2, 60], frame_counts(canvas([moving.scale(1 + low), star].to_art.in_row)).sort
+    assert_equal [2, 60], frame_counts(canvas([moving.scale(1 + low), star].to_art.in_row(align: :bottom))).sort
+    words = text("asobi").animate(1) { |a, t| a.move(up: t) }
+    { "words" => words, "frames" => moving }.each do |name, thing|
+      column = ->(n) { [thing.opacity(1 - n / 2.0), star].to_art.in_column(align: :left) }
+      scene = Clock.of(column.call(low))
+      [0.0, 1.0].each { |v| same_picture column.call(v).at(0.3), Clock.at(scene, 0.3, v), "#{name} at #{v}" }
+    end
+  end
+
   # A clicked group one by one whose block does, after a while, what no rule
   # keeps: the build starts again, and makes the value's part anew too.
   def test_a_part_is_made_anew_when_a_build_starts_again
