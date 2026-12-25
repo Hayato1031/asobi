@@ -162,6 +162,12 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   a failing engine answers `{ id, fatal }`. With `v` in the address hash the worker asks for its two
   own scripts with `?v=<v>` (not the CDN file); a `v` that is not hex is ignored. A song or a photo is
   offered before the run sent after it; reading a photo is answered with its copy.
+- `reach-check.mjs` (run by `test/playground_test.rb`) is what somebody else's sketch can do: in headless
+  Chrome, with the site's own headers and the real `ruby-worker.js`, a pretend engine tries the stage
+  window's channel, the network, databases and more workers. All of it has to be stopped.
+
+      node test/web/reach-check.mjs _site
+
 - `sonic-pi-check.js` (run by `test/site_test.rb`) plays the pads and the beat of the Sonic Pi page
   (`site/assets/sonic-pi.js`) with a pretend page, clock and sound: when each drum is heard and seen,
   also where the sound starts late, never starts or goes away.

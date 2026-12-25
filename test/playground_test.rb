@@ -393,6 +393,33 @@ class PlaygroundTest < Minitest::Test
     assert_equal [given + [false], given + ["a function"]], JSON.parse(out)["booted"], "and whom to tell how much has come, when the page asks"
   end
 
+  # ---- what somebody else's sketch can do ---------------------------------------------------
+
+  # A link can carry anybody's Ruby, and Ruby's js library hands it all the
+  # JavaScript its worker has. It must not get at the site's other tabs (the
+  # playground tells a stage window its code and photos), the network or
+  # anything the site keeps.
+  def test_a_sketch_reaches_nothing_but_its_own_page
+    out, err, status = capture3_utf8(AsobiSite.node, File.join(WEB, "reach-check.mjs"), @out)
+    skip "Chrome is not installed (set CHROME=/path/to/chrome)" if status.exitstatus == 2
+    assert status.success?, err
+    got = JSON.parse(out)
+    assert_nil got["error"]
+    assert_equal ["this site, while Ruby comes", "another site, while Ruby comes", "the stage's channel", "fetch", "XMLHttpRequest", "WebSocket",
+                  "EventSource", "a worker", "a script", "databases", "caches", "navigator"].to_h { [_1, "stopped"] }, got["tries"]
+    assert_equal [[], []], [got["heard"], got["asked"].grep_v(/\AGET /)]
+    assert_equal 2, got["policies"], "Ruby's worker has a policy of its own (_headers)"
+  end
+
+  # Not by the names of what is dangerous: also what browsers do not have yet.
+  def test_the_worker_keeps_only_what_ruby_and_it_need
+    out, err, status = capture3_utf8(AsobiSite.node, File.join(WEB, "worker-check.js"), part("ruby-worker.js"))
+    assert status.success?, err
+    reach = JSON.parse(out)["reach"]
+    assert_empty %w[fetch BroadcastChannel networkOfTomorrow importScripts location MessageChannel] - reach["gone"]
+    assert_equal %w[AsobiRubyEngine crypto onmessage postMessage self], reach["left"].sort
+  end
+
   # ---- in Chrome ----------------------------------------------------------------------------
 
   OSC = %(show square(60).colored(:red).pulse.when_clicked.sending("/note", 60)\n)

@@ -60,7 +60,8 @@ class QueuedChannel {
   }
 }
 
-function startWorker({ progress = false } = {}) {
+// more: what else there is in the worker.
+function startWorker({ progress = false, more = {} } = {}) {
   const out = [];
   const log = [];
   const order = [];
@@ -68,6 +69,7 @@ function startWorker({ progress = false } = {}) {
   const booted = [];
   const hash = Buffer.from(JSON.stringify({ api: "api.js", wasm: "ruby.wasm", patch: { at: 1, was: "00", now: "01" }, progress })).toString("base64").replace(/=+$/, "");
   const sandbox = {
+    ...more,
     location: { hash: "#" + hash },
     atob: (s) => Buffer.from(s, "base64").toString("binary"),
     MessageChannel: QueuedChannel,
@@ -79,7 +81,7 @@ function startWorker({ progress = false } = {}) {
   vm.runInContext(source, sandbox);
   // Messages arrive as their own tasks, like in a real worker.
   const send = (m) => setTimeout(() => sandbox.onmessage({ data: m }), 0);
-  return { out, log, order, send, imports, booted };
+  return { out, log, order, send, imports, booted, sandbox };
 }
 
 async function until(fn, ms = 2000) {
@@ -160,6 +162,15 @@ async function until(fn, ms = 2000) {
     ["cat.jpg", "bad.jpg", "crash.jpg"].forEach((name, i) => r.send({ type: "read", id: i + 1, name, bytes: Uint8Array.of(1, 2, 3), lang: "ja" }));
     await until(() => r.out.some((m) => m.fatal));
     result.photo = { order: w.order, out: w.out, read: r.out.filter((m) => m.type !== "ready"), ran: r.order };
+  }
+
+  // 8. What is left for a sketch to reach once Ruby is there, also of what
+  //    nobody knew when this was written (in a browser: reach-check.mjs).
+  {
+    const w = startWorker({ more: { fetch: () => {}, BroadcastChannel: class {}, networkOfTomorrow: () => {}, crypto: {} } });
+    const before = Object.keys(w.sandbox);
+    await until(() => w.out.some((m) => m.type === "ready"));
+    result.reach = { gone: before.filter((name) => !(name in w.sandbox)), left: Object.keys(w.sandbox) };
   }
 
   console.log(JSON.stringify(result));

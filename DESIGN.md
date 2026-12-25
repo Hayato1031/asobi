@@ -2439,7 +2439,7 @@ show [
 安全の境界(⑥ で。下の「安全の境界」を緩めない):
 
 - CSP は1文字も変えない(ビルドした `_headers` は 7bff3bc と1バイトも同じ)。AsobiSafeReel は SVG のリールの道でいまのまま。別ウィンドウは `noopener`、ラスタライズの iframe の sandbox は `allow-scripts` だけ。
-- 信用しないもの(`#code=` のコードと、それが作るリール)が絵になるまで:コードは ruby.wasm の worker で走る(JS へ出る道はない)→ 遊び場のページで、Canvas は check.js(lib/asobi/web/check.js を1バイトも違わず写したもの)、SVG は AsobiSafeReel を通る → 再生画面が `update` でもう一度 check.js に通す → 別ウィンドウへは `"asobi-stage-reel"` で worker へ行き、同じく確かめ、main の再生画面がもう一度通す。値は ③ の `follow` の確かめを通る。
+- 信用しないもの(`#code=` のコードと、それが作るリール)が絵になるまで:コードは ruby.wasm の worker で走る(JS へ出る道はない、と書いていたが、あった。0.5.0 で塞いだ:第18節「安全の見直し」)→ 遊び場のページで、Canvas は check.js(lib/asobi/web/check.js を1バイトも違わず写したもの)、SVG は AsobiSafeReel を通る → 再生画面が `update` でもう一度 check.js に通す → 別ウィンドウへは `"asobi-stage-reel"` で worker へ行き、同じく確かめ、main の再生画面がもう一度通す。値は ③ の `follow` の確かめを通る。
 - 曲は、確かめたあとで、ページの関数が決まった形だけを URL にする(上の「曲」)。ほかは鳴らさない。
 - 保存するファイルは、確かめを通ったものだけで作る(止まった絵の SVG は AsobiSafeReel を通った Ruby の SVG、HTML は check.js を通ったリールとサイトの assets の player.js・check.js・paint.js・screen.js)。保存した HTML も、開いたときに再生画面がもう一度確かめる。
 - 3D の見えない再生画面も同じ player.js で、同じ確かめを通る。3D に渡すコピーで変えるのは数(`view` と `background`)だけ。
@@ -3283,6 +3283,16 @@ string.pulse.when_hovered.sending("/pluck", by(:mouse_x))  # 始まる瞬間に 
 - 道の途中の `while_hovered` は、入って出たことになる(`sounding` は鳴る)。これも `once` のある絵だけ。
 - 別ウィンドウ:始まった時刻を `plays` で送る(`click` と同じ)。`hovers` には入れない。受け手も `plays` に `while_hovered`、`hovers` に `once` が来たら捨てる。
 - 大きさ:400 バイトまで。できたものは +389(check.js 7、paint.js 11、player.js 371)。休んでいるときの形と 0.06 秒で +214(注釈を縮めて、合計は上限の中)。SVG のリールの写しと Canvas の react の「いま上にあるか」を、player.js の 1 つの関数 `hover` にまとめて収めた。
+
+### 安全の見直し
+
+2026-12-25、できあがった 0.5.0 を、3 人の調べ役が攻めた(ライブ表示と OSC、写真と保存、リールと遊び場)。見つかったものと、直し方。
+
+- **遊び場の Ruby から、外へ出る道をなくした**(0.4.2 までのサイトにもあった)。ruby.wasm には js ライブラリが入っている。`require "js"` は CSP(`eval` の禁止)で途中で止まるが、`JS.global` は残る。だから共有リンクの他人のコードは、worker の持つものを全部使えた。
+  BroadcastChannel `"asobi-stage"` に `hello` と言えば、別のタブで開いている遊び場が、書きかけのコード・リール・写真の写しを返した(本物の Ruby で確かめた)。外へ送る道は、CSP の `connect-src` が許すもの(このサイトと Cloudflare の集計)だけが残っていた。
+  - `ruby-worker.js` は、Ruby が立ち上がったら、最初のスケッチの前に、計算に要るもの(`STAYS`)のほかを、グローバルとその親から全部消す(`shut`)。残すものを名前で決めるので、これからブラウザに増えるものも消える。Chrome・Firefox・WebKit の本物の Ruby で、残るのが `STAYS` だけなのを確かめた。
+  - worker の応答には、CSP をもう 1 枚(`_headers`、`worker_policy`)。読めるのは自分のフォルダと ruby.wasm だけで、サイト自身の `/steps` にも送れない。2 枚あるときは、両方が許すものだけが通る。部品のフォルダの名前は、この CSP が変わっても変わる。
+  - チャンネルに合言葉を付ける案はやめた。遊び場を開き直しても、別ウィンドウがつながり直せるほうがよく、他人のコードがチャンネルに届かなければ足りる。
 
 ### 教えるエラー(英日、Messages)
 

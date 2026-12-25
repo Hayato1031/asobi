@@ -2198,7 +2198,7 @@ module AsobiSite
     # file with the old ones.
     def digest_parts(dir)
       digest = Digest::SHA256.new
-      all_pages_headers.each { digest << "#{_1}\n" }
+      [*all_pages_headers, worker_policy].each { digest << "#{_1}\n" }
       Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).sort.each do |rel|
         file = File.join(dir, rel)
         digest << "#{rel}\n#{File.size(file)}\n" << File.binread(file) if File.file?(file)
@@ -2288,6 +2288,15 @@ module AsobiSite
         ["Content-Security-Policy: #{csp}", "Strict-Transport-Security: max-age=31536000",
          "Permissions-Policy: camera=(), geolocation=()"].freeze
       end
+    end
+
+    # Ruby's worker runs sketches of anybody's (a shared link). On top of the
+    # policy every file has (with two, only what both allow is allowed), its
+    # own lets it load Ruby and nothing else: not even this site's own pages.
+    # The worker gives up the rest by itself (shut in ruby-worker.js).
+    def worker_policy
+      ["default-src 'none'", "script-src 'self' 'wasm-unsafe-eval' #{RUBY_WASM.fetch("api")}",
+       "connect-src #{RUBY_WASM.fetch("wasm")}", "worker-src 'none'"].join("; ")
     end
 
     # One small script per picture: it registers itself when loaded, so it
@@ -2532,7 +2541,8 @@ module AsobiSite
       ].join(", ")
       # Cloudflare applies EVERY rule whose pattern matches and joins equal
       # header names with ", ", and a * matches slashes too. So the rules must
-      # stay disjoint (test/site_test.rb checks every file). Markdown gets one
+      # stay disjoint (test/site_test.rb checks every file), but for the second
+      # policy of Ruby's worker: policies may be joined. Markdown gets one
       # exact rule per real file, not /*.md: headers also go on 404 responses,
       # and a wildcard would label the HTML 404 page of /nope.md as Markdown.
       markdown_rules = AsobiSite.markdown_paths(pages).map do |path|
@@ -2545,6 +2555,8 @@ module AsobiSite
           Link: #{link_header}, </index.md>; rel="alternate"; type="text/markdown"
         /ja/
           Link: #{link_header}, </ja/index.md>; rel="alternate"; type="text/markdown"
+        /#{part("ruby-worker.js")}
+          Content-Security-Policy: #{worker_policy}
         /.well-known/api-catalog
           Content-Type: application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"
           Access-Control-Allow-Origin: *

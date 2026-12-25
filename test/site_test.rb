@@ -1492,6 +1492,16 @@ class SiteTest < Minitest::Test
     refute_includes headers, "X-Frame-Options"
   end
 
+  # Ruby's worker, where anybody's sketch may run, gets one more: it loads Ruby
+  # from its own folder and the pinned address, and nothing else.
+  def test_rubys_worker_has_a_policy_of_its_own
+    policies = matching_header_blocks("/#{part("ruby-worker.js").delete_prefix(File.join(@out, ""))}").flat_map { |_, hs| hs.filter_map { _2 if _1 == "Content-Security-Policy" } }
+    assert_equal 2, policies.size
+    own = policies.last.split(";").to_h { |d| d.strip.split(" ", 2) }
+    ruby = AsobiSite::RUBY_WASM
+    assert_equal({ "default-src" => "'none'", "script-src" => "'self' 'wasm-unsafe-eval' #{ruby["api"]}", "connect-src" => ruby["wasm"], "worker-src" => "'none'" }, own)
+  end
+
   # After a deploy, Cloudflare's servers do not all have the new files at once
   # and browsers keep JS and CSS for 4 hours. So the site's scripts and styles
   # are in a folder named after what is in them, and a page loads them only
@@ -3041,6 +3051,7 @@ class SiteTest < Minitest::Test
     paths.each do |path|
       names = matching_header_blocks(path).flat_map { |_, hs| hs.map { |name, _| name.downcase } }
       dupes = names.tally.select { _2 > 1 }.keys
+      dupes -= ["content-security-policy"] if path == "/#{part("ruby-worker.js").delete_prefix(root)}" # (two policies: both hold)
       assert_empty dupes, "#{path} gets #{dupes.join(", ")} from more than one _headers rule"
     end
   end
