@@ -772,6 +772,9 @@ module Asobi
         when "text"
           @row.push(shape[2], shape[5], shape[6])
           step(token(:text, [shape[1], shape[3], shape[4]], %i[number number number]))
+        when "image"
+          @row.push(shape[2], shape[3])
+          step(token(:image, shape[1], %i[number number]))
         else raise ArgumentError, "asobi met a canvas shape it does not know: #{shape[0].inspect}"
         end
       end
@@ -812,6 +815,7 @@ module Asobi
           places << :number
           data << ["width"]
         end
+        data.unshift(["own"]) if look["own"]
         step(token(:look, data, places))
       end
 
@@ -1446,6 +1450,7 @@ module Asobi
         when :text
           string, font, origin = token.data
           write_draw(["text", string, write_number, font, origin, write_number, write_number])
+        when :image then write_draw(["image", token.data, write_number, write_number])
         when :group, :tiles then [token.kind.to_s, token.data.map { write_picture(_1) }]
         when :layer then write_layer(token.data)
         when :word then ["word", write_word(token.data[0]), write_node, token.data[1]]
@@ -1508,6 +1513,7 @@ module Asobi
         look = {}
         @tokens[@token += 1].data.each do |name, kind, colors|
           if name == "width" then look[name] = write_number
+          elsif name == "own" then look[name] = true
           elsif kind.nil? then look[name] = write_color
           elsif kind == "shift" then look["#{name}_shift"] = true
           else look["#{name}_gradient"] = write_gradient(kind, colors)

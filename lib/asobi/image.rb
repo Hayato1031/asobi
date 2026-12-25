@@ -779,13 +779,16 @@ module Asobi
       # The outermost tag, which says how big the picture is, in +attributes+.
       # The copy always says it in numbers, or Firefox may not draw it, and
       # what part of the drawing that is, or it would be cut instead of scaled.
+      # They are as big as paint.js keeps a photo (its SIDE): it draws the file
+      # once, in the size the file says, and a small one would be blurred. An
+      # SVG in another keeps its own: that may be how big it is drawn there.
       def sized(attributes)
         box = VIEW_BOX.match(attributes["viewBox"].to_s[0, 200].strip) { size(_1[1], _1[2]) }
         @size = size(*attributes.values_at("width", "height")) || box || raise(ImageFile.no_size(@file))
-        width, height = @size.map(&:to_s)
-        attributes["viewBox"] = "0 0 #{width} #{height}" unless box
+        attributes["viewBox"] = "0 0 #{@size.join(" ")}" unless box
         attributes["style"] &&= attributes["style"].gsub(SIZE, "")
-        { "xmlns" => XMLNS, "xmlns:xlink" => XLINK }.merge(attributes, "width" => width, "height" => height)
+        width, height = @depth > 1 ? @size : size(*@size.map { [(_1 * 2048.0 / @size.max).round(2), 1].max })
+        { "xmlns" => XMLNS, "xmlns:xlink" => XLINK }.merge(attributes, "width" => width.to_s, "height" => height.to_s)
       end
 
       # +texts+ as numbers, whole where they are; nil when one of them has

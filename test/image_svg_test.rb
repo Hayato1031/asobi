@@ -304,9 +304,4 @@ class ImageSvgTest < Minitest::Test
     end
     assert_kind_of String, logo.spin.at(1).to_svg, "one moment of it is a still picture"
   end
-
-  # Until the Canvas painter knows photos.
-  def test_the_canvas_reel_says_it_cannot_yet
-    assert_raises(NotImplementedError) { Asobi::Reel.of(logo) }
-  end
 end

@@ -21,6 +21,7 @@
 # painter can draw the ones check.js lets through.
 require "json"
 require_relative "../../tools/canvas/whole"
+require_relative "../photo_files"
 
 module CanvasFuzz
   SEED = 20_261_211
@@ -34,14 +35,23 @@ module CanvasFuzz
   # What a change puts in.
   ODD = [0, 1, -1, 0.5, 2, 255, 256, 1001, -0.001, 1e308, -1e308, 10**20, Raw.new("1e999"), Raw.new("-1e999"),
          Raw.new("-0"), Raw.new("1e-400"), "0", "1", "", "red", "center", "group", "draw", "use", "glow", "nonzero",
-         "screen", "serif", "javascript:alert(1)", "/song/../x", nil, true, false, [], {}, [0], [0, 0, 0, 1],
-         ["use", 0], ["draw", 0, 0], ["group", []], { "fill" => 0 }].freeze
-  KEYS = %w[__proto__ constructor prototype toString fill width alpha region effects src volume x].freeze
+         "screen", "serif", "javascript:alert(1)", "/song/../x", "/image/../x", nil, true, false, [], {}, [0], [0, 0, 0, 1],
+         ["use", 0], ["draw", 0, 0], ["group", []], ["image", 0, 1, 1], { "fill" => 0 }, { "own" => true }].freeze
+  KEYS = %w[__proto__ constructor prototype toString fill own width alpha region effects src turn volume x].freeze
 
   module_function
 
-  # Small reels with every kind of node, shape, look and effect, a song,
-  # grain and code: { name => reel }. Needs asobi loaded.
+  # The block's answer, given image of three small files, each by its size:
+  # a photo that lies on its side, one half clear, and a logo.
+  def with_photos
+    files = Object.new.extend(PhotoFiles)
+    all = { "lying.jpg" => files.jpg([[PhotoFiles::RED, PhotoFiles::GREEN]], turn: 6), "clear.png" => files.png([[PhotoFiles::RED, PhotoFiles::CLEAR]]),
+            "logo.svg" => files.svg_file('<circle cx="5" cy="5" r="5"/>') }
+    files.in_folder(all) { |dir| yield(*all.keys.map { |name| ->(size) { Asobi.image(File.join(dir, name), size) } }) }
+  end
+
+  # Small reels with every kind of node, shape, look and effect, photos, a
+  # song, grain and code: { name => reel }. Needs asobi loaded.
   def bases
     song = Asobi::Song.new(path: "song.wav", id: "0123456789ab", volume: 0.5)
     reel = ->(art, **options) { Asobi::Reel.of(art, renderer: :canvas, **options) }
@@ -57,14 +67,21 @@ module CanvasFuzz
       "effects" => reel.([circle(6).glowing(4), circle(6).glowing(6, color: :gold).blurred(1),
                           circle(3).repeat(4).in_grid(2, gap: 1).clipped_by(heart(12)).blended(:screen)].to_art)
                        .merge("song" => song.entry("data:audio/wav;base64,UklGRiQAAABXQVZF")),
-      "kaleidoscope" => reel.(star(5, 8).colored(:gold).move(right: 10).kaleidoscope(3).move(right: 12).kaleidoscope(2))
+      "kaleidoscope" => reel.(star(5, 8).colored(:gold).move(right: 10).kaleidoscope(3).move(right: 12).kaleidoscope(2)),
+      "photos" => with_photos do |lying, clear, logo|
+        made = reel.([lying.(20), lying.(9).stroke(:navy, width: 2).opacity(0.5), logo.(20).colored(:gold), clear.(20).colored(from: :gold, to: :navy),
+                      clear.(9).glowing(3), logo.(9).shadowed(2), circle(9).clipped_by(logo.(12)), lying.(9).clipped_by(circle(3)),
+                      clear.(9).move(right: 9).kaleidoscope(3)].to_art.in_grid(3, gap: 4))
+        # as the live view, a site and a saved page give them
+        made.merge("images" => made["images"].zip([nil, "assets/logo.svg", "data:image/png;base64,iVBORw0KGgo="]).map { |i, src| src ? i.merge("src" => src) : i })
+      end
     }
   end
 
   # Small moving reels asobi made, with every kind of clock part: every
   # motion word, every turn of a react, a trail (laters of a shared part),
   # frames parts with holes and without, a template (one_by_one), frames
-  # in a shared part, under a value, and a preview: { name => reel }.
+  # in a shared part, under a value, photos, and a preview: { name => reel }.
   # Needs asobi loaded.
   def moving_bases
     reel = ->(art) { Asobi::Reel.of(art, renderer: :canvas) }
@@ -92,6 +109,11 @@ module CanvasFuzz
                                 (red.spin(every: 2) + gold.pulse(every: 3)).when_clicked,
                                 [red, gold].to_art.in_row.spin(every: 2).trail(3)].to_art.in_grid(3, gap: 8)),
       "moving-frames" => reel.(frames),
+      "moving-photos" => with_photos do |lying, clear, logo|
+        reel.([lying.(20).animate(0.25) { |c, t| c.move(right: 9 * t).rotate(90 * t) }, red.animate(0.25) { |_, t| clear.(5 + (9 * t)) },
+               logo.(9).animate(0.25) { |c, t| c.colored(Asobi.hsl(360 * t, 80, 50)).opacity(0.2 + (t / 2)) },
+               logo.(9).shift_color(:navy, :gold, every: 2), lying.(9).spin(every: 2).when_clicked].to_art.in_row(gap: 4))
+      end,
       "moving-preview" => Asobi::Reel.preview(frames, renderer: :canvas)
     }
   end
@@ -362,6 +384,7 @@ module CanvasFuzz
       @random = random
       @tracks = []
       @tables = { "colors" => [[0, 0, 0, 1]], "gradients" => [["linear", 0, 0, 9, 9, [0, 0]]], "looks" => [{ "fill" => 0 }], "shapes" => [["circle", 1]], "shared" => [["draw", 0, 0]] }
+      @images = Array.new(2) { |i| { "id" => i.to_s * 12, "src" => "/image/#{i.to_s * 12}" } }
     end
 
     def slip?(one_in = 60) = @random.rand(one_in).zero?
@@ -380,6 +403,7 @@ module CanvasFuzz
       scene = ["group", [["frames", 0, 1, 0, [0, 0, 9, 9]], ["frames", 1, 2, 0, [0, 0, 9, 9]], node(nil, 1)]]
       reel = { "asobi" => "canvas", "v" => 1, "view" => [0, 0, 10, 10], "background" => [255, 255, 255, 1], "fps" => 60 }
       reel["tracks"] = @tracks if @tracks.any? || slip?
+      reel["images"] = @images
       reel.merge(@tables.slice("colors", "gradients", "looks", "shapes"), "fonts" => [], "shared" => @tables["shared"], "frames" => frames,
                  "scene" => scene, "code" => nil, "error" => nil)
     end
@@ -426,16 +450,26 @@ module CanvasFuzz
       entry("gradients", length) { @random.rand(2).zero? ? ["linear", *numbers("nnnn", length), [colour(length), 0]] : ["radial", *numbers("nnz", length), [0, colour(length), 0]] }
     end
 
-    def look(length)
+    # own: a photo's own colours, now and then on another shape.
+    def look(length, own: false)
       entry("looks", length) do
         fill = @random.rand(3).zero? ? { "fill_gradient" => gradient(length) } : { "fill" => colour(length) }
+        fill = { "own" => true } if own ^ slip?
         @random.rand(2).zero? ? fill : fill.merge("stroke" => colour(length), "width" => number("p", length))
       end
     end
 
+    # A shape in a look.
+    def draw(length)
+      shape = shape(length)
+      own = @tables["shapes"][shape][0] == "image" && @random.rand(2).zero?
+      ["draw", shape, look(length, own:)]
+    end
+
     def shape(length)
       entry("shapes", length) do
-        case @random.rand(4)
+        case @random.rand(5)
+        when 4 then ["image", slip? ? 2 : @random.rand(2), *numbers("pp", length)]
         when 0 then ["circle", number("p", length)]
         when 1 then ["ellipse", *numbers("pp", length)]
         when 2 then ["rect", *numbers("nnpp", length)]
@@ -446,7 +480,7 @@ module CanvasFuzz
 
     def node(length, depth)
       case depth > 3 ? 0 : @random.rand(9)
-      when 0, 1 then ["draw", shape(length), look(length)]
+      when 0, 1 then draw(length)
       when 2, 3 then ["move", *numbers("nn", length), node(length, depth + 1)]
       when 4 then ["place", numbers("nnnnnn", length), node(length, depth + 1)]
       when 5 then ["group", Array.new(2) { node(length, depth + 1) }]
@@ -522,6 +556,7 @@ module CanvasFuzz
     def look(look)
       look.flat_map do |field, value|
         case field
+        when "own" then []
         when "fill_gradient" then life("gradients", value)
         when "width" then number(value, "p")
         else life("colors", value)
@@ -532,6 +567,7 @@ module CanvasFuzz
     def shape(shape)
       kind, *rest = shape
       return numbers(rest[0][1, 2] + rest[0][4, 6], "nnnnnnnn") if kind == "path"
+      return rest.shift < @reel["images"].size ? numbers(rest, "pp") : refused if kind == "image"
 
       numbers(rest, { "circle" => "p", "ellipse" => "pp", "rect" => "nnpp" }.fetch(kind))
     end
@@ -548,7 +584,9 @@ module CanvasFuzz
     def node(node)
       kind, *rest = node
       one(case kind
-          when "draw" then life("shapes", rest[0]) + life("looks", rest[1])
+          when "draw"
+            refused if @reel["looks"][rest[1]].key?("own") && @reel["shapes"][rest[0]][0] != "image"
+            life("shapes", rest[0]) + life("looks", rest[1])
           when "move" then numbers(rest[0, 2], "nn") + node(rest[2])
           when "place" then numbers(rest[0], "nnnnnn") + node(rest[1])
           when "group" then rest[0].flat_map { node(_1) }
