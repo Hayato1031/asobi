@@ -243,6 +243,13 @@ module Asobi
       film ? (@rooms ||= {})[nil] = film : @rooms&.delete(nil)
     end
 
+    # What was worked out about the room goes: it may come from frames that
+    # could not be kept after all (Clock::Builder#tree). Internal.
+    def forget_room
+      @rooms = @room_reaches = nil
+      %i[@item_rooms @item_reaches].each { remove_instance_variable(_1) if instance_variable_defined?(_1) }
+    end
+
     # The pictures of the motion over +every+ seconds, each made once
     # (Clock::MotionFilm): those its room is measured from, when they are
     # the same ones. The film of those stays with the motion: what a

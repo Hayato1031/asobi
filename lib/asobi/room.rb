@@ -2138,7 +2138,8 @@ module Asobi
         @unsure = [] # the films a later frame of which may be one
       end
 
-      # (Again without the parts a frame of which could not be kept.)
+      # (Again without the parts a frame of which could not be kept, and
+      # without the rooms measured on the way.)
       def tree(thing)
         @given_up = given_up
         made = thing.is_a?(Motion) ? motion(thing) : still(Asobi.art(thing))
@@ -2147,6 +2148,7 @@ module Asobi
         raise unless again?
 
         [@trees, @stills, @unsure].each(&:clear)
+        @known.each { |motion, known| motion.forget_room unless known }
         retry
       end
 

@@ -421,6 +421,8 @@ class RoomTest < Minitest::Test
       moved: ->(a) { a.animate(1) { |c, t| c.rotate(30, around: :center).move(right: t) } },
       moved_apart: ->(a) { over.(a).spin(every: 2) },
       moved_turned: ->(a) { over.(a).rotate(30, around: :center) },
+      # (0.25 seconds of its own never come to the late look: the part under it tells)
+      moved_put: ->(a) { a.animate(0.25) { |c, t| c.rotate(30 * t).move(right: t) } + circle(2) },
       apart: ->(a) { a.spin(every: 2) },
       # (what is drawn as frames for another reason than a look of its own, and a block over that)
       mirrored: ->(a) { a.drift(right: 4, every: 1).mirror.animate(1) { |c, t| c.rotate(90 * t, around: :center) } },
@@ -445,6 +447,7 @@ class RoomTest < Minitest::Test
       %i[late moved] => [[-5.598, -6, 12.333, 12], "frames", "frames"],
       %i[late moved_apart] => [[-8.239, -8.239, 16.478, 16.478], "word", "word"],
       %i[late moved_turned] => [[-7.411, -7.661, 15.61, 15.322], "frames", "frames"],
+      %i[late moved_put] => [[-6.482, -7.41, 14.825, 14.819], "frames", "group"],
       %i[late apart] => [[-7.657, -7.657, 15.314, 15.314], "word", "word"],
       %i[late mirrored] => [[-9.454, -7.454, 15.454, 15.442], "frames", "frames"],
       %i[late sheet] => [[-12.5, -5.464, 18.619, 14.928], "frames", "frames"]
@@ -507,6 +510,48 @@ class RoomTest < Minitest::Test
         assert_equal [-far, -far, 2 * far, 2 * far], view, "#{name}#{", its room known" if known}"
       end
     end
+  end
+
+  # A look that comes outside the loop of the block that takes it: the
+  # room of that part, known before the build, does not tell of it, and by
+  # the time a frame does, the block over it has been measured. The build
+  # starts again then, and so does the measuring.
+  def test_a_room_measured_before_a_late_look_is_measured_again
+    late = ->(c, t) { t > 0.5 && c.respond_to?(:items) ? c.items.first : c }
+    part = lambda do
+      [circle(1).move(right: 10), circle(1)].to_art.spin(every: 4)
+                                            .animate(0.5) { |c, t| t > 0.5 ? c : circle(1 + t) }.animate(0.2, &late)
+    end
+    over = ->(a) { a.animate(0.5) { |c, t| c.rotate(30 * t).move(right: t) } }
+    [false, true].each do |known|
+      [false, true].each do |preview|
+        picture = over.(part.call.tap { _1.room if known })
+        Asobi::Reel.preview(picture, renderer: :canvas) if preview
+        reel = Asobi::Reel.of(picture, renderer: :canvas)
+        assert_equal [-5.455, -6, 12.283, 12], reel["view"], "known: #{known}, preview: #{preview}"
+      end
+    end
+  end
+
+  # Only the part a later frame of which cannot be kept is frames: the
+  # words around it are tried again over those, before any of them is given
+  # up for it (gold for all cannot go into the part as it was tried first).
+  # A preview does not wait for all the frames to know.
+  def test_only_the_part_that_cannot_be_kept_is_frames
+    runs = 0
+    part = [square(2), circle(1).move(right: 5)].to_art.spin(every: 1).animate(0.25) do |c, t|
+      runs += 1
+      t > 0.7 && c.respond_to?(:items) ? c.items.last : c.move(right: 5 * t)
+    end
+    picture = part.drift(right: 4, every: 0.25).colored(:gold, all: true)
+    part.room
+    runs = 0
+    Asobi::Reel.preview(picture, renderer: :canvas)
+    assert_operator runs, :<, 10
+    reel = Asobi::Reel.of(picture, renderer: :canvas)
+    assert_equal [-6, -6.121, 19.297, 12.241], reel["view"]
+    kind, word, inside = reel["scene"]
+    assert_equal %w[word drift frames], [kind, word["is"], inside.first]
   end
 
   # A row is laid out where it is written, before there is a build: the
