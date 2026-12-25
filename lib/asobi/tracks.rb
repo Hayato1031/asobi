@@ -1330,8 +1330,8 @@ module Asobi
       # Is +x+ on the way from +a+ to +b+ at +v+? (Where a transform only
       # moves its first number is true: 1.)
       def along?(x, a, b, v)
-        return x.each_with_index.all? { |n, at| along?(n, a[at], b[at], v) } if x.is_a?(Array)
         return true if x == a && a == b
+        return x.each_with_index.all? { |n, at| along?(n, a[at], b[at], v) } if x.is_a?(Array)
 
         x = 1 if x == true
         a = 1 if a == true
