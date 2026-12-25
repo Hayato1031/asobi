@@ -158,6 +158,28 @@ module Asobi
       Shapes.map_path(raw) { |x, y| [x * w / box.width, y * l] }
     end
 
+    # A photo or a logo from a file (a PNG, a JPG or an SVG), looked for next
+    # to the sketch. +size+ is its long side.
+    #   image("cat.jpg")                        as it is, its long side 100
+    #   image("cat.jpg", width: 80)             80 wide, or height: for how tall;
+    #                                           with both it is stretched to fit
+    #   image("logo.png").colored(:hotpink)     all you see of it in one colour
+    # It keeps its own colours when a group around it is coloured.
+    def image(file = nil, size_ = nil, size: size_, width: nil, height: nil)
+      long = size.nil? ? nil : Shapes.size(size, :image, :size, "image(\"cat.jpg\", 80)")
+      w = width.nil? ? nil : Shapes.size(width, :image, :width, "image(\"cat.jpg\", width: 80)")
+      h = height.nil? ? nil : Shapes.size(height, :image, :height, "image(\"cat.jpg\", height: 80)")
+      if long && (w || h)
+        got = [size.inspect, *{ width:, height: }.compact.map { |name, value| "#{name}: #{value.inspect}" }]
+        raise Messages.error(ArgumentError, :image_size_twice, got: got.join(", "))
+      end
+
+      file = ImageFile.open(file, from: ImageFile.folder_of_caller)
+      long ||= 100.0 unless w || h
+      w, h = file.fit(long, w, h)
+      Styled.made(Image.new(file, w, h), { fill: Style::OWN }.freeze)
+    end
+
     # Invisible, but takes up room.
     def space(width_ = nil, height_ = nil, width: width_ || 10, height: height_ || width)
       w = Shapes.size(width, :space, :width, "space(width: 10)")

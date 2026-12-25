@@ -333,6 +333,7 @@ star.animate(beats(4)) { |s, t| s.move(right: beats(1) * 10) }
 |---|---|
 | `when_clicked` | その絵へのクリック(タップ)で1回再生して止まる |
 | `while_hovered` | マウスが上にある間くり返す。離れたら最初のコマに戻る |
+| `when_hovered` | マウスが上に来るたびに1回再生。離れても最後まで動く(0.5.0。第18節) |
 | `when_pressed(key = nil)` | そのキーで1回再生。省くとどのキーでも。`"a"`、`"ArrowUp"`、`:space` |
 | `on_beat(from = :mic)` | 拍が聞こえるたびに1回再生。`:mic` か `:music` |
 | `by(from, what = nil)` | 0〜1の値でコマを選ぶ。`:mouse_x`(左→右)、`:mouse_y`(上→下)、`:mic`、`:music`。音には `what` で `:low` `:mid` `:high` `:pitch`(省くと音量) |
@@ -2996,7 +2997,7 @@ image("cat.jpg").kaleidoscope(12).spin
 
 - 種類は PNG・JPG(`.jpg` `.jpeg`)・SVG。大きさは 1 枚 10 MB・5,000 万画素、1 つの絵に 16 枚・合わせて 40 MB まで。
 - 探す場所は、スケッチのファイルのフォルダから(`play` と同じ)。
-- 色:`image` は自分の色を持った形として扱う。だから、まとまりに付けた `colored` では変わらず、`all: true` か、写真に直接付けた `colored` で変わる(いまの `colored` の決まりのまま)。グラデーションも同じ。`outlined` と `stroke` の線は、写真の四角のまわり。
+- 色:`image` は自分の色を持った形として扱う。だから、まとまりに付けた `colored` では変わらず、`all: true` か、写真に直接付けた `colored` で変わる(いまの `colored` の決まりのまま)。まとまりに付けたグラデーションは、ほかの形と同じく 1 枚の紙として全部を覆う(写真も見えなくなる)。`outlined` と `stroke` の線は、写真の四角のまわり。
 - 大きさの数に値も書ける(`image("cat.jpg", 40 + low * 40)`)。
 - 大きさと `width:` `height:` を両方書いたら `:image_size_twice`。
 
@@ -3013,7 +3014,7 @@ image("cat.jpg").kaleidoscope(12).spin
   - 画素の中身(JPG の走査、PNG の IDAT)には触らない。終わりの印のない JPG は `:image_broken`(画素の終わりが分からず、その後ろに時刻や国を書くカメラがある)。
 - 向き(EXIF の 1〜8)は Ruby が読み、**asobi が自分で回す**。写しには向きの印が残らないので、見る道具ごとの差が出ない。幅と高さは回した後の数。
 - SVG:画像としてだけ使う。`viewBox` か `width` と `height`(数か px)が要り、どちらもなければ `:image_no_size`(ファイルに `viewBox` を足す例を見せる)。
-- 配り方:`GET /image/ID`。`Content-Type` は種類どおり、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`(SVG を直接開かれても、中の仕掛けは動かない)。`.html` と `.svg` には data URI で埋め込む。
+- 配り方:`GET /image/ID`。`Content-Type` は種類どおり、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`(SVG を直接開かれても、中の仕掛けは動かない)、`Cross-Origin-Resource-Policy: same-origin`(ほかのサイトのページから呼べない。`/song/ID` も同じ)。`.html` と `.svg` には data URI で埋め込む。
 - `.svg` と、`renderer: :svg` の動かない絵は `<image>`(向きは `transform`)。同じ写真は1回だけ埋め込む。塗った写真は、受け継いだ色で塗った四角を、写真の透け具合で切り抜く(`<mask>`)。
 - `renderer: :svg` の**動く絵**に写真は使えない(コマごとに写真が入り、大きくなりすぎる)。`:svg_image` で、`renderer: :svg` を消すと動くことを教える。
 
@@ -3245,6 +3246,30 @@ live_loop :steps do
 end
 ```
 
+### なぞると 1 回:`when_hovered`
+
+2026-12-25 の朝に、本人が「0.5.0 に入れてよい」と決めた。弦のように、なぞった順に鳴らす・光らせるための言葉。
+
+```ruby
+string.pulse.when_hovered                                  # 上に来るたびに 1 回。離れても最後まで動く
+string.pulse.when_hovered.sounding(:c4)                    # 始まる瞬間に 1 回鳴る
+string.pulse.when_hovered.sending("/pluck", by(:mouse_x))  # 始まる瞬間に 1 回送る。値はその弦の場所
+```
+
+- `when_` は「1 回」、`while_` は「その間ずっと」。`when_clicked`・`when_pressed` の仲間で、動いている間にまた来たら始めから。`while_hovered` は変えない。
+- `toggle:` は `:toggle_not_here`。`renderer: :svg` は `:svg_hovered`(0.3 のリールには 1 回だけの hover がない)。`.svg` では休んだ姿。
+- リール:react の頭に `"once": true`(`turn: "hover"` だけ、`true` だけ)。ほかは `when_clicked` のリールと 1 字も違わない(`length`・`one_by_one`・後ろに続く言葉)。
+- **速くなぞっても、間の弦を飛ばさない**:ブラウザがマウスの場所を知らせるのは 1 コマに 1 回で、速い手は 1 コマに何十画素も動く。
+  `once` のある絵だけ、前のコマの場所からいまの場所まで 1 画素ごと(1 コマに 32 か所まで)に当たりを見て、当たったものを同じ時刻に始める。`mouse_x`・`mouse_y` も、その場所ごとの値にしてから送る。同じコマで同じ絵を 2 回通っても 1 回。
+  はじめの案は 8 画素ごと。リファレンスの大きさの弦(4.5 画素)が、ふつうの速さでも 3 割鳴らなかったので、作りながら変えた(本物の Chrome で測った。1 か所を見るのにかかるのは、反応 2,400 個の絵でも、まん中の値で 0.02 ms)。
+  1 コマに 32 画素を超えると間があく:4.5 画素の弦は 140 画素まで、1.5 画素の線は 32 画素まで抜けない。それより速くなぞる細い線には、幅のある薄い形を重ねる(`line + rect(14, 150).opacity(0.01)`)。
+- マウスが入った最初のコマは、いまの場所だけ。前の場所は、止めている間も毎コマ覚え直す(再開した瞬間に、長い道をまとめて鳴らさない)。
+- **止まっているマウスは、動いている絵を始め直さない**:跳ねる玉はマウスの上に戻ってくるので、戻るたびに始めると止まらなくなる(`ball.bounce.when_hovered`)。休んでいる絵が、止まったマウスの下へ動いてきたときは始まる(`while_hovered` と同じ)。
+- 指は、触れている間だけ。2 本の指の間はつながない。下ろした指は、動いている絵でも始めから。コマの途中で離れた指も、離れた所まで。
+- 道の途中の `while_hovered` は、入って出たことになる(`sounding` は鳴る)。これも `once` のある絵だけ。
+- 別ウィンドウ:始まった時刻を `plays` で送る(`click` と同じ)。`hovers` には入れない。受け手も `plays` に `while_hovered`、`hovers` に `once` が来たら捨てる。
+- 大きさ:400 バイトまで。できたものは +389(check.js 7、paint.js 11、player.js 371)。SVG のリールの写しと Canvas の react の「いま上にあるか」を、player.js の 1 つの関数 `hover` にまとめて収めた。
+
 ### 教えるエラー(英日、Messages)
 
 どれも「何が違うか」と「そのまま動く1行」を見せる。
@@ -3264,7 +3289,9 @@ end
 | `:by_no_block` | `by(:mouse_x) { … }` | `by(:mouse_x) * 50` |
 | `:bad_start` `:start_differs` | `start: 5`、`by(:mouse_x, start: 0.5)`、同じつまみに違う始まり | `by(:slider, :size, start: 0.5)` |
 | `:image_needs_file` `:image_missing` `:image_kind` | 名前なし、見つからない、種類違い | `image("cat.jpg")`、`image("photos/cat.jpg")` |
-| `:image_too_big` | 10 MB・5,000 万画素を超える。1 つの絵の写真が合わせて 40 MB を超える | 書き出すときの大きさ |
+| `:image_too_big` | 10 MB・5,000 万画素を超える | 書き出すときの大きさ |
+| `:images_too_big` | 1 つの絵の写真が合わせて 40 MB を超える | いちばん大きい 1 枚の名前と、書き出すときの大きさ |
+| `:reel_image_missing` | 別の所で作ったリールの写真が手元にないまま、`.html` に保存する | `flower.save("flower.html")` |
 | `:image_no_size` `:image_broken` `:image_size_twice` `:too_many_images` | 大きさのない SVG、読めない、大きさを2通り、17 枚目 | `<svg viewBox="0 0 100 100" …>`、`image("cat.jpg", width: 80)` |
 | `:image_in_playground` | 遊び場にないファイル | `image("sunset.jpg")` とドロップの案内 |
 | `:sending_needs_moment` | `circle.sending("/a")`、`by(値)` の後ろ | `dot.pulse.when_clicked.sending("/note", 60)`、`send_osc "/cutoff", by(:slider, :cutoff)` |
@@ -3274,6 +3301,7 @@ end
 | `:bad_osc_args` | 中身が数でも文字でもない・9 個以上 | `sending("/note", 60, "piano")` |
 | `:too_many_sends` | 17 種類目・1 秒に 1,000 回より多い | `dots.flash(beats: 4).one_by_one.sending("/step")` |
 | `:bad_osc_address`(いまの文) | アドレスの形 | `sending("/step")` |
+| `:svg_hovered` | `when_hovered` のある絵に `renderer: :svg` | `show flower` |
 | `:cli_bad_osc_to` `:cli_osc_loop` | コマンドの書き間違い、自分の受け口 | `asobi --osc-to 9000` |
 | `:osc_to_missing` `:osc_to_itself` `:osc_send_failed`(知らせ) | 送り先の名前が見つからない(保存のたびに探し直す)、名前を引いたら自分の受け口だった、送る係を起こせない | 絵はそのまま動く |
 
@@ -3290,7 +3318,7 @@ end
 ### 大きさ(D7)
 
 - ふだんの部品の上限を 85,000 → **98,000** バイトに上げる(本人の了解ずみの計画)。`screen.js` の 20,000 はそのまま。
-- いま 84,664。割り当て:コマ(check.js と読む所)4,500、描き方 5,000、数 700、OSC 1,300、写真 1,600。合わせて 13,100、残り 236。
+- いま 84,664。割り当て:コマ(check.js と読む所)4,500、描き方 5,000、数 700、OSC 1,300、写真 1,600。合わせて 13,100、残り 236。あとから足した `when_hovered` は 400 まで。
 - はみ出しそうな係は、作る前に知らせる。割り当ては係どうしで勝手に動かさない。
 
 ### テスト
@@ -3301,6 +3329,7 @@ end
 - 描き方:半透明の重なり、8 の字、星、裏返し、混ざった色は今までの描き方のまま。大きさを変えたあとの字、字が動き出した瞬間、2 つの絵が並ぶページ。
 - 写真:PNG・JPG の向き 8 通り・SVG の大きさ。1 バイトずつ切ったファイルでも例外は教えるエラーだけ。撮影場所が `.html` `.svg` `/image` のどれにも残らない。名指ししていないファイルは配らない。
 - 送る:本物の UDP で受けて確かめる。番号、一時停止、2 つの窓で 1 回、よそのページの `POST` は断る、`--osc-to` の形、子のプロセスが親と一緒に終わる。
+- `when_hovered`(`test/hovered_test.rb`):本物の Chrome で、1 コマに 400 画素動かして 5 本とも始まる、離れても最後まで動く、また来たら始めから、指、別ウィンドウも同じ時刻、鳴る数、届いた UDP の値。細かい決まりは見せかけのページで 1 コマずつ(`pending-check.js`)。
 - 安全の境界(check.js・`canvas-fuzz.rb`):長すぎる列、嘘の回数、途中で切れた列、範囲の外、長さの違う列、`images` の住所の形、`sends` の番号。
 - 仕様書:`docs/canvas-reel-v1.md` の表と「Changes」に、足した欄・ノード・上限と、列の読み方を書く(`test/reel_spec_test.rb` が照らす)。
 - 見た目:`rake golden`(0.3 の SVG は 1 バイトも同じ)・`rake pixels`・`rake pixels_moving`。

@@ -343,19 +343,20 @@ class PaintTest < Minitest::Test
 
   # Reacts drive the first part under them (drive: the seconds since a click
   # or key, a beat or a hover began, or a value): a click once, then at rest;
-  # a hover over and over; a value to the peak. Under it, the page's clock.
+  # a hover over and over, or once too; a value to the peak. Under it, the page's clock.
   def test_reacts_drive_their_parts
     pulse = ->(react, x, word = {}) { ["react", react, at(x, 100, ["word", { "is" => "pulse", "every" => 1, "to" => 2, **word }, ["draw", 0, 0], [-40, -40, 80, 80]])] }
     scene = ["group", [pulse[{ "turn" => "click" }, 50], pulse[{ "turn" => "hover" }, 150], pulse[{ "turn" => "value", "from" => "mouse_x" }, 250, { "peak" => 0.5 }],
-                       ["later", 0.5, at(350, 100, ["word", { "is" => "pulse", "every" => 1, "to" => 2 }, ["draw", 0, 0], [-40, -40, 80, 80]])]]]
-    cases = { "rest" => [moving(scene), { t: 0, drive: [0, 0, 0] }],
-              "going" => [moving(scene), { t: 1, drive: [0.5, 0.25, 0.5] }],
-              "after" => [moving(scene), { t: 1.25, drive: [1.5, 1.5, 1] }] }
+                       ["later", 0.5, at(350, 100, ["word", { "is" => "pulse", "every" => 1, "to" => 2 }, ["draw", 0, 0], [-40, -40, 80, 80]])],
+                       pulse[{ "turn" => "hover", "once" => true }, 200]]]
+    cases = { "rest" => [moving(scene), { t: 0, drive: [0, 0, 0, 0] }],
+              "going" => [moving(scene), { t: 1, drive: [0.5, 0.25, 0.5, 0.25] }],
+              "after" => [moving(scene), { t: 1.25, drive: [1.5, 1.5, 1, 1.5] }] }
     got = paint(cases, check: true)
     radii = got.transform_values { |result| result["arcs"].map { _1[2].round(6) } }
-    assert_equal [20, 20, 20, 40], radii["rest"], "at rest; the later at -0.5 s: halfway"
-    assert_equal [40, 30, 30, 40], radii["going"], "a click and a value halfway, a hover a quarter"
-    assert_equal [20, 40, 40, 30], radii["after"], "a click done rests; a hover goes on; a value at 1 is at its peak"
+    assert_equal [20, 20, 20, 40, 20], radii["rest"], "at rest; the later at -0.5 s: halfway"
+    assert_equal [40, 30, 30, 40, 30], radii["going"], "a click and a value halfway, the hovers a quarter"
+    assert_equal [20, 40, 40, 30, 20], radii["after"], "a click done rests; a hover goes on, but not once; a value at 1 is at its peak"
   end
 
   # --- stage 3: toggles (DESIGN.md section 16, "トグル"). pic.reacts carries

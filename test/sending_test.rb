@@ -114,8 +114,8 @@ class SendingTest < Minitest::Test
 
   def test_every_reaction_word_sends
     pulse = dot.pulse
-    [pulse.when_clicked, pulse.when_clicked(toggle: true), pulse.while_hovered, pulse.when_pressed("a"), pulse.on_beat,
-     pulse.on_osc("/kick")].each do |reaction|
+    [pulse.when_clicked, pulse.when_clicked(toggle: true), pulse.while_hovered, pulse.when_hovered, pulse.when_pressed("a"),
+     pulse.on_beat, pulse.on_osc("/kick")].each do |reaction|
       sent = reaction.sending("/note", 60)
       assert_equal Sending.new(on: :reaction, address: "/note", args: [60]), sent.sent, reaction.inspect
       reel = Asobi::Reel.of(sent)
@@ -277,6 +277,7 @@ class SendingTest < Minitest::Test
   def test_the_reaction_word_comes_first
     {
       when_clicked: [-> { _1.when_clicked }, "dot.pulse.when_clicked"], while_hovered: [-> { _1.while_hovered }, "dot.pulse.while_hovered"],
+      when_hovered: [-> { _1.when_hovered }, "dot.pulse.when_hovered"],
       when_pressed: [-> { _1.when_pressed("1") }, "dot.pulse.when_pressed(\"a\")"], on_beat: [-> { _1.on_beat }, "dot.pulse.on_beat"],
       on_osc: [-> { _1.on_osc("/k") }, "dot.pulse.on_osc(\"/kick\")"]
     }.each do |word, (react, example)|

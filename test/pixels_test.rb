@@ -4,10 +4,13 @@ require_relative "test_helper"
 require "open3"
 require "tmpdir"
 require "json"
+require_relative "photo_files"
 
 # Runs test/web/pixels.mjs (the pixel comparison tool) on a tiny pair of
 # pictures. Skipped without node or Chrome.
 class PixelsTest < Minitest::Test
+  include PhotoFiles
+
   TOOL = File.expand_path("web/pixels.mjs", __dir__)
 
   CHROMES = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].freeze
@@ -73,6 +76,68 @@ class PixelsTest < Minitest::Test
       assert_includes [0, 1], status.exitstatus, err
       assert_equal 0, JSON.parse(out)["maxDiff"], "the rings, after they were painted twice as big"
     end
+  end
+
+  # +art+ as an SVG file and +expected+, the same picture made another way.
+  def assert_same_svg(expected, art, *options, **page)
+    Dir.mktmpdir("asobi-pixels") do |dir|
+      files = { "expected.svg" => expected, "found.svg" => art }.map { |name, picture| File.join(dir, name).tap { picture.save(_1, **page) } }
+      out, err, status = run_tool(*files, "--size", "512x512", "--report", File.join(dir, "r.html"), *options)
+      assert_equal 0, status.exitstatus, err.empty? ? out : err
+    end
+  end
+
+  # Photos of four squares, however the camera was held and whatever is done
+  # with them, look like the same picture made of squares.
+  def test_photos_look_like_the_squares_in_them
+    lying = [[RED, RED, GREEN, GREEN], [BLUE, BLUE, WHITE, WHITE]]
+    colors = { "R" => "#ff0000", "G" => "#00ff00", "B" => "#0000ff", "W" => "#ffffff" }
+    places = [[-1, -1], [1, -1], [-1, 1], [1, 1]]
+    quarters = lambda do |names, w, h|
+      places.zip(names.chars).map { |(x, y), name| Asobi.rect(w / 2.0, h / 2.0).colored(colors.fetch(name)).move(right: x * w / 4.0, down: y * h / 4.0) }.reduce(:+)
+    end
+    square = ->(x, y) { Asobi.square(20).move(right: x * 10, down: y * 10) }
+    half = 128 / 255.0
+    shape = square.(-1, -1) + square.(-1, 1).opacity(half) + square.(1, 1) # as much as you see of the see-through photo
+    plain = square.(-1, -1).colored(:red) + square.(-1, 1).colored(:blue).opacity(half) + square.(1, 1).colored(:white)
+
+    seen = { 1 => "RGBW", 2 => "GRWB", 3 => "WBGR", 4 => "BWRG", 5 => "RBGW", 6 => "BRWG", 7 => "WGBR", 8 => "GWRB" }
+    files = seen.keys.to_h { ["held#{_1}.jpg", jpg(lying, each: 20, turn: _1)] }
+    clear = png([[RED, CLEAR], [[0, 0, 255, 128], WHITE]], each: 200)
+    photos, squares = in_folder(files.merge("clear.png" => clear)) do |dir|
+      photo = Asobi.image(File.join(dir, "clear.png"), 40)
+      held = seen.map do |turn, names|
+        [Asobi.image(File.join(dir, "held#{turn}.jpg"), 40), quarters.(names, *(turn > 4 ? [20, 40] : [40, 20]))]
+      end
+      [*held,
+       [Asobi.image(File.join(dir, "held6.jpg"), width: 40, height: 12), quarters.("BRWG", 40, 12)],
+       [photo, plain], [photo.rotate(20), plain.rotate(20)], [photo.colored(:hotpink), shape.colored(:hotpink)],
+       [photo.colored(from: :gold, to: :navy), Asobi.square(40).colored(from: :gold, to: :navy).clipped_by(shape)],
+       [photo.stroke(:navy, width: 3), plain + Asobi.square(40).outlined(:navy, width: 3)],
+       [photo.colored(:gold).stroke(:navy, width: 3), shape.colored(:gold) + Asobi.square(40).outlined(:navy, width: 3)],
+       [photo.glowing(6), plain.glowing(6)], [photo.shadowed(5), plain.shadowed(5)], [photo.blurred(2), plain.blurred(2)],
+       [photo.opacity(0.5), plain.opacity(0.5)], [photo.clipped_by(Asobi.circle(16)), plain.clipped_by(Asobi.circle(16))],
+       [Asobi.circle(24).colored(:teal).clipped_by(photo), Asobi.circle(24).colored(:teal).clipped_by(shape)],
+       [photo.rotate(8).move(right: 9, up: 4).scale(0.6).kaleidoscope(5), plain.rotate(8).move(right: 9, up: 4).scale(0.6).kaleidoscope(5)],
+       [photo.scale(0.4).repeat(5).in_ring, plain.scale(0.4).repeat(5).in_ring]].transpose
+    end
+    # The squares lie on whole pixels: beside each other, two squares that
+    # share a pixel let a little of the paper through, and a photo does not.
+    sheets = [squares, photos].map do |arts|
+      arts.each_with_index.map { |art, i| art.move(right: (i % 5 - 2) * 50, down: (i / 5 - 2) * 50) }.reduce(:+)
+    end
+    assert_same_svg(*sheets, "--required", "99.7", paper: [256, 256], on: "#c8d2dc")
+  end
+
+  # Where the slices of a kaleidoscope meet, nothing of what is under them
+  # shows: a white photo over a black disc on white is all white. (A line of
+  # black would be 127 off. The edges themselves are up to some 20 off.)
+  def test_no_line_shows_where_the_slices_of_a_photo_meet
+    white = in_folder("white.png" => png([[WHITE]], each: 300)) { |dir| Asobi.image(File.join(dir, "white.png"), 60) }
+    turned = [8, 12, 16].product([0, 7.3, 45]).each_with_index.map do |(slices, degrees), i|
+      (Asobi.circle(26).colored(:black) + white.kaleidoscope(slices).rotate(degrees)).move(right: (i % 3 - 1) * 90, down: (i / 3 - 1) * 90)
+    end
+    assert_same_svg(Asobi.square(280).colored(:white), turned.reduce(:+), "--threshold", "60", "--required", "99.995", paper: [280, 280])
   end
 
   def test_reel_frame_matches_itself

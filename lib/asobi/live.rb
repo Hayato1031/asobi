@@ -69,12 +69,13 @@ module Asobi
   # player page and streams Reels to every open browser tab (Server-Sent
   # Events). It also serves the song a sketch plays (play "song.mp3") at
   # /song/ID, in pieces when the browser asks for them (Range), as media
-  # players do. Once a sketch uses OSC (values.osc), it listens for OSC
-  # over UDP too (OSCIn) and passes on what the picture uses, as "osc"
-  # events on the same stream. When a sketch sends OSC (its reel has sends),
-  # the page tells when, and Ruby sends it (OSCOut). This is the only file
-  # that uses sockets and threads, but for the process that sends the loops
-  # (osc_out.rb).
+  # players do, and the photos it shows (image "cat.jpg") at /image/ID: not
+  # the files but asobi's copies, without what a camera wrote down about you.
+  # Once a sketch uses OSC (values.osc), it listens for OSC over UDP too
+  # (OSCIn) and passes on what the picture uses, as "osc" events on the same
+  # stream. When a sketch sends OSC (its reel has sends), the page tells
+  # when, and Ruby sends it (OSCOut). This is the only file that uses sockets
+  # and threads, but for the process that sends the loops (osc_out.rb).
   #
   #   GET /            the live view (lib/asobi/web/live.html, the player inside)
   #   GET /stage       the same page as a stage window for a projector: no
@@ -84,6 +85,7 @@ module Asobi
   #   POST /send       from the page: its clock, and what there is to send
   #                    over OSC (JSON; see OSCOut)
   #   GET /song/ID     the song a sketch named in play
+  #   GET /image/ID    a photo or a logo a sketch named in image
   #   GET /words       asobi's words (JSON), for tinting the code
   #   GET /web/NAME    the page's own modules: only the files in WEB_FILES
   module Live
@@ -119,6 +121,12 @@ module Asobi
       type = name.end_with?(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8"
       ["/web/#{name}", [File.join(__dir__, "web", name), type].freeze]
     end.freeze
+
+    # The headers of a photo (GET /image/ID). The address is made of what is
+    # in the file, so a browser may keep it for an hour. An SVG that somebody
+    # opens by itself is a page: one that runs nothing and asks for nothing.
+    IMAGE_HEADERS = "Cache-Control: private, max-age=3600\r\nX-Content-Type-Options: nosniff\r\n" \
+                    "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n"
 
     # Raised by Timeout inside Live so a sketch's own `rescue` cannot swallow it.
     class TimedOut < Exception; end # rubocop:disable Lint/InheritException
@@ -1135,6 +1143,7 @@ module Asobi
         when %r{\AGET /events[ ?]} then stream(socket, request[/[?&]w=([a-z0-9]{1,32})[& ]/, 1])
         when %r{\APOST /send } then told(socket, headers)
         when %r{\AGET /song/([0-9a-f]{12})[ ?]} then song(socket, Regexp.last_match(1), headers["range"])
+        when %r{\AGET /image/([0-9a-f]{12})[ ?]} then image(socket, Regexp.last_match(1))
         when %r{\AGET /words[ ?]} then respond(socket, "200 OK", "application/json; charset=utf-8", JSON.generate(Live.words))
         when %r{\AGET (/web/[^ ?]*)[ ?]} then web_file(socket, Regexp.last_match(1))
         else not_found(socket)
@@ -1210,10 +1219,10 @@ module Asobi
       # The headers that decide who gets in: one of each.
       ONCE = %w[host origin content-type content-length].freeze
 
-      def respond(socket, status, type, body)
+      def respond(socket, status, type, body, headers = "Cache-Control: no-store\r\n")
         body = body.b
         socket.write "HTTP/1.1 #{status}\r\nContent-Type: #{type}\r\nContent-Length: #{body.bytesize}\r\n" \
-                     "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+                     "#{headers}Connection: close\r\n\r\n"
         socket.write body
       end
 
@@ -1271,6 +1280,16 @@ module Asobi
         ensure
           file.close
         end
+      end
+
+      # The photo with this id, if a sketch named it in image
+      # (ImageFile.find); never a path taken from the URL. What goes out is
+      # asobi's copy, not the file.
+      def image(socket, id)
+        file = ImageFile.find(id)
+        return not_found(socket) unless file
+
+        respond(socket, "200 OK", file.type, file.data, IMAGE_HEADERS)
       end
 
       # The window is counted in before it hears the reply, so a reel pushed

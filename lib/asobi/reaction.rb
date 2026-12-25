@@ -5,6 +5,7 @@ module Asobi
   #
   #   flower.pulse.when_clicked       a click (or tap) on it plays the motion once
   #   flower.spin.while_hovered       it loops while the pointer is over it
+  #   flower.pulse.when_hovered       the pointer coming over it plays it once (0.5.0)
   #   flower.spin.when_pressed("a")   the a key plays it once (no key: any key)
   #   flower.pulse.on_beat            each beat the microphone hears plays it once
   #   flower.spin.by(:mouse_x)        the pointer, left to right, picks the frame
@@ -70,13 +71,15 @@ module Asobi
   #           (by(on_osc("/kick"))), else nil
   #   sent    the OSC message it sends each time it starts to play (an
   #           Asobi::Sending), or nil (0.5.0, DESIGN.md section 18)
+  #   once    for "hover": true when the pointer coming over it plays it once
+  #           (when_hovered, 0.5.0), or nil: it loops while the pointer is there
   Reaction = Picture.define(:motion, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands,
-                            :osc, :lo, :hi, :hit, :sent) do
+                            :osc, :lo, :hi, :hit, :sent, :once) do
     def initialize(motion:, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil,
-                   band: nil, bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil) = super
+                   band: nil, bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil) = super
 
     def inspect
-      fields = [turn, key, from, what, band && "band #{band} of #{bands}", beat && "beat #{beat}",
+      fields = [turn, once && "once", key, from, what, band && "band #{band} of #{bands}", beat && "beat #{beat}",
                 slider && "slider #{slider.inspect}", osc && (turn == "osc" ? osc.inspect : "osc #{osc.inspect}"),
                 lo && "in #{lo}..#{hi}",
                 hit && "hit", toggle && "toggle", sound, sent && "sending #{sent.address.inspect}"]
@@ -261,8 +264,8 @@ module Asobi
       raise Messages.error(ArgumentError, :bad_toggle, got: value.inspect)
     end
 
-    # On a word that has no toggle: (while_hovered, on_beat, by), a toggle:
-    # teaches where it belongs, instead of Ruby's "unknown keyword".
+    # On a word that has no toggle: (while_hovered, when_hovered, on_beat, by),
+    # a toggle: teaches where it belongs, instead of Ruby's "unknown keyword".
     def no_toggle(word, toggle)
       raise Messages.error(ArgumentError, :toggle_not_here, word:) unless toggle.nil?
     end
@@ -362,6 +365,16 @@ module Asobi
       Motion.react(self, turn: "hover")
     end
 
+    # The pointer (or a finger) coming over it plays the motion once, to its
+    # end even when the pointer has gone; coming over it again starts it
+    # again, as a click does (0.5.0). Pictures side by side play one after
+    # the other as the pointer runs across them, like the strings of a harp.
+    #   flower.pulse.when_hovered
+    def when_hovered(toggle: nil)
+      Reactions.no_toggle(:when_hovered, toggle)
+      Motion.react(self, turn: "hover", once: true)
+    end
+
     # A key plays the motion once: one key, or (without one) any key. With
     # toggle: true each press of its key switches it on or off, as
     # when_clicked(toggle: true) does; a switch needs its key.
@@ -444,6 +457,7 @@ module Asobi
     # D15; see Reactions.motion_of).
     def when_clicked(toggle: false) = Reactions.motion_of(self, :when_clicked).when_clicked(toggle:)
     def while_hovered(toggle: nil) = Reactions.motion_of(self, :while_hovered).while_hovered(toggle:)
+    def when_hovered(toggle: nil) = Reactions.motion_of(self, :when_hovered).when_hovered(toggle:)
     def when_pressed(key = nil, toggle: false) = Reactions.motion_of(self, :when_pressed).when_pressed(key, toggle:)
     def on_beat(from = :mic, toggle: nil) = Reactions.motion_of(self, :on_beat).on_beat(from, toggle:)
     def on_osc(address = nil, toggle: nil) = Reactions.motion_of(self, :on_osc).on_osc(address, toggle:)
@@ -460,12 +474,16 @@ module Asobi
   end
 
   module Reactions
-    # The reaction word of each turn.
+    # The reaction word of each turn (a hover that plays once: see word).
     WORDS = { "click" => :when_clicked, "hover" => :while_hovered, "key" => :when_pressed,
               "beat" => :on_beat, "osc" => :on_osc, "value" => :by }.freeze
 
+    # The word of a reaction with these fields.
+    def self.word(turn, once) = once ? :when_hovered : WORDS.fetch(turn)
+
     EXAMPLES = {
       when_clicked: "flower.pulse.when_clicked", while_hovered: "flower.spin.while_hovered",
+      when_hovered: "flower.pulse.when_hovered",
       when_pressed: "flower.spin.when_pressed(\"a\")", on_beat: "flower.pulse.on_beat",
       on_osc: "flower.pulse.on_osc(\"/kick\")", by: "flower.spin.by(:mouse_x)"
     }.freeze
@@ -479,18 +497,19 @@ module Asobi
       on_beat: "circle(20).pulse(to: 2).by(Asobi.on_beat)",
       on_osc: "circle(20).pulse(to: 2).by(Asobi.on_osc(\"/kick\"))",
       when_pressed: "circle(20).pulse(to: 2).by(Asobi.when_pressed(\"1\"))",
-      when_clicked: "circle(20).pulse.when_clicked", while_hovered: "circle(20).spin.while_hovered"
+      when_clicked: "circle(20).pulse.when_clicked", while_hovered: "circle(20).spin.while_hovered",
+      when_hovered: "circle(20).pulse.when_hovered"
     }.freeze
 
     # The motion +thing+ is, or a teaching error naming +word+ (and showing
     # +example+, how to write it inside a class).
     #
     # Inside a class that includes Asobi::Art a bare by (on_beat,
-    # when_pressed, on_osc, when_clicked, while_hovered) is the picture's own
-    # reaction word. To find the picture's motion its to_art runs, and meets
-    # the same word on the same picture, which is still becoming a picture
-    # (Cycle.inside?): that is the teaching error :value_in_class, which
-    # shows Asobi.by (D15).
+    # when_pressed, on_osc, when_clicked, while_hovered, when_hovered) is
+    # the picture's own reaction word. To find the picture's motion its
+    # to_art runs, and meets the same word on the same picture, which is
+    # still becoming a picture (Cycle.inside?): that is the teaching error
+    # :value_in_class, which shows Asobi.by (D15).
     def self.motion_of(thing, word, example: IN_CLASS.fetch(word))
       raise Messages.error(ArgumentError, :value_in_class, word:, example:) if Cycle.inside?(thing)
 

@@ -12,6 +12,9 @@ module Asobi
   #   turn    how it has to be turned to be the right way up (EXIF's 1..8;
   #           1: not at all)
   #   data    the copy asobi hands out (frozen, binary)
+  #   src     where a page finds it, or nil for the live view's "/image/ID".
+  #           The website sets it: "assets/logo.svg" for a file the site
+  #           ships, "user/ID" for one you dropped on the playground.
   #
   # The pixels are never opened here; the browser draws them. asobi reads
   # what stands around them, for two reasons: to know the size, and to leave
@@ -20,7 +23,9 @@ module Asobi
   # the file. It is put together from a list of the parts a picture needs
   # (KEPT, and TAGS and ATTRIBUTES, in the readers below), and everything
   # else stays behind, whether asobi knows it or not.
-  ImageFile = Data.define(:path, :id, :kind, :width, :height, :turn, :data)
+  ImageFile = Data.define(:path, :id, :kind, :width, :height, :turn, :data, :src) do
+    def initialize(path:, id:, kind:, width:, height:, turn:, data:, src: nil) = super
+  end
 
   class ImageFile
     # The kinds of file image takes, and their MIME types.
@@ -28,9 +33,13 @@ module Asobi
     # The biggest file image takes (10 MB), and the most pixels in one.
     LIMIT = 10 * 1024 * 1024
     PIXELS = 50_000_000
-    # How many files asobi remembers: the 16 one picture may hold, twice
-    # (the picture on show, and the one before it).
-    REMEMBERED = 32
+    # How many different files one picture may show, and how big they may be
+    # together (40 MB).
+    MOST = 16
+    TOGETHER = 40 * 1024 * 1024
+    # How many files asobi remembers: those one picture may show, twice
+    # (the picture on show, and the one before it: see entries).
+    REMEMBERED = MOST * 2
 
     # Kinds asobi can tell but not draw, by how the file starts, and by the
     # ending of its name. AVIF stands before HEIC, whose brands it names too.
@@ -89,9 +98,53 @@ module Asobi
         new(path: name, id: Digest::SHA256.hexdigest(bytes)[0, 12], kind:, width:, height:, turn:, data: data.freeze)
       end
 
+      # The folder a word that takes a file (image, play) looks in: that of
+      # the file whose code wrote the word (the sketch, also from its to_art
+      # and its blocks), or the current one when that code is not in a file
+      # (irb, a String run by Sketch.run).
+      def folder_of_caller
+        here = utf8(Dir.pwd)
+        asobi = "#{utf8(__dir__)}/"
+        Thread.each_caller_location do |spot|
+          file = utf8((spot.absolute_path || spot.path).to_s)
+          next if file.start_with?(asobi, "<internal:") # asobi's own code, and Ruby's (then, times)
+
+          return File.file?(file) ? File.dirname(File.expand_path(file, here)) : here
+        end
+        here
+      end
+
       # The picture with this id, if a sketch opened it; nil for any other
       # id. Never a path taken from anywhere else.
       def find(id) = @mutex.synchronize { @files.each_value.find { _1.id == id } }
+
+      # The different +files+ of one picture as its Canvas reel carries them
+      # ("images"), or a teaching error (check_together). They are remembered
+      # as opened just now: a page asks for them once it has the reel, and
+      # the sketch may have opened any number of others.
+      def entries(files)
+        check_together(files)
+        @mutex.synchronize do
+          files.each do |file|
+            key = @files.key(file) || file.id
+            @files[key] = @files.delete(key) || file
+          end
+          @files.shift while @files.size > REMEMBERED
+        end
+        files.map(&:entry)
+      end
+
+      # A teaching error when +files+, the different ones of one picture, are
+      # too many, or too big together: whoever looks at the picture gets them
+      # all.
+      def check_together(files)
+        raise Messages.error(ArgumentError, :too_many_images) if files.size > MOST
+
+        size = files.sum { _1.data.bytesize }
+        return if size <= TOGETHER
+
+        raise Messages.error(ArgumentError, :images_too_big, size: megabytes(size), file: files.max_by { _1.data.bytesize }.name.inspect)
+      end
 
       # [kind, the reader for it], by how +bytes+ start. +within+ says where
       # they stand, when that is not the file itself ("SVG + ").
@@ -180,8 +233,30 @@ module Asobi
       end
     end
 
+    # The file by its name, without the folder.
+    def name = File.basename(path)
+
     # The MIME type.
     def type = KINDS.fetch(".#{kind}")
+
+    # [width, height] of a picture whose long side is +long+, or +w+ wide, or
+    # +h+ tall (the other side follows), or both (stretched).
+    def fit(long, w, h)
+      return [w || h * width / height, h || w * height / width] if w || h
+
+      most = [width, height].max
+      [long * width / most, long * height / most]
+    end
+
+    # Where a page finds it: src, or where the live view serves it.
+    def url = src || "/image/#{id}"
+
+    # The picture as a Canvas reel carries it. A turn of 1 is left out.
+    def entry
+      out = { "id" => id, "src" => url }
+      out["turn"] = turn unless turn == 1
+      out
+    end
 
     # The copy as a data URI, to put inside a saved page or an SVG.
     def data_uri = "data:#{type};base64,#{[data].pack("m0")}"
@@ -192,8 +267,9 @@ module Asobi
     alias eql? ==
     def hash = id.hash
 
-    def inspect = "#<Asobi::ImageFile #{File.basename(path)} #{id} #{width}x#{height}>"
+    def inspect = "#<Asobi::ImageFile #{name} #{id} #{width}x#{height}>"
     alias to_s inspect
+    def pretty_print(q) = q.text(inspect) # irb and pp: not the folder, nor all the bytes
 
     # Reads a PNG: a start, then chunks (a length, four letters that say what
     # it is, that many bytes and a checksum), IHDR first and IEND last.
@@ -810,6 +886,11 @@ module Asobi
   Messages.add(:image_needs_file,
                en: "image needs the name of a picture file, like image(\"cat.jpg\"). You gave %{got}.",
                ja: "image には絵のファイルの名前を渡してください（いまは %{got}）。例：image(\"cat.jpg\")")
+  Messages.add(:image_size_twice,
+               en: "image takes its size in one way: one number for its long side, or width: and height:. You gave %{got}. " \
+                   "Write one or the other, like image(\"cat.jpg\", 80) or image(\"cat.jpg\", width: 80)",
+               ja: "image の大きさは、長い辺の数か、width: と height: か、どちらか一方で書いてください（いまは %{got}）。" \
+                   "例：image(\"cat.jpg\", 80)、image(\"cat.jpg\", width: 80)")
   Messages.add(:image_missing,
                en: "image can't find %{file} in %{folder}%{hint}. Put the file next to the sketch, or write where it is, " \
                    "like image(\"photos/cat.jpg\")",
@@ -825,6 +906,18 @@ module Asobi
                    "like 2000 pixels on its long side. (The number in image(\"cat.jpg\", 300) only changes how big it looks.)",
                ja: "%{file} は大きすぎます（いまは %{size}）。image で使えるのは 10 MB・5,000 万画素までです。写真アプリで小さく書き出してください。" \
                    "例：長い辺を 2000 画素にする（image(\"cat.jpg\", 300) の数が変えるのは、見た目の大きさだけです）")
+  Messages.add(:images_too_big,
+               en: "The photos in this picture are too big together (%{size}): one picture takes 40 MB at most. Export them smaller " \
+                   "from a photo app, the biggest one first (%{file}), like 2000 pixels on its long side. " \
+                   "(The number in image(\"cat.jpg\", 300) only changes how big it looks.)",
+               ja: "この絵の写真は、合わせると大きすぎます（いまは %{size}）。1 つの絵で使えるのは、合わせて 40 MB までです。" \
+                   "いちばん大きい %{file} から、写真アプリで小さく書き出してください。" \
+                   "例：長い辺を 2000 画素にする（image(\"cat.jpg\", 300) の数が変えるのは、見た目の大きさだけです）")
+  Messages.add(:too_many_images,
+               en: "One picture can show 16 different photos at most. The same one may be in it as often as you like, " \
+                   "like image(\"cat.jpg\").repeat(20).in_ring",
+               ja: "1 つの絵に出せる写真は、16 種類までです。同じ写真なら、何回出してもかまいません。" \
+                   "例：image(\"cat.jpg\").repeat(20).in_ring")
   Messages.add(:image_no_size,
                en: "%{file} doesn't say how big it is. Open it in a text editor and add a viewBox to its first tag, " \
                    "like <svg viewBox=\"0 0 100 100\" ...> (from the left, from the top, width, height)",

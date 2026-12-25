@@ -908,13 +908,14 @@ class CanvasTest < Minitest::Test
       star.spin.when_clicked(toggle: true).sounding(:pop) => %w[turn toggle sound],
       star.pulse.by(Asobi.on_beat(:music)) => %w[turn beat], star.pulse.by(Asobi.when_pressed("a")) => %w[turn key],
       star.pulse.by(Asobi.by(:slider, "大きさ")) => %w[turn slider], star.pulse.by(:mic, :low) => %w[turn from what],
-      star.spin.pulse.when_pressed("1", toggle: true) => %w[turn key toggle] }.each do |picture, keys|
+      star.spin.pulse.when_pressed("1", toggle: true) => %w[turn key toggle],
+      star.spin.pulse.when_hovered.sounding(:c4) => %w[turn once note] }.each do |picture, keys|
       fields = reacts_in(reel(picture)["scene"])
       assert_equal [keys], fields.map(&:keys), picture.inspect
       assert_equal true, fields[0]["toggle"] if keys.include?("toggle")
     end
     assert_equal({ "toggles" => ["ArrowUp"] }, reel(star.spin.when_pressed("ArrowUp", toggle: true))["values"])
-    %i[when_clicked while_hovered on_beat].each { refute reel(star.spin.public_send(_1))["values"], "#{_1}: nothing to declare" }
+    %i[when_clicked while_hovered when_hovered on_beat].each { refute reel(star.spin.public_send(_1))["values"], "#{_1}: nothing to declare" }
     refute reel(star.spin.when_clicked(toggle: true))["values"], "a click's switch has no key"
     refute reel(star.pulse.by(Asobi.when_pressed("a")))["values"], "a key's value that is no switch"
     refute reel(star.pulse.by(Asobi.on_beat))["values"]

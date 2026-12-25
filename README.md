@@ -352,7 +352,7 @@ The gradient from cyan to hot pink is mixed in the Oklab colour space, so its mi
 
 ### React to clicks, the pointer and sound
 
-Write who drives a motion after it, and a click, the pointer or sound turns it instead of the clock. `when_clicked` plays the motion once on a click, `while_hovered` plays it while the pointer is over the picture, and `when_pressed("a")` plays it once when the key is pressed. `by` picks a moment of the motion from a value: `by(:mouse_x)` follows the pointer from left to right.
+Write who drives a motion after it, and a click, the pointer or sound turns it instead of the clock. `when_clicked` plays the motion once on a click, `while_hovered` plays it while the pointer is over the picture, `when_hovered` plays it once, to its end, each time the pointer comes over it, and `when_pressed("a")` plays it once when the key is pressed. `by` picks a moment of the motion from a value: `by(:mouse_x)` follows the pointer from left to right.
 
 ```ruby
 dot = circle(8).colored(:deeppink)
@@ -520,7 +520,7 @@ Look up arguments and defaults in the [method reference](https://asobi.myura.me/
 | **Set in motion** | `spin` `pulse` `sway` `orbit` `fade` `flash` `bounce` `drift` `shift_color` `animate` `one_by_one`, and `bpm` with `beats:` (or `beats(4)`) to count in beats |
 | **Shape a motion** | `ease:` (`:smooth` `:linear` `:snap` `:bounce`) for how it speeds up and slows down, `shift_color(:magenta, :cyan, :gold)` to go round three colours or more, and `pulse(height: 4, from: :bottom)` to grow one way from a point |
 | **Vary smoothly** | `noise(x, y)` for a smooth random number from 0 to 1, and `noise(x, loop: t)` inside `animate` for a loop with no seam |
-| **React** | `when_clicked` `while_hovered` `when_pressed` `on_beat`, and `by` to follow a value (`:mouse_x` `:mouse_y` `:mic` `:music`), with `by(:music, bands: 32)` for a value per band |
+| **React** | `when_clicked` `while_hovered` `when_hovered` `when_pressed` `on_beat`, and `by` to follow a value (`:mouse_x` `:mouse_y` `:mic` `:music`), with `by(:music, bands: 32)` for a value per band |
 | **Play by hand** | `by(:slider, :size)` for a knob, `toggle: true` on `when_pressed` and `when_clicked` for a switch, and `by(...)`, `on_beat` or `when_pressed("1")` on their own for a value to share; **P** to pause and **L** for a sound meter |
 | **Listen to OSC** | `by(:osc, "/bass")` and `by(:osc, "/note", in: 0..127)` for a value, `on_osc("/kick")` for a jump (or after a motion, to play it once); `asobi --osc N` and `--osc-lan`; **L** to see what arrives |
 | **Make sound** | `play` for a song, `sounding` for effect sounds and notes |

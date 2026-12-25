@@ -30,6 +30,8 @@ module Asobi
   #      painter.text(string, size, font, origin, x, y)
   #                                           words; the point +origin+ of
   #                                           them is at x, y (see "Text")
+  #      painter.image(file, width, height)   a photo or a logo, an Asobi::ImageFile
+  #                                           (see "Photos")
   #      painter.nothing                      draws nothing (Space, or a picture
   #                                           clipped by a window that shows nothing)
   #      painter.transformed(matrix, part)    +part+ under an Affine (six numbers)
@@ -59,6 +61,8 @@ module Asobi
   #      { "shape" => "circle", "r" => 5.0 }
   #      { "shape" => "text", "text" => "ruby", "size" => 16.0, "font" => "sans-serif",
   #        "origin" => "center", "x" => 0.0, "y" => 0.0 }
+  #      { "shape" => "image", "id" => "a1b2c3d4e5f6", "kind" => "jpg", "width" => 100.0, "height" => 75.0,
+  #        "turn" => 6 }
   #      { "transform" => [a, b, c, d, e, f], "draw" => {...} }
   #      { "style" => {...}, "draw" => {...} }
   #      { "group" => [{...}, ...], "style" => {...} }
@@ -96,12 +100,27 @@ module Asobi
   # textAlign left / center / right and textBaseline top / middle /
   # alphabetic.)
   #
+  # == Photos
+  #
+  # A photo or a logo is drawn +width+ wide and +height+ tall, its middle on
+  # the origin, whatever its own shape is. That is its size once it is the
+  # right way up: the pixels lie in file.data as the camera wrote them, and
+  # file.turn (EXIF's 1..8) says how to turn them.
+  #
+  # Its colours are its own only when the nearest fill around it is
+  # Style::OWN ("own" in the data form; no other shape is ever in that
+  # fill). In any other fill it is that colour or gradient, as far as you
+  # can see the photo: half see-through stays half see-through, and nothing
+  # of its own colours shows. A line goes round its rectangle, whatever the
+  # photo shows there.
+  #
   # == Style
   #
   # A style is a Hash with any of these (missing means "as around it"):
   #
   #   :fill, :stroke   a CSS colour String ("crimson", "#ff0066", "none"), or
-  #                    a gradient Hash (see Drawing.gradient)
+  #                    a gradient Hash (see Drawing.gradient); a :fill may be
+  #                    Style::OWN (see "Photos")
   #   :stroke_width    a number, in the picture's own lengths
   #   :opacity         0..1 for the whole group: drawn as one layer, then
   #                    faded (overlapping parts inside do not show through
@@ -203,6 +222,7 @@ module Asobi
       when Ellipse then painter.ellipse(node.rx, node.ry)
       when Rect then painter.rect(-node.w / 2.0, -node.h / 2.0, node.w, node.h)
       when Text then text(node, painter)
+      when Image then image(node, painter)
       when Space then painter.nothing
       when Reaction then painter.reacting(node)
       when Tiling then draw(node.art, painter) # only a window says more (see Drawing.effect)
@@ -228,6 +248,15 @@ module Asobi
       x = { left: box.x0, right: box.x1 }.fetch(node.across, 0.0)
       y = { top: box.y0, bottom: box.y1 }.fetch(node.along, 0.0)
       painter.text(node.string, node.size, font, node.align, x, y)
+    end
+
+    # A photo, unless it is too small to see: a size of 0 draws nothing, like
+    # any shape of that size.
+    def image(node, painter)
+      return painter.nothing unless node.w.positive? && node.h.positive?
+      raise NotImplementedError, "asobi cannot draw a photo here yet. Use renderer: :svg" unless painter.respond_to?(:image)
+
+      painter.image(node.file, node.w, node.h)
     end
 
     # A picture's style as the drawing gives it. A plain style (colours,
@@ -369,12 +398,14 @@ module Asobi
     # "music") or osc: (an OSC address, with lo: and hi:, the ends of its
     # in:, or with hit: true for on_osc); toggle: true is a switch (a
     # click's, a key's, or a value of a key's). turn "osc" has its osc:.
+    # once: true is a hover that plays once (when_hovered).
     # Only the fields it has, in this order (the order the browser's check
     # copies a react in: DESIGN.md section 16, "Canvas リール v1", and
-    # section 17); none of slider:, beat:, osc: and toggle: is in a reel of
-    # SVG frames (it cannot play them: Reel.svg_values!).
+    # section 17); none of once:, slider:, beat:, osc: and toggle: is in a
+    # reel of SVG frames (it cannot play them: Reel.svg_values!).
     def turn(reaction)
       out = { turn: reaction.turn }
+      out[:once] = true if reaction.once
       out[:key] = reaction.key if reaction.key
       out[:from] = reaction.from if reaction.from
       out[:slider] = reaction.slider if reaction.slider
@@ -587,6 +618,11 @@ module Asobi
 
       def text(string, size, font, origin, x, y)
         { "shape" => "text", "text" => string, "size" => size, "font" => font, "origin" => origin.to_s, "x" => x, "y" => y }
+      end
+
+      # What the file is, not where it is nor what is in it.
+      def image(file, width, height)
+        { "shape" => "image", "id" => file.id, "kind" => file.kind.to_s, "width" => width, "height" => height, "turn" => file.turn }
       end
 
       def nothing = { "shape" => "nothing" }

@@ -1595,7 +1595,7 @@
         pad = square(30).colored(:deeppink).pulse(every: 0.5, to: 1.3).when_clicked(toggle: true)
         show pad.repeat(4).in_row(gap: 12), on: :black
       caption: { en: "Four pads: click one to switch it on, and again to switch it off.", ja: "4つのパッド。クリックで入り、もう一度クリックで切れます。" }
-  see: [while_hovered, when_pressed, sounding, pulse]
+  see: [while_hovered, when_hovered, when_pressed, sounding, pulse]
 
 - word: while_hovered
   group: react
@@ -1609,7 +1609,33 @@
         twinkle = star(radius: 14).colored(:gold).spin(every: 1).while_hovered
         show twinkle.repeat(5).in_row(gap: 12)
       caption: { en: "Move the pointer along the stars.", ja: "星の上でマウスを動かしてみてください。" }
-  see: [when_clicked, by, spin]
+  see: [when_hovered, when_clicked, by, spin]
+
+- word: when_hovered
+  group: react
+  signature: "when_hovered"
+  summary: { en: "Play a motion once each time the pointer comes over the picture.", ja: "マウスが上に来るたびに、動きを1回だけ再生する。" }
+  details:
+    en: |-
+      Write it right after a motion. When the pointer comes over the picture, the motion plays once and goes on to its end, even after the pointer has left, like a string you pluck. `while_hovered` plays only while the pointer is there, and stops when it leaves.
+
+      If the pointer comes back while the motion still plays, it starts again from the beginning. A quick stroke plays every picture on its way. On a phone, slide a finger across.
+    ja: |-
+      動きのすぐ後ろに書きます。マウスが絵の上に来ると、動きが1回だけ始まり、マウスが離れても最後まで動きます。弦をはじくのと同じです。`while_hovered` は、マウスが上にある間だけ動き、離れると止まります。
+
+      動いている間にまた来ると、始めから動きます。すばやくなぞっても、通り道にある絵はどれも動きます。スマートフォンでは、指でなぞります。
+  examples:
+    - code: |
+        tile = square(12).colored(:hotpink).fade(from: 0.15, to: 1, every: 1.2).when_hovered
+        show tile.repeat(14).in_row(gap: 2).repeat(8).in_column(gap: 2), on: :black
+      caption: { en: "Stroke the tiles. Each one lights up as you pass, then fades by itself.", ja: "タイルをなぞってみてください。通ったところが光り、ひとりでに消えていきます。" }
+    - code: |
+        strings = %i[c4 d4 e4 g4 a4 c5 d5 e5].each_with_index.map do |note, i|
+          rect(3, 130 - i * 10).colored(:gold).pulse(every: 0.5, width: 3).when_hovered.sounding(note)
+        end
+        show strings.to_art.in_row(gap: 12, align: :top), on: :black
+      caption: { en: "Click once for the sound, then strum the strings.", ja: "1回クリックしてから、弦をなぞってみてください。" }
+  see: [while_hovered, when_clicked, sounding, sending]
 
 - word: when_pressed
   group: react
@@ -1763,13 +1789,13 @@
   summary: { en: "Make a sound each time a reaction plays.", ja: "反応するたびに、音を鳴らす。" }
   details:
     en: |-
-      Write it right after `when_clicked`, `while_hovered`, `when_pressed` or `on_beat`. It cannot follow `by`: a value has no moment to make a sound.
+      Write it right after `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed` or `on_beat`. It cannot follow `by`: a value has no moment to make a sound.
 
       There are six sounds by name: `:pop`, `:kick`, `:snare`, `:hat`, `:clap` and `:bell`. A note is a letter from a to g, then `s` for sharp or `b` for flat if you like, then an octave from 1 to 7: `:c4` is middle C, `:cs4` is C sharp. A string works too: `"C#4"`, `"Bb3"`.
 
       The sound starts after the first click on the picture. Browsers allow sound only after you click.
     ja: |-
-      `when_clicked`、`while_hovered`、`when_pressed`、`on_beat` のすぐ後ろに書きます。`by` の後ろには書けません。値には、音を鳴らす瞬間がないからです。
+      `when_clicked`、`while_hovered`、`when_hovered`、`when_pressed`、`on_beat` のすぐ後ろに書きます。`by` の後ろには書けません。値には、音を鳴らす瞬間がないからです。
 
       名前のある音は6つです。`:pop`、`:kick`、`:snare`、`:hat`、`:clap`、`:bell`。音階は、a から g の文字、好みで `s`(シャープ)か `b`(フラット)、そして 1 から 7 のオクターブです。`:c4` が真ん中のド、`:cs4` はド♯。文字列でも書けます。`"C#4"`、`"Bb3"`。
 
@@ -1827,7 +1853,7 @@
     en: |-
       `sounding` makes a sound in the browser. `sending` tells a music program, like Sonic Pi, that something happened: it sends an OSC message (see `on_osc`).
 
-      Right after a motion, it sends each time the motion starts over. With `one_by_one`, every picture sends when its own turn comes, with its number at the end: `dots.flash(beats: 4).one_by_one.sending("/step")` sends `/step 0`, `/step 1`, `/step 2` and so on. Right after a reaction word (`when_clicked`, `while_hovered`, `when_pressed`, `on_beat`, `on_osc`), it sends each time the reaction plays.
+      Right after a motion, it sends each time the motion starts over. With `one_by_one`, every picture sends when its own turn comes, with its number at the end: `dots.flash(beats: 4).one_by_one.sending("/step")` sends `/step 0`, `/step 1`, `/step 2` and so on. Right after a reaction word (`when_clicked`, `while_hovered`, `when_hovered`, `when_pressed`, `on_beat`, `on_osc`), it sends each time the reaction plays.
 
       The address is written as in `on_osc`. Up to 8 numbers and texts can go with it, like `sending("/note", 60, "piano")`. After a reaction word, a value can go too, as it is at that moment: `sending("/x", by(:mouse_x))`. One picture can send 16 different messages, and its motions up to 1,000 a second in all.
 
@@ -1835,7 +1861,7 @@
     ja: |-
       `sounding` はブラウザの中で音を鳴らします。`sending` は、何かが起きたことを Sonic Pi などの音楽のソフトに知らせます。OSC のメッセージを送ります(`on_osc` を見てください)。
 
-      動きのすぐ後ろに書くと、動きが1周するたびに送ります。`one_by_one` があれば、絵が1つずつ、自分の番が来たときに送り、何番目か(0 から)が最後に付きます。`dots.flash(beats: 4).one_by_one.sending("/step")` は、`/step 0`、`/step 1`、`/step 2`…と送ります。反応の言葉(`when_clicked`、`while_hovered`、`when_pressed`、`on_beat`、`on_osc`)のすぐ後ろに書くと、反応するたびに送ります。
+      動きのすぐ後ろに書くと、動きが1周するたびに送ります。`one_by_one` があれば、絵が1つずつ、自分の番が来たときに送り、何番目か(0 から)が最後に付きます。`dots.flash(beats: 4).one_by_one.sending("/step")` は、`/step 0`、`/step 1`、`/step 2`…と送ります。反応の言葉(`when_clicked`、`while_hovered`、`when_hovered`、`when_pressed`、`on_beat`、`on_osc`)のすぐ後ろに書くと、反応するたびに送ります。
 
       アドレスの書き方は `on_osc` と同じです。数と文字を8個までいっしょに送れます。`sending("/note", 60, "piano")`。反応の後ろなら、そのときの値も送れます。`sending("/x", by(:mouse_x))`。1つの絵で送れるのは16種類まで、くり返す動きからは合わせて1秒に1,000回までです。
 

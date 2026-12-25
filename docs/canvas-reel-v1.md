@@ -517,7 +517,7 @@ To write a track, take any way: it changes the length of the string and not the 
 | `turn` | Required | Optional | What the motion does |
 |---|---|---|---|
 | `click` | | `toggle`, `sound`, `note`, `send` | plays once when someone clicks or touches the node |
-| `hover` | | `sound`, `note`, `send` | loops while the pointer is over the node |
+| `hover` | | `once`, `sound`, `note`, `send` | loops while the pointer is over the node. With `once`, plays once each time the pointer comes over it |
 | `key` | | `key`, `toggle`, `sound`, `note`, `send` | plays once when the key goes down. Without `key`, any key |
 | `beat` | `from` | `sound`, `note`, `send` | plays once on each beat of `"mic"` or `"music"` |
 | `osc` | `osc` | `sound`, `note`, `send` | plays once for each message to this [OSC](#osc) address. Since 0.4.1 |
@@ -527,6 +527,7 @@ To write a track, take any way: it changes the length of the string and not the 
 - A click hits what is drawn: the fill or the line of the topmost shape, or the box of a text. Being see-through does not matter.
 - `key` is one character (`"a"`, `" "`) or a name from `KeyboardEvent.key` (`"Enter"`, `"ArrowUp"`). Capitals do not matter. `"space"` is the space bar.
 - `"toggle": true` is a switch: on with one press, off with the next. On, the motion loops. Off, it finishes its loop and rests. A toggle on `key` needs its `key`, and the key must be in `values.toggles`. `false` is refused, leave it out.
+- `"once": true` is for `hover` only. The motion plays to its end when the pointer leaves, and starts again when the pointer comes back, also while it plays. A fast pointer plays all it passes: the player looks at every pixel of its way, at up to 32 places a frame, so only a very fast pointer can miss a thin line. `false` is refused, leave it out. Since 0.5.0.
 - `sound` is `"pop"`, `"kick"`, `"snare"`, `"hat"`, `"clap"` or `"bell"`. `note` is a MIDI number from 0 to 127. Use one or the other. Browsers allow sound and the microphone only after a first click or key.
 - `send` is the place of a message in [`sends`](#sending), from 0. The message goes out at the moment the sound would play. Since 0.5.0.
 
@@ -794,6 +795,6 @@ asobi's Ruby writes Reels too, but how it writes them is not covered: which shap
 |---|---|
 | 0.4.0 | the first Canvas Reel |
 | 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
-| 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction |
+| 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover` |
 
 The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.

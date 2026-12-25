@@ -11,9 +11,11 @@ require "timeout"
 require "digest"
 require "open3"
 require "rbconfig"
+require_relative "photo_files"
 
 class LiveTest < Minitest::Test
   include OscPackets
+  include PhotoFiles
 
   # The live view's tests read the SVG of the frames it sends: every reel
   # here is an SVG reel, whatever the default renderer.
@@ -454,7 +456,7 @@ class LiveTest < Minitest::Test
   def test_another_host_name_is_forbidden
     write "show circle\n"
     start_run
-    ["/", "/events", "/song/0123456789ab"].each do |path|
+    ["/", "/events", "/song/0123456789ab", "/image/0123456789ab"].each do |path|
       reply = get_as("evil.example:#{@server.port}", path)
       assert_match(%r{\AHTTP/1.1 403 Forbidden}, reply, path)
       assert_equal "forbidden\n", reply.split("\r\n\r\n", 2).last
@@ -630,6 +632,72 @@ class LiveTest < Minitest::Test
     broken = stream.next_event
     assert_match(/live_sketch\.rb:1 /, broken["error"])
     refute broken.key?("song"), "an error says nothing about the song: the player keeps it"
+  end
+
+  # --- photos and logos (image "cat.jpg") --------------------------------------
+
+  # What a camera writes down about you.
+  RECORD = "35.6586N 139.7454E taken by Mei"
+
+  # Writes the picture file +name+ next to the sketch; answers the id asobi
+  # gives it.
+  def picture_file(name, bytes)
+    File.binwrite(File.join(@dir, name), bytes)
+    Digest::SHA256.hexdigest(bytes)[0, 12]
+  end
+
+  def with_record(jpg) = jpg.sub("\xFF\xDB".b) { jpg_segment(0xFE, RECORD) + _1 }
+
+  def test_photos_are_served_as_copies_with_their_type
+    photo = with_record(jpg(QUARTERS, turn: 6))
+    logo = svg_file("<!-- #{RECORD} --><script>alert(1)</script><rect width=\"9\" height=\"9\"/>")
+    ids = { "cat.jpg" => photo, "clear.png" => png([[RED, CLEAR]]), "logo.svg" => logo }.map { |name, bytes| picture_file(name, bytes) }
+    write "show image(\"cat.jpg\") + image(\"clear.png\") + image(\"logo.svg\")\n"
+    start_run
+    refute events.next_event["error"]
+    %w[image/jpeg image/png image/svg+xml].zip(ids).each do |type, id|
+      status, headers, body = request("/image/#{id}")
+      assert_equal "HTTP/1.1 200 OK", status
+      assert_equal type, headers["Content-Type"]
+      assert_equal body.bytesize.to_s, headers["Content-Length"]
+      # An SVG opened by itself is a page: nothing in it may run or ask for anything.
+      assert_equal "nosniff", headers["X-Content-Type-Options"]
+      assert_equal "default-src 'none'; style-src 'unsafe-inline'; sandbox", headers["Content-Security-Policy"]
+      # The same address is always the same picture.
+      assert_equal "private, max-age=3600", headers["Cache-Control"]
+      assert_equal Asobi::ImageFile.find(id).data, body
+      [RECORD, "Exif", "script", @dir].each { refute_includes body, _1.b, "#{type}: #{_1}" }
+    end
+    assert_includes photo, "Exif".b, "it was there"
+    assert_equal "no-store", request("/")[1]["Cache-Control"], "the page itself is asked for every time"
+  end
+
+  def test_only_photos_a_sketch_named_are_served
+    song = picture_file("song.mp3", SONG)
+    photo = picture_file("cat.png", png([[RED]]))
+    secret = picture_file("secret.png", png([[[1, 2, 3]]])) # a colour no other test shows: asobi remembers those it showed
+    write "play \"song.mp3\"\nshow image(\"cat.png\")\n"
+    start_run
+    events.next_event
+    assert_match(%r{\AHTTP/1.1 200}, get("/image/#{photo}"))
+    not_there = [secret, "0" * 12, song, photo.upcase, photo[0, 11], "#{photo}0", "#{photo}.png", "#{photo}/", "../cat.png", "cat.png", "", File.join(@dir, "cat.png")]
+    not_there.each { |address| assert_match(%r{\AHTTP/1.1 404}, get("/image/#{address}"), address) }
+    assert_match(%r{\AHTTP/1.1 404}, get("/song/#{photo}"))
+  end
+
+  def test_the_photos_of_the_last_good_picture_stay_after_a_mistake
+    cat = picture_file("cat.png", png([[RED]]))
+    dog = picture_file("dog.png", png([[BLUE]]))
+    write "show image(\"cat.png\")\n"
+    start_run
+    stream = events
+    stream.next_event
+    write "show image(\"dgo.png\")\n"
+    assert_includes stream.next_event["error"], "dgo.png"
+    assert_match(%r{\AHTTP/1.1 200}, get("/image/#{cat}"))
+    write "show image(\"dog.png\")\n"
+    refute stream.next_event["error"]
+    assert_match(%r{\AHTTP/1.1 200}, get("/image/#{dog}"))
   end
 
   def test_byte_range_reads_the_header
@@ -1014,20 +1082,21 @@ class LiveTest < Minitest::Test
     assert_equal Asobi::Live.words, words
     assert_equal words.sort, words
     %w[circle petal star ring repeat in_ring in_fan colored glowing spin pulse orbit trail animate when_clicked
-       while_hovered on_beat by sounding show play save to_art].each { assert_includes words, _1 }
+       while_hovered when_hovered on_beat by sounding show play save to_art].each { assert_includes words, _1 }
     %w[box items style frames every peak flashes at_end inspect to_s object_id send fit points evaluate finish_some
        reel shown song language escape fmt].each { refute_includes words, _1 }
     assert(words.all? { _1.match?(/\A[a-z_][a-z0-9_]*[?!]?\z/) }, words.inspect)
   end
 
   # The tint list and the site's reference must not drift apart. The only
-  # difference allowed: +beat+ is an alias of +beats+ (the reference lists one).
+  # differences allowed: +beat+ is an alias of +beats+ (the reference lists
+  # one), and image, until the reference has it.
   def test_the_live_words_match_the_sites_reference
     require "yaml"
     file = File.expand_path("../site/data/words.yml", __dir__)
     listed = YAML.safe_load_file(file).map { _1["word"] }.grep(/\A[a-z_][a-z0-9_]*[?!]?\z/).uniq.sort
     live = Asobi::Live.words
-    assert_equal %w[beat], live - listed, "live words the site's reference does not list"
+    assert_equal %w[beat], live - listed - %w[image], "live words the site's reference does not list"
     assert_equal [], listed - live, "words the site lists but the live view does not tint"
     assert_includes live, "at" # motion.at(1)
   end

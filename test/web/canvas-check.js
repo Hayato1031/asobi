@@ -536,6 +536,12 @@ const MOVING_ATTACKS = [
     .map(([key, v]) => [`a click with ${key}`, "react", (r) => { reactOf(r, "click")[key] = v; }]),
   ["a hover with what", "react", (r) => { reactOf(r, "hover").what = "low"; }],
   ["a hover with a band", "react", (r) => { reactOf(r, "hover").band = 0; }],
+  // once: a hover's only, and true only
+  ...[["false", false], ["1", 1], ["as a string", "true"], ["null", null]]
+    .map(([name, once]) => [`a hover once ${name}`, "react", (r) => push(r, ["react", { turn: "hover", once }, ["draw", 0, 0]])]),
+  ...[["click", {}], ["key", { key: "a" }], ["beat", { from: "mic" }], ["value", { from: "mouse_x" }], ["hover", { toggle: true }]]
+    .map(([turn, more]) => [`a ${turn} once${more.toggle ? ", toggled" : ""}`, "react", (r) => push(r, ["react", { turn, ...more, once: true }, ["draw", 0, 0]])]),
+  ["once on a word", "react", (r) => { wordOf(r, "pulse").once = true; }],
   ["a click with a sound and a note", "react", (r) => { reactOf(r, "click", (f) => "sound" in f).note = 60; }],
   ...fields("react", "a key", (r) => [reactOf(r, "key", (f) => f.key === "a"), "key"], [["''", ""], ["'ab-c'", "ab-c"],
     ["'1a'", "1a"], ["'Enter\\n'", "Enter\n"], ["of two emoji", "😀😀"], ["'a '", "a "], ["'é' in two", "é"],
@@ -744,8 +750,8 @@ const MOVING_ATTACKS = [
     .map(([k, v]) => [`an OSC value with a ${k}`, "osc", (r) => { reactOf(r, "value", (f) => f.osc === "/bass")[k] = v; }]),
   // turn "osc": osc, and a sound or a note, nothing else
   ["a turn osc without an address", "osc", (r) => { delete reactOf(r, "osc", (f) => f.osc === "/snare").osc; r.values.osc.splice(4, 1); }],
-  ...[["toggle", true], ["key", "1"], ["from", "mic"], ["slider", "size"], ["beat", "mic"], ["what", "low"], ["band", 0], ["lo", 0],
-    ["hi", 1], ["hit", true], ["peak", 1]]
+  ...[["toggle", true], ["once", true], ["key", "1"], ["from", "mic"], ["slider", "size"], ["beat", "mic"], ["what", "low"], ["band", 0],
+    ["lo", 0], ["hi", 1], ["hit", true], ["peak", 1]]
     .map(([k, v]) => [`a turn osc with a ${k}`, "osc", (r) => { reactOf(r, "osc", (f) => f.osc === "/snare")[k] = v; }]),
   ["a turn osc with lo and hi", "osc", (r) => Object.assign(reactOf(r, "osc", (f) => f.osc === "/snare"), { lo: 0, hi: 1 })],
   ...fields("osc", "a turn osc's note", (r) => [reactOf(r, "osc", (f) => f.osc === "/snare"), "note"], [["128", 128], ["-1", -1], ["60.5", 60.5]]),

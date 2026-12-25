@@ -19,7 +19,9 @@ module Asobi
   #   :moments   motion.at(seconds) (Memo.at, below)
   #   :svg       the SVG written for a picture (Asobi::SVG.fragment)
   #   :drawing   the data form of its drawing (Asobi::Drawing.data)
-  #   :mask      the <mask> written for a clip's window (Asobi::SVG)
+  #   :mask      the <mask> written for a clip's window (Asobi::SVG);
+  #              :photo_mask: when it shows a photo
+  #   :photos    the id of the definition of a photo (Asobi::SVG)
   #   :old_box   the :box shelf before the last turn (Memo.turn)
   # A renderer that wants to remember its own work uses a shelf of its own.
   #
@@ -127,7 +129,7 @@ module Asobi
       end
     end
 
-    [Circle, Ellipse, Rect, Text, Space, Path, Styled, Transformed, Many].each do |picture|
+    [Circle, Ellipse, Rect, Text, Space, Image, Path, Styled, Transformed, Many].each do |picture|
       picture.prepend(Boxes)
     end
   end
