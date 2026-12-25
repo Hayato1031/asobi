@@ -297,6 +297,33 @@
         show dots.change_each { |dot, t, i| i.even? ? dot : nothing }
   see: [space, change_each]
 
+- word: image
+  group: shapes
+  signature: "image(file, size = 100, width: nil, height: nil)"
+  summary: { en: "A photo or a logo as a picture.", ja: "写真やロゴを絵にする。" }
+  details:
+    en: |-
+      Put the file next to your sketch and write its name. It takes PNG, JPG and SVG, up to 10 MB each, and 16 in one picture. `size` is the longer side. `width:` or `height:` keeps the shape, and both together stretch it. Every word works on it, such as `move`, `spin` and `kaleidoscope`.
+
+      `colored` paints every part you can see. Write it on the image itself; on a group, it needs `all: true`.
+
+      The copy asobi shows and saves leaves out what the camera noted, such as where the photo was taken. A saved `.html` or `.svg` holds the photo inside it. In the playground, press Choose file or drop your own on it, and its name goes into the code. The file stays in that tab. A shared link does not carry it: whoever opens one is asked for the file.
+    ja: |-
+      ファイルをスケッチと同じフォルダに置いて、名前を書きます。PNG・JPG・SVG が使えます。1枚 10 MB まで、1つの絵に16枚までです。`size` は長い辺の長さです。`width:` か `height:` だけなら形を保ち、両方書くとその大きさに伸ばします。`move`、`spin`、`kaleidoscope` など、絵の言葉が全部使えます。
+
+      `colored` は、見えている所を全部塗ります。写真やロゴに直接書きます。まとまりに書くときは `all: true` を付けます。
+
+      asobi が画面に出したり保存したりする写しには、撮った場所などの記録は入りません。保存した `.html` や `.svg` には、写真が丸ごと入ります。遊び場では、「ファイルを選ぶ」を押すか自分のファイルをドロップすると、名前がコードに入ります。ファイルはそのタブの中だけです。共有のリンクには入らず、開いた人はファイルを選ぶように言われます。
+  examples:
+    - code: |
+        show image("marbles.jpg"), on: :black
+      caption: { en: "marbles.jpg is the sample photo.", ja: "marbles.jpg は見本の写真です。" }
+    - code: |
+        logo = image("logo.svg", 30).colored(:gold)
+        show logo.repeat(6).in_ring(45).spin(every: 8), on: :black
+      caption: { en: "A logo painted gold.", ja: "ロゴを金色に塗ります。" }
+  see: [colored, kaleidoscope, play]
+
 - word: hsl
   group: shapes
   signature: "hsl(hue = 0, saturation = 70, lightness = 50)"
@@ -408,7 +435,7 @@
     en: |-
       The copies are all in the same place, so you cannot see the difference yet. Arrange them with `in_row`, `in_ring`, `in_fan` and the other arranging words.
 
-      The result is a group of pictures (a `Many`): one picture that is also a list. `a * 12` is the same as `a.repeat(12)`.
+      The result is a group of pictures (a `Many`): one picture that is also a list. `a * 12` is the same as `a.repeat(12)`. The most is 1,000,000 copies: a mistyped number stops with an error before it can freeze your computer.
 
       Because it is a list, you can pick some of it: `take(4)`, `drop(4)`, `first(3)`, `last(3)`, `dots[2..5]`, and `select { }` or `reject { }`. The answer is again a group, with each picture where it was and the colours given to the whole group, so it is still a picture: `dots.take(4).colored(:gold)` paints the first four, and `dots[2..5].pulse` sets them in motion. One picture alone, `dots[0]`, `first` or `last`, is just that picture.
 
@@ -416,7 +443,7 @@
     ja: |-
       増えた絵はみんな同じ場所に重なっているので、そのままでは違いが見えません。`in_row`、`in_ring`、`in_fan` などの並べる言葉で並べます。
 
-      できあがりは「絵の集まり」(`Many`)です。1枚の絵でもあり、リストでもあります。`a * 12` は `a.repeat(12)` と同じです。
+      できあがりは「絵の集まり」(`Many`)です。1枚の絵でもあり、リストでもあります。`a * 12` は `a.repeat(12)` と同じです。増やせるのは 1,000,000 個までです。打ちまちがえた大きな数は、パソコンが固まる前にエラーになります。
 
       リストなので、一部を選び出せます。`take(4)`、`drop(4)`、`first(3)`、`last(3)`、`dots[2..5]`、それに `select { }` と `reject { }`。答えもまた絵の集まりで、絵はそれぞれ元の場所のまま、集まり全体に付けた色もそのままです。だからそのまま絵として使えます。`dots.take(4).colored(:gold)` は最初の4つを金色にし、`dots[2..5].pulse` はその4つを動かします。1つだけ選ぶ `dots[0]`、`first`、`last` は、その1枚の絵です。
 
@@ -1722,7 +1749,7 @@
 
 - word: by
   group: react
-  signature: "by(from, what = nil, bands: nil, in: nil)"
+  signature: "by(from, what = nil, bands: nil, in: nil, start: nil)"
   summary: { en: "Let a value choose the moment of a motion. On its own, make a value.", ja: "値で、動きのどの瞬間を見せるか決める。単独で書くと、値を作る。" }
   details:
     en: |-
@@ -1736,7 +1763,9 @@
 
       Written on its own, not after a motion, `by` makes a value. Keep it in a variable and give it to motions with `by`: `knob = by(:slider, :size)`, then `flower.pulse(to: 3).by(knob)`. One value can move several motions, and the strength of a screen effect too: `show flower, glitch: knob`. `on_beat` and `when_pressed("1")` on their own are values as well.
 
-      `by(:slider, :size)` is a knob named size, at the bottom right of the picture: in the live view, in the playground, in a saved `.html` page and on these pages. It goes from 0 to 1 and starts at 0. A name is a symbol or a string of 1 to 32 letters that starts with a letter, so `:大きさ` and `"trail length"` work too. One picture can have up to 16 knobs. In the live view, a knob keeps its place when you save, as long as its name stays the same. A link from Share in the playground opens with the knobs where you left them, and with the switches (`toggle: true`) you left on.
+      A value is also a number you can do sums with, and write where a picture word takes a number: `circle(10 + by(:mouse_x) * 40)`. You have `+ - * / **`, `abs` and `clamp(0, 30)`. It works for sizes, places, angles, colours (`hsl(x * 360, 90, 60)`) and screen effects; `by` and the effects hold the result between 0 and 1. A count, a time, the number of a motion word, the background and the colours of `shift_color` cannot be a value, and one number can follow only one value (`move` can take one for right and another for down).
+
+      `by(:slider, :size)` is a knob named size, at the bottom right of the picture: in the live view, in the playground, in a saved `.html` page and on these pages. It goes from 0 to 1 and starts at 0, or where you say: `by(:slider, :size, start: 0.5)`. One knob has one start: two different ones are an error. A still picture, such as a saved `.svg`, shows each knob at its start and every other value at 0. A name is a symbol or a string of 1 to 32 letters that starts with a letter, so `:大きさ` and `"trail length"` work too. One picture can have up to 16 knobs. In the live view, a knob keeps its place when you save, as long as its name stays the same. A link from Share in the playground opens with the knobs where you left them, and with the switches (`toggle: true`) you left on.
 
       `by(:osc, "/bass")` follows OSC, the messages music programs like Sonic Pi send (see `on_osc`): the first number sent to the address `/bass`, from 0 to 1, and 0 until one comes. For numbers in another range, say it with `in:`: `by(:osc, "/note", in: 0..127)` turns 0 to 127 into 0 to 1 (`in: 127..0` turns it the other way round, and decimals work). A number outside the range is held at 0 or 1. `in:` goes only with `:osc`. The live view takes OSC (port 4568, or `asobi --osc N`); in the playground and a saved `.html` page the value stays 0.
 
@@ -1754,7 +1783,9 @@
 
       動きの後ろではなく単独で書くと、`by` は値を作ります。値は変数に入れておき、動きの後ろの `by` に渡します。`knob = by(:slider, :size)` と書いて、`flower.pulse(to: 3).by(knob)`。1つの値で、いくつもの動きも、画面効果の強さも動かせます。`show flower, glitch: knob`。単独で書いた `on_beat` と `when_pressed("1")` も値です。
 
-      `by(:slider, :size)` は、絵の右下に出る size という名前のつまみです。ライブ表示、遊び場、保存した `.html` のページ、このサイトのページに出ます。0 から 1 で、最初は 0 です。名前はシンボルか文字列で、文字で始まる1〜32字です。`:大きさ` や `"trail length"` も使えます。つまみは1つの絵に16個までです。ライブ表示では、保存し直しても、名前が同じつまみは位置を覚えています。遊び場の「共有」のリンクは、つまみを動かした位置と、入れておいたスイッチ(`toggle: true`)のまま開きます。
+      値は、計算して、絵の言葉が数を取る所に書くこともできます。`circle(10 + by(:mouse_x) * 40)` のように書きます。使えるのは `+ - * / **`、`abs`、`clamp(0, 30)` です。大きさ、位置、角度、色(`hsl(x * 360, 90, 60)`)、画面効果に使えます。`by` と画面効果に渡した計算は、0 から 1 の間に収めます。個数、時間、動きの言葉の数、背景、`shift_color` の色には値を書けません。1つの数が追える値は1つです(`move` は右と下で別の値にできます)。
+
+      `by(:slider, :size)` は、絵の右下に出る size という名前のつまみです。ライブ表示、遊び場、保存した `.html` のページ、このサイトのページに出ます。0 から 1 で、最初は 0 です。`by(:slider, :size, start: 0.5)` のように、始まりを決めることもできます。1つのつまみの始まりは1つで、違う2つを書くとエラーになります。保存した `.svg` のような止まった絵では、つまみは始まりの位置、ほかの値は 0 です。名前はシンボルか文字列で、文字で始まる1〜32字です。`:大きさ` や `"trail length"` も使えます。つまみは1つの絵に16個までです。ライブ表示では、保存し直しても、名前が同じつまみは位置を覚えています。遊び場の「共有」のリンクは、つまみを動かした位置と、入れておいたスイッチ(`toggle: true`)のまま開きます。
 
       `by(:osc, "/bass")` は OSC(Sonic Pi などの音楽のソフトが送るメッセージ。`on_osc` を見てください)についていきます。アドレス `/bass` に届いた最初の数で、0 から 1。届くまでは 0 です。ほかの範囲の数は `in:` で範囲を書きます。`by(:osc, "/note", in: 0..127)` は 0 から 127 を 0 から 1 にします(`in: 127..0` なら向きが逆、小数も使えます)。範囲の外の数は 0 か 1 で止まります。`in:` が使えるのは `:osc` のときだけです。OSC を受けるのはライブ表示(4568 番、`asobi --osc N` で変更)で、遊び場と保存した `.html` のページでは値は 0 のままです。
 
@@ -1775,6 +1806,11 @@
         flower = petal(40, 14).repeat(12).in_fan.colored(:crimson, :navy)
         show flower.pulse(to: 2.5).by(knob)
       caption: { en: "Drag the knob at the bottom right of the picture.", ja: "絵の右下のつまみを動かしてみてください。" }
+    - code: |
+        size = by(:slider, :size, start: 0.5)
+        dots = circle(1 + size * 5).colored(:cyan).repeat(36).in_ring(30 + size * 50)
+        show dots, on: :black
+      caption: { en: "Sums with a value: the knob sets the size of the ring and of its dots.", ja: "値で計算する：つまみが、輪と点の大きさを決めます。" }
     - code: |
         play "beat.wav"
         bar = rect(6, 40).pulse(height: 4, from: :bottom)
@@ -1855,17 +1891,17 @@
 
       Right after a motion, it sends each time the motion starts over. With `one_by_one`, every picture sends when its own turn comes, with its number at the end: `dots.flash(beats: 4).one_by_one.sending("/step")` sends `/step 0`, `/step 1`, `/step 2` and so on. Right after a reaction word (`when_clicked`, `while_hovered`, `when_hovered`, `when_pressed`, `on_beat`, `on_osc`), it sends each time the reaction plays.
 
-      The address is written as in `on_osc`. Up to 8 numbers and texts can go with it, like `sending("/note", 60, "piano")`. After a reaction word, a value can go too, as it is at that moment: `sending("/x", by(:mouse_x))`. One picture can send 16 different messages, and its motions up to 1,000 a second in all.
+      The address is written as in `on_osc`. Up to 8 numbers and texts can go with it, like `sending("/note", 60, "piano")`. After a reaction word, a value can go too, as it is at that moment, with sums if you like: `sending("/note", by(:mouse_x) * 24 + 48)`. One picture can send 16 different messages, and its motions up to 1,000 a second in all.
 
-      The live view (`asobi sketch.rb`) does the sending, to Sonic Pi on your computer (port 4560). To send somewhere else, say so in the command: `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another computer. In Sonic Pi, wait for the message with `sync "/osc*/step"`. In the playground and in a saved `.html` page the picture moves the same, and nothing is sent.
+      The live view (`asobi sketch.rb`) does the sending, to Sonic Pi on your computer (port 4560). To send somewhere else, say so in the command: `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another computer. In Sonic Pi, wait for the message with `sync "/osc*/step"`. In the playground and in a saved `.html` page the picture moves the same, and nothing is sent. `sending` needs a motion or a reaction before it: a still picture has no moment to send.
     ja: |-
       `sounding` はブラウザの中で音を鳴らします。`sending` は、何かが起きたことを Sonic Pi などの音楽のソフトに知らせます。OSC のメッセージを送ります(`on_osc` を見てください)。
 
       動きのすぐ後ろに書くと、動きが1周するたびに送ります。`one_by_one` があれば、絵が1つずつ、自分の番が来たときに送り、何番目か(0 から)が最後に付きます。`dots.flash(beats: 4).one_by_one.sending("/step")` は、`/step 0`、`/step 1`、`/step 2`…と送ります。反応の言葉(`when_clicked`、`while_hovered`、`when_hovered`、`when_pressed`、`on_beat`、`on_osc`)のすぐ後ろに書くと、反応するたびに送ります。
 
-      アドレスの書き方は `on_osc` と同じです。数と文字を8個までいっしょに送れます。`sending("/note", 60, "piano")`。反応の後ろなら、そのときの値も送れます。`sending("/x", by(:mouse_x))`。1つの絵で送れるのは16種類まで、くり返す動きからは合わせて1秒に1,000回までです。
+      アドレスの書き方は `on_osc` と同じです。数と文字を8個までいっしょに送れます。`sending("/note", 60, "piano")`。反応の後ろなら、そのときの値も送れます。計算してもかまいません。`sending("/note", by(:mouse_x) * 24 + 48)`。1つの絵で送れるのは16種類まで、くり返す動きからは合わせて1秒に1,000回までです。
 
-      送るのはライブ表示(`asobi sketch.rb`)です。送り先は、このコンピューターの Sonic Pi(4560 番)です。ほかへ送るときはコマンドで書きます。`asobi sketch.rb --osc-to 9000`、ほかのコンピューターへは `--osc-to 192.168.1.5:9000`。Sonic Pi の側では `sync "/osc*/step"` で待ちます。遊び場と保存した `.html` のページでは、絵は同じように動き、何も送りません。
+      送るのはライブ表示(`asobi sketch.rb`)です。送り先は、このコンピューターの Sonic Pi(4560 番)です。ほかへ送るときはコマンドで書きます。`asobi sketch.rb --osc-to 9000`、ほかのコンピューターへは `--osc-to 192.168.1.5:9000`。Sonic Pi の側では `sync "/osc*/step"` で待ちます。遊び場と保存した `.html` のページでは、絵は同じように動き、何も送りません。`sending` の前には、動きか反応の言葉が要ります。止まった絵には、送る瞬間がないからです。
   examples:
     - code: |
         dots = circle(8).colored(:cyan).repeat(8).in_row(gap: 8)
@@ -1874,6 +1910,12 @@
     - code: |
         show circle(20).colored(:tomato).pulse(every: 0.3, to: 1.5).when_clicked.sending("/note", 60)
       caption: { en: "In the live view, each click sends /note 60.", ja: "ライブ表示では、クリックするたびに /note 60 を送ります。" }
+    - code: |
+        strings = 8.times.map do |i|
+          rect(2, 120).colored(:gold).pulse(every: 0.5, width: 4).when_hovered.sending("/pluck", i)
+        end
+        show strings.to_art.in_row(gap: 14), on: :black
+      caption: { en: "In the live view, stroke the strings: each one sends /pluck and its number.", ja: "ライブ表示で弦をなぞると、弦ごとに /pluck と番号を送ります。" }
   see: [on_osc, send_osc, sounding, one_by_one]
 
 - word: send_osc
@@ -1884,13 +1926,13 @@
     en: |-
       Write it on a line of its own, like `show`. It sends once when the picture shows, and then each time the value (see `by`) changes, up to 30 times a second. The last number always goes. So a knob or the pointer in your picture can turn a knob in a music program.
 
-      At least one of the things it sends is a value. Values go from 0 to 1. Numbers and texts can go with them, 8 things in all: `send_osc "/xy", by(:mouse_x), by(:mouse_y)`.
+      At least one of the things it sends is a value. A value goes from 0 to 1; for another range, do sums with it: `by(:slider, :cutoff) * 70 + 60`. Numbers and texts can go with them, 8 things in all: `send_osc "/xy", by(:mouse_x), by(:mouse_y)`.
 
       A sketch can have many `send_osc` lines, one for each address. Where it sends, and how Sonic Pi waits for it, is as with `sending`: only the live view sends. A value that listens to the microphone or a song needs one click on the picture first.
     ja: |-
       `show` と同じように、1行で書きます。絵が出たときに1回、あとは値(`by` を見てください)が変わるたびに、1秒に30回まで送ります。最後の数は必ず送ります。絵の中のつまみやマウスで、音楽のソフトのつまみを動かせます。
 
-      送るもののうち、1つは値にします。値は 0 から 1 です。数と文字もいっしょに、合わせて8個まで送れます。`send_osc "/xy", by(:mouse_x), by(:mouse_y)`。
+      送るもののうち、1つは値にします。値は 0 から 1 です。ほかの範囲にしたいときは、`by(:slider, :cutoff) * 70 + 60` のように計算します。数と文字もいっしょに、合わせて8個まで送れます。`send_osc "/xy", by(:mouse_x), by(:mouse_y)`。
 
       `send_osc` の行はいくつでも書けます(1つのアドレスに1行)。送り先と、Sonic Pi での待ち方は `sending` と同じで、送るのはライブ表示だけです。マイクや曲を聞く値は、絵を1回クリックしてから動きます。
   examples:
@@ -1899,6 +1941,11 @@
         send_osc "/size", size
         show circle(20).colored(:teal).pulse(to: 3).by(size)
       caption: { en: "In the live view, turning the knob sends /size, from 0 to 1.", ja: "ライブ表示では、つまみを動かすと /size に 0 から 1 を送ります。" }
+    - code: |
+        cutoff = by(:slider, :cutoff, start: 0.5)
+        send_osc "/cutoff", cutoff * 70 + 60
+        show circle(10 + cutoff * 30).colored(:hotpink), on: :black
+      caption: { en: "The knob sends /cutoff from 60 to 130, a range Sonic Pi's cutoff: takes.", ja: "つまみで /cutoff に 60 から 130 を送ります。Sonic Pi の cutoff: にそのまま使える範囲です。" }
   see: [by, sending, on_osc]
 
 # ------------------------------------------------------------------ show

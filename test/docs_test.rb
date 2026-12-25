@@ -16,6 +16,11 @@ module DocsHelper
   # The one song the website ships (as assets/beat.wav): play "beat.wav" works
   # in every documented example, as it does on the site and in the playground.
   SONG = File.join(ROOT, "examples", "reactions", "beat.wav")
+  # The sample photo and logo of the website (assets/): image "marbles.jpg" and
+  # image "logo.svg" work in every documented example. The site writes its logo
+  # itself; here a small flower stands in for it.
+  PHOTO = File.join(ROOT, "examples", "reactions", "marbles.jpg")
+  LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>'
 
   module_function
 
@@ -30,7 +35,8 @@ module DocsHelper
   # playground run it: a Canvas reel (DESIGN.md section 16).
   def run(code)
     Dir.mktmpdir("asobi-docs") do |dir|
-      FileUtils.cp(SONG, dir)
+      FileUtils.cp([SONG, PHOTO], dir)
+      File.write(File.join(dir, "logo.svg"), LOGO)
       path = File.join(dir, "sketch.rb")
       File.write(path, %(require "asobi"\n#{code}), encoding: "UTF-8")
       Dir.chdir(dir) { Asobi::Sketch.evaluate(path) }
@@ -128,7 +134,7 @@ class DocsTest < Minitest::Test
     documented = WORDS.map { _1["word"] }
     # Words a sketch author uses, as named in DESIGN.md sections 4 to 9.
     expected = %w[circle ellipse rect square triangle polygon star line text path arc wave ring heart petal
-                  space nothing hsl noise
+                  space nothing image hsl noise
                   on under + repeat * beside above
                   move rotate scale mirror flip
                   colored outlined stroke opacity kaleidoscope
@@ -171,7 +177,7 @@ class DocsTest < Minitest::Test
   def test_guide_schema
     assert_kind_of Array, GUIDE
     assert_operator GUIDE.size, :>=, 8
-    assert_operator GUIDE.size, :<=, 14
+    assert_operator GUIDE.size, :<=, 16
     ids = GUIDE.map { _1["id"] }
     assert_equal ids.uniq, ids, "guide ids must be unique"
     names = WORDS.map { _1["word"] }
@@ -311,6 +317,18 @@ class DocsTest < Minitest::Test
       lines = ex["code"].lines.count { !_1.strip.empty? }
       assert_operator lines, :<=, 14, "examples.yml #{ex["id"].inspect} is #{lines} lines"
     end
+  end
+
+  # The Sonic Pi page's two programs for the other way round (asobi sends):
+  # the sketch is written with its require line, as it is pasted into a file.
+  def test_the_sonic_pi_pages_own_programs_match
+    programs = DocsHelper.data("sonic_pi").dig("back", "programs")
+    reel = assert_runs(programs["art"].delete_prefix(%(require "asobi"\n)), "sonic_pi.yml back art")
+    assert_equal [["/step"]], JSON.parse(Asobi::Reel.json(reel))["sends"]
+    assert_equal ["/kick"], reel.dig("values", "osc")
+    assert_includes programs["sound"], %(sync "/osc*/step")
+    assert_includes programs["sound"], %(osc "/kick")
+    assert_includes programs["sound"], %(use_osc "127.0.0.1", 4568)
   end
 
   def test_runs_home_hero_code

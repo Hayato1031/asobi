@@ -1123,13 +1123,13 @@ class LiveTest < Minitest::Test
 
   # The tint list and the site's reference must not drift apart. The only
   # differences allowed: +beat+ is an alias of +beats+ (the reference lists
-  # one), and image, until the reference has it.
+  # one).
   def test_the_live_words_match_the_sites_reference
     require "yaml"
     file = File.expand_path("../site/data/words.yml", __dir__)
     listed = YAML.safe_load_file(file).map { _1["word"] }.grep(/\A[a-z_][a-z0-9_]*[?!]?\z/).uniq.sort
     live = Asobi::Live.words
-    assert_equal %w[beat], live - listed - %w[image], "live words the site's reference does not list"
+    assert_equal %w[beat], live - listed, "live words the site's reference does not list"
     assert_equal [], listed - live, "words the site lists but the live view does not tint"
     assert_includes live, "at" # motion.at(1)
   end

@@ -363,6 +363,50 @@
         show bars.to_art(align: :bottom, gap: 3), on: :black
       words: [pulse, to_art]
 
+- id: sums
+  title: { en: "Sums with what moves", ja: "値で計算する" }
+  steps:
+    - text:
+        en: "A value like `by(:mouse_x)` is a number from 0 to 1 that changes while the picture plays (see “Make it react”). You can write it where a picture word takes a number. Here the pointer's place from left to right is the thickness of a line. Move it to the right and the lines grow thicker."
+        ja: "`by(:mouse_x)` のような値は、再生中に変わる 0 から 1 の数です(「反応させる」の章)。絵の言葉が数を取る所なら、その場所に書けます。まずは、マウスの左右の位置を線の太さにします。右へ動かすほど、線が太くなります。"
+      code: |
+        x = by(:mouse_x)
+        flower = petal(50, 20).outlined(:hotpink, width: 0.5 + x).repeat(12).in_fan
+        show flower, on: :black
+      words: [by]
+    - text:
+        en: "0 to 1 is small, so do sums with it: `+ - * /`, and `**` for a power. `30 + x * 60` goes from 30 to 90. Here it is the size of a ring of dots, and `1 + x * 4` makes the dots bigger too. The browser does the sums as you move the pointer, so Ruby does not run again."
+        ja: "0 から 1 では小さいので、足したり掛けたりして使います。`+ - * /` と、累乗の `**` が使えます。`30 + x * 60` は 30 から 90 まで変わります。ここでは点の輪の大きさにして、`1 + x * 4` で点も大きくします。計算はマウスに合わせてブラウザがするので、Ruby は動き直しません。"
+      code: |
+        x = by(:mouse_x)
+        dots = circle(1 + x * 4).colored(:cyan).repeat(36).in_ring(30 + x * 60)
+        show dots, on: :black
+    - text:
+        en: "`move` can take one value for right and another for down, and the numbers of a colour can be values too. Subtract 0.5 first, and the middle of the screen is where nothing moves. Here an eye follows the pointer and changes colour as it goes."
+        ja: "`move` は、右と下に別の値を渡せます。色の数にも値が書けます。先に 0.5 を引くと、画面の真ん中が「動かない位置」になります。ここでは、目がマウスを追いかけ、色も変わります。"
+      code: |
+        x = by(:mouse_x) - 0.5
+        y = by(:mouse_y) - 0.5
+        iris = circle(10).colored(hsl(200 + x * 200, 90, 65)).move(right: x * 36, down: y * 36)
+        eye = ring(radius: 34, thickness: 1).colored(:white)
+        show iris.glowing + eye, on: :black
+      words: [move, hsl]
+    - text:
+        en: "A sum can leave the range a word takes: here `x * 80 - 20` is -20 at the left edge, and a circle cannot have that radius. `clamp(4, 30)` holds it between 4 and 30. Without it, asobi stops at that line and shows you this fix. `abs` is there too: `x.abs`."
+        ja: "計算の結果が、言葉の受け取れる範囲を出ることがあります。`x * 80 - 20` は左の端で -20 になり、丸の半径にはできません。`clamp(4, 30)` を付けると、4 から 30 の間に収まります。付けないと、その行でエラーになり、この直し方を教えてくれます。絶対値の `abs` も使えます。`x.abs` と書きます。"
+      code: |
+        x = by(:mouse_x)
+        sun = circle((x * 80 - 20).clamp(4, 30)).colored(:gold).glowing(1 + x * 4)
+        show sun + ring(radius: 36, thickness: 0.5).colored(:gray), on: :black
+    - text:
+        en: "A knob starts at 0, but `start: 0.5` puts it in the middle. A value cannot be a count, a time, the number of a motion word, the background or a colour of `shift_color`, and Ruby's own words such as `Math.sin(x)`, `x.round` and `x > 0.5` cannot take one: the error shows what to write instead. Only `if x` and `\"#{x}\"` give no error: they run once, when the sketch is read, and do not follow the value."
+        ja: "つまみは 0 から始まりますが、`start: 0.5` と書くと真ん中から始まります。個数、時間、動きの言葉の数、背景、`shift_color` の色には、値を書けません。`Math.sin(x)`、`x.round`、`x > 0.5` のような Ruby の言葉も、値を受け取れません。どれも、代わりの書き方をエラーが教えます。エラーにならないのは `if x` と `\"#{x}\"` だけです。スケッチを読むときに1回動くだけで、値にはついてきません。"
+      code: |
+        size = by(:slider, :size, start: 0.5)
+        flower = petal(20 + size * 30, 6 + size * 12).repeat(12).in_fan.colored(:hotpink, :gold)
+        show flower, on: :black
+      words: [by]
+
 - id: glow
   title: { en: "Make it glow", ja: "光らせる" }
   steps:
@@ -476,6 +520,36 @@
     - text:
         en: "An effect covers only the picture: knobs and meters stay sharp on top of it. A recording keeps the effect, and so does a page saved with `save(\"flower.html\", crt: true)`. A still `.svg` file has none, and `renderer: :svg` cannot draw one. Effects need WebGL; a browser without it shows the picture with no effect, and says so in a small note."
         ja: "効果がかかるのは絵だけで、つまみやメーターはその上にくっきり残ります。録画にも、`save(\"flower.html\", crt: true)` で保存したページにも、効果が入ります。止まった絵の `.svg` には入らず、`renderer: :svg` でも描けません。効果は WebGL で描きます。WebGL のないブラウザでは、効果なしで絵を出し、小さく知らせます。"
+
+- id: photo
+  title: { en: "Use photos and logos", ja: "写真を使う" }
+  steps:
+    - text:
+        en: "`image` turns a photo or a logo into a picture like any shape. Put the file next to your sketch and write its name. It takes PNG, JPG and SVG, up to 10 MB each, and its longer side is 100. Here and in the playground, `marbles.jpg` is a sample photo; use your own on your computer. The copy asobi shows leaves out what the camera noted, such as where the photo was taken."
+        ja: "`image` は、写真やロゴを、形と同じ「絵」にします。ファイルをスケッチと同じフォルダに置いて、名前を書きます。PNG・JPG・SVG が使えて、1枚 10 MB までです。長い辺が 100 になります。このページと遊び場では、`marbles.jpg` が見本の写真です。自分のパソコンでは、自分の写真を使ってください。asobi が画面に出す写しには、撮った場所などの記録は入りません。"
+      code: |
+        show image("marbles.jpg"), on: :black
+      words: [image]
+    - text:
+        en: "A photo can do what any picture does: copy it, arrange it and move it. A second number sets its size."
+        ja: "写真にも、絵と同じ言葉が使えます。増やしたり、並べたり、動かしたりできます。2つ目の数で大きさを決めます。"
+      code: |
+        photo = image("marbles.jpg", 30)
+        show photo.repeat(8).in_ring(50).spin(every: 12), on: :black
+      words: [image, in_ring, spin]
+    - text:
+        en: "`colored` paints every part you can see, which suits a logo with a clear background. Here the logo is asobi's flower, `logo.svg`. Write `colored` on the image itself: on a group, it needs `all: true`."
+        ja: "`colored` は、見えている所を全部塗ります。背景が透明なロゴに向いています。ここでのロゴは、asobi の花の `logo.svg` です。`colored` は写真やロゴに直接書きます。まとまりに書くときは `all: true` を付けます。"
+      code: |
+        logo = image("logo.svg", 30).colored(:hotpink)
+        show logo.repeat(8).in_ring(50).spin(every: 8), on: :black
+      words: [image, colored]
+    - text:
+        en: "In a kaleidoscope, a photo becomes a pattern that changes as it turns. In the playground, press Choose file or drop a photo of your own on it: its name goes into the code by itself."
+        ja: "写真を万華鏡に入れると、回るにつれて形を変える模様になります。遊び場では、「ファイルを選ぶ」を押すか、自分の写真をドロップします。名前はコードに自分で入ります。"
+      code: |
+        show image("marbles.jpg", 200).spin(every: 24).kaleidoscope(8), on: :black
+      words: [image, kaleidoscope]
 
 - id: live
   title: { en: "Show it live, and record it", ja: "ライブで見る、録画する" }
@@ -594,6 +668,39 @@
     - text:
         en: "If nothing moves, press `L` in the live view: it lists each address the picture listens to, with the last number that came, and a lamp that lights when a message arrives. If an address never lights, check the port and the spelling. In Sonic Pi, write `\"127.0.0.1\"` and not `\"localhost\"`: with `\"localhost\"`, asobi 0.4.1 and older may receive nothing from Sonic Pi 5.1. When a message arrives that the sketch does not use, the terminal says so, with the addresses it does use, like `/Bass arrived, but this sketch doesn't use it (it uses /bass /kick)`. The playground and a saved `.html` page take no OSC, so there every OSC value stays at 0."
         ja: "動かないときは、ライブ表示で `L` キーを押します。絵が聞いているアドレスごとに、届いた最後の数と、メッセージが届くと灯るランプが出ます。いつまでも灯らないアドレスは、ポートとつづりを確かめてください。Sonic Pi では、`\"localhost\"` ではなく `\"127.0.0.1\"` と書きます。`\"localhost\"` だと、asobi 0.4.1 までは Sonic Pi 5.1 から何も届かないことがあります。スケッチが使っていないアドレスが届くと、ターミナルが、使っているアドレスといっしょに知らせます。たとえば「/Bass が届きましたが、このスケッチは使っていません（使っているのは /bass /kick）」。遊び場と保存した `.html` のページは OSC を受けないので、そこでは OSC の値はずっと 0 です。"
+
+    - text:
+        en: "OSC goes the other way, too: your picture can ring a music program. Write `sending(\"/step\")` after a motion, and it sends a message each time the motion starts over. With `one_by_one`, each dot sends on its own turn, with its number at the end: `/step 0`, `/step 1`, and so on. In Sonic Pi, `sync \"/osc*/step\"` waits for the next one. (Nothing is sent from this page. Run it with `asobi`.)"
+        ja: "OSC は逆向きにも使えます。絵から、音楽のソフトを鳴らせます。動きの後ろに `sending(\"/step\")` と書くと、動きが1周するたびにメッセージを送ります。`one_by_one` があれば、点が1つずつ自分の番で送り、最後に番号が付きます。`/step 0`、`/step 1` という形です。Sonic Pi では、`sync \"/osc*/step\"` で次の1つを待ちます。(このページからは送りません。`asobi` で動かすと送ります。)"
+      code: |
+        # In Sonic Pi:
+        #   use_bpm 120
+        #   live_loop :steps do
+        #     use_real_time
+        #     i, = sync "/osc*/step"
+        #     synth :pluck, note: scale(:e3, :minor_pentatonic, num_octaves: 3)[i]
+        #   end
+        dots = circle(5).colored(:hotpink).repeat(16).in_ring(70)
+        show dots.flash(beats: 4).one_by_one.sending("/step"), on: :black
+      words: [sending]
+      link:
+        page: integrations/sonic-pi
+        text: { en: "Tutorial: asobi × Sonic Pi", ja: "チュートリアル：asobi × Sonic Pi 連携" }
+    - text:
+        en: "`sending` can also follow a reaction word, and sends each time the reaction plays. `send_osc`, on a line of its own, sends a value each time it changes, like a knob you turn. Here, stroking a string sends `/pluck` with the string's number, and the knob sends `/size`."
+        ja: "`sending` は反応の言葉の後ろにも書けます。反応するたびに送ります。`send_osc` は1行で書き、つまみのような値が変わるたびに送ります。ここでは、弦をなぞると `/pluck` と弦の番号を送り、つまみを回すと `/size` を送ります。"
+      code: |
+        size = by(:slider, :size)
+        send_osc "/size", size
+        strings = 8.times.map do |i|
+          rect(2, 120).colored(:gold).pulse(every: 0.5, width: 4).when_hovered.sending("/pluck", i)
+        end
+        halo = circle(20).colored(:hotpink).pulse(to: 3).by(size)
+        show halo + strings.to_art.in_row(gap: 14), on: :black
+      words: [sending, send_osc, when_hovered]
+    - text:
+        en: "The messages go to Sonic Pi on the same computer (port 4560). To send them elsewhere, say so in the command: `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another computer. A sketch cannot set this itself, so a sketch someone gave you cannot choose where to send. Only the live view sends: in the playground and a saved `.html` page, the picture moves and nothing goes out. Press `L` to see where it sends and which addresses."
+        ja: "送り先は、同じパソコンの Sonic Pi(4560 番)です。ほかへ送るときは、コマンドで書きます。`asobi sketch.rb --osc-to 9000`、別のパソコンへは `--osc-to 192.168.1.5:9000`。スケッチの中からは変えられないので、もらったスケッチが勝手に送り先を選ぶことはありません。送るのはライブ表示だけです。遊び場と保存した `.html` のページでは、絵は動きますが、何も送りません。`L` キーを押すと、送り先とアドレスが出ます。"
 
 - id: own_class
   title: { en: "Make your own class a picture", ja: "自分のクラスを絵にする" }

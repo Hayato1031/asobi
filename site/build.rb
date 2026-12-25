@@ -618,9 +618,15 @@ module AsobiSite
     end
   end
 
+  # A program a step of the Sonic Pi page shows: "art" and "sound" are the drums',
+  # "back_art" and "back_sound" are the page's own (asobi sends, Sonic Pi listens).
+  def program(name) = name.start_with?("back_") ? sonic_pi_words.dig("back", "programs", name.delete_prefix("back_")) : drums[name.to_sym]
+
   # The words of the Sonic Pi page, and the ones of the install steps.
   def sonic_pi_words
-    @sonic_pi_words ||= read_words(SONIC_PI_WORDS).tap { check_steps(_1.dig("connect", "steps"), "site/data/sonic_pi.yml, connect") }
+    @sonic_pi_words ||= read_words(SONIC_PI_WORDS).tap do |words|
+      %w[connect back].each { check_steps(words.dig(_1, "steps"), "site/data/sonic_pi.yml, #{_1}") }
+    end
   end
 
   def install_words = @install_words ||= check_install(read_words(INSTALL_WORDS))
@@ -659,7 +665,7 @@ module AsobiSite
     list: ["a list with something in it", ->(v) { v.is_a?(Array) && !v.empty? }],
     id: ["lowercase letters and underscores", ->(v) { v.is_a?(String) && v.match?(/\A[a-z_]+\z/) }],
     page: ["sonic_pi", ->(v) { v == "sonic_pi" }],
-    program: ["art or sound", ->(v) { %w[art sound].include?(v) }]
+    program: ["art, sound, back_art or back_sound", ->(v) { %w[art sound back_art back_sound].include?(v) }]
   }.freeze
   STEP_NEEDS = { "id" => :id, "title" => :words, "text" => :words }.freeze
   STEP_MAY = { "command" => :text, "code" => :program, "after" => :words, "see" => :text, "done" => :words, "note" => :words,
@@ -2604,7 +2610,7 @@ module AsobiSite
 
         - Count motions in beats: `bpm 128` on its own line before the motion words, then `flower.spin(beats: 16).pulse(beats: 1)`. `beats(4)` (alias `beat`) answers seconds, for `one_by_one(gap: beats(0.25))` or `trail(gap: beats(0.125))`. Give a motion word `every:` or `beats:`, never both. The tempo is 120 at the start of every run.
         - `noise(x = 0, y = 0, z = 0, loop: nil, radius: 1, seed: nil)` answers a Float from 0 to 1 (a number, not a picture) that changes smoothly. Inside `animate { |pic, t| ... }`, `noise(i * 0.2, loop: t)` loops without a seam; a bigger `radius:` changes more per loop. Without `seed:` it follows the run's seed (stable while editing, new each start), like `scattered`.
-        - `art.kaleidoscope(6)` (or `kaleidoscope(slices, mirror: false)`) shows only the wedge just right of straight up from the origin, laid round in mirrored pairs: move the content into that wedge first (`.move(up: 40)`). It works on motions (`star.orbit(30).kaleidoscope(8)`). The picture is written once per frame and every slice reuses it (`<use>`), so a reel stays about the size of the picture plus a small window per slice; the browser still paints every slice.
+        - `art.kaleidoscope(6)` (or `kaleidoscope(slices, mirror: false)`) shows only the wedge just right of straight up from the origin, laid round in mirrored pairs: move the content into that wedge first (`.move(up: 40)`); if nothing of the picture is there, it looks from the side the picture is on. It works on motions (`star.orbit(30).kaleidoscope(8)`). The picture is written once per frame and every slice reuses it (`<use>`), so a reel stays about the size of the picture plus a small window per slice; the browser still paints every slice.
         - Anchors: `rotate(30, around: :bottom)` and `scale(height: 2, from: :bottom)` take `:center`, `:top`, `:bottom`, `:left`, `:right`, the four corners (`:top_left` ...), `:origin` (the default) or `[x, y]`. `in_row(gap: 4, align: :bottom)` / `beside(..., align:)` take `:top`, `:center`, `:bottom`; `in_column(align: :left)` / `above(..., align:)` take `:left`, `:center`, `:right`.
         - Picking from a group keeps it a picture: `dots.take(5)`, `drop`, `first(3)`, `last(3)`, `dots[2..5]`, `select { }`, `reject { }` answer a Many with the same places and group style; `dots[0]`, `first` and `last` answer one picture.
         - Colours between two ends (gradients, `shift_color`) are mixed in Oklab, so the middle stays vivid (blue to yellow passes turquoise). An array of arrays `to_art` is a table with aligned columns; a hash is two aligned columns.
@@ -2619,6 +2625,33 @@ module AsobiSite
         - Browsers start sound and the microphone only after a click or key press on the picture. A saved `.html` still reacts and carries its song (up to 20 MB); a saved `.svg` shows the picture at rest.
         - `show art, controls: false` hides the buttons for projecting; in the player, `f` is full screen and `m` mutes.
         - The local live view (`asobi sketch.rb`): `0` shows the picture alone, `1` or `3` puts the code beside it, `c` shows or hides the code (as subtitles over the picture), `r` records. A Stage window (`/stage`, `/stage#side`) mirrors the picture and code for a projector and makes no sound. A moving sketch keeps playing while an edit is being built.
+
+        ## Sums with live values
+
+        - `by(...)`, `on_beat`, `on_osc(...)` and `when_pressed(...)` on their own are values from 0 to 1. Do sums with them (`+ - * / **`, `.abs`, `.clamp(0, 30)`) and write the result wherever a picture word takes a number: `circle(10 + by(:music, :low) * 40)`, `move(right: x * 50, down: y * 50)`, `colored(hsl(x * 360, 90, 60))`, `glowing(low * 8)`, `show art, glitch: low * 0.5`, `flower.pulse.by(low * 2)` (`by` and effects hold it to 0..1). The browser does the sums; Ruby does not run again. The Canvas renderer (the default) only.
+        - NOT allowed: counts (`repeat(n)`, polygon and star points, `kaleidoscope(n)`, grid columns), times (`every:`, `beats:`, `animate(n)`, a gap in seconds), numbers of motion words (`pulse(to: low)`; write `flower.pulse(to: 3).by(low)` or `flower.scale(1 + low)`), `noise(low)`, the colours of `shift_color`, the background and other `show`/`save` settings (`on:`, `paper:`, `grain:`) and `volume:` (the error says what to write instead).
+        - One number follows one value: `low * 10 + high * 10` is an error; only `move` can take a different value for each direction. A value cannot be compared (`low > 0.5`; use `clamp` or `fade(from: 0, to: 1).by(low)`), and Ruby's own words (`Math.sin(low)`, `low.round`) are errors too. Only `if low` and `"\#{low}"` run silently, once, and do not follow it.
+        - To scatter or arrange several groups together, put them in an array: `[a, b].to_art.scattered(over: 300)` (`(a + b).scattered` scatters just the two groups).
+        - A sum that leaves a word's range is an error at that line: `circle((low * 40 - 10).clamp(0, 30))`.
+        - A knob can start anywhere: `by(:slider, :size, start: 0.5)`; give one knob only one start (make it once and reuse it).
+
+        ## Photos and logos
+
+        - `image("cat.jpg")` makes a photo or logo a picture (PNG, JPG, SVG; 10 MB each; 16 per picture), with the longer side 100; `image("cat.jpg", 80)`, `width:`, `height:` (both stretch it). All picture words work on it: `image("cat.jpg", 200).spin(every: 20).kaleidoscope(8)`.
+        - The file lies next to the sketch. `.colored(:hotpink)` on the image itself paints what can be seen (on a group, `colored(..., all: true)`).
+        - The copies asobi shows or saves leave out the camera's records, such as the place. A saved `.html` or `.svg` holds the photo. In the playground, "Choose file" or a drop puts the file's name in the code; a shared link does not carry the file.
+        - `renderer: :svg` cannot draw a moving picture with a photo.
+
+        ## OSC: Sonic Pi and other music tools
+
+        - Receiving: `ring.flash.on_osc("/kick")` plays once per message; `by(:osc, "/bass")` follows the first number (0 to 1; `in: 0..127` for another range). The live view listens on port 4568 (`asobi sketch.rb --osc 9000`).
+        - Sending: `sending("/step")` comes after a motion (sends each time it starts over; with `one_by_one` each copy sends with its index last) or after a reaction word (`dot.pulse.when_clicked.sending("/note", 60)`; a value is allowed there). `send_osc "/cutoff", by(:slider, :cutoff)` is a line of its own, like `show`, and needs at least one value. A still picture cannot `sending`, and `by(...)` cannot be followed by it. Up to 8 numbers or strings per message, 16 addresses per picture.
+        - Where it goes: Sonic Pi on this computer (`127.0.0.1:4560`). Only the command changes it: `asobi sketch.rb --osc-to 9000` or `--osc-to 192.168.1.5:9000`; a sketch cannot. The playground and a saved `.html` send nothing.
+        - In Sonic Pi always write `use_real_time` and wait with `sync "/osc*/step"`, start with `use_bpm 120`, and send back with `use_osc "127.0.0.1", 4568` (not `localhost`).
+
+        ## Limits
+
+        - A huge count stops with an error at once: `repeat` 1,000,000; `polygon` sides and `star` points 100,000; `kaleidoscope` slices, `trail` count and `wave` waves 10,000; an `arc` 1,000 turns.
 
         ## Vocabulary (#{@content.words.size} Words in #{GROUPS.size} Groups)
 
@@ -2674,7 +2707,7 @@ module AsobiSite
            - Custom classes: define `def to_art` (optionally `include Asobi::Art` to chain words like `spin`, `colored`, `move`).
         2. **Art to Object**: Every picture is an immutable Ruby value (`Data` / `Asobi::Art`). Calling `.colored(:crimson)` or `.rotate(45)` returns a new picture without mutating the original—never mutating a global canvas.
         3. **Pure-Function Motion**: Animations (`Asobi::Motion`) are pure functions of `seconds -> art`, allowing live browser reload without resetting motion phase and clean `.trail` afterimages.
-        4. **Reactions and Sound**: A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed("a")`, `on_beat`, or `by(:mouse_x)` / `by(:mic, :low)` / `by(:music)`. `play "song.mp3"` loops a song, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a synthesized drum sound or note. Editing the code does not restart the song, for live coding and VJ sets.
+        4. **Reactions and Sound**: A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed("a")`, `on_beat`, or `by(:mouse_x)` / `by(:mic, :low)` / `by(:music)`. On its own, `by(...)` is a value you can do sums with and write where a number goes: `circle(10 + by(:music, :low) * 40)` (not for counts or times). `play "song.mp3"` loops a song, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a synthesized drum sound or note. `image("cat.jpg")` is a photo or logo as a picture (PNG, JPG, SVG). Editing the code does not restart the song, for live coding and VJ sets. In the live view a picture also talks OSC both ways: `on_osc("/kick")` receives, `sending("/step")` and `send_osc` send (to Sonic Pi on port 4560; `asobi sketch.rb --osc-to N` changes it).
         5. **Live Coding to a Tempo**: `bpm 128` sets the tempo and every motion word takes `beats:` (`spin(beats: 8)`); `noise(x, loop: t)` gives smooth numbers that loop seamlessly inside `animate`; `kaleidoscope(6)` lays mirrored slices round the centre; gradients and `shift_color` mix colours in Oklab so their middles stay vivid. The local live view shows the picture alone (`0`) or beside its code (`1`), and opens a silent Stage window for a projector.
 
         ## Quick Example
@@ -2845,7 +2878,7 @@ module AsobiSite
       steps.each.with_index(1).flat_map do |step, n|
         lines = ["#{n}. **#{say[step["title"]]}**#{lang == :ja ? "：" : ": "}#{say[step["text"]]}", ""]
         lines.concat(markdown_code(step["command"], "sh")) if step["command"]
-        lines.concat(markdown_code(AsobiSite.drums[step["code"].to_sym], "ruby")) if step["code"]
+        lines.concat(markdown_code(AsobiSite.program(step["code"]), "ruby")) if step["code"]
         done = step["done"] ? say[step["done"]] : step["see"] && format(UI.fetch(lang)[:step_see], "`#{step["see"]}`")
         [step["after"] && say[step["after"]], done && "✓ #{done}", step["note"] && say[step["note"]]].compact.each { lines.push(_1, "") }
         lines.concat(markdown_trouble(step["trouble"], lang)) if step["trouble"]
@@ -2876,11 +2909,12 @@ module AsobiSite
     def markdown_sonic_pi_lines(lang)
       words = AsobiSite.sonic_pi_words
       say = ->(text) { markdown_words(text, lang) }
-      connect, own, help = words.values_at("connect", "own", "help")
+      connect, back, own, help = words.values_at("connect", "back", "own", "help")
       lines = ["# #{say[words["title"]]}", "", say[words["lead"]], "", say[words["note"]], ""]
       words["drums"].each { |drum| lines << "- `osc \"#{drum["address"]}\"`: #{say[drum["does"]]}" }
       lines.push("", "## #{say[words["ready"]]}", "", say[words["skip"]], "", *markdown_install_lines(lang, heading_level: 3, only: "sonic_pi"))
       lines.push("## #{say[connect["title"]]}", "", *markdown_steps(connect["steps"], lang))
+      lines.push("## #{say[back["title"]]}", "", say[back["lead"]], "", *markdown_steps(back["steps"], lang))
       lines.push("## #{say[own["title"]]}", "", say[own["text"]].sub(UI.fetch(lang)[:sp_same_colour], UI.fetch(lang)[:sp_same_name]), "")
       own["lines"].each { |line| lines << "- #{say[line["where"]]}#{lang == :ja ? "：" : ": "}`#{line["code"]}`" }
       lines.push("", say[own["names"]], "", "### #{say[own["numbers"]]}", "", "| #{UI.fetch(lang)[:sp_means]} | Sonic Pi | asobi |", "| --- | --- | --- |")
@@ -3680,8 +3714,9 @@ module AsobiSite
     # One of the two programs of the Sonic Pi page (AsobiSite.drums) to paste, under the name of where it goes.
     def program_box(name)
       id = "#{name}-code"
-      %(<div class="cmd program"><p><b>#{name == "art" ? "drums.rb" : "Sonic Pi"}</b>#{copy_button(id)}</p>) +
-        %(<pre><code id="#{id}">#{joined(code_lines(AsobiSite.drums[name.to_sym]))}</code></pre></div>)
+      file = { "art" => "drums.rb", "back_art" => "steps.rb" }.fetch(name, "Sonic Pi")
+      %(<div class="cmd program"><p><b>#{file}</b>#{copy_button(id)}</p>) +
+        %(<pre><code id="#{id}">#{joined(code_lines(AsobiSite.program(name)))}</code></pre></div>)
     end
 
     # The names of the drums in both programs, each in its own colour.
