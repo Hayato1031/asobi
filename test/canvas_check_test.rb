@@ -145,7 +145,7 @@ class CanvasCheckTest < Minitest::Test
     dot = circle(3)
     red = circle(6).colored(:crimson)
     gold = square(8).colored(:gold)
-    values = [red.pulse(every: 1, to: 3).by(Asobi.by(:slider, :size)), red.fade(every: 1, from: 0, to: 1).by(Asobi.by(:slider, "大きさ")),
+    values = [red.pulse(every: 1, to: 3).by(Asobi.by(:slider, :size, start: 0.5)), red.fade(every: 1, from: 0, to: 1).by(Asobi.by(:slider, "大きさ")),
               red.orbit(radius: 10, every: 4).by(Asobi.by(:slider, "trail length")),
               red.move(right: 20).spin(every: 4).when_pressed("1", toggle: true), red.bounce(every: 1, height: 20).when_pressed("1").sounding(:kick),
               red.move(right: 20).spin(every: 7).pulse(every: 1, to: 1.5).when_pressed("ArrowUp", toggle: true).sounding(:e4),
@@ -179,7 +179,13 @@ class CanvasCheckTest < Minitest::Test
                "sends" => reel([red.pulse.when_clicked.sending("/note", 60), gold.pulse.when_pressed("a").sounding(:kick).sending("/note", 60),
                                 red.spin.when_clicked(toggle: true).sending("/on", Asobi.by(:mouse_x), "piano", Asobi.by(:slider, :size)),
                                 dot.repeat(4).in_row.flash(every: 2).one_by_one.sending("/step")].to_art.in_row(gap: 4),
-                               sends: [Asobi::Sending.of(:change, "/cutoff", [Asobi.by(:slider, :cutoff), Asobi.on_osc("/hat")])]) }
+                               sends: [Asobi::Sending.of(:change, "/cutoff", [Asobi.by(:slider, :cutoff), Asobi.on_osc("/hat")])]),
+               # sums with a value (DESIGN.md section 18): curves in by and in the effects, and where words take numbers
+               "sums" => reel([red.pulse(every: 1, to: 3).by(Asobi.by(:mic, :low) * 0.5), gold.spin(every: 2).by(1 - Asobi.by(:slider, :size)),
+                               red.fade(every: 1, from: 0, to: 1).by((Asobi.by(:osc, "/note", in: 0..127)**2).clamp(0.1, 1)),
+                               red.move(right: 10 + (Asobi.when_pressed("s", toggle: true) * 20)),
+                               circle(4 + (Asobi.by(:mouse_x) * 8)).colored(hsl(Asobi.on_beat * 360, 90, 60)).spin.when_clicked].to_art.in_row(gap: 4),
+                              glitch: Asobi.by(:mic, :low) * 0.5, crt: 1 - Asobi.on_osc("/kick"), feedback: Asobi.by(:slider, :size) * 2) }
     CanvasFuzz.moving_bases.merge("moving-clock-test" => reel(clock_test), "moving-values" => reel(values), **screen).transform_keys { "built-#{_1}" }
   end
 
@@ -374,6 +380,25 @@ class CanvasCheckTest < Minitest::Test
                 "chromatic": {"turn": "value", "key": "c", "toggle": true}, "crt": {"turn": "value", "from": "mic", "what": "low"}}}
   JSON
 
+  # 0.5.0's curves (DESIGN.md section 18): what a sum makes of a value, after
+  # its source's fields and before a toggle, for a value of every source, in a
+  # frame's react and in screen effects. Straight, it is 2 numbers; else 61
+  # (built-sums has some). And where its sliders start.
+  MOVING_CURVES = JSON.parse(<<~JSON)
+    {"frames": [[[["move", 0, -1, ["react", {"turn": "value", "from": "mouse_y", "curve": [0.5, 1]}, ["hole"]]]], [["move", 0, -2, ["draw", 0, 0]]]]],
+     "scene": ["group", [
+       ["react", {"turn": "value", "slider": "size", "curve": [1, 0]}, ["word", {"is": "pulse", "every": 1, "to": 3}, ["draw", 0, 0], [-18, -18, 36, 36]]],
+       ["react", {"turn": "value", "from": "mic", "what": "low", "curve": [0, 0.25, 1]}, ["word", {"is": "spin", "every": 4}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "value", "from": "music", "band": 1, "curve": [0.25, 0.25]}, ["word", {"is": "fade", "every": 1, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "value", "key": "1", "curve": [0.2, 0.8], "toggle": true}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
+       ["react", {"turn": "value", "beat": "mic", "curve": [0, 0, 1]}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["react", {"turn": "value", "osc": "/note", "lo": 0, "hi": 127, "curve": [1, 0.5]}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["react", {"turn": "value", "osc": "/kick", "hit": true, "curve": [0, 1, 0]}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["frames", 0, 2, 0, [-6, -8, 12, 14], ["word", {"is": "spin", "every": 7}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]]]],
+     "values": {"sliders": ["size", "dirt"], "starts": [0.5, 0], "toggles": ["1"], "bands": 4, "osc": ["/note", "/kick"]},
+     "screen": {"glitch": {"turn": "value", "slider": "dirt", "curve": [0, 0.5]}, "crt": {"turn": "value", "from": "mouse_x", "curve": [1, 0.75, 0.5]}}}
+  JSON
+
   # 0.5.0's sends (DESIGN.md section 18): what a click, a key, an address and
   # a switch send (the message two of them share, one with values of the
   # mouse and of a slider), a loop's, and a send_osc's, with a slider, a
@@ -467,7 +492,7 @@ class CanvasCheckTest < Minitest::Test
   def moving_reels
     { "words" => MOVING_WORDS, "react" => MOVING_REACT, "frames" => MOVING_FRAMES, "template" => MOVING_TEMPLATE,
       "values" => MOVING_VALUES, "screen" => MOVING_SCREEN, "osc" => MOVING_OSC, "sends" => MOVING_SENDS,
-      "items" => MOVING_ITEMS }.transform_values do |parts|
+      "curves" => MOVING_CURVES, "items" => MOVING_ITEMS }.transform_values do |parts|
       reel = { "asobi" => "canvas", "v" => 1, "view" => [-40, -40, 80, 80], "background" => [255, 255, 255, 1], "fps" => 60 }
       %w[tracks images].each { reel[_1] = parts[_1] if parts[_1] }
       reel.merge!(MOVING_TABLES, parts.slice(*MOVING_TABLES.keys), "shared" => parts.fetch("shared", []))
@@ -495,11 +520,13 @@ class CanvasCheckTest < Minitest::Test
                 { "turn" => "value", "osc" => "/note", "lo" => 0, "hi" => 127 }, { "turn" => "value", "osc" => "/kick", "hit" => true },
                 { "osc" => ["/kick"] }, { "glitch" => { "turn" => "value", "osc" => "/kick", "hit" => true } },
                 [["/note"]], ["/note", { "turn" => "value", "slider" => "size" }], { "turn" => "click", "send" => 0 },
+                [1, 0], Array.new(61, 0.5), { "turn" => "value", "slider" => "size", "curve" => [0, 0.5] },
+                [0.5], [0, 1, 0.33333], { "sliders" => ["size"], "starts" => [0.5] },
                 [0], [1], [12], [15], "1fy+[8[8[8", "2!V-!", "4a-! $", "1! ", "1f", "0\"", { "n" => 1, "items" => [] }, [0, 0, ["draw", 0, 0]],
                 { "n" => 4, "items" => [[0, 3, ["draw", 2, 0]]], "between" => true }, ["move", [1], 0, ["draw", 0, 0]]].freeze
   MOVING_KEYS = %w[fill_shift stroke_shift is every delay peak clockwise turn key from what band sound note values pending
                    frames slider toggle beat sliders toggles screen feedback pixelated glitch chromatic crt osc lo hi hit
-                   sends send tracks n items between].freeze
+                   sends send curve starts tracks n items between].freeze
 
   # Moving reels broken at random: half by CanvasFuzz, half with one of the
   # above put in somewhere (and now and then one of CanvasFuzz's changes).

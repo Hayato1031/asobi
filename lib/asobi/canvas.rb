@@ -30,7 +30,9 @@ module Asobi
   #
   # A part of the frames table is written as the pictures it has, each once
   # with the frames it is there for; of their numbers those that change are
-  # [k], the numbers of track k, one a frame (tracks.rb).
+  # [k], the numbers of track k, one a frame (tracks.rb). The part of a word
+  # that was given a value says "between": the browser shows also what is
+  # between two of its frames.
   #
   # Every rule of asobi is already applied by the drawing; colours are
   # numbers ([r, g, b, alpha]), and every shape names its own look, so the
@@ -87,11 +89,11 @@ module Asobi
                     "shift_color" => %i[from to more] }.freeze
     # A react's fields, as the reel writes them, in this order (check.js
     # copies them in it): a value's one source is from (with what or band),
-    # slider, key, beat or osc (with lo and hi, or hit); once (a hover's),
-    # toggle and hit are true. A react of turn "osc" has its osc (and sound or
-    # note). One that sends has the number of its message in sends last
-    # (Builder#numbered).
-    REACT_FIELDS = %i[turn once key from slider beat what band osc lo hi hit toggle sound note].freeze
+    # slider, key, beat or osc (with lo and hi, or hit), and a curve when it
+    # is a sum with one; once (a hover's), toggle and hit are true. A react of
+    # turn "osc" has its osc (and sound or note). One that sends has the
+    # number of its message in sends last (Builder#numbered).
+    REACT_FIELDS = %i[turn once key from slider beat what band osc lo hi hit curve toggle sound note].freeze
 
     module_function
 
@@ -141,15 +143,16 @@ module Asobi
     # keys and addresses as text, a band and a note as whole numbers, the
     # ends of an OSC value's in: (lo, hi) as they were written (not
     # rounded: an Integer stays one), once, toggle and hit as true (only true
-    # is written). Also the head of a value in the reel's "screen" field
-    # (Asobi::Screen.field).
+    # is written), a curve as its numbers. Also the head of a value in the
+    # reel's "screen" field (Asobi::Screen.field).
     def react_fields(fields)
       out = {}
       REACT_FIELDS.each do |name|
         value = fields.fetch(name) { fields[name.to_s] }
         next if value.nil? || value == false
 
-        out[name.to_s] = value.is_a?(Integer) || value.is_a?(Float) || value == true ? value : value.to_s
+        as_is = value.is_a?(Integer) || value.is_a?(Float) || value == true || value.is_a?(Array)
+        out[name.to_s] = as_is ? value : value.to_s
       end
       out
     end
@@ -182,19 +185,20 @@ module Asobi
       seconds.negative? ? seconds % every.to_f : seconds
     end
 
-    # The largest share of their frames each frames part keeps (the same
-    # for all, each part floor(frames * share) but at least 1) so that the
-    # whole table has at most MAX_ALL_FRAMES; nil when it needs no less.
-    # +naturals+ are the frames each part has at its full rate.
-    def share(naturals)
-      return nil if naturals.sum <= MAX_ALL_FRAMES
-      raise Messages.error(ArgumentError, :canvas_too_many_parts, count: naturals.size) if naturals.size > MAX_ALL_FRAMES
+    # The largest share of their frames the frames +parts+ keep (the same
+    # for all: each floor(natural * share), but at least its least) so that
+    # the whole table has at most MAX_ALL_FRAMES; nil when it needs no less.
+    def share(parts)
+      return nil if parts.sum(&:natural) <= MAX_ALL_FRAMES
+
+      fewest = parts.sum(&:least)
+      raise Messages.error(ArgumentError, :canvas_too_many_parts, count: fewest) if fewest > MAX_ALL_FRAMES
 
       low = 0.0
       high = 1.0
       64.times do
         middle = (low + high) / 2
-        total = naturals.sum { |n| [(n * middle).floor, 1].max }
+        total = parts.sum { |part| [(part.natural * middle).floor, part.least].max }
         total <= MAX_ALL_FRAMES ? low = middle : high = middle
       end
       low
@@ -475,23 +479,32 @@ module Asobi
       #   context   the look its frames are drawn in
       #   hollow    its holes draw nothing (a frames node without a child)
       #   inline    the picture its holes draw themselves (see fix), or nil
-      #   natural   its frames at the build's rate; count: as many as it gets;
-      #             made: those made so far
+      #   natural   its frames at the build's rate (2 for a straight one: see
+      #             look_along); count: as many as it gets; made: those made
+      #             so far
       #   frames    its frames, whole (each a list of nodes) or as the reel
-      #             has them with items ({ "n", "items" }, once made)
+      #             has them with items ({ "n", "items", "between"? }, once made)
       #   reader, follower   while the frames of its items are made (tracks.rb)
       #   contexts  the looks its holes were drawn in
       #   holes     whether its frames draw the child (once made: done)
       #   split     its holes are in different looks: each node that points
       #             to it gets a part of its own, inline
+      #   resting   in a preview: where the value that turns it starts (its one
+      #             frame is that place's), or nil
       #   top       the scene points to it (its frames are in the reel)
       #   waiting   frames nodes to finish once it is made
       #   index     its number in the table; stats: see table_of
       Part = Struct.new(:node, :context, :hollow, :inline, :natural, :count, :made, :frames, :reader, :follower,
-                        :contexts, :holes, :split, :top, :done, :queued, :waiting, :index, :stats,
+                        :contexts, :holes, :split, :resting, :top, :done, :queued, :waiting, :index, :stats,
                         keyword_init: true) do
         # (in a frame measured before the parts are numbered: see measure)
         def to_json(*) = "0"
+
+        # Does it follow a value, shown also between two frames (Clock::Frames#value)?
+        def between? = node.value == :between
+
+        # The fewest frames it can do with: one alone would never move.
+        def least = between? ? 2 : 1
 
         # One is never another (in a shared part's node: see Items#write_shared).
         def hash = object_id.hash
@@ -587,6 +600,8 @@ module Asobi
         @walk = [] # nodes still to look through for frames parts
         @seen = {}.compare_by_identity
         @queue = [] # frames parts to make, in the order they were met
+        @unlooked = [] # those of them that may be straight (look_along)
+        @line = nil # the Straight of the first of these
         @making = nil
         @keeping = nil # the key whose frame pictures are kept for a part still to make (see picture_of)
         @pictures = {}.compare_by_identity # key => { [i, count] => picture }
@@ -669,8 +684,7 @@ module Asobi
       # bands, and the OSC addresses, in the order the picture first has
       # them; each only when a react uses it. nil when none does.
       def values
-        out = {}
-        out["sliders"] = Values.in_order(@sliders.keys) unless @sliders.empty?
+        out = Values.sliding(Values.in_order(@sliders.keys))
         out["toggles"] = @toggles.keys unless @toggles.empty?
         out["bands"] = @bands if @banded
         out["osc"] = @osc.keys unless @osc.empty?
@@ -852,7 +866,12 @@ module Asobi
       # What a click, a key, a beat or a value turns: the fields of
       # Drawing.turn, around the child.
       def react(node)
+        around = @resting
+        if @first_only && node.turn == "value"
+          @resting = Value.along(node.fields[:curve], Values.start(node.fields[:slider]))
+        end
         inside = build(node.child)
+        @resting = around
         return inside unless inside
 
         @clock = true
@@ -908,14 +927,16 @@ module Asobi
       end
 
       # One piece of the frames table's work: a look through what is new
-      # for frames parts, then one frame of one part, or some of its items.
-      # true when all is done.
+      # for frames parts, then one frame of one part, or some of its items
+      # (or some frames of a part that may be straight). true when all is done.
       def tables_step
         walk
         if @writing
           write_items
         elsif @making
           make_frame
+        elsif (part = @unlooked.first)
+          look_along(part)
         elsif (part = @queue.shift)
           plan(part) unless @planned
           start(part)
@@ -967,7 +988,7 @@ module Asobi
         raise Messages.error(ArgumentError, :too_many_toggles, count: @toggles.size) if @toggles.size > MAX_TOGGLES
         raise Messages.error(ArgumentError, :too_many_osc, count: @osc.size) if @osc.size > MAX_OSC
         if @table_parts.sum(&:made) > MAX_ALL_FRAMES
-          share = Canvas.share(@table_parts.map(&:natural))
+          share = Canvas.share(@table_parts)
           @replan = @share ? [share, @share * 0.999].min : share
         end
         scene
@@ -1305,7 +1326,7 @@ module Asobi
       def part_for(node, context, hollow)
         by_context = (@parts[node.key || node] ||= {}.compare_by_identity)
         pair = (by_context[context] ||= [nil, nil])
-        pair[hollow ? 1 : 0] ||= Part.new(node:, context:, hollow:, natural: natural(node))
+        pair[hollow ? 1 : 0] ||= Part.new(node:, context:, hollow:, natural: natural(node), resting: node.value && @resting)
       end
 
       # The part of its own for a frames node whose part is split (see
@@ -1320,16 +1341,41 @@ module Asobi
 
       # The frames of a frames part at the build's rate: every * fps of
       # them (at most MAX_FRAMES, at least 1); when a value turns it, those
-      # it has (61, from 0 to 1 both ends in: 60 steps), with fewer steps
-      # at a lower rate.
+      # it has (61, from 0 to 1 both ends in: 60 steps; more for a part that
+      # turns far with it: ValuePart::Step#places), with fewer steps at a
+      # lower rate.
       def natural(node)
         return [(node.count - 1) * @fps / FPS, 1].max + 1 if node.value
 
         (node.every.to_f * @fps).round.clamp(1, MAX_FRAMES)
       end
 
-      # The frames a part gets: its natural frames, cut to the build's share.
-      def planned(natural) = @share ? [(natural * @share).floor, 1].max : natural
+      # Some frames of +part+, which follows a value: is it straight? Then the
+      # first and the last say it all, and it has no others. (Before the
+      # plan, which counts the frames of all parts. One whose holes are not
+      # all in one look will be split: see made.)
+      def look_along(part)
+        @line ||= Straight.new(part.natural)
+        part.reader ||= reader
+        part.contexts ||= []
+        film = part.node.frame
+        left = AT_ONCE
+        while left.positive? && (i = @line.next)
+          Memo.turn
+          pictures, = film.loose(i, part.natural)
+          within_frame(part.context, part.hollow, part.contexts, part.inline) do
+            loosely { left -= @line.look(*part.reader.read(pictures, film, false, *part.context)) }
+          end
+        end
+        return if @line.next
+
+        part.natural = 2 if @line.straight? && (part.inline || part.contexts.size < 2)
+        part.reader = @line = @loose_memory = nil
+        @unlooked.shift
+      end
+
+      # The frames +part+ gets: its natural frames, cut to the build's share.
+      def planned(part) = @share ? [(part.natural * @share).floor, part.least].max : part.natural
 
       # Before the first frames part is made: the share every part gets,
       # when the parts the scene uses (+first+, just taken from the queue,
@@ -1338,10 +1384,10 @@ module Asobi
       def plan(first)
         @planned = true
         parts = [first, *@queue]
-        share = Canvas.share(parts.map(&:natural))
+        share = Canvas.share(parts)
         @share = share if share && (@share.nil? || share < @share)
         parts.each do |part|
-          (@foreseen[key_of(part)] ||= Foreseen.new(0, 0, 0, 0)).left += planned(part.natural) if counted?(part)
+          (@foreseen[key_of(part)] ||= Foreseen.new(0, 0, 0, 0)).left += planned(part) if counted?(part)
         end
       end
 
@@ -1359,17 +1405,19 @@ module Asobi
       def counted?(part) = part.top && part.node.child.nil?
 
       def start(part)
-        part.count = planned(part.natural)
+        part.count = planned(part)
         part.made = 0
         part.contexts = []
         if @whole then part.frames = []
         else
-          part.reader = Reader.new(@framed, nodes: method(:nodes_in), words: ->(art) { Drawing.text(art, Words.new(self)) })
+          part.reader = reader
           part.follower = Follower.new
         end
         @making = part
         @keeping = (key = key_of(part)) && @queue.any? { key_of(_1).equal?(key) } ? key : nil
       end
+
+      def reader = Reader.new(@framed, nodes: method(:nodes_in), words: ->(art) { Drawing.text(art, Words.new(self)) })
 
       # Make the next frame of the part being made.
       def make_frame
@@ -1420,7 +1468,7 @@ module Asobi
         if @keeping || @pictures.key?(key_of(part)) || film.is_a?(Proc)
           bones, row = part.reader.read([picture_of(part, i)], nil, false, *part.context)
         else
-          pictures, k = film.loose(i, part.count)
+          pictures, k = film.loose(place_of(part, i), part.count)
           bones, row = part.reader.read(pictures, film, !k.nil?, *part.context)
           film.tell(k, part.reader.box) if k
         end
@@ -1446,6 +1494,7 @@ module Asobi
       # when no such part is left (see made). A part split by its holes'
       # looks asks again for its parts of their own.
       def picture_of(part, i)
+        i = place_of(part, i)
         key = key_of(part)
         at = [i, part.count]
         kept = @pictures[key]
@@ -1455,6 +1504,9 @@ module Asobi
         (@pictures[key] ||= {})[at] = picture if @keeping.equal?(key)
         picture
       end
+
+      # Which frame is number +i+: a preview shows where the value starts.
+      def place_of(part, i) = part.resting ? (part.resting * (part.count - 1)).round : i
 
       # A frame with no hole and no frames node in it, of a part the scene
       # points to, is in the reel as it is now, whatever happens to the
@@ -1513,6 +1565,7 @@ module Asobi
 
         @written -= part.follower.letters if counted?(part) # (what it was thought its tracks would take)
         part.frames = { "n" => part.count, "items" => items }
+        part.frames["between"] = true if part.between?
         done(part)
       end
 
@@ -1559,6 +1612,7 @@ module Asobi
 
         part.queued = true
         @queue << part
+        @unlooked << part if part.between? && !@whole
       end
 
       # A frames node whose part is made: with the child its holes draw, in

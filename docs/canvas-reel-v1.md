@@ -583,19 +583,22 @@ Exactly one source:
 | Source | Value | Goes with |
 |---|---|---|
 | `from` | `"mouse_x"` or `"mouse_y"`: the pointer, from the left or top edge of `view` to the other. `"mic"` or `"music"`: how loud it is | for sound, `what` or `band` |
-| `slider` | the slider of this name, from 0. The player draws it | |
+| `slider` | the slider of this name, from 0, or from its place in `starts`. The player draws it | |
 | `key` | 1 when the key goes down, back to 0 in half a second | `toggle`: 0 and 1 in turn, gliding for half a second |
 | `beat` | `"mic"` or `"music"`: 1 on each beat, back to 0 in half a second | |
 | `osc` | the last number sent to this [OSC](#osc) address. Since 0.4.1 | `lo` and `hi`, or `hit` |
+| any of these | | `curve` |
 
 - `what` listens to one side of the sound: `"low"`, `"mid"`, `"high"` or `"pitch"`.
 - `band` listens to one of `values.bands` narrow bands, counted from 0, the lowest first.
+- `curve` reads the value along a line: 2 to 61 numbers from 0 to 1, evenly spaced. The first is for the value 0 and the last for 1; between two of them the line is straight. `[1, 0]` turns the value around, and with `[0, 0.5]` it goes half the way. A player does no sums, so asobi's Ruby writes `by(low * 0.5)` like this. Since 0.5.0.
 
 **Whatever the reactions use must be declared in `values`, and nothing else.** What [`screen`](#screen-effects) and [`sends`](#sending) use counts too. The player makes its sliders from this list.
 
 | Field of `values` | Value |
 |---|---|
 | `sliders` | the names of all sliders in use, in the order to show them. 1 to 16 |
+| `starts` | where each of these sliders starts, from 0 to 1, in the same order: one number for each. Only with `sliders`; leave it out when all start at 0. A slider follows it until someone moves it. Since 0.5.0 |
 | `toggles` | the keys of all switches in use. 1 to 16 |
 | `bands` | how many bands the sound is split into, 1 to 64. Exactly when a `band` is in use |
 | `osc` | the OSC addresses in use. 1 to 16. Since 0.4.1 |
@@ -605,6 +608,26 @@ A slider's name starts with a letter, then has letters, digits, spaces, `_` and 
 ```json
 {
   "scene": ["react", { "turn": "value", "slider": "size" },
+    ["word", { "is": "pulse", "every": 1, "peak": 0.5, "to": 2 }, ["draw", 0, 0], [-40, -40, 80, 80]]],
+  "values": { "sliders": ["size"] }
+}
+```
+
+The same slider, half way when the picture opens:
+
+```json
+{
+  "scene": ["react", { "turn": "value", "slider": "size" },
+    ["word", { "is": "pulse", "every": 1, "peak": 0.5, "to": 2 }, ["draw", 0, 0], [-40, -40, 80, 80]]],
+  "values": { "sliders": ["size"], "starts": [0.5] }
+}
+```
+
+The other way round, big at the left end and small at the right:
+
+```json
+{
+  "scene": ["react", { "turn": "value", "slider": "size", "curve": [1, 0] },
     ["word", { "is": "pulse", "every": 1, "peak": 0.5, "to": 2 }, ["draw", 0, 0], [-40, -40, 80, 80]]],
   "values": { "sliders": ["size"] }
 }
@@ -633,7 +656,7 @@ A browser cannot receive OSC. asobi's live view (`asobi sketch.rb`) receives it 
 
 ### Sending
 
-Since asobi 0.5.0. `sends` lists the messages a picture sends, 1 to 16 of them. Each is a list: an address, then 0 to 8 values, each written as the fields of a `value` reaction.
+Since asobi 0.5.0. `sends` lists the messages a picture sends, 1 to 16 of them. Each is a list: an address, then 0 to 8 values, each written as the fields of a `value` reaction, without a `curve`.
 
 | Message | When it goes out |
 |---|---|
@@ -666,7 +689,7 @@ A browser cannot send OSC either. In asobi's live view the page tells Ruby the p
 | `chromatic` | red and blue drift apart towards the edges |
 | `crt` | an old TV: curved glass and scan lines |
 
-Each is a strength from 0 to 1, or the fields of a `value` reaction. They always apply in the order of this table. At least one is needed.
+Each is a strength from 0 to 1, or the fields of a `value` reaction (its `curve` too). They always apply in the order of this table. At least one is needed.
 
 ```json
 {
@@ -751,9 +774,10 @@ The messages are short and do not say where. When a big Reel is refused, try its
 | `a track out of place` | `{ "tracks": ["1!!"], "scene": ["move", [0], 0, ["draw", 0, 0]] }` | tracks go in items, each exactly as long as its item |
 | `bad frames node` | `{ "frames": [[[["hole"]]]], "scene": ["frames", 0, 1, 0, [0, 0, 9, 9]] }` | the part is not in the table, or a node is given without holes, or the other way round |
 | `bad hole` | `{ "scene": ["hole"] }` | holes go inside frames |
-| `bad react` | `{ "scene": ["react", { "turn": "value" }, ["draw", 0, 0]] }` | a value has exactly one source. `sound` and `note`, or `what` and `band`, do not go together |
+| `bad react` | `{ "scene": ["react", { "turn": "value" }, ["draw", 0, 0]] }` | a value has exactly one source, and a `curve` 2 to 61 numbers. `sound` and `note`, or `what` and `band`, do not go together |
 | `an unknown field in a react` | `{ "scene": ["react", { "turn": "hover", "key": "a" }, ["draw", 0, 0]] }` | that `turn` does not take the field, or `check.js` is older than the field |
 | `bad values` | `{ "scene": ["react", { "turn": "value", "slider": "size" }, ["draw", 0, 0]] }` | declare what the reactions use in `values`, and only that |
+| `bad starts` | `{ "values": { "starts": [0.5] } }` | `starts` has one number for each of the `sliders` |
 | `bad screen` | `{ "screen": { "crt": { "turn": "click" } } }` | a strength is 0 to 1 or a `value` |
 | `bad sends` | `{ "sends": ["/note"] }` | 1 to 16 lists, each an address and up to 8 `value`s |
 | `bad song` | `{ "song": { "id": "0123456789ab", "src": "https://example.com/a.mp3" } }` | see [Song](#song) |
@@ -832,6 +856,6 @@ asobi's Ruby writes Reels too, but how it writes them is not covered: which shap
 |---|---|
 | 0.4.0 | the first Canvas Reel |
 | 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
-| 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover`; photos: `images`, the shape `image`, `own` in a look, and the player's option `image` |
+| 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover`; `curve` in a `value`; `values.starts`; photos: `images`, the shape `image`, `own` in a look, and the player's option `image` |
 
 The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.

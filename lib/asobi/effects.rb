@@ -41,6 +41,7 @@ module Asobi
         rest = effects.reject { |k, _| k == key }
         style = rest.empty? ? node.style.except(:effects) : node.style.merge(effects: rest.freeze)
         style.empty? ? inner : Styled.new(inner, style)
+      when ValuePart then node.stripped(key)
       else node
       end
     end

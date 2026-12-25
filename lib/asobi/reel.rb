@@ -32,7 +32,7 @@ module Asobi
       attr_reader :default_renderer
 
       def default_renderer=(value)
-        raise Messages.error(ArgumentError, :bad_renderer, got: value.inspect) unless RENDERERS.include?(value)
+        raise Messages.error(ArgumentError, :bad_renderer, got: Check.shown(value)) unless RENDERERS.include?(value)
 
         @default_renderer = value
       end
@@ -122,7 +122,7 @@ module Asobi
         @screen = Screen.read(screen)
         canvas = Reel.renderer(renderer) == :canvas
         @moves = canvas && Reel.canvas_moves?(renderer) # moving and reacting pictures as Canvas reels too
-        @background = Color.css(on)
+        @background = Color.background(on)
         @strength = SVG.grain_strength(grain)
         @paper = paper
         @code = code
@@ -315,8 +315,8 @@ module Asobi
     # Reel.preview of a motion for the Canvas renderer.
     def canvas_preview(thing, fps: 30, on: :white, paper: nil, code: nil, grain: nil, controls: true, song: nil,
                        sends: [], renderer: nil, **screen)
-      Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1)
-      build = Canvas::Build.new(thing, paper:, clock: true, background: Color.css(on), grain: SVG.grain_strength(grain),
+      Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1, of: :time)
+      build = Canvas::Build.new(thing, paper:, clock: true, background: Color.background(on), grain: SVG.grain_strength(grain),
                                        code:, controls: Reel.controls(controls), song: Reel.song(song), preview: true,
                                        screen: Screen.read(screen), sends:)
       build.step until build.done?
@@ -328,14 +328,14 @@ module Asobi
                       sends: [], renderer: nil, **screen) # (sends: an SVG reel sends nothing)
       Reel.renderer(renderer)
       Screen.no_svg!(Screen.read(screen))
-      background = Color.css(on)
+      background = Color.background(on)
       strength = SVG.grain_strength(grain)
       shows_controls = Reel.controls(controls)
       song = Reel.song(song)
       svg_draws!(thing)
 
       # The same loop as Reel.moments: frame i is at every * i / count seconds.
-      fps = Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1)
+      fps = Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1, of: :time)
       every = Check.number(thing.every, word: :every, name: :every, example: "spin(every: 4)", min: 0)
       count = every.positive? ? ((every * fps).round).clamp(1, MAX_FRAMES) : 1
       rate = every.positive? ? count / every : 1
@@ -425,10 +425,13 @@ module Asobi
 
     # Does +reaction+ (a Reaction or a Plan::React) use a slider, a switch,
     # a band of a sound, a value of a key or of the beat, or OSC (a value,
-    # or on_osc after a motion: DESIGN.md section 17)?
+    # or on_osc after a motion: DESIGN.md section 17)? Or is it the part of
+    # a word that was given a value, circle(10 + low * 40), or a sum in by
+    # (section 18)?
     def svg_values?(reaction)
-      !reaction.slider.nil? || !reaction.band.nil? || reaction.toggle == true || !reaction.beat.nil? ||
-        !reaction.osc.nil? || (reaction.turn == "value" && !reaction.key.nil?)
+      reaction.is_a?(ValuePart) ||
+        !reaction.slider.nil? || !reaction.band.nil? || reaction.toggle == true || !reaction.beat.nil? ||
+        !reaction.osc.nil? || !reaction.curve.nil? || (reaction.turn == "value" && !reaction.key.nil?)
     end
 
     # D13: nor a reaction (a click, a key, a beat or a value) that moves
@@ -468,7 +471,7 @@ module Asobi
     # :canvas or :svg (nil is the default renderer), or a teaching error.
     def renderer(value)
       return Reel.default_renderer if value.nil?
-      raise Messages.error(ArgumentError, :bad_renderer, got: value.inspect) unless RENDERERS.include?(value)
+      raise Messages.error(ArgumentError, :bad_renderer, got: Check.shown(value)) unless RENDERERS.include?(value)
 
       value
     end
@@ -476,7 +479,7 @@ module Asobi
     # true or false (nil counts as true: the buttons show), or a teaching error.
     def controls(value)
       return true if value.nil?
-      raise Messages.error(ArgumentError, :bad_controls, got: value.inspect) unless [true, false].include?(value)
+      raise Messages.error(ArgumentError, :bad_controls, got: Check.shown(value)) unless [true, false].include?(value)
 
       value
     end
@@ -562,7 +565,7 @@ module Asobi
     # an Integer when it is whole, else a Float. Never more than
     # MAX_FRAMES; a longer loop gets a lower fps.
     def moments(motion, fps)
-      fps = Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1)
+      fps = Check.whole(fps, word: :save, name: :fps, example: "save(\"flower.html\", fps: 30)", min: 1, of: :time)
       every = Check.number(motion.every, word: :every, name: :every, example: "spin(every: 4)", min: 0)
       return [[0], 1] unless every.positive?
 

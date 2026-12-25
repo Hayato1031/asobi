@@ -81,7 +81,7 @@ module Asobi
       key = Anchor.name_of(value)
       unless NAMES.include?(key)
         raise Messages.error(ArgumentError, :bad_ease, word:, names: Anchor.list(NAMES), example: EXAMPLES.fetch(word),
-                                                       got: value.inspect, hint: Anchor.suggestion(value, NAMES))
+                                                       got: Check.shown(value), hint: Anchor.suggestion(value, NAMES))
       end
 
       key == default ? nil : key

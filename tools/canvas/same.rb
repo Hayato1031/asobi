@@ -3,7 +3,8 @@
 # Holds the two ways canvas.rb writes frames parts to each other: every
 # moving picture of the corpus (tools/golden/corpus.rb) as items with tracks,
 # read back frame by frame by whole.rb, and with whole frames
-# (Asobi::Canvas::Build.whole). Every number of every frame must be the same.
+# (Asobi::Canvas::Build.whole). Every number of every frame must be the same
+# (of a part that follows a value straight: of the two frames it has).
 #
 #   ruby -Ilib tools/canvas/same.rb [--only SUBSTRING] [--out DIR] [SKETCH.rb ...]
 #
@@ -70,7 +71,7 @@ def difference(whole, items)
   return "#{name}: #{whole[name].inspect[0, 200]} / #{items[name].inspect[0, 200]}" if name
 
   book = {}
-  a = WholeReel.pictures(whole, book)
+  a = WholeReel.pictures(whole, book, ends: WholeReel.straight(items))
   b = WholeReel.pictures(items, book)
   return "the scene" if a["scene"] != b["scene"]
   return "#{a["frames"].size} frames parts / #{b["frames"].size}" if a["frames"].size != b["frames"].size

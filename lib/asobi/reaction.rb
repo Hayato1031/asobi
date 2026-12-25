@@ -73,16 +73,18 @@ module Asobi
   #           Asobi::Sending), or nil (0.5.0, DESIGN.md section 18)
   #   once    for "hover": true when the pointer coming over it plays it once
   #           (when_hovered, 0.5.0), or nil: it loops while the pointer is there
+  #   curve   for "value": what a sum makes of the value (by(low * 0.5)), 2
+  #           to 61 numbers from 0 to 1 (Value#curve, 0.5.0), or nil
   Reaction = Picture.define(:motion, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands,
-                            :osc, :lo, :hi, :hit, :sent, :once) do
+                            :osc, :lo, :hi, :hit, :sent, :once, :curve) do
     def initialize(motion:, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil,
-                   band: nil, bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil) = super
+                   band: nil, bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil) = super
 
     def inspect
       fields = [turn, once && "once", key, from, what, band && "band #{band} of #{bands}", beat && "beat #{beat}",
                 slider && "slider #{slider.inspect}", osc && (turn == "osc" ? osc.inspect : "osc #{osc.inspect}"),
                 lo && "in #{lo}..#{hi}",
-                hit && "hit", toggle && "toggle", sound, sent && "sending #{sent.address.inspect}"]
+                hit && "hit", curve && "curve", toggle && "toggle", sound, sent && "sending #{sent.address.inspect}"]
       "#<Asobi::Reaction #{fields.compact.join(" ")} #{motion.inspect}>"
     end
     alias_method :to_s, :inspect
@@ -98,8 +100,9 @@ module Asobi
       Reaction.new(**to_h, sound: Sounds.of(sound))
     end
 
-    # The picture it shows at rest (its first frame).
-    def rest = picture_at(0)
+    # The picture it shows at rest: its first frame, or for a value the one
+    # where that starts.
+    def rest = picture_at(turn == "value" ? Value.resting(self) * (motion.peak || motion.every) : 0)
 
     # The picture of the motion at +seconds+. At the end of the loop (the
     # last frame of a value that goes the whole loop) it is the loop's end
@@ -261,7 +264,7 @@ module Asobi
     def toggle(value)
       return value if value == true || value == false
 
-      raise Messages.error(ArgumentError, :bad_toggle, got: value.inspect)
+      raise Messages.error(ArgumentError, :bad_toggle, got: Check.shown(value))
     end
 
     # On a word that has no toggle: (while_hovered, when_hovered, on_beat, by),
@@ -300,7 +303,7 @@ module Asobi
 
       name = key.is_a?(Symbol) ? key.to_s : key
       ok = name.is_a?(String) && (name.size == 1 || name.match?(/\A[A-Za-z][A-Za-z0-9]+\z/))
-      raise Messages.error(ArgumentError, :bad_key, got: key.inspect) unless ok
+      raise Messages.error(ArgumentError, :bad_key, got: Check.shown(key)) unless ok
 
       name.downcase == "space" ? " " : name
     end
@@ -309,7 +312,7 @@ module Asobi
       name = from.to_s if from.is_a?(Symbol) || from.is_a?(String)
       return name if BEAT_SOURCES.include?(name)
 
-      raise Messages.error(ArgumentError, :bad_beat_source, got: from.inspect, sources: list(BEAT_SOURCES))
+      raise Messages.error(ArgumentError, :bad_beat_source, got: Check.shown(from), sources: list(BEAT_SOURCES))
     end
 
     def value_source(from)
@@ -317,17 +320,17 @@ module Asobi
       return name if VALUE_SOURCES.include?(name)
       raise Messages.error(ArgumentError, :by_mouse, got: from.inspect) if name.to_s.start_with?("mouse", "pointer")
 
-      raise Messages.error(ArgumentError, :bad_value_source, got: from.inspect, sources: list(VALUE_SOURCES))
+      raise Messages.error(ArgumentError, :bad_value_source, got: Check.shown(from), sources: list(VALUE_SOURCES))
     end
 
     # What of the sound to follow; nil for the overall loudness.
     def sound_part(from, what)
       return nil if what.nil?
-      raise Messages.error(ArgumentError, :by_mouse_what, from: ":#{from}", got: what.inspect) if from.start_with?("mouse")
+      raise Messages.error(ArgumentError, :by_mouse_what, from: ":#{from}", got: Check.shown(what)) if from.start_with?("mouse")
 
       name = what.to_s if what.is_a?(Symbol) || what.is_a?(String)
       unless SOUND_PARTS.include?(name)
-        raise Messages.error(ArgumentError, :bad_sound_part, from: ":#{from}", got: what.inspect, parts: list(SOUND_PARTS))
+        raise Messages.error(ArgumentError, :bad_sound_part, from: ":#{from}", got: Check.shown(what), parts: list(SOUND_PARTS))
       end
 
       name == "volume" ? nil : name
@@ -411,20 +414,23 @@ module Asobi
     #   flower.pulse.by(:mic, :low)       the low sounds (also :mid, :high)
     #   flower.spin.by(:mic, :pitch)      how high the sound is
     #   flower.pulse.by(:music)           the sound asobi itself plays
-    #   flower.spin.by(:slider, :angle)   a slider named angle
+    #   flower.spin.by(:slider, :angle)   a slider named angle (start: 0.5 starts it half way)
     #   flower.pulse.by(:osc, "/bass")    the first number OSC sends to /bass (0 to 1)
     #   flower.pulse.by(:osc, "/note", in: 0..127)   ... from 0..127
     # or a value (Asobi::Value), which can move many pictures:
     #   knob = by(:slider, :size)         flower.pulse(to: 3).by(knob)
     #   dot.pulse(to: 2).by(on_beat)      dust.fade(from: 0, to: 1).by(when_pressed("1", toggle: true))
+    # or a sum with one, kept from 0 to 1:
+    #   flower.pulse.by(by(:mic) * 2)     flower.spin.by(1 - by(:mouse_x))
     # (bands: makes a list of values, not one: give each picture its band,
     # by(:music, bands: 32).map { |band| bar.by(band) }.)
-    def by(from, what = nil, toggle: nil, bands: nil, in: nil)
+    def by(from, what = nil, toggle: nil, bands: nil, start: nil, in: nil)
       Reactions.no_toggle(:by, toggle)
       Reactions.no_bands(bands, from)
       raise Messages.error(ArgumentError, :flash_on_by) if flashes
 
-      Motion.react(self, turn: "value", **Value.of(from, what, binding.local_variable_get(:in)).reaction)
+      value = Value.of(from, what, binding.local_variable_get(:in), start)
+      Motion.react(self, turn: "value", **value.reaction, curve: value.curve)
     end
 
     # Right after a reaction word that leaves parts on the page clock
@@ -442,8 +448,7 @@ module Asobi
     # This reaction (its plan a Plan::React) with +changes+ to its fields.
     def reacting(**changes)
       react = Plan::React.new(**plan.to_h, **changes)
-      moving = react.targets.to_h { [_1, true] }.compare_by_identity
-      Motion.build(every, plan: react, seed:) { |t| react.source.moment(t, moving) }
+      Motion.build(every, plan: react, seed:) { |t| react.source.moment(t, Motion.resting(react)) }
     end
   end
 
@@ -462,10 +467,10 @@ module Asobi
     def on_beat(from = :mic, toggle: nil) = Reactions.motion_of(self, :on_beat).on_beat(from, toggle:)
     def on_osc(address = nil, toggle: nil) = Reactions.motion_of(self, :on_osc).on_osc(address, toggle:)
 
-    def by(from, what = nil, toggle: nil, bands: nil, in: nil)
+    def by(from, what = nil, toggle: nil, bands: nil, start: nil, in: nil)
       range = binding.local_variable_get(:in)
       example = Reactions::IN_CLASS.fetch([:osc, "osc"].include?(from) ? :by_osc : :by)
-      Reactions.motion_of(self, :by, example:).by(from, what, toggle:, bands:, in: range)
+      Reactions.motion_of(self, :by, example:).by(from, what, toggle:, bands:, start:, in: range)
     end
 
     # sounding belongs right after a reaction word (Reaction#sounding). On
