@@ -398,7 +398,7 @@ class PlaygroundTest < Minitest::Test
   # A link can carry anybody's Ruby, and Ruby's js library hands it all the
   # JavaScript its worker has. It must not get at the site's other tabs (the
   # playground tells a stage window its code and photos), the network or
-  # anything the site keeps.
+  # anything the site keeps; nor speak to its page as the worker does.
   def test_a_sketch_reaches_nothing_but_its_own_page
     out, err, status = capture3_utf8(AsobiSite.node, File.join(WEB, "reach-check.mjs"), @out)
     skip "Chrome is not installed (set CHROME=/path/to/chrome)" if status.exitstatus == 2
@@ -406,7 +406,7 @@ class PlaygroundTest < Minitest::Test
     got = JSON.parse(out)
     assert_nil got["error"]
     assert_equal ["this site, while Ruby comes", "another site, while Ruby comes", "the stage's channel", "fetch", "XMLHttpRequest", "WebSocket",
-                  "EventSource", "a worker", "a script", "databases", "caches", "navigator"].to_h { [_1, "stopped"] }, got["tries"]
+                  "EventSource", "a worker", "a script", "words in the worker's name", "the worker's ear", "the engine", "databases", "caches", "navigator"].to_h { [_1, "stopped"] }, got["tries"]
     assert_equal [[], []], [got["heard"], got["asked"].grep_v(/\AGET /)]
     assert_equal 2, got["policies"], "Ruby's worker has a policy of its own (_headers)"
   end
@@ -416,8 +416,8 @@ class PlaygroundTest < Minitest::Test
     out, err, status = capture3_utf8(AsobiSite.node, File.join(WEB, "worker-check.js"), part("ruby-worker.js"))
     assert status.success?, err
     reach = JSON.parse(out)["reach"]
-    assert_empty %w[fetch BroadcastChannel networkOfTomorrow importScripts location MessageChannel] - reach["gone"]
-    assert_equal %w[AsobiRubyEngine crypto onmessage postMessage self], reach["left"].sort
+    assert_empty %w[fetch BroadcastChannel networkOfTomorrow importScripts location MessageChannel postMessage] - reach["gone"]
+    assert_equal %w[crypto self], reach["left"].sort
   end
 
   # ---- in Chrome ----------------------------------------------------------------------------

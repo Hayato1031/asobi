@@ -770,7 +770,7 @@ async function canvasScenarios() {
       sandbox.self = sandbox;
       vm.createContext(sandbox);
       vm.runInContext(workerSource, sandbox);
-      const send = (m) => setTimeout(() => sandbox.onmessage({ data: m }), 0);
+      const hear = sandbox.onmessage, send = (m) => setTimeout(() => hear({ data: m }), 0);
       return { out, log, send };
     }
     const until = async (fn) => { const end = Date.now() + 3000; while (Date.now() < end && !fn()) await sleep(5); };

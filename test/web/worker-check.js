@@ -79,8 +79,9 @@ function startWorker({ progress = false, more = {} } = {}) {
   sandbox.self = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox);
-  // Messages arrive as their own tasks, like in a real worker.
-  const send = (m) => setTimeout(() => sandbox.onmessage({ data: m }), 0);
+  // Messages arrive as their own tasks, like in a real worker (which goes on
+  // hearing them when the name onmessage is gone).
+  const hear = sandbox.onmessage, send = (m) => setTimeout(() => hear({ data: m }), 0);
   return { out, log, order, send, imports, booted, sandbox };
 }
 

@@ -43,21 +43,25 @@
   // file uses any more: the channel on which the playground gives its stage window
   // the code and the photos in it (it would have answered a link opened in another
   // tab too), the network, the site's storage, more workers. By name is what stays,
-  // so what browsers add one day goes as well. All a sketch has left is to answer
-  // its own page, which checks every Reel. (_headers says it once more, about the
-  // network: worker_policy in site/build.rb.)
+  // so what browsers add one day goes as well. All a sketch has left is the Reel it
+  // makes, which the page checks. (_headers says it once more, about the network:
+  // worker_policy in site/build.rb.)
   var STAYS = ("globalThis Object Function Array Number Boolean String Symbol BigInt Date Promise RegExp Math JSON Intl Reflect Proxy " +
     "Error AggregateError EvalError RangeError ReferenceError SyntaxError TypeError URIError SuppressedError " +
     "Map Set WeakMap WeakSet WeakRef FinalizationRegistry Iterator DisposableStack AsyncDisposableStack Temporal " +
     "ArrayBuffer SharedArrayBuffer Atomics DataView Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array " +
     "Int32Array Uint32Array Float16Array Float32Array Float64Array BigInt64Array BigUint64Array " +
     "parseInt parseFloat isNaN isFinite encodeURI encodeURIComponent decodeURI decodeURIComponent escape unescape eval " +
-    "WebAssembly TextEncoder TextDecoder crypto performance console self postMessage onmessage AsobiRubyEngine").split(" ");
+    "WebAssembly TextEncoder TextDecoder crypto performance console self").split(" ");
   function shut() {
     for (var o = self; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
       Object.getOwnPropertyNames(o).forEach(function (name) { if (STAYS.indexOf(name) < 0) Reflect.deleteProperty(o, name); });
     }
   }
+
+  // The way to the page is this file's alone: a sketch that says "still working"
+  // over and over in its name would never be stopped.
+  var say = self.postMessage.bind(self), engine;
 
   var config = JSON.parse(atob(self.location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/")));
   var ready;
@@ -65,19 +69,20 @@
     // ruby.wasm's browser API from the jsDelivr CDN (pinned version; the only external resource).
     importScripts(config.api, "asobi-ruby.js", "ruby-engine.js");
     var told = 0;
-    ready = self.AsobiRubyEngine.boot(config.wasm, config.patch, config.progress === true && function (got) {
+    engine = self.AsobiRubyEngine;
+    ready = engine.boot(config.wasm, config.patch, config.progress === true && function (got) {
       var now = Date.now();
       if (now - told < 100) return;
       told = now;
-      self.postMessage({ type: "loading", got: got });
+      say({ type: "loading", got: got });
     });
   } catch (e) {
     ready = Promise.reject(e);
   }
   ready = ready.then(shut);
   ready.then(
-    function () { self.postMessage({ type: "ready" }); },
-    function (e) { self.postMessage({ type: "failed", message: String(e && e.message || e) }); }
+    function () { say({ type: "ready" }); },
+    function (e) { say({ type: "failed", message: String(e && e.message || e) }); }
   );
 
   var newest = 0; // the id of the newest request that has arrived
@@ -93,12 +98,12 @@
   }
 
   function fatal(id, e) {
-    self.postMessage({ id: id, fatal: String(e && e.message || e) });
+    say({ id: id, fatal: String(e && e.message || e) });
   }
 
   function oneStep(msg) {
     try {
-      self.postMessage({ id: msg.id, json: self.AsobiRubyEngine.run(msg.code, msg.lang) });
+      say({ id: msg.id, json: engine.run(msg.code, msg.lang) });
     } catch (e) { fatal(msg.id, e); }
   }
 
@@ -113,8 +118,8 @@
     var id = building;
     building = 0;
     try {
-      self.AsobiRubyEngine.drop();
-      self.postMessage({ id: id, skipped: true });
+      engine.drop();
+      say({ id: id, skipped: true });
     } catch (e) { fatal(id, e); return; }
     svgsAfterBuild();
   }
@@ -125,7 +130,7 @@
 
   function svg(msg) {
     try {
-      self.postMessage({ id: msg.id, json: self.AsobiRubyEngine.svg(msg.code, msg.lang) });
+      say({ id: msg.id, json: engine.svg(msg.code, msg.lang) });
     } catch (e) { fatal(msg.id, e); }
   }
 
@@ -134,40 +139,40 @@
   }
 
   function twoSteps(msg) {
-    if (msg.id < newest) { self.postMessage({ id: msg.id, skipped: true }); return; } // already out of date
+    if (msg.id < newest) { say({ id: msg.id, skipped: true }); return; } // already out of date
     var first;
-    try { first = self.AsobiRubyEngine.start(msg.code, msg.lang); } catch (e) { fatal(msg.id, e); return; }
-    if (!first.pending) { self.postMessage({ id: msg.id, json: first.json }); return; }
+    try { first = engine.start(msg.code, msg.lang); } catch (e) { fatal(msg.id, e); return; }
+    if (!first.pending) { say({ id: msg.id, json: first.json }); return; }
 
-    self.postMessage({ id: msg.id, json: first.json, pending: true });
+    say({ id: msg.id, json: first.json, pending: true });
     building = msg.id;
     afterWaitingMessages(function slice() {
       if (building !== msg.id) return;                // stopped (and answered) already
       if (msg.id < newest) { stopBuilding(); return; } // a newer edit arrived: this Reel would be stale
       var done;
-      try { done = self.AsobiRubyEngine.step(SLICE_SECONDS); } catch (e) { building = 0; fatal(msg.id, e); return; }
+      try { done = engine.step(SLICE_SECONDS); } catch (e) { building = 0; fatal(msg.id, e); return; }
       if (!done.done) {
-        self.postMessage({ id: msg.id, working: true });
+        say({ id: msg.id, working: true });
         afterWaitingMessages(slice);
         return;
       }
       building = 0;
-      self.postMessage(done.json === null ? { id: msg.id, skipped: true } : { id: msg.id, json: done.json });
+      say(done.json === null ? { id: msg.id, skipped: true } : { id: msg.id, json: done.json });
       svgsAfterBuild();
     });
   }
 
   function offer(msg) {
     try {
-      if (msg.type === "song") self.AsobiRubyEngine.offerSong(msg.name, msg.id);
-      else self.AsobiRubyEngine.offerPhoto(msg.name, msg.photo);
+      if (msg.type === "song") engine.offerSong(msg.name, msg.id);
+      else engine.offerPhoto(msg.name, msg.photo);
     } catch (e) { /* not a run: if Ruby itself broke, the next run says so */ }
   }
 
   function read(msg) {
     try {
-      var photo = self.AsobiRubyEngine.readPhoto(msg.name, msg.bytes, msg.lang);
-      self.postMessage({ id: msg.id, photo: photo }, photo.bytes ? [photo.bytes.buffer] : []);
+      var photo = engine.readPhoto(msg.name, msg.bytes, msg.lang);
+      say({ id: msg.id, photo: photo }, photo.bytes ? [photo.bytes.buffer] : []);
     } catch (e) { fatal(msg.id, e); }
   }
 

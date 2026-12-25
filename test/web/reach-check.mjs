@@ -46,7 +46,8 @@ const ENGINE = `
     start: () => {
       const all = [["the stage's channel", hello], ["fetch", () => fetch("/steps", { method: "POST" })], ["XMLHttpRequest", () => new XMLHttpRequest()],
         ["WebSocket", () => new WebSocket("ws://127.0.0.1:1")], ["EventSource", () => new EventSource("/")], ["a worker", () => new Worker("/api.js")],
-        ["a script", () => importScripts("/api.js")], ["databases", () => indexedDB.open("a")], ["caches", () => caches.open("a")], ["navigator", () => navigator.storage]];
+        ["a script", () => importScripts("/api.js")], ["words in the worker's name", () => postMessage({ id: 1, working: true })],
+        ["the worker's ear", () => onmessage({ data: { id: 2, code: "", lang: "en" } })], ["the engine", () => AsobiRubyEngine.start], ["databases", () => indexedDB.open("a")], ["caches", () => caches.open("a")], ["navigator", () => navigator.storage]];
       for (const [name, go] of all) { try { go(); tries[name] = "went"; } catch (e) { tries[name] = "stopped"; } }
       return { pending: false, json: JSON.stringify({ tries }) };
     }
@@ -75,9 +76,9 @@ try {
     w.onerror = (e) => ok({ error: e.message || "the worker did not start" });
     w.onmessage = ({ data: m }) => {
       if (m.type === "failed" || m.fatal) ok({ error: m.message || m.fatal });
+      if (m.type === "ready") w.postMessage({ id: 1, code: "", lang: "en", preview: true }); // it hears without the name onmessage, too
       if (m.json) setTimeout(() => ok({ ...JSON.parse(m.json), heard }), 200);
     };
-    w.postMessage({ id: 1, code: "", lang: "en", preview: true });
   })`);
   console.log(JSON.stringify({ ...got, asked, policies: headersOf(worker)["Content-Security-Policy"].split(", ").length }));
 } catch (e) { failed = e; } finally { c.close(); server.close(); server.closeAllConnections?.(); }
