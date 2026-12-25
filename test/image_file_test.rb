@@ -182,9 +182,10 @@ class ImageFileTest < Minitest::Test
 
   # ---- an SVG ----
 
-  # The outermost tag as asobi writes it, for a drawing of 10 x 10. An SVG
-  # that says it the same way, with nothing to leave out, is its own copy.
-  SVG = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10" width="10" height="10">'
+  # The outermost tag as asobi writes it, for a drawing of 10 x 10: as many
+  # pixels as the browser keeps of a photo. An SVG that says it the same way,
+  # with nothing to leave out, is its own copy.
+  SVG = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10" width="2048" height="2048">'
 
   def svg(inside = "") = "#{SVG}#{inside}</svg>"
   def read_svg(text) = read(text, name: "logo.svg")
@@ -774,7 +775,7 @@ class ImageFileTest < Minitest::Test
     text = svg(%(<g fill="#cc342d"><path d="M0 0L10 10"/><circle cx="5" cy="5" r="2.5"/></g><text x="1" y="9">猫 &amp; 犬</text>))
     in_folder("logo.svg" => text, "photo.PNG" => text) do |dir|
       file = ImageFile.open("logo.svg", from: dir)
-      assert_equal [:svg, 10, 10, 1, "image/svg+xml"], [file.kind, file.width, file.height, file.turn, file.type]
+      assert_equal [:svg, 2048, 2048, 1, "image/svg+xml"], [file.kind, file.width, file.height, file.turn, file.type]
       assert_equal [Integer, Integer], [file.width.class, file.height.class]
       assert_equal text.b, file.data, "nothing to leave out here"
       assert file.data.frozen?
@@ -798,7 +799,11 @@ class ImageFileTest < Minitest::Test
       assert_equal [width, height], [file.width, file.height], attributes
       assert_equal [width.class, height.class], [file.width.class, file.height.class], attributes
       root = file.data[/\A<svg [^>]*>/]
-      assert_equal [width.to_s, height.to_s, box], %w[width height viewBox].map { root[/ #{_1}="([^"]*)"/, 1] }, "#{attributes}: always in numbers"
+      shown = %w[width height viewBox].map { root[/ #{_1}="([^"]*)"/, 1] }
+      assert_equal box, shown.pop, attributes
+      assert_equal 2048, shown.map(&:to_f).max, "#{attributes}: as many pixels as the browser keeps, always in numbers"
+      assert_in_delta width.fdiv(height), shown.map(&:to_f).reduce(:/), 0.001, attributes
+      assert_match(/\A\d+(\.\d+)?\z/, shown.min_by(&:to_f), attributes)
       assert_equal 1, root.scan(" width=").size, attributes
       assert_includes ["", "stroke-width:2;"], root[/ style="([^"]*)"/, 1].to_s.strip, attributes
     end
@@ -985,6 +990,8 @@ class ImageFileTest < Minitest::Test
     assert_equal wrap.(svg(clean)), copy_of(written)
     assert_equal wrap.(wrap.(wrap.(svg(clean)))), copy_of(wrap.(wrap.(wrap.(svg(photo)))))
     assert_includes refused { read_svg(wrap.(wrap.(wrap.(wrap.(svg))))) }, "asobi can't read \"logo.svg\"", "no end of them"
+    small = copy_of(wrap.("<svg width=\"8\" height=\"0.5\"/>"))
+    assert_includes pictures(small).first, 'width="8" height="0.5" viewBox="0 0 8 0.5"', "one inside another is as big as it says"
   end
 
   def test_other_pictures_inside_an_svg

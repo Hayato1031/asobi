@@ -262,8 +262,7 @@ module Asobi
         @row.slice!(size..)
         @nodes = nodes
         @work = work
-        reach(art.box(IDENTITY), spill) if @measure # (all that was measured of it is in there)
-        read_nodes(art, fill, stroke, width)
+        read_settled(art, fill, stroke, width, spill)
       end
 
       # The picture just read (from +size+ on in the row) into the pictures
@@ -619,9 +618,6 @@ module Asobi
       # (see read_react).
       attr_reader :heads
 
-      # Whether it works out the box of each frame.
-      attr_writer :measure
-
       # +framed+ is the builder's: what its frames nodes were made of. It is
       # asked for the +nodes+ of a picture in a look (Builder#nodes_in), and
       # for the shape of a Text (+words+: Builder#words).
@@ -638,9 +634,13 @@ module Asobi
         @known = {}.compare_by_identity # node => [bones, numbers, whether it has shared parts], of this frame
       end
 
-      # A frame, the picture +art+ drawn in a look: [the bones of each picture
-      # in it, the row of their numbers].
-      def read(art, fill, stroke, width)
+      # A frame, its +pictures+ drawn in a look: [the bones of each picture in
+      # it, the row of their numbers]. What Walk leaves of them is settled by
+      # +film+ first (Clock::Film#loose; nil: it is already). +measure+: the
+      # box of the one picture is worked out too (see box).
+      def read(pictures, film, measure, fill, stroke, width)
+        @film = film
+        @measure = measure
         @list = []
         @row = []
         @nodes = @work = 0 # of the frame, as the limits count them
@@ -652,7 +652,10 @@ module Asobi
         @outlines = {}.compare_by_identity
         @x0 = @y0 = Float::INFINITY
         @x1 = @y1 = -Float::INFINITY
-        Build.by_nodes ? read_nodes(art, fill, stroke, width) : walk_all([art], fill, stroke, width, 0.0)
+        pictures.each do |picture|
+          @met = nil
+          Build.by_nodes ? read_settled(picture, fill, stroke, width, 0.0) : walk_all([picture], fill, stroke, width, 0.0)
+        end
         raise Messages.error(ArgumentError, :canvas_too_many) if @nodes == MAX_NODES && @list.size > 1 # (and the group of them)
 
         [@list, @row]
@@ -664,7 +667,15 @@ module Asobi
 
       private
 
-      # A picture that Walk leaves: from its nodes.
+      # A picture that Walk leaves, made ready to be drawn (+met+: what was
+      # met already of the picture of the frame it is in). All that was
+      # measured of it so far is in its own box.
+      def read_settled(art, fill, stroke, width, spill)
+        reach(art.box(IDENTITY), spill) if @measure
+        art = @film.settle(art, @met ||= {}.compare_by_identity) if @film
+        read_nodes(art, fill, stroke, width)
+      end
+
       def read_nodes(art, fill, stroke, width)
         list, nodes, work = @nodes_of.call(art, fill, stroke, width)
         list.each { @list << read_picture(_1) }
@@ -761,6 +772,9 @@ module Asobi
         when "text"
           @row.push(shape[2], shape[5], shape[6])
           step(token(:text, [shape[1], shape[3], shape[4]], %i[number number number]))
+        when "image"
+          @row.push(shape[2], shape[3])
+          step(token(:image, shape[1], %i[number number]))
         else raise ArgumentError, "asobi met a canvas shape it does not know: #{shape[0].inspect}"
         end
       end
@@ -801,6 +815,7 @@ module Asobi
           places << :number
           data << ["width"]
         end
+        data.unshift(["own"]) if look["own"]
         step(token(:look, data, places))
       end
 
@@ -1435,6 +1450,7 @@ module Asobi
         when :text
           string, font, origin = token.data
           write_draw(["text", string, write_number, font, origin, write_number, write_number])
+        when :image then write_draw(["image", token.data, write_number, write_number])
         when :group, :tiles then [token.kind.to_s, token.data.map { write_picture(_1) }]
         when :layer then write_layer(token.data)
         when :word then ["word", write_word(token.data[0]), write_node, token.data[1]]
@@ -1497,6 +1513,7 @@ module Asobi
         look = {}
         @tokens[@token += 1].data.each do |name, kind, colors|
           if name == "width" then look[name] = write_number
+          elsif name == "own" then look[name] = true
           elsif kind.nil? then look[name] = write_color
           elsif kind == "shift" then look["#{name}_shift"] = true
           else look["#{name}_gradient"] = write_gradient(kind, colors)

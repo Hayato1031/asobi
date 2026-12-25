@@ -66,7 +66,7 @@ const answer = (value) => {
 
 // (a) the limits, as check.js tells them
 result.limits = {};
-for (const name of ["MAX_NODES", "MAX_DEPTH", "MAX_WORK", "MAX_CHARS", "MAX_TEXT", "MAX_FONT", "MAX_NAMES", "MAX_SONG",
+for (const name of ["MAX_NODES", "MAX_DEPTH", "MAX_WORK", "MAX_CHARS", "MAX_TEXT", "MAX_FONT", "MAX_NAMES", "MAX_SONG", "MAX_IMAGE",
   "MAX_FRAMES", "MAX_ALL_FRAMES", "MAX_TRACKED", "MAX_BANDS"]) {
   result.limits[name] = Check[name];
 }
@@ -165,6 +165,8 @@ const font = (r, names) => {
 };
 const song = (r, fields) => Object.assign(r.song, fields);
 const ID = "0123456789ab";
+const photo = (r, fields) => Object.assign(r.images[0], { id: ID, src: "/image/" + ID }, fields);
+const own = (r) => first(r.looks, (l) => l.own && !("width" in l), "own look");
 
 const ATTACKS = [
   // colours and numbers
@@ -240,7 +242,7 @@ const ATTACKS = [
   ["a node as an object", (r) => { r.scene = { draw: [0, 0] }; }],
   ["a node as a number", (r) => { r.scene = 0; }],
   ["a scene of null", (r) => { r.scene = null; }],
-  ["an unknown shape", (r) => { r.shapes.push(["image", 1]); }],
+  ["an unknown shape", (r) => { r.shapes.push(["photo", 0, 1, 1]); }],
   ["a shape of kind __proto__", (r) => { r.shapes.push(["__proto__", 1]); }],
   ["an unknown effect", (r) => { layer(r, "effects").effects[0] = ["noise", 1]; }],
   ["an effect of kind constructor", (r) => { layer(r, "effects").effects[0] = ["constructor", 1]; }],
@@ -338,6 +340,55 @@ const ATTACKS = [
   ["a song without a src", (r) => { delete r.song.src; }],
   ["a song as a string", (r) => { r.song = "/song/" + ID; }],
   ["a song's src over the cap", (r) => song(r, { src: "data:audio/mpeg;base64," + "A".repeat(Check.MAX_SONG) })],
+  // the photos
+  ...[
+    "javascript:alert(1)", "http://example.com/a.png", "https://example.com/a.png", "//example.com/a.png", "//image/" + ID,
+    "data:text/html;base64,PHNjcmlwdD4=", "data:text/html,<script>alert(1)</script>", "data:image/svg+xml,<svg onload='alert(1)'/>",
+    "data:image/svg+xml;charset=utf-8;base64,AAAA", "data:image/gif;base64,AAAA", "data:image/svg;base64,AAAA", "data:image/png,raw",
+    "data:image/png;base64,AA AA", "data:image/png;base64,AAAA\n", "data:image/png;base64,AA=A", "data:image/png;base64,A===", "data:image/png;base64,AA%41",
+    "data:audio/mpeg;base64,AAAA", "DATA:image/png;base64,AAAA", "blob:https://example.com/x", "file:///etc/passwd",
+    "/image/abcdefabcdef", "/image/../x", "/image/" + ID + "?x", "/image/" + ID + "#x", "/image/" + ID + "/", "/image/" + ID + "\n", " /image/" + ID,
+    "\n/image/" + ID, "/song/" + ID, "image/" + ID, "/user/" + ID, "user/abcdefabcdef", "user/../" + ID, "user/" + ID + ".png",
+    "assets/../x.png", "assets/a/b.png", "assets/.x.png", "assets/.png", "assets/x.gif", "assets/x.mp3", "assets/x.png.html", "assets/x.svg?x", "assets/x.png ",
+    "assets/x y.png", "assets/" + "x".repeat(300) + ".png", "assets/x", "assets/", "/assets/x.png", "x.png", ""
+  ].map((src) => [`a photo from ${JSON.stringify(src).slice(0, 40)}`, (r) => photo(r, { src })]),
+  ["a photo's id in capitals", (r) => photo(r, { id: ID.toUpperCase(), src: "/image/" + ID.toUpperCase() })],
+  ["a photo's id of 11", (r) => photo(r, { id: ID.slice(1), src: "/image/" + ID.slice(1) })],
+  ["a photo's id of a pattern", (r) => photo(r, { id: ".*..........", src: "/image/abcdefabcdef" })],
+  ["a photo's id as a number", (r) => photo(r, { id: 123456789012, src: "/image/123456789012" })],
+  ["a photo without an id", (r) => { delete r.images[0].id; }],
+  ["a photo without a src", (r) => { delete r.images[0].src; }],
+  ["a photo's src as a list", (r) => photo(r, { src: ["/image/" + ID] })],
+  ["a photo as a string", (r) => { r.images[0] = "/image/" + ID; }],
+  ["a photo's src over the cap", (r) => photo(r, { src: "data:image/png;base64," + "A".repeat(Check.MAX_IMAGE) })],
+  ...[0, 1, 9, -2, 2.5, "6", null, true, [6]].map((turn) => [`a photo's turn ${JSON.stringify(turn)}`, (r) => photo(r, { turn })]),
+  ["a photo with onload", (r) => photo(r, { onload: "alert(1)" })],
+  ["a photo with a volume", (r) => photo(r, { volume: 1 })],
+  ["a photo with __proto__", (r) => text(JSON.stringify(r).replace('"images":[{', '"images":[{"__proto__":{"polluted":1},'))],
+  ["an empty table of photos", (r) => { r.images = []; }],
+  ["17 photos", (r) => { r.images = Array.from({ length: 17 }, () => ({ ...r.images[0] })); }],
+  ["photos as an object", (r) => { r.images = { ...r.images }; }],
+  ["photos null", (r) => { r.images = null; }],
+  ["a hole in the photos", (r) => { r.images.length += 1; }],
+  ["a photo's shape and no photos", (r) => { delete r.images; }],
+  ["a photo out of the table", (r) => { shape(r, "image")[1] = r.images.length; }],
+  ["a photo below 0", (r) => { shape(r, "image")[1] = -1; }],
+  ["a photo 0.5", (r) => { shape(r, "image")[1] = 0.5; }],
+  ["a photo as a string", (r) => { shape(r, "image")[1] = "0"; }],
+  ["a photo by its src", (r) => { shape(r, "image")[1] = "/image/" + ID; }],
+  ["a photo 0 wide", (r) => { shape(r, "image")[2] = 0; }],
+  ["a photo below 0 high", (r) => { shape(r, "image")[3] = -1; }],
+  ["a photo infinitely wide", (r) => raw(r, (x) => { shape(r, "image")[2] = x; }, "1e999")],
+  ["a photo without its height", (r) => { shape(r, "image").pop(); }],
+  ["a photo with one more", (r) => { shape(r, "image").push(1); }],
+  ...[false, 1, "true", null, {}].map((v) => [`own ${JSON.stringify(v)}`, (r) => { own(r).own = v; }]),
+  ["own and a fill", (r) => { own(r).fill = 0; }],
+  ["own and a fill gradient", (r) => { own(r).fill_gradient = 0; }],
+  ["own and a width", (r) => { own(r).width = 1; }],
+  ["own and a line without its width", (r) => { own(r).stroke = 0; }],
+  ["own colours of a circle", (r) => { node(r, "draw", (n) => r.shapes[n[1]][0] === "circle")[2] = r.looks.indexOf(own(r)); }],
+  ["own colours of words, with a line", (r) => { node(r, "draw", (n) => r.shapes[n[1]][0] === "text")[2] = r.looks.push({ own: true, stroke: 0, width: 1 }) - 1; }],
+  ["own colours of a path in a shared part no one uses", (r) => { r.shared.push(["draw", r.shapes.indexOf(shape(r, "path")), r.looks.indexOf(own(r))]); }],
   // sizes
   ["a table 30,000,000 long", (r) => { r.colors = sparse(30000000); }],
   ["a table 2^32 - 1 long", (r) => { r.shapes = sparse(4294967295); }],
@@ -973,6 +1024,10 @@ const MOVING_ATTACKS = [
   ["a shift look in an item outside shift_color", "items", (r) => { r.frames[0].items.push([0, 0, ["draw", 0, 3]]); }],
   ["a hole in a shared part of tracks", "items", (r) => { r.shared[1][3][1].push(["hole"]); }],
   // bombs
+  ["a photo's number by a track", "items", (r) => { first(r.shapes, (s) => s[0] === "image", "photo")[1] = [9]; }],
+  ["a photo's turn by a track", "items", (r) => { r.images[0].turn = [9]; }],
+  ["own colours by a track", "items", (r) => { first(r.looks, (l) => l.own, "own look").own = [9]; }],
+  ["own colours and a shift", "items", (r) => { first(r.looks, (l) => l.own, "own look").fill_shift = true; }],
   ["7,201 frames in all, by items", "items", (r) => { r.frames.push({ n: 3600, items: [] }, { n: 3580, items: [] }); }],
   ["200 items of 100,000 nodes in every frame", "items", (r) => {
     r.shared.push(["group", Array(99999).fill(["draw", 0, 0])]);
@@ -1023,6 +1078,9 @@ const widen = (r) => {
   r.scene[1].push(["draw", 0, 0]);
   return r;
 };
+const pictured = (count, src = "/image/" + ID, code = null) => Object.assign(tiny(["draw", 1, 1]), { // so many photos, the last one drawn
+  code, images: Array.from({ length: count }, () => ({ id: ID, src })), shapes: [["circle", 1], ["image", count - 1, 1, 1]], looks: [{ fill: 0 }, { own: true }]
+});
 result.edges = {
   "asobi's 200,000 nodes": answer(good("nodes-200000.json")),
   "asobi's 200,000 nodes and 1": answer(widen(good("nodes-200000.json"))),
@@ -1054,7 +1112,12 @@ result.edges = {
   "a song of 20 MB inside": answer(Object.assign(tiny(["draw", 0, 0]), {
     code: "x".repeat(Check.MAX_CHARS - 1000),
     song: { id: ID, src: "data:audio/mpeg;base64," + "A".repeat(27962028) }
-  }))
+  })),
+  "4 photos of 10 MB inside": answer(pictured(4, "data:image/svg+xml;base64," + "A".repeat(13981013) + "===".slice(1), "x".repeat(Check.MAX_CHARS - 1000))),
+  "a photo of 14,000,000 characters": answer(pictured(1, "data:image/png;base64,".padEnd(14000000, "A"))),
+  "a photo of 14,000,001 characters": answer(pictured(1, "data:image/png;base64,".padEnd(14000001, "A"))),
+  "16 photos": answer(pictured(16)),
+  "17 photos": answer(pictured(17))
 };
 
 // The moving reels' limits: frames, and frames counted by their biggest
@@ -1308,8 +1371,16 @@ function wrong(r) {
     });
   });
   r.shapes.forEach((s) => {
-    if (!["circle", "ellipse", "rect", "path", "text"].includes(s[0])) problems.push(`a shape ${s[0]}`);
+    if (!["circle", "ellipse", "rect", "path", "text", "image"].includes(s[0])) problems.push(`a shape ${s[0]}`);
     if (s[0] === "text") within(s[3], r.fonts.length, "font");
+    if (s[0] === "image") within(s[1], (r.images || []).length, "photo");
+  });
+  if ("images" in r && !(Array.isArray(r.images) && r.images.length > 0 && r.images.length < 17)) problems.push("photos");
+  else (r.images || []).forEach(({ id, src, turn = 2 }) => {
+    const [where, kind, data] = src.split(/[;,]/); // not check.js's way
+    if (!([`/image/${id}`, `user/${id}`].includes(src) || /^assets\/[^./\s?#][^/\s?#]*\.(png|jpg|jpeg|svg)$/.test(src) ||
+      ["data:image/png", "data:image/jpeg", "data:image/svg+xml"].includes(where) && kind === "base64" && !/[^A-Za-z0-9+/=]/.test(data))) problems.push(`a photo from ${src.slice(0, 40)}`);
+    if (![2, 3, 4, 5, 6, 7, 8].includes(turn)) problems.push(`a turn ${turn}`);
   });
   const frames = r.frames || [];
   let budget = 1e6;
@@ -1322,6 +1393,7 @@ function wrong(r) {
       within(n[1], r.shapes.length, "shape");
       within(n[2], r.looks.length, "look");
       const look = r.looks[n[2]] || {};
+      if (look.own && (look.own !== true || Object.keys(look).some((k) => /^fill/.test(k)) || (r.shapes[n[1]] || [])[0] !== "image")) problems.push("own colours of no photo");
       if ((look.fill_shift || look.stroke_shift) && !shifted) problems.push("a shift look outside shift_color");
     } else if (n[0] === "group" || n[0] === "tiles") n[1].forEach((c) => go(c));
     else if (n[0] === "move") go(n[3]);
@@ -1496,7 +1568,8 @@ result.speed = {
   shapes: speed.scene[1].length,
   milliseconds: time(speed, 21),
   nodes200000: time(good("nodes-200000.json"), 5),
-  song20MB: time(Object.assign(tiny(["draw", 0, 0]), { song: { id: ID, src: "data:audio/mpeg;base64," + "A".repeat(27962028) } }), 3)
+  song20MB: time(Object.assign(tiny(["draw", 0, 0]), { song: { id: ID, src: "data:audio/mpeg;base64," + "A".repeat(27962028) } }), 3),
+  photos40MB: time(pictured(4, "data:image/png;base64," + "A".repeat(13981012)), 3)
 };
 
 result.polluted = prototypes() !== before || ({}).polluted !== undefined || [].polluted !== undefined;

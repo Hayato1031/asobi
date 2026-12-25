@@ -17,12 +17,13 @@
 // To the main thread: { type: "ready" } once listening; { type: "reel", seq,
 // frames, fps, parts, at, bytes, canvas } as a Reel comes; { type: "checked", seq,
 // about | null, ms } once an SVG Reel is checked ({ type: "checked", seq,
-// canvas, ms } for a Canvas reel that passed). From it: { id, type: "frame" |
+// canvas, photos, ms } for a Canvas reel that passed; photos: photosOf in
+// reel-tools.js). From it: { id, type: "frame" |
 // "probe" | "full", seq, ... } (answered { id, blob | reel | null }), and
 // { type: "json", seq, json, ... } when it heard a Reel itself (no channel here).
 import "../safe-reel.js";
 import "../check.js";
-import { describe, frameBlob, probeBlob, playerPack, CANVAS_JSON } from "./reel-tools.js";
+import { describe, frameBlob, probeBlob, playerPack, photosOf, CANVAS_JSON } from "./reel-tools.js";
 
 const MAX_REEL = 96 * 1024 * 1024;
 const kept = new Map(); // seq -> checked Reel (the newest two)
@@ -56,7 +57,8 @@ function take(m) {
     while (kept.size > 2) kept.delete(kept.keys().next().value);
   }
   const ms = performance.now() - t0;
-  self.postMessage(canvas ? { type: "checked", seq, canvas, ms } : { type: "checked", seq, about: reel ? describe(reel) : null, ms });
+  self.postMessage(canvas ? { type: "checked", seq, canvas, photos: photosOf(canvas, m.photos), ms }
+    : { type: "checked", seq, about: reel ? describe(reel) : null, ms });
 }
 
 let channel = null;

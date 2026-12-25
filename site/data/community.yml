@@ -61,11 +61,11 @@
 #   2. Add an entry to the list below (and take out the "[]").
 #   3. Run `rake community:make`. It runs the new piece in the sandbox and
 #      writes site/data/community/<id>.json; it stops if the piece does not
-#      run, takes too long, makes a picture too heavy for a page or plays a
-#      song other than "beat.wav". Change a piece's code later and run it
-#      again (the build refuses a picture made for other code). A .json that
-#      comes with someone's pull request is not proof of what the code
-#      draws: make it again yourself (ALL=1 rake community:make).
+#      run, takes too long, makes a picture too heavy for a page, plays a
+#      song other than "beat.wav" or shows a photo (image). Change a piece's
+#      code later and run it again (the build refuses a picture made for other
+#      code). A .json that comes with someone's pull request is not proof of
+#      what the code draws: make it again yourself (ALL=1 rake community:make).
 #   4. Run the tests (rake test) and build the site (rake site).
 #   5. Open a pull request with community.yml and the new .json file.
 #      Merging it publishes the site.

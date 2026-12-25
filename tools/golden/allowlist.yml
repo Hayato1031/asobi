@@ -182,3 +182,5 @@
   reason: "new in 0.5.0: fade.when_hovered; 0.3.0 has no when_hovered, and the SVG run stops at :svg_hovered."
 - item: "words.yml: when_hovered, example 2"
   reason: "new in 0.5.0: pulse.when_hovered.sounding(note); 0.3.0 has no when_hovered, and the SVG run stops at :svg_hovered."
+- item: "examples/reactions/harp.rb"
+  reason: "new in 0.5.0: animate(2.4).when_hovered.sending(\"/pluck\", i); 0.3.0 has neither word, and the SVG run stops at :svg_hovered."

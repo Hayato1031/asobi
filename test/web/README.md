@@ -87,7 +87,8 @@ an error takes the error away. It also checks what the live view's pages use: `s
 song, no microphone, no audio context, no hint), `code: false` (`c` does nothing), `takes(key)`,
 `hold(markup)`, and that a click a moment after the frame's clock still plays its part. Its last part
 (`test/hovered_test.rb`) is `when_hovered`, frame by frame: strokes, thin lines, fingers, a pause, a
-new Reel, another window; and the copies of an SVG Reel, which the same code hovers.
+new Reel, another window; and the copies of an SVG Reel, which the same code hovers. After that come
+photos: read where the page's `image:` says, and drawn when they come, also paused or being recorded.
 
     node test/web/pending-check.js lib/asobi/web/player.js
 
@@ -114,6 +115,12 @@ JavaScript, leaving), while the test hears the OSC that the live view then sends
 with the mouse and with a finger, and says what played there and in its stage window, and when:
 
     node test/web/hovered-check.mjs http://127.0.0.1:4567/
+
+`photos-pixels.mjs` (run by `test/live_test.rb`) looks for the photo of a sketch in such a page, its side
+view and its stage window, in a page of another address, where it must not show, and in a saved page
+opened with the network cut:
+
+    node test/web/photos-pixels.mjs http://127.0.0.1:4567/ PHOTO_ID SONG_ID saved.html
 
 Headless example:
 
@@ -153,7 +160,8 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
 - `worker-check.js` runs `ruby-worker.js` with a pretend Ruby engine: a motion's whole Reel is made
   in slices with `{ id, working: true }` between them; a newer request stops the build (`skipped`);
   a failing engine answers `{ id, fatal }`. With `v` in the address hash the worker asks for its two
-  own scripts with `?v=<v>` (not the CDN file); a `v` that is not hex is ignored.
+  own scripts with `?v=<v>` (not the CDN file); a `v` that is not hex is ignored. A song or a photo is
+  offered before the run sent after it; reading a photo is answered with its copy.
 - `sonic-pi-check.js` (run by `test/site_test.rb`) plays the pads and the beat of the Sonic Pi page
   (`site/assets/sonic-pi.js`) with a pretend page, clock and sound: when each drum is heard and seen,
   also where the sound starts late, never starts or goes away.
@@ -180,6 +188,17 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   sends Canvas reels: each reaches the player only as the copy `check.js` gives back; a reel `check.js`
   refuses shows the `blocked` text and draws nothing; "Save SVG" asks the worker for `{ type: "svg" }`
   and "Save HTML" carries `check.js` and `paint.js` (and `screen.js` for a reel with a screen).
+  Its `photos` mode (`test/playground_test.rb`) gives the page photos: where in the code each goes, that
+  only the copies are shown, saved and sent to the stage window, what is refused and why, and a crash.
+- `photos-check.mjs` (run by `test/playground_test.rb`) does the same in headless Chrome, as a hand does
+  it: files chosen with the button and dropped, in the playground (with its stage window, a saved page
+  opened from the disk, and a reload) and on the page a shared link opens. It looks at the photos'
+  colours on every canvas (they show the right way round), for the words hidden in the photos in
+  everything the pages made, for a photo read twice or asked for where it is not, and at the buttons
+  on small and large screens.
+  The worker is a pretend one, which answers like `pretend-files.js`.
+
+      node test/web/photos-check.mjs _site input.json
 - `safe-reel-check.js` checks `site/assets/safe-reel.js`, the playground's checker for what an
   engine sends (a link can carry any Ruby, and that Ruby can change how asobi writes SVG). Every
   Reel in the built site's `reels/` must pass with the same frames and parts; a list of attacks
@@ -201,8 +220,20 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   (which needs `'unsafe-eval'`): `rubyString(text)` is `["<hex>"].pack("H*").force_encoding("UTF-8")`
   with hex digits only between the quotes, for ASCII, Japanese, emoji, quotes, backslashes, `#{}`,
   newlines and an empty string; `test/site_test.rb` also evals each one in Ruby and compares.
+  And how it hands over a photo: its bytes go straight into the memory of a pretend ruby.wasm (which
+  grows meanwhile) and the copy's come out of it.
 
       node test/web/ruby-string-check.js _site/assets/VERSION/ruby-engine.js
+
+- `ruby-wasm-check.js` (run by `test/playground_test.rb`) checks how `ruby-engine.js` takes ruby.wasm
+  in: two of its bytes are changed on the way to the compiler (`RUBY_WASM["patch"]` in
+  `site/build.rb`: Ruby 4.0 then does not take 256 MB that it does not need). With a pretend file and
+  a pretend download: cut one byte at a time, in and around the place and anywhere, only these bytes
+  change and progress is told the same; another file at the place, or one that ends too soon, stays as
+  it is, with one word in the console; browsers without `compileStreaming` or `TransformStream`, and
+  those where compiling on the way fails, get the same in one piece.
+
+      node test/web/ruby-wasm-check.js _site/assets/VERSION/ruby-engine.js '{"at":…,"was":"…","now":"…"}'
 
 - `parts-check.mjs` (run by `test/parts_test.rb`) opens a built site in headless Chrome from a
   server where some of the site's parts (`assets/VERSION/`) are a 404 for a while, or for good, as
@@ -267,12 +298,13 @@ entry in `LOAD` (Node: file to spec) and one in `DRAW` (page: spec into a canvas
     rake pixels                             # every one at device scale 1 and 2, about 10 s
     node test/web/pixels-corpus.mjs --only kinds/glow --paint other-paint.js
 
-Each pair is compared by what it has: words 99 % of pixels within 32/255, glow, blur or shadow 99 % within
-16/255, anything else 99.5 % within 8/255; a picture with grain without it, plus the grain's mean and
-standard deviation against the SVG's. Pictures with effects are also painted as where `ctx.filter` is
-missing. Writes `tmp/pixels/summary.json` and `tmp/pixels/report.html` (worst first, with the images of the
+Each pair is compared by what it has: words or photos 99 % of pixels within 32/255, glow, blur or shadow
+99 % within 16/255, anything else 99.5 % within 8/255; a picture with grain without it, plus the grain's
+mean and standard deviation against the SVG's. Pictures with effects are also painted as where `ctx.filter`
+is missing. Writes `tmp/pixels/summary.json` and `tmp/pixels/report.html` (worst first, with the images of the
 worst 16). `test/paint_test.rb` checks the painter in plain Node on fake canvases (`paint-check.js`), and that
 a reel of items and tracks asks a canvas for exactly what the same reel in whole frames does (`same-check.js`).
+`test/image_canvas_test.rb` does the same with photos that come when they are told to (`photo-check.js`).
 
 ## The painter's shortcuts: `shortcuts-check.mjs` (`test/shortcuts_test.rb`)
 

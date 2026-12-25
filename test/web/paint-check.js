@@ -149,7 +149,7 @@ function Canvas() {
     get: (t, k) => (k in t ? t[k] : state[k]),
     set: (t, k, v) => { state[k] = v; log.push([id, "=" + k, plain(v)]); return true; },
   });
-  return { id, width: 300, height: 150, getContext: () => proxy };
+  return (ctx.canvas = { id, width: 300, height: 150, getContext: () => proxy });
 }
 
 // A quicker canvas that keeps, in .shapes, each shape drawn on it since it was
@@ -195,9 +195,16 @@ function Recorder(width = 300, height = 150) {
   return c;
 }
 
+// A photo that is there as soon as it is asked for (photo-check.js has slower ones).
+class Image {
+  constructor() { this.kind = "photo"; this.width = 80; this.height = 40; }
+  addEventListener() {}
+  set src(url) { this.onload(); }
+}
+
 // A page with paint.js (and check.js) in it, its canvases made by make, its fonts (document.fonts) if any.
 function load(paint, check, make = Canvas, fonts = undefined) {
-  const sandbox = { Path2D, document: { createElement: () => make(), fonts } };
+  const sandbox = { Path2D, Image, document: { createElement: () => make(), fonts } };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(paint, "utf8"), sandbox);

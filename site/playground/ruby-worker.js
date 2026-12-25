@@ -1,5 +1,5 @@
 /* asobi playground: runs Ruby off the page, so typing never freezes.
- * Started as  new Worker("assets/<version>/ruby-worker.js#<base64url of JSON {api, wasm, progress}>").
+ * Started as  new Worker("assets/<version>/ruby-worker.js#<base64url of JSON {api, wasm, patch, progress}>").
  * The site's own two scripts come from the same folder, so they are from the same build.
  *
  * Messages in:  { id, code, lang }                 one step: answers the whole Reel
@@ -8,6 +8,12 @@
  *                                                  play "name" (no answer). Taken in the
  *                                                  order it came, so a run sent after it
  *                                                  can play it; it does not stop a build.
+ *               { type: "photo", name, photo }     a picture file, for image "name": the same
+ *               { type: "read", id, name, bytes, lang }
+ *                                                  the copy of a picture file, answered
+ *                                                  { id, photo } (AsobiRubyEngine.readPhoto).
+ *                                                  Only to a worker that runs no sketch: see
+ *                                                  AsobiSketch.photos in sketch-engine.js.
  *               { type: "svg", id, code, lang }    "Save SVG": the same code drawn again
  *                                                  as an SVG Reel, answered { id, json }.
  *                                                  Not a newer edit: it never stops a
@@ -34,7 +40,7 @@ try {
   // ruby.wasm's browser API from the jsDelivr CDN (pinned version; the only external resource).
   importScripts(config.api, "asobi-ruby.js", "ruby-engine.js");
   var told = 0;
-  ready = self.AsobiRubyEngine.boot(config.wasm, config.progress === true && function (got) {
+  ready = self.AsobiRubyEngine.boot(config.wasm, config.patch, config.progress === true && function (got) {
     var now = Date.now();
     if (now - told < 100) return;
     told = now;
@@ -125,15 +131,24 @@ function twoSteps(msg) {
   });
 }
 
-function offerSong(msg) {
+function offer(msg) {
   try {
-    self.AsobiRubyEngine.offerSong(msg.name, msg.id);
+    if (msg.type === "song") self.AsobiRubyEngine.offerSong(msg.name, msg.id);
+    else self.AsobiRubyEngine.offerPhoto(msg.name, msg.photo);
   } catch (e) { /* not a run: if Ruby itself broke, the next run says so */ }
+}
+
+function read(msg) {
+  try {
+    var photo = self.AsobiRubyEngine.readPhoto(msg.name, msg.bytes, msg.lang);
+    self.postMessage({ id: msg.id, photo: photo }, photo.bytes ? [photo.bytes.buffer] : []);
+  } catch (e) { fatal(msg.id, e); }
 }
 
 self.onmessage = function (event) {
   var msg = event.data;
-  if (msg && msg.type === "song") { ready.then(function () { offerSong(msg); }, function () {}); return; }
+  if (msg && (msg.type === "song" || msg.type === "photo")) { ready.then(function () { offer(msg); }, function () {}); return; }
+  if (msg && msg.type === "read") { ready.then(function () { read(msg); }, function () {}); return; }
   if (msg && msg.type === "svg") { ready.then(function () { building ? svgs.push(msg) : svg(msg); }, function () {}); return; }
   if (msg.id > newest) newest = msg.id;
   ready.then(function () {

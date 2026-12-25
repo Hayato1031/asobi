@@ -15,8 +15,11 @@
 // reels.json: { name: { code, whole, preview?, svg? } }, what the playground's
 // runner answers for each code (made by Ruby, see that test); the pretend
 // worker answers a code from it, and { type: "svg" } with its svg. The page's
-// check.js, paint.js, sketch-engine.js and ruby-worker.js (next to playground.js) are the real
-// ones; import() (screen.js) is answered by a pretend module.
+// check.js, paint.js, sketch-engine.js, files.js and ruby-worker.js (next to playground.js) are the
+// real ones; import() (screen.js) is answered by a pretend module.
+//
+// With photos chosen on the page, test/playground_test.rb runs the same with
+// "photos" for "canvas", and reels.json: { "still": JSON of a still Canvas reel }.
 //
 // The pretend worker answers like ruby-worker.js. What it does depends on
 // the code it is asked to run:
@@ -32,9 +35,13 @@
 //                 song the page offered under NAME ({ type: "song" }), or an
 //                 error when there is none; with "moving" in the code, a
 //                 preview first
+//   image "NAME"  ("photos" only) a Canvas reel with the pictures the page
+//                 offered ({ type: "photo" }), or an error (pretend-files.js)
 //   anything else preview, one "working", then the whole Reel
-// Song files are pretend Files whose bytes come from a function, so a
-// "21 MB" file costs only the bytes the page actually reads.
+// { type: "read" } (AsobiSketch.photos asks it of a worker of its own) is
+// answered like Asobi::Web.read_photo: with a copy whose bytes are all others.
+// Files are pretend Files whose bytes come from a function, so a "21 MB" file
+// costs only the bytes the page actually reads.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -89,6 +96,8 @@ const checkSource = fs.readFileSync(path.join(assets, "check.js"), "utf8");
 const paintSource = fs.readFileSync(path.join(assets, "paint.js"), "utf8");
 // (starts the worker; the waits before it is asked for again are cut short)
 const engineSource = fs.readFileSync(path.join(assets, "sketch-engine.js"), "utf8").replace("[1000, 3000]", "[10, 10]");
+const filesSource = fs.readFileSync(path.join(assets, "files.js"), "utf8");
+const { answer } = require("./pretend-files.js");
 const ATTACK = '<image href="x:" onerror="alert(1)"/>';
 const config = fs.readFileSync(playHtml, "utf8").match(/id="play-config">([\s\S]*?)<\/script>/)[1];
 
@@ -122,10 +131,19 @@ class FakeFile {
   slice(a = 0, b = this.size) { return new FakeFile(this.name, b - a, this.type, this.byteAt, this.reads, this.start + a); }
   arrayBuffer() {
     this.reads.push({ name: this.name, start: this.start, size: this.size });
-    return Promise.resolve(this.bytes().buffer);
+    return this.gone ? Promise.reject(new Error("NotReadableError")) : Promise.resolve(this.bytes().buffer);
   }
 }
-const pattern = (i) => (i * 31 + (i >> 8)) & 255; // the bytes of every pretend song
+const pattern = (i) => (i * 31 + (i >> 8)) & 255; // the bytes of every pretend file
+
+// What Asobi::Web.read_photo says of a picture file.
+const other = (bytes) => bytes.map((b) => b ^ 255); // the bytes of the pretend copy
+function readPhoto(name, bytes) {
+  if (name.startsWith("broken")) return { error: "asobi cannot read " + JSON.stringify(name) };
+  const kind = name.split(".").pop().toLowerCase();
+  return { id: nodeCrypto.createHash("sha256").update(bytes).digest("hex").slice(0, 12), kind: kind === "jpeg" ? "jpg" : kind,
+           width: 640, height: 480, turn: kind === "png" || kind === "svg" ? 1 : 6, size: bytes.length, bytes: other(bytes) };
+}
 
 // What the page should name a song: SHA-256 of its size (decimal digits),
 // its first MiB and its last MiB (or all of it up to 2 MiB), first 12 hex.
@@ -163,7 +181,7 @@ function page(options) {
   const blobs = {};
   let nextBlob = 1;
   const elements = {};
-  ["code", "stage", "status", "play-fc", "code-tint", "copy", "reset", "download", "song", "song-file",
+  ["code", "stage", "status", "play-fc", "code-tint", "copy", "reset", "download", "choose", "file",
    "share", "share-menu", "share-x", "share-art", "play-view", "undo", "keep", "beside", "beside-stage", "beside-swap", "beside-drop"].forEach((id) => { elements[id] = element(id); });
   elements["share-menu"].hidden = true;
   elements.download.disabled = true;
@@ -174,25 +192,29 @@ function page(options) {
 
   // The page engine's Ruby (file:// only), when options.pageEngine.
   const pageRuby = {
-    calls: [], songs: {},
-    boot: () => Promise.resolve(),
+    calls: [], songs: {}, photos: {},
+    boot: (...given) => { pageRuby.booted = given; return Promise.resolve(); },
     run: (code) => pageRuby.start(code).json,
     start: (code) => {
       pageRuby.calls.push("start:" + code);
       if (code.startsWith("crash")) throw new Error("RuntimeError: unreachable");
-      const s = songAnswers(code, pageRuby.songs);
-      return { json: s ? s.whole : JSON.stringify({ frames: ["<g/>"], fps: 1, view: [0, 0, 1, 1], code, error: null }), pending: false };
+      const s = songAnswers(code, pageRuby.songs), a = options.answers && options.answers({ code }, {}, pageRuby.photos);
+      return { json: s ? s.whole : a ? a.whole : JSON.stringify({ frames: ["<g/>"], fps: 1, view: [0, 0, 1, 1], code, error: null }), pending: false };
     },
     step: () => ({ done: true, json: null }),
     drop: () => {},
-    offerSong: (name, id) => { pageRuby.calls.push("song:" + name + ":" + id); pageRuby.songs[name] = id; return true; }
+    offerSong: (name, id) => { pageRuby.calls.push("song:" + name + ":" + id); pageRuby.songs[name] = id; return true; },
+    offerPhoto: (name, photo) => { pageRuby.calls.push("photo:" + name + ":" + photo.id); pageRuby.photos[name] = photo; return true; },
+    readPhoto: (name, bytes, lang) => { pageRuby.calls.push("read:" + name + ":" + lang); return readPhoto(name, bytes); }
   };
 
   class FakeWorker {
     constructor(url) {
       this.url = url;
       this.got = [];
+      this.read = []; // what it was asked to read, instead of running a sketch
       this.songs = {};
+      this.photos = {};
       this.terminated = false;
       this.held = null;
       workers.push(this);
@@ -200,12 +222,18 @@ function page(options) {
       setTimeout(() => this.say(failBoot ? { type: "failed", message: "no wasm" } : { type: "ready" }), 5);
     }
     say(m) { if (!this.terminated && this.onmessage) this.onmessage({ data: m }); }
-    postMessage(m) {
+    postMessage(m, moved) {
+      if (m.type === "read") {
+        this.read.push({ name: m.name, size: m.bytes.length, lang: m.lang, moved: !!moved && moved[0] === m.bytes.buffer });
+        setTimeout(() => this.say({ id: m.id, photo: readPhoto(m.name, m.bytes) }), 5);
+        return;
+      }
       this.got.push(m);
       if (m.type === "song") { this.songs[m.name] = m.id; return; } // like Asobi::Web.offer_song: no answer
+      if (m.type === "photo") { this.photos[m.name] = m.photo; return; }
       if (this.held !== null) return; // busy with "hold": never gets to this one
       setTimeout(() => {
-        const r = options.answers && options.answers(m, this.songs);
+        const r = options.answers && options.answers(m, this.songs, this.photos);
         if (r) {
           if (r.preview) this.say({ id: m.id, json: r.preview, pending: true });
           if (r.hold) { this.held = m.id; return; }
@@ -262,7 +290,8 @@ function page(options) {
   }
 
   class FakeBlob {
-    constructor(parts, opts) { this.text = parts.join(""); this.type = (opts && opts.type) || ""; }
+    constructor(parts, opts) { this.parts = parts; this.text = parts.join(""); this.type = (opts && opts.type) || ""; }
+    bytes() { return Buffer.concat(this.parts.map((p) => Buffer.from(p))); }
   }
   class FakeURL extends URL {
     static createObjectURL(blob) { const u = "blob:" + (nextBlob++); blobs[u] = blob; return u; }
@@ -277,6 +306,7 @@ function page(options) {
     if (name) {
       return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(SCRIPTS[name]) });
     }
+    if (/\/(marbles\.jpg|logo\.svg)$/.test(url)) return Promise.resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(Uint8Array.from([1, 2, 3]).buffer) });
     if (url.endsWith("beat.wav")) {
       const buf = Uint8Array.from([82, 73, 70, 70]).buffer; // "RIFF"
       return Promise.resolve({ ok: true, status: 200, headers: { get: () => "audio/wav" }, arrayBuffer: () => Promise.resolve(buf) });
@@ -367,6 +397,7 @@ function page(options) {
     addEventListener: () => {},
     console: { error: () => {}, log: () => {} },
     AsobiPlayer: FakePlayer,
+    Image: class { addEventListener() {} }, // (a photo is asked for and never comes: test/web/photos-check.mjs has real ones)
     AsobiCodeURL: { fromHash: () => null, key: () => "k", encode: () => "e", settings: () => null, withSettings: (hash) => hash },
     AsobiSteps: { took: () => {}, shared: () => {}, hands: () => {} }, // (test/steps_test.rb has the real one)
     AsobiSite: { loadReel: (key, done) => { if (options.prebuilt) setTimeout(() => done(options.prebuilt), 0); },
@@ -389,6 +420,7 @@ function page(options) {
     }
   };
   vm.runInContext(engineSource, win, options.importScreen ? importHook : {});
+  vm.runInContext(filesSource, win);
   vm.runInContext(source, win);
 
   const editor = elements.code;
@@ -401,12 +433,14 @@ function page(options) {
     marker: () => { const m = extra.find((e) => e.id === "selftest"); return m ? JSON.parse(m.textContent) : null; },
     edit: (code) => { editor.value = code; editor.dispatchEvent({ type: "input" }); },
     file: (name, size, type) => new FakeFile(name, size, type, pattern, reads),
-    // what the file input does once files are chosen
-    choose: (files) => { const input = elements["song-file"]; input.files = files; input.dispatchEvent({ type: "change" }); },
+    // what the file input does once files are chosen, and what dropping them does
+    choose: (files) => { const input = elements.file; input.files = files; input.dispatchEvent({ type: "change" }); },
+    drop: (files) => playEl.dispatchEvent({ type: "drop", dataTransfer: { types: ["Files"], files }, preventDefault: () => {} }),
     // a stage window says hello on the channel
     stageHello: () => channels[0].onmessage({ data: { type: "hello", seq: null } }),
     stageSays: (m) => channels[0].onmessage({ data: m }),
-    songMessages: (w) => w.got.filter((m) => m.type === "song")
+    songMessages: (w) => w.got.filter((m) => m.type === "song"),
+    photoMessages: (w) => w.got.filter((m) => m.type === "photo")
   };
 }
 
@@ -772,8 +806,196 @@ async function canvasScenarios() {
   return result;
 }
 
+// ---- photos chosen on the page ------------------------------------------------
+// Each scenario is a page of its own; they run side by side.
+async function photoScenarios() {
+  const still = JSON.parse(JSON.parse(fs.readFileSync(reelsFile, "utf8")).still);
+  const result = { ui: cfg.ui };
+  const last = (list) => list[list.length - 1];
+  const answers = (m, songs, photos) => ({ whole: JSON.stringify(answer(m.code, songs, photos, still)) });
+  const photoPage = async (more = {}) => { const p = page({ selftest: false, answers, ...more }); await sleep(50); return p; };
+  const write = async (p, code) => { p.edit(code); await sleep(450); };
+  const PHOTO = 3000; // bytes
+  const photo = (p, name, size = PHOTO) => p.file(name, size, "");
+  // The names a page's pretend worker was told, by id.
+  const namesOf = (p) => Object.fromEntries(p.workers.flatMap((w) => p.photoMessages(w)).map((m) => [m.photo.id, m.name]));
+  const shows = (p) => { const r = last(p.shown), names = namesOf(p); return r.error || (r.images || []).map((i) => names[i.id] || i.src); };
+
+  // 1. Where a photo goes in the code: { code, then the files of each drop }.
+  //    (Every pretend file of one size has the same bytes, so the sizes differ.)
+  async function places() {
+    const cases = {
+      nothing: ["", ["cat.jpg"]],
+      noImage: ["show circle", ["cat.jpg"]],
+      sample: ['show image("marbles.jpg", 80).spin\n', ["cat.jpg"]],
+      sampleTwice: ['a = image("marbles.jpg", 80)\nb = image "marbles.jpg"\nshow a + b.move(up: 90)\n', ["cat.jpg"]],
+      samples: ['show image("marbles.jpg") + image("logo.svg")\n', ["cat.jpg", "dog.png"]],
+      oneSampleLeft: ['show image("marbles.jpg") + image("logo.svg")\n', ["cat.jpg"], ["dog.png"]],
+      another: ["show circle\n", ["cat.jpg"], ["dog.png"]],
+      anotherOfTwo: ["show circle\n", ["cat.jpg"], ["dog.png", "sun.svg"]],
+      noPlace: ['show image("cat.jpg") + image("dog.png")\n', ["cat.jpg", "dog.png"], ["sun.svg"]],
+      gone: ['show image("mine.jpg", 80).spin\n', ["cat.jpg"]],
+      goneByItsName: ['show image("mine.jpg", 80).spin\n', ["mine.jpg"]],
+      goneFirst: ['show image("marbles.jpg") + image("mine.jpg")\n', ["cat.jpg"]],
+      goneTwo: ['show image("one.jpg") + image("two.jpg")\n', ["cat.jpg", "dog.png"]],
+      goneInAVariable: ['name = "mine.jpg" # "mine.jpg"\nshow image(name)\n', ["cat.jpg"]],
+      goneWorkedOut: ['n = 2\nshow image("cat#{n}.jpg")\n', ["me.jpg"]],
+      inAComment: ['# image("marbles.jpg") is nice\nshow circle\n', ["cat.jpg"]],
+      inAText: ['show text("image")\n', ["cat.jpg"]],
+      oddName: ["show circle\n", ['my "best" #{cat}.jpg']],
+      folder: ["show circle\n", ["photos/cat.jpg"]]
+    };
+    result.places = {};
+    await Promise.all(Object.entries(cases).map(async ([name, [code, ...drops]]) => {
+      const p = await photoPage();
+      await write(p, code);
+      let size = PHOTO;
+      for (const files of drops) { p.drop(files.map((f) => photo(p, f, size++))); await sleep(150); }
+      result.places[name] = { code: p.editor.value, shows: shows(p), offered: p.photoMessages(p.workers[0]).map((m) => m.name), status: p.status() };
+    }));
+  }
+
+  // 2. What reads a photo: a worker of its own, once per choice of files, that
+  //    is stopped after. The worker that runs sketches hears of it before the
+  //    run that shows it, and never gets a byte. Only the copy has an address.
+  async function reading() {
+    const p = await photoPage();
+    await write(p, "show circle\n");
+    const file = photo(p, "cat.jpg");
+    p.choose([file, photo(p, "dog.png", 4000)]);
+    const now = { status: p.status(), workers: p.workers.length };
+    await sleep(200);
+    const [main, reader] = p.workers, told = p.photoMessages(main);
+    result.reading = {
+      now, workers: p.workers.length, reader: { read: reader.read, ran: reader.got.length, stopped: reader.terminated }, stopped: main.terminated,
+      told, order: main.got.map((m) => m.type || "run"),
+      blobs: Object.values(p.blobs).map((b) => ({ type: b.type, copyOf: ["cat.jpg", "dog.png"][[PHOTO, 4000].findIndex((n) => Buffer.from(other(p.file("", n).bytes())).equals(b.bytes()))] })),
+      address: p.mounts.map((m) => m.image("user/" + told[0].photo.id)), stranger: p.mounts[0].image("user/cccccccccccc"), shipped: p.mounts[0].image("assets/logo.svg"),
+      notASong: p.mounts[0].song("user/" + told[0].photo.id)
+    };
+    // The same file again: the same address. A song starts no such worker.
+    const blobs = Object.keys(p.blobs).length;
+    p.choose([photo(p, "cat.jpg")]);
+    await sleep(200);
+    result.reading.again = { blobs: Object.keys(p.blobs).length - blobs, shows: shows(p) };
+    // Another file with its name: it takes its place, and the code stays.
+    p.choose([photo(p, "cat.jpg", 5000)]);
+    await sleep(200);
+    result.reading.sameName = { code: p.editor.value, shown: last(p.shown).images[0].id === last(p.photoMessages(main)).photo.id, other: last(p.shown).images[0].id !== told[0].photo.id };
+    const workers = p.workers.length;
+    p.choose([p.file("beat.mp3", 1000, "audio/mpeg")]);
+    await sleep(200);
+    result.reading.song = { workers: p.workers.length - workers, told: p.songMessages(main).map((m) => m.name) };
+  }
+
+  // 3. Chosen while Ruby is still on its way: it is fetched once, then read.
+  async function early() {
+    const p = page({ selftest: false, answers });
+    p.edit("show circle\n");
+    p.choose([photo(p, "cat.jpg")]);
+    const now = p.workers.length;
+    await sleep(300);
+    result.early = { now, workers: p.workers.length, code: p.editor.value, shows: shows(p) };
+  }
+
+  // 4. A song and photos and a file no sketch can use, dropped together.
+  async function together() {
+    const p = await photoPage();
+    await write(p, 'show image("marbles.jpg")\n');
+    p.drop([p.file("notes.txt", 10, "text/plain"), p.file("tune.mp3", 1000, "audio/mpeg"), photo(p, "cat.jpg")]);
+    await sleep(200);
+    result.together = { code: p.editor.value, shows: shows(p), song: last(p.shown).song, status: p.status(), errors: p.shown.filter((r) => r.error).length };
+  }
+
+  // 5. Files the page cannot take: why, over the picture; the code stays, and the next picture shows again.
+  async function refused() {
+    const files = {
+      kind: (p) => p.file("notes.txt", 10, "text/plain"), big: (p) => photo(p, "huge.jpg", cfg.photoLimit + 1),
+      broken: (p) => photo(p, "broken.jpg"), gone: (p) => Object.assign(photo(p, "away.jpg"), { gone: true })
+    };
+    result.refused = { limit: cfg.photoLimit };
+    await Promise.all(Object.entries(files).map(async ([name, file]) => {
+      const p = await photoPage();
+      await write(p, "show circle\n");
+      p.choose([file(p)]);
+      await sleep(200);
+      const said = last(p.shown).error;
+      const got = { error: said, status: p.status(), code: p.editor.value, reads: p.reads.length, workers: p.workers.length, offered: p.photoMessages(p.workers[0]).length };
+      await write(p, "show circle # 2\n");
+      result.refused[name] = { ...got, after: shows(p) };
+    }));
+  }
+
+  // 6. A new worker (Ruby broke) is told every file before anything runs; so is Ruby on the page (file://).
+  async function crash() {
+    const p = await photoPage({ answers: (m, ...rest) => (m.code.startsWith("crash") ? null : answers(m, ...rest)) });
+    await write(p, 'n = 2\nshow image("cat#{n}.jpg")\n');
+    p.choose([photo(p, "me.jpg")]);
+    await sleep(200);
+    p.choose([p.file("tune.mp3", 1000, "audio/mpeg")]);
+    await sleep(200);
+    p.edit("crash a");
+    await sleep(500);
+    const fresh = p.workers[p.workers.length - 1];
+    result.crash = { told: fresh.got.map((m) => (m.type || "run") + " " + (m.name || m.code)) };
+
+    const q = page({ selftest: false, answers, failBootAfter: 0, protocol: "file:", pageEngine: true });
+    await sleep(200);
+    await write(q, 'show image("marbles.jpg")\n');
+    q.choose([photo(q, "cat.jpg")]);
+    await sleep(200);
+    // (Both start the Ruby of the page's config, with what to change in its file.)
+    result.starts = { worker: JSON.parse(Buffer.from(fresh.url.split("#")[1], "base64url")), onThePage: q.pageRuby.booted };
+    result.crash.onThePage = { calls: q.pageRuby.calls.map((c) => c.replace(/:[0-9a-f]{12}$/, ":ID")), shows: last(q.shown).images.map((i) => i.src.replace(/[0-9a-f]{12}$/, "ID")) };
+  }
+
+  // 7. What leaves the page: the stage gets the copies by their ids next to the
+  //    Reel; a saved page has them inside, and nothing of the tab's addresses.
+  async function leaving() {
+    const p = await photoPage({ stage: true });
+    p.stageHello();
+    await write(p, 'show image("marbles.jpg") + image("logo.svg")\n');
+    p.choose([photo(p, "cat.jpg"), p.file("tune.mp3", 1000, "audio/mpeg")]);
+    await sleep(200);
+    const m = last(p.posted.filter((x) => x.type === "reel")), sent = JSON.parse(m.json), id = p.photoMessages(p.workers[0])[0].photo.id;
+    const copy = Buffer.from(other(p.file("", PHOTO).bytes()));
+    const label = p.downloadBtn.textContent === cfg.ui.save_html;
+    p.downloadBtn.click();
+    await sleep(100);
+    const d = last(p.downloads), html = d ? d.content : "";
+    const reel = JSON.parse(html.slice(html.lastIndexOf(".update(") + 8, html.lastIndexOf(");\n</script>")));
+    result.leaving = {
+      stage: { images: sent.images.map((i) => i.src.replace(id, "ID")), photos: Object.keys(m.photos).map((k) => k === id), copy: m.photos[id].bytes().equals(copy), type: m.photos[id].type,
+               song: "song" in sent, text: /blob:|data:/.test(m.json) },
+      html: { label, filename: d && d.filename, images: reel.images.map((i) => [i.src.split(",")[0], i.turn || 1]), song: reel.song.src.split(",")[0],
+              copy: reel.images[0].src.split(",")[1] === copy.toString("base64"), original: html.includes(Buffer.from(p.file("", PHOTO).bytes()).toString("base64")),
+              places: /blob:|user\//.test(html), fetched: p.fetched.filter((u) => /blob:|marbles|logo/.test(u)) }
+    };
+  }
+
+  // 8. Long code, as a link may bring it: a file still finds its place at once (one after the other, for the time).
+  async function long() {
+    const many = (s) => s.repeat(Math.ceil(100_000 / s.length)), line = 'show image("cat.jpg")\n';
+    const codes = { blanks: "show circle" + many(" ") + "x", quotes: `x = "'` + many(`\\"\\'`), play: "play" + many(" ") + "x", places: many('image "mine.jpg"\n') };
+    result.long = {};
+    for (const [name, code] of Object.entries(codes)) {
+      const p = await photoPage({ answers: () => ({ whole: JSON.stringify(still) }) });
+      await write(p, code);
+      const began = performance.now();
+      p.choose([photo(p, "cat.jpg"), p.file("tune.mp3", 1000, "audio/mpeg")]);
+      while (p.editor.value === code && performance.now() - began < 30_000) await sleep(5);
+      const right = 'play "tune.mp3"\n' + (name === "places" ? code.replaceAll("mine.jpg", "cat.jpg") : code + "\n" + line);
+      result.long[name] = { right: p.editor.value === right, ms: Math.round(performance.now() - began) };
+    }
+  }
+
+  await Promise.all([places(), reading(), early(), together(), refused(), crash(), leaving()]);
+  await long();
+  return result;
+}
+
 (async () => {
-  if (mode === "canvas") { console.log(JSON.stringify(await canvasScenarios())); process.exit(0); }
+  if (mode === "canvas" || mode === "photos") { console.log(JSON.stringify(await (mode === "canvas" ? canvasScenarios() : photoScenarios()))); process.exit(0); }
   const result = { crashed: cfg.ui.crashed, ruby_failed: cfg.ui.ruby_failed, blocked: cfg.ui.blocked };
 
   // 1. Ruby breaks while running a sketch ({ id, fatal }): a new worker, a
