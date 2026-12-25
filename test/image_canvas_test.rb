@@ -5,7 +5,9 @@ require "json"
 require_relative "photo_files"
 
 # Photos and logos in the reel of a Canvas (lib/asobi/canvas.rb): DESIGN.md
-# section 18, "写真とロゴ:リールと再生画面".
+# section 18, "写真とロゴ:リールと再生画面". How the browser reads and draws
+# them is test/web/photo-check.js, in Node, below, and test/pixels_test.rb, in
+# Chrome.
 class ImageCanvasTest < Minitest::Test
   include PhotoFiles
 
@@ -206,5 +208,122 @@ class ImageCanvasTest < Minitest::Test
     JS
     _, err, status = capture3_utf8("node", "-e", script, CHECK, stdin_data: JSON.generate(reels, max_nesting: false))
     assert status.success?, err
+  end
+
+  # ---- in the browser's painter (test/web/photo-check.js: a photo 80 by 40
+  # pixels, 40 by 20 in a picture 100 by 100) ----
+
+  PAINT = File.expand_path("../lib/asobi/web/paint.js", __dir__)
+  PLACED = { "on" => "main", "name" => "drawImage", "args" => [-20, -10, 40, 20], "m" => [1, 0, 0, 1, 50, 50], "alpha" => 1, "op" => "source-over" }.freeze
+
+  def painted
+    node_here
+    self.class.instance_variable_get(:@painted) || begin
+      cat = photo(20)
+      growing = cat.animate(1) { |_, t| photo(20 + (40 * t)) }
+      out, err, status = capture3_utf8("node", File.expand_path("web/photo-check.js", __dir__), PAINT, CHECK, stdin_data: Asobi::Reel.json(reel(growing)))
+      assert status.success?, err
+      self.class.instance_variable_set(:@painted, JSON.parse(out))
+    end
+  end
+
+  def test_nothing_is_drawn_until_a_photo_comes
+    waits = painted["waits"]
+    assert_equal ["/image/a1b2c3d4e5f6"], waits["asked"]
+    assert_equal [[], 0], waits["before"], "drawn, and what the player heard"
+    assert_equal 1, waits["heard"], "it is told once"
+    assert_equal [PLACED], waits["after"]
+  end
+
+  # EXIF's table of the ways a camera is held: the sides of the picture the
+  # file's first row and first column are on.
+  TURNS = { 1 => %i[top left], 2 => %i[top right], 3 => %i[bottom right], 4 => %i[bottom left],
+            5 => %i[left top], 6 => %i[right top], 7 => %i[right bottom], 8 => %i[left bottom] }.freeze
+  FAR = { top: :bottom, bottom: :top, left: :right, right: :left }.freeze
+
+  def corner(*sides) = [sides.include?(:right) ? 1 : 0, sides.include?(:bottom) ? 1 : 0]
+
+  def test_a_photo_is_turned_once_when_it_comes
+    painted["turns"].each.with_index(1) do |turned, turn|
+      row, column = TURNS[turn]
+      assert_equal turn < 5 ? [80, 40] : [40, 80], turned["size"], "turn #{turn}"
+      assert_equal [corner(row, column), corner(row, FAR[column]), corner(FAR[row], column)], turned["corners"], "turn #{turn}"
+      assert_equal [1, 0, 0, 1], turned["again"], "the smaller ones are made from it"
+    end
+  end
+
+  # At most 2,048 pixels long, then half as big and so on, each made once from
+  # the one before; the smallest with a pixel for each on screen is drawn.
+  def test_the_sizes_kept_of_a_photo
+    sizes = painted["sizes"]
+    big = [[2048, 1536], [1024, 768], [512, 384], [256, 192], [128, 96], [64, 48], [32, 24]]
+    assert_equal [big, big], sizes.values_at("4000x3000", "2048x1536").map { _1["kept"] }
+    assert_equal [[2048, 2048], [16, 16]], sizes["9000x9000"]["kept"].values_at(0, -1)
+    assert_equal [[300, 200], [150, 100], [75, 50], [38, 25]], sizes["300x200"]["kept"], "no bigger than it is"
+    assert_equal [[2048, 1], [1024, 1], [512, 1]], sizes["5000x1"]["kept"]
+    assert_equal [[[1, 1]]] * 2, sizes.values_at("1x1", "0x0").map { _1["kept"] }
+    sizes.each do |name, size|
+      assert_equal ["photo", *0...(size["kept"].size - 1)], size["from"], name
+      assert_equal ["high"], size["quality"], name
+    end
+    assert_equal [32, 32, 64, 128, 512, 2048].map { [_1, _1] }, sizes["4000x3000"]["drawn"], "at 0.01, 0.5, 1, 2, 10 and 100, twice each"
+    assert_equal [38, 38, 75, 150, 300, 300].map { [_1, _1] }, sizes["300x200"]["drawn"]
+  end
+
+  # In its own colours a photo goes straight onto the picture, seen through
+  # as well; only one with a line round it needs a layer then.
+  def test_a_photo_in_its_own_colours
+    own = painted["own"]
+    assert_equal [["main", "drawImage", 1]], own["own"]
+    assert_equal [["main", "drawImage", 0.5]], own["faded"]
+    assert_equal [["main", "drawImage", 1], ["main", "strokeRect", 1]], own["lined"]
+    assert_equal [["layer", "drawImage", 1], ["layer", "strokeRect", 1], ["main", "drawImage", 0.5]], own["both"].select { _1[2] }
+  end
+
+  # Painted, once for a colour or a gradient: what shows of it is filled, as
+  # its rectangle would be, on a canvas of its own (8 are kept).
+  def test_a_painted_photo
+    got = painted["painted"]
+    copy = { "on" => "another", "name" => "drawImage", "args" => [0, 0], "m" => [1, 0, 0, 1, 0, 0], "alpha" => 1 }
+    fill = { "on" => "another", "name" => "fillRect", "args" => [-20, -10, 40, 20], "m" => [1, 0, 0, 1, 20, 10], "alpha" => 1, "op" => "source-in" }
+    assert_equal [copy, fill.merge("fill" => "rgba(220,20,60,1)"), PLACED], got["first"]
+    assert_equal ["drawImage"], got["second"]
+    shades = ["linear:-20,0,20,0", [0, "rgba(220,20,60,1)"], [1, "rgba(0,0,128,1)"]]
+    assert_equal [copy, fill.merge("fill" => shades), PLACED], got["shaded"]
+    assert_equal ["drawImage"], got["still"]
+    assert_equal [2, 2], got["sizes"].map { _1.uniq.size }, "a gradient lies otherwise on another size"
+    assert_equal({ "kept" => 8, "canvases" => 8, "made" => 0 }, got["crowds"][0])
+    assert_equal({ "kept" => 8, "canvases" => 8, "made" => 12 }, got["crowds"][1])
+    assert_equal [1, 1, 0], got["shifts"].map(&:size), "a colour that moves: once for each it has"
+  end
+
+  # The next picture's photos are not read again, and where to read them is
+  # the page's to say (mount's image:).
+  def test_photos_stay_and_are_read_where_the_page_says
+    kept = painted["kept"]
+    assert_equal [1, 1, 2, 2, 3, 4], kept["here"], "read so far: the same twice, another, gone, turned another way, and back"
+    assert_equal ["/image/a1b2c3d4e5f6"], kept["seen"]
+    assert_equal "blob:here", kept["src"]
+    assert_equal ["drawImage"], kept["drawn"]
+    assert_equal [[], false], kept["nowhere"], "null: nothing drawn, nothing asked for"
+    assert_empty kept["said"]
+  end
+
+  def test_a_photo_that_cannot_be_read
+    assert_equal ["asobi cannot read photo a1b2c3d4e5f6"], painted["failed"]["said"]
+    assert_equal %w[beginPath arc fill], painted["failed"]["drawn"], "the rest is drawn"
+  end
+
+  def test_a_click_is_on_its_rectangle
+    assert_equal [[1, 1, 1, 0, 0, 0]] * 2, painted["hits"], "there yet or not"
+  end
+
+  # What shows of a photo is the window (a layer), not its outline.
+  def test_a_photo_as_a_window
+    assert_equal({ "photo" => ["source-in"], "tile" => ["source-in"], "round" => [] }, painted["windows"])
+  end
+
+  def test_a_size_that_moves
+    assert_equal [[[-5, -10, 10, 20]], [[-10, -20, 20, 40]], [[-12.5, -25, 25, 50]]], painted["moving"]
   end
 end

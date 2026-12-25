@@ -15,7 +15,8 @@
 // the context, make layers (canvases other than the main one) of finite whole
 // sizes no bigger than the canvas grown by a quarter of its longer side each
 // way (and no more of them than 16 canvases' pixels can hold; and one sheet
-// of 2,048 x 2,048 for still letters), and shadows and blurs at most the
+// of 2,048 x 2,048 for still letters), keep photos (3,000 x 2,000, there at
+// once) no bigger than that either, and shadows and blurs at most the
 // canvas diagonal; each hit answers react numbers.
 // Prints { accepted, refused, draws, moving, sheets, failures: [[source, message]], ms }.
 "use strict";
@@ -34,6 +35,7 @@ function Canvas() {
   canvases.push(self);
   const state = { filter: "none", font: "10px sans-serif", shadowColor: "rgba(0,0,0,0)", shadowOffsetX: 0, shadowOffsetY: 0 };
   const ctx = {
+    canvas: self,
     getContextAttributes: () => ({ willReadFrequently: false }),
     measureText: (s) => { const size = parseFloat(state.font) || 10; return { width: s.length * size / 2, fontBoundingBoxAscent: 0.9 * size, fontBoundingBoxDescent: 0.25 * size,
       actualBoundingBoxLeft: s.length * size / 4, actualBoundingBoxRight: s.length * size / 4, actualBoundingBoxAscent: 0.8 * size, actualBoundingBoxDescent: 0.2 * size }; },
@@ -57,7 +59,9 @@ function Canvas() {
         const far = Math.hypot(main.width, main.height) + 1e-6;
         if (Math.abs(args[5] + state.shadowOffsetX) > far || Math.abs(args[6] + state.shadowOffsetY) > far) bad(`shadow offset ${args[5] + state.shadowOffsetX}, ${args[6] + state.shadowOffsetY}`);
       }
-      if (m === "drawImage" || m === "putImageData") { if (args.some((a) => typeof a === "number" && Math.abs(a) > 1e7)) bad(`${m} ${args}`); }
+      // (a photo goes to its shape's rectangle, in its own units)
+      if (m === "drawImage" && !args[0].photo || m === "putImageData") { if (args.some((a) => typeof a === "number" && Math.abs(a) > 1e7)) bad(`${m} ${args}`); }
+      if (m === "drawImage" && args[0].photo && self.layer && !self.clears.length) self.photo = true; // a photo kept, or painted (a layer is cleared first)
       if (m === "clearRect" && !args[0] && !args[1]) self.clears.push([args[2], args[3]]);
       if (m === "fillText" || m === "strokeText") { num(args[1], m); num(args[2], m); }
     };
@@ -75,8 +79,13 @@ function Canvas() {
   return self;
 }
 class Path2D { arc() {} ellipse() {} rect() {} moveTo() {} lineTo() {} bezierCurveTo() {} quadraticCurveTo() {} closePath() {} }
+class Image {
+  constructor() { this.photo = true; this.width = 3000; this.height = 2000; }
+  addEventListener() {}
+  set src(url) { this.onload(); }
+}
 
-const sandbox = { Path2D, document: { createElement: () => Canvas() } };
+const sandbox = { Path2D, Image, document: { createElement: () => Canvas() } };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(paintJs, "utf8"), sandbox);
@@ -112,6 +121,8 @@ function drawAll(reel, source, out) {
       const layers = c.clears.filter(([cw, ch]) => cw !== 2048 || ch !== 2048), sheet = layers.length < c.clears.length;
       if (sheet && (++sheets > 1 || c.width !== 2048 || c.height !== 2048)) bad(`${sheets} sheets, ${c.width} x ${c.height}`);
       if (!(Number.isInteger(c.width) && Number.isInteger(c.height) && c.width >= 0 && c.height >= 0)) bad(`canvas ${c.width} x ${c.height}`);
+      if (c.photo && (c.width > 2048 || c.height > 2048)) bad(`a photo of ${c.width} x ${c.height}`);
+      if (c.photo) continue;
       for (const [cw, ch] of layers) if (!(cw <= box[0] + 1e-9 && ch <= box[1] + 1e-9)) bad(`layer ${cw} x ${ch} past ${box}`);
       if (!sheet) area += c.width * c.height;
     }

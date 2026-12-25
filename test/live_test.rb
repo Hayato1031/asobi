@@ -1295,6 +1295,25 @@ class LiveTest < Minitest::Test
     assert_equal({ "frames" => 30, "prepared" => 2 }, rec["renewed"], "a new reel while recording: its own picture again")
   end
 
+  # Photos in the same pretend page, with pictures that come when told
+  # (DESIGN.md section 18): read where the page's image: says, drawn once
+  # more when they are there, also in a still or a paused picture and in a
+  # recording. [how often the picture was drawn, how often its photo] each.
+  def test_a_photo_is_drawn_when_it_comes
+    r = pending_check["photos"]
+    still = r["still"]
+    assert_equal ["user/000000000001"], still["asked"], "the function is given the checked src"
+    assert_equal "blob:user/000000000001", still["src"], "and what it answers is read"
+    assert_equal [[1, 0], [1, 0], [2, 1]], still.values_at("before", "waiting", "after"), "a still picture: without it, then once with it"
+    assert_equal({ "read" => 1, "after" => [3, 2] }, r["saved"], "the sketch saved again: not read again, and there at once")
+    draws, = r["paused"]["before"]
+    assert_equal({ "src" => "user/000000000002", "before" => [draws, 0], "after" => [draws + 1, 1] }, r["paused"], "paused, without a function, without sound")
+    assert_equal({ "asked" => false, "seen" => [1, 0], "error" => false }, r["none"], "null: nothing is read, and the rest is drawn")
+    shown = { "early" => true, "late" => true, "read" => 0 }
+    assert_equal({ "still" => shown, "moving" => shown, "comes" => shown.merge("early" => false) }, r["films"],
+                 "a recording shows the photo of the screen without reading it again, also one that comes while it runs")
+  end
+
   # The bands of a Canvas reel's values (DESIGN.md section 16, 値) and its
   # reacts taken as parts, in plain Node (test/web/player-check.js; the rest
   # of its answers are test/site_test.rb's).
