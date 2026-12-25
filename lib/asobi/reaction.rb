@@ -73,16 +73,18 @@ module Asobi
   #           Asobi::Sending), or nil (0.5.0, DESIGN.md section 18)
   #   once    for "hover": true when the pointer coming over it plays it once
   #           (when_hovered, 0.5.0), or nil: it loops while the pointer is there
+  #   curve   for "value": what a sum makes of the value (by(low * 0.5)), 2
+  #           to 61 numbers from 0 to 1 (Value#curve, 0.5.0), or nil
   Reaction = Picture.define(:motion, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands,
-                            :osc, :lo, :hi, :hit, :sent, :once) do
+                            :osc, :lo, :hi, :hit, :sent, :once, :curve) do
     def initialize(motion:, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil,
-                   band: nil, bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil) = super
+                   band: nil, bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil) = super
 
     def inspect
       fields = [turn, once && "once", key, from, what, band && "band #{band} of #{bands}", beat && "beat #{beat}",
                 slider && "slider #{slider.inspect}", osc && (turn == "osc" ? osc.inspect : "osc #{osc.inspect}"),
                 lo && "in #{lo}..#{hi}",
-                hit && "hit", toggle && "toggle", sound, sent && "sending #{sent.address.inspect}"]
+                hit && "hit", curve && "curve", toggle && "toggle", sound, sent && "sending #{sent.address.inspect}"]
       "#<Asobi::Reaction #{fields.compact.join(" ")} #{motion.inspect}>"
     end
     alias_method :to_s, :inspect
@@ -98,8 +100,9 @@ module Asobi
       Reaction.new(**to_h, sound: Sounds.of(sound))
     end
 
-    # The picture it shows at rest (its first frame).
-    def rest = picture_at(0)
+    # The picture it shows at rest: its first frame, or for a value the one
+    # where that starts.
+    def rest = picture_at(turn == "value" ? Value.resting(self) * (motion.peak || motion.every) : 0)
 
     # The picture of the motion at +seconds+. At the end of the loop (the
     # last frame of a value that goes the whole loop) it is the loop's end
@@ -417,6 +420,8 @@ module Asobi
     # or a value (Asobi::Value), which can move many pictures:
     #   knob = by(:slider, :size)         flower.pulse(to: 3).by(knob)
     #   dot.pulse(to: 2).by(on_beat)      dust.fade(from: 0, to: 1).by(when_pressed("1", toggle: true))
+    # or a sum with one, kept from 0 to 1:
+    #   flower.pulse.by(by(:mic) * 2)     flower.spin.by(1 - by(:mouse_x))
     # (bands: makes a list of values, not one: give each picture its band,
     # by(:music, bands: 32).map { |band| bar.by(band) }.)
     def by(from, what = nil, toggle: nil, bands: nil, in: nil)
@@ -424,7 +429,8 @@ module Asobi
       Reactions.no_bands(bands, from)
       raise Messages.error(ArgumentError, :flash_on_by) if flashes
 
-      Motion.react(self, turn: "value", **Value.of(from, what, binding.local_variable_get(:in)).reaction)
+      value = Value.of(from, what, binding.local_variable_get(:in))
+      Motion.react(self, turn: "value", **value.reaction, curve: value.curve)
     end
 
     # Right after a reaction word that leaves parts on the page clock
@@ -442,8 +448,7 @@ module Asobi
     # This reaction (its plan a Plan::React) with +changes+ to its fields.
     def reacting(**changes)
       react = Plan::React.new(**plan.to_h, **changes)
-      moving = react.targets.to_h { [_1, true] }.compare_by_identity
-      Motion.build(every, plan: react, seed:) { |t| react.source.moment(t, moving) }
+      Motion.build(every, plan: react, seed:) { |t| react.source.moment(t, Motion.resting(react)) }
     end
   end
 

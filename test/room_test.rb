@@ -505,7 +505,7 @@ class RoomTest < Minitest::Test
     }.each do |name, motion|
       tree = Asobi::Clock.of(motion)
       plan = motion.plan
-      moving = plan.targets.to_h { [_1, true] }.compare_by_identity
+      moving = Asobi::Motion.resting(plan)
       [[0.0, 0.0], [0.7, 0.3], [2.3, 0.5]].each do |t, d|
         own = plan.turn == "value" ? d * (plan.source.peak || plan.source.every) : d
         expected = Asobi::Room.resolve(plan.source.moment(t, moving, own))

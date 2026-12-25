@@ -103,7 +103,7 @@ module Asobi
       # flower.spin.pulse.when_clicked.sending("/note", 60); and once:
       # flower.spin.pulse.when_hovered).
       React = Data.define(:source, :targets, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands,
-                          :osc, :lo, :hi, :hit, :sent, :once)
+                          :osc, :lo, :hi, :hit, :sent, :once, :curve)
     end
 
     # The plan of this motion (a Plan::...). Internal: for a canvas build.
@@ -1033,7 +1033,7 @@ module Asobi
       # A reaction word on +motion+ (when_clicked ...): a Reaction when
       # nothing is left on the page clock, else a Motion (D1).
       def react(motion, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil,
-                bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil)
+                bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil)
         word = Reactions.word(turn, once)
         early = sent_by(motion) and raise sent_early(early, word)
 
@@ -1045,12 +1045,20 @@ module Asobi
         moving = moved.to_h { [_1, true] }.compare_by_identity
         unless page_clock?(motion, moving)
           return Reaction.new(motion:, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:, band:, bands:, osc:, lo:, hi:,
-                              hit:, sent:, once:)
+                              hit:, sent:, once:, curve:)
         end
 
         plan = Plan::React.new(source: motion, targets: moved.freeze, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:,
-                               band:, bands:, osc:, lo:, hi:, hit:, sent:, once:)
-        build(lcm_period(page_loops(motion, moving)), plan:, seed: motion.seed) { |t| motion.moment(t, moving) }
+                               band:, bands:, osc:, lo:, hi:, hit:, sent:, once:, curve:)
+        build(lcm_period(page_loops(motion, moving)), plan:, seed: motion.seed) { |t| motion.moment(t, resting(plan)) }
+      end
+
+      # The second of its own loop at which each motion that +plan+ (a
+      # Plan::React) moves waits for it: 0, or for a value where that starts
+      # (a hair before the end of a loop, which is its start again).
+      def resting(plan)
+        place = plan.turn == "value" ? Value.resting(plan) : 0.0
+        plan.targets.to_h { |motion| [motion, place * (motion.peak || (motion.every * (1 - 1e-8)))] }.compare_by_identity
       end
 
       # Where in its loop a motion of +period+ is at time +t+: 0.0 up to 1.0.
@@ -1145,15 +1153,15 @@ module Asobi
 
     # The picture at page time +t+, with the motions in +rest+ (a Hash of
     # them, compare_by_identity) held on the clock of a reaction that has
-    # not started: at +react+ seconds of it, 0 unless a trail's copy is
-    # drawn earlier (the picture of a D1 reaction before it plays,
-    # Plan::React). Rooms are not resolved. With nothing in +rest+ it is
-    # at(t). Internal.
+    # not started, each at its second there (Motion.resting), +react+ seconds
+    # later: 0 unless a trail's copy is drawn earlier (the picture of a D1
+    # reaction before it plays, Plan::React). Rooms are not resolved. With
+    # nothing in +rest+ it is at(t). Internal.
     def moment(t, rest, react = 0.0)
       Motion.quietly(@seed) do
         case (plan = @plan)
         when Plan::Word, Plan::Frames
-          own = rest.key?(self) ? react : t
+          own = rest.key?(self) ? rest[self] + react : t
           next Motion.node_at(plan.step.call(own), t) if plan.kind_of?(Plan::Frames) && plan.kind == :motion
 
           node = plan.source.is_a?(Motion) ? Room.resolve(plan.source.moment(t, rest, react)) : plan.source
@@ -1167,7 +1175,7 @@ module Asobi
           end
           Motion.trail_layers(plan.count, plan.gap, t, moment)
         when Plan::React
-          plan.source.moment(t, rest.merge(plan.targets.to_h { [_1, true] }), react)
+          plan.source.moment(t, rest.merge(Motion.resting(plan)), react)
         end
       end
     end

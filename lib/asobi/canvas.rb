@@ -82,11 +82,11 @@ module Asobi
                     "shift_color" => %i[from to more] }.freeze
     # A react's fields, as the reel writes them, in this order (check.js
     # copies them in it): a value's one source is from (with what or band),
-    # slider, key, beat or osc (with lo and hi, or hit); once (a hover's),
-    # toggle and hit are true. A react of turn "osc" has its osc (and sound or
-    # note). One that sends has the number of its message in sends last
-    # (Builder#numbered).
-    REACT_FIELDS = %i[turn once key from slider beat what band osc lo hi hit toggle sound note].freeze
+    # slider, key, beat or osc (with lo and hi, or hit), and a curve when it
+    # is a sum with one; once (a hover's), toggle and hit are true. A react of
+    # turn "osc" has its osc (and sound or note). One that sends has the
+    # number of its message in sends last (Builder#numbered).
+    REACT_FIELDS = %i[turn once key from slider beat what band osc lo hi hit curve toggle sound note].freeze
 
     module_function
 
@@ -136,15 +136,16 @@ module Asobi
     # keys and addresses as text, a band and a note as whole numbers, the
     # ends of an OSC value's in: (lo, hi) as they were written (not
     # rounded: an Integer stays one), once, toggle and hit as true (only true
-    # is written). Also the head of a value in the reel's "screen" field
-    # (Asobi::Screen.field).
+    # is written), a curve as its numbers. Also the head of a value in the
+    # reel's "screen" field (Asobi::Screen.field).
     def react_fields(fields)
       out = {}
       REACT_FIELDS.each do |name|
         value = fields.fetch(name) { fields[name.to_s] }
         next if value.nil? || value == false
 
-        out[name.to_s] = value.is_a?(Integer) || value.is_a?(Float) || value == true ? value : value.to_s
+        as_is = value.is_a?(Integer) || value.is_a?(Float) || value == true || value.is_a?(Array)
+        out[name.to_s] = as_is ? value : value.to_s
       end
       out
     end

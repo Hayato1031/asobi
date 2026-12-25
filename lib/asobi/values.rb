@@ -109,6 +109,20 @@ module Asobi
     # The number it is when what it follows is at +v+ (0 to 1).
     def at(v) = sum ? Sums.at(self, v) : v
 
+    # What its sum makes of the value, as by and the screen effects give it to
+    # the browser, which gets no sums: the numbers of the 61 places, kept
+    # from 0 to 1, or the first and the last when a straight line runs
+    # through them all. nil without a sum, and when nothing changes by it.
+    def curve
+      return unless sum
+
+      line = numbers.map { _1.clamp(0.0, 1.0) }
+      first, *, last = line
+      straight = line.each_with_index.all? { |n, i| (first + ((last - first) * Sums::PLACES[i]) - n).abs < 1e-5 }
+      line = (straight ? [first, last] : line).map { Canvas.exact(_1.round(5)) }
+      line unless line == [0, 1]
+    end
+
     # Is it one band of a sound (an element of by(:music, bands: 32))?
     def banded? = source == "band"
 
@@ -121,7 +135,7 @@ module Asobi
     # always made, { from: "mic", what: "low" }; one band of a sound is
     # { from: "music", band: 3, bands: 32 }; OSC is { osc: "/bass" },
     # { osc: "/note", lo: 0, hi: 127 } (in: 0..127) or, for on_osc,
-    # { osc: "/kick", hit: true }.
+    # { osc: "/kick", hit: true }. Its sum is not in them (see curve).
     def reaction
       name = args.first
       return { from: args[0], band: args[1], bands: args[2] } if banded?
@@ -249,8 +263,25 @@ module Asobi
         return by(thing, what, range) unless thing.is_a?(Value) && what.nil?
 
         no_range!(thing, what, range)
-        thing
+        return thing unless thing.color?
+
+        raise Messages.error(ArgumentError, :bad_value_source, got: thing.code, sources: Reactions.list(Reactions::VALUE_SOURCES))
       end
+
+      # Where +curve+ (Value#curve, or nil) takes +v+, from 0 to 1, as the
+      # browser reads it.
+      def along(curve, v)
+        return v unless curve
+
+        at = v * (curve.size - 1)
+        i = [at.floor, curve.size - 2].min
+        curve[i] + ((curve[i + 1] - curve[i]) * (at - i))
+      end
+
+      # Where the value that +reaction+ (a Reaction or a Plan::React) follows
+      # turns its motion to before anything happens: 0, or what its sum
+      # makes of that.
+      def resting(reaction) = along(reaction.curve, 0.0)
 
       # The value of by(:osc, +address+): the first number OSC sends to the
       # address, from 0 to 1, or with +range+ (in: 0..127) from that range

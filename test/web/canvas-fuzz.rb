@@ -14,8 +14,8 @@
 # writes OUT_DIR/bases/NAME.json (the reels the cases come from),
 # OUT_DIR/cases.jsonl (a case's JSON on each line), OUT_DIR/moving.jsonl
 # (the same from the moving reels, with SEED + 1) and OUT_DIR/values.jsonl
-# (stage 3's sliders and toggles and 0.4.1's OSC at random, with SEED + 3:
-# [whether the check passes it, the reel]). test/canvas_check_test.rb runs the same kind
+# (stage 3's sliders and toggles, 0.4.1's OSC and 0.5.0's curves at random, with
+# SEED + 3: [whether the check passes it, the reel]). test/canvas_check_test.rb runs the same kind
 # of cases through check.js (test/web/canvas-check.js); a test of the
 # painter can draw the ones check.js lets through.
 require "json"
@@ -164,8 +164,8 @@ module CanvasFuzz
   # A react's fields by its turn, as check.js copies them.
   TURNS = { "click" => %w[toggle sound note], "hover" => %w[once sound note], "key" => %w[key toggle sound note],
             "beat" => %w[from sound note], "osc" => %w[osc sound note],
-            "value" => %w[key from slider beat what band osc lo hi hit toggle] }.freeze
-  ORDER = %w[turn once key from slider beat what band osc lo hi hit toggle sound note].freeze
+            "value" => %w[key from slider beat what band osc lo hi hit curve toggle] }.freeze
+  ORDER = %w[turn once key from slider beat what band osc lo hi hit curve toggle sound note].freeze
   SOURCES = %w[key from slider beat osc].freeze
   # [good, bad] for each field.
   FIELDS = {
@@ -184,7 +184,9 @@ module CanvasFuzz
               ["bass", "/", "/" + ("a" * 64), "/ba ss", "/a*", "/bass\n", "/bassé", "__proto__", "constructor", "", 1, nil, ["/bass"]]],
     "lo" => [[0, -1.5, 0.25, 127], ["0", nil, true, {}]], # (Infinity: canvas-check.js's attacks; these are parsed again in Ruby)
     "hi" => [[1, 0.5, -2, 64], ["1", nil, [1], false]],
-    "hit" => [[true], [false, "true", 1, nil]]
+    "hit" => [[true], [false, "true", 1, nil]],
+    "curve" => [[[0, 0.5], [1, 0], [0.25, 0.25], [0, 1, 0.5], Array.new(61) { (_1 / 60.0)**2 }],
+                [[], [1], Array.new(62, 0.5), [0, 1.5], [-0.1, 1], [0, "1"], [nil, 1], [[0, 1]], { "0" => 0, "1" => 1 }, 1, 0, "", "01", true, nil]]
   }.freeze
   KEY = /\A(?:.|[A-Za-z][A-Za-z0-9]+)\z/m
   SLIDER = /\A\p{L}[\p{L}\p{M}\p{Nd} _-]*\z/
@@ -228,7 +230,7 @@ module CanvasFuzz
     sources.each { react[_1] = field(_1, random) }
     heard = %w[mic music].include?(react["from"])
     chance = { "key" => 14, "from" => 18, "osc" => 19, "toggle" => react.key?("key") || turn == "click" ? 10 : 1, "once" => 10, "sound" => 4, "note" => 4,
-               "what" => heard ? 6 : 1, "band" => heard ? 5 : 1 } # in 20
+               "what" => heard ? 6 : 1, "band" => heard ? 5 : 1, "curve" => 5 } # in 20
     ((turn == "key" ? ["key"] : []) + (turn == "beat" ? ["from"] : []) + (turn == "osc" ? ["osc"] : []) + (allowed - SOURCES - %w[lo hi hit])).each do |name|
       react[name] = field(name, random) if random.rand(20) < chance.fetch(name)
     end
@@ -308,7 +310,8 @@ module CanvasFuzz
              "beat" => %w[mic music].method(:include?), "what" => %w[low mid high pitch].method(:include?),
              "band" => ->(v) { v.is_a?(Integer) && v >= 0 && v < bands }, "sound" => %w[pop kick snare hat clap bell].method(:include?),
              "note" => ->(v) { v.is_a?(Integer) && v.between?(0, 127) }, "osc" => method(:address?),
-             "lo" => method(:number?), "hi" => method(:number?), "hit" => true.method(:equal?) }
+             "lo" => method(:number?), "hi" => method(:number?), "hit" => true.method(:equal?),
+             "curve" => ->(v) { v.is_a?(Array) && v.size.between?(2, 61) && v.all? { |n| number?(n) && n.between?(0, 1) } } }
     return false unless TURNS.key?(turn) && (react.keys - ["turn"] - TURNS[turn]).empty?
     return false unless react.all? { |name, v| name == "turn" || good.fetch(name).call(v) }
 

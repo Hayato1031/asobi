@@ -426,11 +426,12 @@ module Asobi
     # Does +reaction+ (a Reaction or a Plan::React) use a slider, a switch,
     # a band of a sound, a value of a key or of the beat, or OSC (a value,
     # or on_osc after a motion: DESIGN.md section 17)? Or is it the part of
-    # a word that was given a value, circle(10 + low * 40) (section 18)?
+    # a word that was given a value, circle(10 + low * 40), or a sum in by
+    # (section 18)?
     def svg_values?(reaction)
       reaction.is_a?(ValuePart) ||
         !reaction.slider.nil? || !reaction.band.nil? || reaction.toggle == true || !reaction.beat.nil? ||
-        !reaction.osc.nil? || (reaction.turn == "value" && !reaction.key.nil?)
+        !reaction.osc.nil? || !reaction.curve.nil? || (reaction.turn == "value" && !reaction.key.nil?)
     end
 
     # D13: nor a reaction (a click, a key, a beat or a value) that moves

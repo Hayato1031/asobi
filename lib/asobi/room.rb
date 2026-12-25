@@ -2111,6 +2111,7 @@ module Asobi
         when Frames then frames(node, t, react)
         when React
           drive = @drives.is_a?(Hash) ? @drives.fetch(node, 0.0) : @drives
+          drive = Value.along(node.fields[:curve], drive)
           loops = node.turn == "hover" && !node.fields[:once]
           at(node.child, t, { drive: drive.to_f, turn: node.turn, loops:, later: 0.0 })
         when Later then at(node.child, t - node.seconds, react && react.merge(later: react[:later] + node.seconds))
