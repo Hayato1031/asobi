@@ -134,6 +134,22 @@ module Asobi
             "いまの数を取り出したりできません（いまは %{got}）。範囲を決めるなら clamp を使います。例：%{value}.clamp(0.5, 1)。" \
             "値が大きい間だけ見せるなら、動きの後ろに by で付けます。例：star.fade(from: 0, to: 1).by(%{value})"
       },
+      value_in_math: {
+        en: "by(...) is a number that keeps changing while the picture plays, so Ruby's own words, such as Math.sin, " \
+            "can't take it. Work with + - * / **, abs and clamp, like circle(10 + by(:music, :low) * 40). " \
+            "To go back and forth, use a word that moves with the clock (sway, animate).",
+        ja: "by(…) の数は、絵が動いている間ずっと変わるので、Ruby の Math.sin などには渡せません。" \
+            "計算に使えるのは + - * / ** と abs と clamp です。例：circle(10 + by(:music, :low) * 40)。" \
+            "行ったり来たりさせるなら、時計で動く言葉（sway・animate）を使ってください。"
+      },
+      picture_in_math: {
+        en: "A picture is not a number, also when it moves or reacts, so Ruby's own words, such as Math.sin, " \
+            "can't take it. The time an animate block gets is a number, " \
+            "like star.animate(2) { |s, t| s.move(up: Math.sin(t * 6.28) * 20) }",
+        ja: "絵は（動く絵や、反応する絵も）数ではないので、Ruby の Math.sin などには渡せません。" \
+            "animate のブロックが受け取る時間 t は数なので、計算に使えます。" \
+            "例：star.animate(2) { |s, t| s.move(up: Math.sin(t * 6.28) * 20) }"
+      },
       value_by_zero: {
         en: "%{got} divides by 0 when %{value} is %{v}, and nothing can be divided by 0. Add something so that it " \
             "never gets there, like 10 / (1 + %{value})",

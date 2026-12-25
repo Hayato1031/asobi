@@ -107,9 +107,30 @@ module Asobi
     module Detailed
       def detailed_message(highlight: false, **)
         text = super
-        hint = Retired.hint(self)
+        hint = Retired.hint(self) || InMath.hint(self)
         hint ? "#{text}\n#{hint}" : text
       end
+    end
+  end
+
+  # Math.sin(low), rand(low): Ruby's own functions make a number of what they
+  # get without asking it, so no word of asobi can teach there, and "can't
+  # convert Asobi::Value into Float" does not. The hint for it is shown where
+  # the one for a retired word is.
+  module InMath
+    # The teaching text for +error+, or nil when it is about anything else.
+    def self.hint(error)
+      return unless error.is_a?(TypeError)
+
+      name = error.message[/\bAsobi::(\w+) into (?:Float|Integer)\b/, 1]
+      given = Asobi.const_get(name) if name && Asobi.const_defined?(name)
+      return unless given.is_a?(Class)
+
+      if given <= Value then Messages.text(:value_in_math)
+      elsif given <= Art then Messages.text(:picture_in_math)
+      end
+    rescue StandardError
+      nil
     end
   end
 
@@ -412,10 +433,10 @@ module Asobi
         end
 
         line = line_in(error, path)
-        retired = Retired.hint(error)
-        head = retired || message.lines.first.to_s.strip
+        hint = Retired.hint(error) || InMath.hint(error)
+        head = hint || message.lines.first.to_s.strip
         text = line ? "#{name}:#{line}  #{head}" : head
-        retired ? text : text + suggestion(error)
+        hint ? text : text + suggestion(error)
       end
 
       def line_in(error, path)
@@ -526,3 +547,4 @@ Object.include(Asobi::ShowWord)
 Object.include(Asobi::PlayWord)
 Object.include(Asobi::SendOscWord)
 NameError.prepend(Asobi::Retired::Detailed)
+TypeError.prepend(Asobi::Retired::Detailed)
