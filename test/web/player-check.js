@@ -499,6 +499,34 @@ const hand = {};
   hand.sliders = { first, swapped, labels, back, kept, forgotten };
 }
 
+// ---- where the sliders start (0.5.0, DESIGN.md section 18): as each new Reel says, but one that
+// was moved stays where it is; forgotten, it starts anew. A stage window shows the same at each step
+{
+  const pg = page(1e12), h = pg.mount(), sp = page(1e12), st = sp.mount({ controls: false, keys: false, sound: false }), apart = [];
+  const save = (names, starts) => {
+    const reel = canvasReel(names.map((n) => ({ turn: "value", slider: n })), Object.assign({ sliders: names }, starts && { starts }));
+    [h, st].forEach((one) => one.player.update(reel));
+    return places();
+  };
+  const places = () => {
+    [pg, sp].forEach((one) => one.frame(one.now + 20));
+    const drive = pg.last().drive.slice(), inputs = h.knobs.children.map((l) => +l.children[0].value);
+    if (String(drive) !== String(sp.last().drive)) apart.push([drive, sp.last().drive.slice()]);
+    return String(drive) === String(inputs) ? drive : { drive, inputs };
+  };
+  save(["a", "b"], [0.5, 0]);
+  const alone = [pg, sp].map((one) => one.last().drive.slice()); // the stage window has no lead yet
+  h.player.lead((m) => st.player.follow(structuredClone(m)));
+  const opened = places(), changed = save(["a", "b"], [0.7, 0.2]);
+  h.knob(0, 0.9);
+  const moved = save(["a", "b"], [0.1, 0.4]), without = save(["a", "b"]);
+  h.knob(1, 0); // moved to where it is
+  const same = save(["a", "b"], [0.1, 0.6]), other = save(["c"], [1]), back = save(["a", "c"], [0.3, 0.8]);
+  for (let i = 1; i <= 65; i++) save(["z" + i], [0.5]);
+  const forgotten = save(["a"], [0.3]), again = save(["a"], [0.6]);
+  hand.starts = { alone, opened, changed, moved, without, same, other, back, forgotten, again, apart };
+}
+
 // ---- a value read along its curve (0.5.0, DESIGN.md section 18): a line of 2 numbers, of 3
 // and of 61, none; of a slider (paused too), and of a key, which falls the other way round
 {

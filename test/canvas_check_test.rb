@@ -138,7 +138,7 @@ class CanvasCheckTest < Minitest::Test
     dot = circle(3)
     red = circle(6).colored(:crimson)
     gold = square(8).colored(:gold)
-    values = [red.pulse(every: 1, to: 3).by(Asobi.by(:slider, :size)), red.fade(every: 1, from: 0, to: 1).by(Asobi.by(:slider, "大きさ")),
+    values = [red.pulse(every: 1, to: 3).by(Asobi.by(:slider, :size, start: 0.5)), red.fade(every: 1, from: 0, to: 1).by(Asobi.by(:slider, "大きさ")),
               red.orbit(radius: 10, every: 4).by(Asobi.by(:slider, "trail length")),
               red.move(right: 20).spin(every: 4).when_pressed("1", toggle: true), red.bounce(every: 1, height: 20).when_pressed("1").sounding(:kick),
               red.move(right: 20).spin(every: 7).pulse(every: 1, to: 1.5).when_pressed("ArrowUp", toggle: true).sounding(:e4),
@@ -375,7 +375,7 @@ class CanvasCheckTest < Minitest::Test
   # 0.5.0's curves (DESIGN.md section 18): what a sum makes of a value, after
   # its source's fields and before a toggle, for a value of every source, in a
   # frame's react and in screen effects. Straight, it is 2 numbers; else 61
-  # (built-sums has some).
+  # (built-sums has some). And where its sliders start.
   MOVING_CURVES = JSON.parse(<<~JSON)
     {"frames": [[[["move", 0, -1, ["react", {"turn": "value", "from": "mouse_y", "curve": [0.5, 1]}, ["hole"]]]], [["move", 0, -2, ["draw", 0, 0]]]]],
      "scene": ["group", [
@@ -387,7 +387,7 @@ class CanvasCheckTest < Minitest::Test
        ["react", {"turn": "value", "osc": "/note", "lo": 0, "hi": 127, "curve": [1, 0.5]}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
        ["react", {"turn": "value", "osc": "/kick", "hit": true, "curve": [0, 1, 0]}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
        ["frames", 0, 2, 0, [-6, -8, 12, 14], ["word", {"is": "spin", "every": 7}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]]]],
-     "values": {"sliders": ["size", "dirt"], "toggles": ["1"], "bands": 4, "osc": ["/note", "/kick"]},
+     "values": {"sliders": ["size", "dirt"], "starts": [0.5, 0], "toggles": ["1"], "bands": 4, "osc": ["/note", "/kick"]},
      "screen": {"glitch": {"turn": "value", "slider": "dirt", "curve": [0, 0.5]}, "crt": {"turn": "value", "from": "mouse_x", "curve": [1, 0.75, 0.5]}}}
   JSON
 
@@ -510,11 +510,12 @@ class CanvasCheckTest < Minitest::Test
                 { "osc" => ["/kick"] }, { "glitch" => { "turn" => "value", "osc" => "/kick", "hit" => true } },
                 [["/note"]], ["/note", { "turn" => "value", "slider" => "size" }], { "turn" => "click", "send" => 0 },
                 [1, 0], Array.new(61, 0.5), { "turn" => "value", "slider" => "size", "curve" => [0, 0.5] },
+                [0.5], [0, 1, 0.33333], { "sliders" => ["size"], "starts" => [0.5] },
                 [0], [1], [12], [15], "1fy+[8[8[8", "2!V-!", "4a-! $", "1! ", "1f", "0\"", { "n" => 1, "items" => [] }, [0, 0, ["draw", 0, 0]],
                 { "n" => 4, "items" => [[0, 3, ["draw", 2, 0]]], "between" => true }, ["move", [1], 0, ["draw", 0, 0]]].freeze
   MOVING_KEYS = %w[fill_shift stroke_shift is every delay peak clockwise turn key from what band sound note values pending
                    frames slider toggle beat sliders toggles screen feedback pixelated glitch chromatic crt osc lo hi hit
-                   sends send curve tracks n items between].freeze
+                   sends send curve starts tracks n items between].freeze
 
   # Moving reels broken at random: half by CanvasFuzz, half with one of the
   # above put in somewhere (and now and then one of CanvasFuzz's changes).

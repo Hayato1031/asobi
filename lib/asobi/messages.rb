@@ -227,6 +227,17 @@ module Asobi
         ja: "つまみの名前は文字で始め、文字・数字・空白・_・- で 32 字までにしてください（いまは %{got}）。" \
             "例：by(:slider, :size)、by(:slider, :大きさ)"
       },
+      bad_start: {
+        en: "start: is where a slider starts, a number from 0 to 1, like by(:slider, :size, start: 0.5). You gave %{got}.",
+        ja: "start: には、つまみの始まりの場所を 0 から 1 までの数で書いてください（いまは %{got}）。" \
+            "例：by(:slider, :size, start: 0.5)"
+      },
+      start_differs: {
+        en: "The slider %{name} starts at %{one} in one place and at %{other} in another, and a slider has one start. " \
+            "Make it once and use it again, like knob = by(:slider, %{name}, start: %{other})",
+        ja: "つまみ %{name} の始まりが、%{one} と %{other} の2つあります。1つのつまみの始まりは1つです。" \
+            "1回だけ作って使い回してください。例：knob = by(:slider, %{name}, start: %{other})"
+      },
       too_many_sliders: {
         en: "This picture has %{count} sliders, more than the 16 asobi can show. Use fewer, " \
             "or give one slider to several motions, like knob = by(:slider, :size)",

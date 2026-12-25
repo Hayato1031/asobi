@@ -827,6 +827,16 @@ const MOVING_ATTACKS = [
   ...[["of 1", [1]], ["past 1", [0, 2]], ["as a number", 0.5]]
     .map(([name, v]) => [`a screen effect's curve ${name}`, "curves", (r) => { r.screen.glitch.curve = v; }]),
   ["a send's value with a curve", "sends", (r) => { r.sends[1][2].curve = [0, 0.5]; }],
+  // where the sliders start (0.5.0): a number from 0 to 1 for each of them, and none without them
+  ...fields("curves", "starts", (r) => [r.values, "starts"], [["of 1 for 2 sliders", [0.5]], ["of 3 for 2 sliders", [0.5, 0, 0]], ["empty", []],
+    ["past 1", [0.5, 1.001]], ["below 0", [-0.001, 0]], ["of a NaN", [NaN, 0]], ["of a text", ["0.5", 0]], ["of a null", [0.5, null]],
+    ["of true", [true, 0]], ["in a list", [[0.5, 0]]], ["as an object", { 0: 0.5, 1: 0, length: 2 }], ["as a number", 0.5], ["as a string", "00"],
+    ["null", null], ["true", true], ["30,000,000 long", sparse(30000000)]]),
+  ["starts to Infinity", "curves", (r) => raw(r, (x) => { r.values.starts[0] = x; }, "1e999")],
+  ["a hole in the starts", "curves", (r) => { r.values.starts.length = 1; r.values.starts.length = 2; }],
+  ["starts of a slider gone", "curves", (r) => { r.values.sliders.pop(); }],
+  ...[["empty", []], ["of 1", [0.5]]].map(([name, v]) => [`starts ${name} without sliders`, "words", (r) => { r.values = { starts: v }; }]),
+  ["starts instead of sliders", "react", (r) => { push(r, ["react", { turn: "value", slider: "size" }, ["draw", 0, 0]]); (r.values ||= {}).starts = [0.5]; }],
   ["a word's send", "sends", (r) => { wordOf(r, "bounce").send = 0; }],
   ["a screen effect's send", "sends", (r) => { r.screen = { crt: { turn: "value", slider: "size", send: 0 } }; }],
   // laters
@@ -1373,6 +1383,8 @@ function wrong(r) {
   frames.forEach((part, m) => part.flat().forEach((c) => walk(c, r.shared.length, null, true, [`frames ${m}`])));
   walk(r.scene, r.shared.length, false, false, []);
   if (budget < 0) problems.push("too big to look through");
+  if ("starts" in values && !(Array.isArray(values.starts) && values.sliders && values.starts.length === values.sliders.length &&
+                              values.starts.every((n) => n >= 0 && n <= 1))) problems.push(`starts ${JSON.stringify(values.starts)}`);
   for (const k of ["sliders", "toggles", "osc"]) {
     const list = values[k] || [];
     if (list.length > 16 || new Set(list).size !== list.length || list.length !== used[k].size || !list.every((x) => used[k].has(x))) {

@@ -551,7 +551,7 @@ Exactly one source:
 | Source | Value | Goes with |
 |---|---|---|
 | `from` | `"mouse_x"` or `"mouse_y"`: the pointer, from the left or top edge of `view` to the other. `"mic"` or `"music"`: how loud it is | for sound, `what` or `band` |
-| `slider` | the slider of this name, from 0. The player draws it | |
+| `slider` | the slider of this name, from 0, or from its place in `starts`. The player draws it | |
 | `key` | 1 when the key goes down, back to 0 in half a second | `toggle`: 0 and 1 in turn, gliding for half a second |
 | `beat` | `"mic"` or `"music"`: 1 on each beat, back to 0 in half a second | |
 | `osc` | the last number sent to this [OSC](#osc) address. Since 0.4.1 | `lo` and `hi`, or `hit` |
@@ -566,6 +566,7 @@ Exactly one source:
 | Field of `values` | Value |
 |---|---|
 | `sliders` | the names of all sliders in use, in the order to show them. 1 to 16 |
+| `starts` | where each of these sliders starts, from 0 to 1, in the same order: one number for each. Only with `sliders`; leave it out when all start at 0. A slider follows it until someone moves it. Since 0.5.0 |
 | `toggles` | the keys of all switches in use. 1 to 16 |
 | `bands` | how many bands the sound is split into, 1 to 64. Exactly when a `band` is in use |
 | `osc` | the OSC addresses in use. 1 to 16. Since 0.4.1 |
@@ -580,7 +581,17 @@ A slider's name starts with a letter, then has letters, digits, spaces, `_` and 
 }
 ```
 
-The same slider the other way round, big at the left end and small at the right:
+The same slider, half way when the picture opens:
+
+```json
+{
+  "scene": ["react", { "turn": "value", "slider": "size" },
+    ["word", { "is": "pulse", "every": 1, "peak": 0.5, "to": 2 }, ["draw", 0, 0], [-40, -40, 80, 80]]],
+  "values": { "sliders": ["size"], "starts": [0.5] }
+}
+```
+
+The other way round, big at the left end and small at the right:
 
 ```json
 {
@@ -733,6 +744,7 @@ The messages are short and do not say where. When a big Reel is refused, try its
 | `bad react` | `{ "scene": ["react", { "turn": "value" }, ["draw", 0, 0]] }` | a value has exactly one source, and a `curve` 2 to 61 numbers. `sound` and `note`, or `what` and `band`, do not go together |
 | `an unknown field in a react` | `{ "scene": ["react", { "turn": "hover", "key": "a" }, ["draw", 0, 0]] }` | that `turn` does not take the field, or `check.js` is older than the field |
 | `bad values` | `{ "scene": ["react", { "turn": "value", "slider": "size" }, ["draw", 0, 0]] }` | declare what the reactions use in `values`, and only that |
+| `bad starts` | `{ "values": { "starts": [0.5] } }` | `starts` has one number for each of the `sliders` |
 | `bad screen` | `{ "screen": { "crt": { "turn": "click" } } }` | a strength is 0 to 1 or a `value` |
 | `bad sends` | `{ "sends": ["/note"] }` | 1 to 16 lists, each an address and up to 8 `value`s |
 | `bad song` | `{ "song": { "id": "0123456789ab", "src": "https://example.com/a.mp3" } }` | see [Song](#song) |
@@ -807,6 +819,6 @@ asobi's Ruby writes Reels too, but how it writes them is not covered: which shap
 |---|---|
 | 0.4.0 | the first Canvas Reel |
 | 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
-| 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover`; `curve` in a `value` |
+| 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover`; `curve` in a `value`; `values.starts` |
 
 The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.

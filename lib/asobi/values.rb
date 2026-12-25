@@ -7,6 +7,7 @@ module Asobi
   # one (see Asobi::Values):
   #
   #   knob = by(:slider, :size)          a slider named size: 0 to 1, 0 at first
+  #   by(:slider, :size, start: 0.5)     the same slider, starting half way (0.5.0)
   #   by(:mouse_x), by(:mic, :low)       what flower.spin.by(:mouse_x) follows
   #   on_beat, on_beat(:music)           1 on each beat, back to 0 in half a second
   #   when_pressed("1")                  1 when the key is pressed, back to 0 in half a second
@@ -33,7 +34,9 @@ module Asobi
   # small frozen Data, and the same writing is the same value (==). It is
   # not a number of Ruby's: nobody knows it before the picture plays, so
   # asking for it now (knob > 0.5, knob.round) is a teaching error. One sum
-  # follows one value (knob * on_beat is an error too).
+  # follows one value (knob * on_beat is an error too). Where a slider starts
+  # is not in its value: Values keeps it with the name (Values.start), so a
+  # slider is the same value with start: and without.
   #
   #   source  "slider", "mouse_x", "mouse_y", "mic", "music", "beat", "key",
   #           "toggle" (a key that switches), "osc" (a number OSC sends)
@@ -219,17 +222,18 @@ module Asobi
     OSC_ADDRESS = %r{\A/[A-Za-z0-9_./-]{1,63}\z}
 
     class << self
-      # The value of by(+source+, +what+): a slider and its name, the
-      # pointer, a sound and its part, or OSC and its address (with
-      # +range+, the in: of by(:osc, "/note", in: 0..127)), with the
-      # teaching errors of Motion#by. +range+ goes with :osc alone
-      # (:in_only_osc).
-      def by(source, what = nil, range = nil)
+      # The value of by(+source+, +what+): a slider and its name (with
+      # +start+, its start:), the pointer, a sound and its part, or OSC and
+      # its address (with +range+, the in: of by(:osc, "/note", in: 0..127)),
+      # with the teaching errors of Motion#by. +range+ goes with :osc alone
+      # (:in_only_osc), +start+ with :slider (:bad_start).
+      def by(source, what = nil, range = nil, start = nil)
         from = Reactions.value_source(source)
+        no_start!(source, what, start, in: range) unless from == "slider"
         return osc(what, range) if from == "osc"
 
         no_range!(source, what, range)
-        return slider(what) if from == "slider"
+        return slider(what, start) if from == "slider"
 
         part = Reactions.sound_part(from, what)
         new(source: from, args: part ? [part] : [])
@@ -241,14 +245,15 @@ module Asobi
       # be :mic or :music, with no +what+ (the part of the sound): the
       # bands are the parts. Teaching errors: :bands_need_sound, and
       # need_whole or need_between for +n+; an in: (+range+) is
-      # :in_only_osc.
-      def bands(from, n, what = nil, range = nil)
+      # :in_only_osc, a +start+ :bad_start.
+      def bands(from, n, what = nil, range = nil, start = nil)
         source = Reactions.value_source(from)
         unless %w[mic music].include?(source) && what.nil?
           got = "by(#{[from.inspect, what&.inspect, "bands: #{n.inspect}"].compact.join(", ")})"
           raise Messages.error(ArgumentError, :bands_need_sound, got:)
         end
         no_range!(from, what, range, bands: n)
+        no_start!(from, what, start, bands: n)
 
         example = "by(:music, bands: 32)"
         count = Check.whole(n, word: :by, name: :bands, example:, min: 1)
@@ -257,12 +262,14 @@ module Asobi
       end
 
       # What Motion#by follows: +thing+ itself when it is a value (alone),
-      # else the value of by(+thing+, +what+) (+range+: its in:). A value
-      # given whole takes no in: (it belongs inside by(:osc, ...)).
-      def of(thing, what, range = nil)
-        return by(thing, what, range) unless thing.is_a?(Value) && what.nil?
+      # else the value of by(+thing+, +what+) (+range+: its in:, +start+: its
+      # start:). A value given whole takes neither (they belong inside
+      # by(:osc, ...) and by(:slider, ...)).
+      def of(thing, what, range = nil, start = nil)
+        return by(thing, what, range, start) unless thing.is_a?(Value) && what.nil?
 
         no_range!(thing, what, range)
+        no_start!(thing, what, start)
         return thing unless thing.color?
 
         raise Messages.error(ArgumentError, :bad_value_source, got: thing.code, sources: Reactions.list(Reactions::VALUE_SOURCES))
@@ -279,9 +286,9 @@ module Asobi
       end
 
       # Where the value that +reaction+ (a Reaction or a Plan::React) follows
-      # turns its motion to before anything happens: 0, or what its sum
-      # makes of that.
-      def resting(reaction) = along(reaction.curve, 0.0)
+      # turns its motion to before anything happens: 0, or where its slider
+      # starts, or what its sum makes of that.
+      def resting(reaction) = along(reaction.curve, Values.start(reaction.slider))
 
       # The value of by(:osc, +address+): the first number OSC sends to the
       # address, from 0 to 1, or with +range+ (in: 0..127) from that range
@@ -315,14 +322,16 @@ module Asobi
       end
 
       # A slider named +name+ (see SLIDER_NAME), remembered in the order the
-      # sliders are made (Values.sliders).
-      def slider(name)
+      # sliders are made (Values.sliders), with its +start+ when it has one:
+      # a number from 0 to 1, or :bad_start.
+      def slider(name, start = nil)
         raise Messages.error(ArgumentError, :slider_needs_name, got: name.inspect) if name.nil?
 
         text = slider_name(name)
         raise Messages.error(ArgumentError, :bad_slider_name, got: name.inspect) unless text
 
-        Values.add_slider(text)
+        no_start!(:slider, name, start) unless Check.number?(start) && start.between?(0, 1)
+        Values.add_slider(text, start&.to_f)
         new(source: "slider", args: [text])
       end
 
@@ -386,11 +395,18 @@ module Asobi
       # An in: (+range+) on a by that is not :osc teaches where it belongs
       # (:in_only_osc), showing the by as it was written.
       def no_range!(thing, what, range, **more)
-        return if range.nil?
+        raise Messages.error(ArgumentError, :in_only_osc, got: written(thing, what, **more, in: range)) unless range.nil?
+      end
 
-        shown = [thing.is_a?(Value) ? thing.code : thing.inspect, what&.inspect,
-                 *more.map { |name, given| "#{name}: #{given.inspect}" }, "in: #{range.inspect}"]
-        raise Messages.error(ArgumentError, :in_only_osc, got: "by(#{shown.compact.join(", ")})")
+      # A +start+ on a by that makes no slider, or one no slider has.
+      def no_start!(thing, what, start, **more)
+        raise Messages.error(ArgumentError, :bad_start, got: written(thing, what, **more, start:)) unless start.nil?
+      end
+
+      # by(...) as it was written: +thing+, +what+ and the keywords given.
+      def written(thing, what, **more)
+        shown = [thing, what].compact.map { Sums.shown(_1) } + more.compact.map { |name, given| "#{name}: #{Sums.shown(given)}" }
+        "by(#{shown.join(", ")})"
       end
 
       # +text+ in UTF-8, or nil when it is not valid text.
@@ -1445,25 +1461,29 @@ module Asobi
   #
   # Values also keeps the names of the sliders a run of a sketch makes, in
   # the order it makes them (the code read from the top): the order the
-  # sliders are shown in. Like the tempo, every run starts afresh
-  # (Sketch.run and Sketch.forget call reset!).
+  # sliders are shown in. With each name goes where that slider starts (its
+  # start:). Like the tempo, every run starts afresh (Sketch.run and
+  # Sketch.forget call reset!).
   module Values
     # A value that follows +source+: a slider and its name, the pointer
     # (:mouse_x, :mouse_y), or a sound (:mic, :music) and its part (:low,
     # :mid, :high, :pitch; how loud without one).
     #   knob = by(:slider, :size)    flower.pulse(to: 3).by(knob)
+    # start: is where the slider starts, from 0 (the left end, as without it)
+    # to 1: also what a saved .svg shows.
+    #   by(:slider, :size, start: 0.5)
     # With bands: n, a sound (:mic or :music alone) split into n bands, the
     # lowest first: an Array of n values, to give to many pictures.
     #   by(:music, bands: 32).map { |band| bar.by(band) }
     # :osc follows the first number OSC sends to an address (0 to 1, or
     # with in:, from that range), 0 until one comes (DESIGN.md section 17).
     #   by(:osc, "/bass"), by(:osc, "/note", in: 0..127)
-    def by(source, what = nil, toggle: nil, bands: nil, in: nil)
+    def by(source, what = nil, toggle: nil, bands: nil, start: nil, in: nil)
       Reactions.no_toggle(:by, toggle)
       range = binding.local_variable_get(:in)
-      return Value.bands(source, bands, what, range) unless bands.nil?
+      return Value.bands(source, bands, what, range, start) unless bands.nil?
 
-      Value.by(source, what, range)
+      Value.by(source, what, range, start)
     end
 
     # A value that is 1 on each beat heard (:mic, or :music: the song asobi
@@ -1493,7 +1513,7 @@ module Asobi
     # (Asobi::TopLevel): by works bare, 5.by does not.
     WORDS = instance_methods(false).freeze
 
-    @sliders = {} # the names of the sliders made in this run, as keys, in the order made
+    @sliders = {} # the sliders made in this run, in the order made: name => its start (nil: none was written)
     @parts = {} # [what a word was given, the word] => its ValuePart, of this run
     @tried = {} # the words with values that were tried in this run, as keys
 
@@ -1523,10 +1543,30 @@ module Asobi
       # after them, in the order given.
       def in_order(names) = (sliders & names) | names
 
-      # Remember +name+ (a slider's name), unless it was made already.
-      def add_slider(name)
-        @sliders[name] ||= true
+      # Remember +name+ (a slider's name), and its +start+ (a Float) when one
+      # was written. One slider has one start: :start_differs. (But in irb no
+      # run starts afresh: there a line typed again says the new one.)
+      def add_slider(name, start = nil)
+        said = @sliders[name]
+        if start && said && start != said && !(defined?(::IRB) || defined?(::Pry))
+          raise Messages.error(ArgumentError, :start_differs, name: name.to_sym.inspect, one: Canvas.exact(said),
+                                                              other: Canvas.exact(start))
+        end
+
+        @sliders[name] = start || said
         nil
+      end
+
+      # Where the slider +name+ starts: 0 when nothing was said (or no name).
+      def start(name) = @sliders[name] || 0.0
+
+      # What the values of a reel say of the sliders +names+: also where they
+      # start, unless that is 0 for all of them.
+      def sliding(names)
+        return {} if names.empty?
+
+        starts = names.map { Canvas.exact(start(_1).round(5)) }
+        starts.all?(0) ? { "sliders" => names } : { "sliders" => names, "starts" => starts }
       end
 
       # The part of +step+ on +base+ (a picture, or nil for a shape), made by

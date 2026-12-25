@@ -272,9 +272,17 @@ module CanvasFuzz
       values[name] = list
     end
     values["bands"] = [4, 8, 4, 8, 4, 8, 0, 65].sample(random:) if reacts.any? { _1.key?("band") } ? random.rand(12).positive? : random.rand(12).zero?
-    values = values.sort_by { %w[sliders toggles bands osc].index(_1.first) }.to_h # as Ruby writes them
+    sliders = values["sliders"].is_a?(Array) ? values["sliders"].size : 0
+    case random.rand(sliders.zero? ? 30 : 6)
+    when 0, 1 then values["starts"] = Array.new(sliders) { [0, 0.5, 1, 0.33333].sample(random:) }
+    when 2 then values["starts"] = copy(ODD_STARTS.sample(random:))
+    end
+    values = values.sort_by { %w[sliders starts toggles bands osc].index(_1.first) }.to_h # as Ruby writes them
     values.empty? && random.rand(20).positive? ? nil : values
   end
+
+  # (some are right for one slider, or two)
+  ODD_STARTS = [[], [0.5], [1, 0], [0, 0, 0], [1.5], [-0.1, 0.2], ["1"], [nil], [[0.5]], 0.5, nil, true, "0", { "0" => 0.5 }].freeze
 
   # A small reel of the reacts, now and then one in a shared part, used or not.
   def values_reel(reacts, values, random)
@@ -327,12 +335,18 @@ module CanvasFuzz
       (!react.key?("hit") || react.key?("osc"))
   end
 
+  # Where the sliders start: a number from 0 to 1 for each of them.
+  def starts_pass?(starts, sliders)
+    starts.is_a?(Array) && sliders.is_a?(Array) && starts.size == sliders.size && starts.all? { number?(_1) && _1.between?(0, 1) }
+  end
+
   def values_declared?(reacts, values)
     used = { "sliders" => reacts.filter_map { _1["slider"] }.uniq, "toggles" => reacts.filter_map { _1["key"] if _1["toggle"] }.uniq,
              "osc" => reacts.filter_map { _1["osc"] }.uniq }
     banded = reacts.any? { _1.key?("band") }
     return used.values.all?(&:empty?) && !banded if values.nil?
     return false if values.empty? || banded != values.key?("bands")
+    return false unless !values.key?("starts") || starts_pass?(values["starts"], values["sliders"])
 
     used.all? do |name, names|
       list = values[name]

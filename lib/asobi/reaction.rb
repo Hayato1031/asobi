@@ -414,7 +414,7 @@ module Asobi
     #   flower.pulse.by(:mic, :low)       the low sounds (also :mid, :high)
     #   flower.spin.by(:mic, :pitch)      how high the sound is
     #   flower.pulse.by(:music)           the sound asobi itself plays
-    #   flower.spin.by(:slider, :angle)   a slider named angle
+    #   flower.spin.by(:slider, :angle)   a slider named angle (start: 0.5 starts it half way)
     #   flower.pulse.by(:osc, "/bass")    the first number OSC sends to /bass (0 to 1)
     #   flower.pulse.by(:osc, "/note", in: 0..127)   ... from 0..127
     # or a value (Asobi::Value), which can move many pictures:
@@ -424,12 +424,12 @@ module Asobi
     #   flower.pulse.by(by(:mic) * 2)     flower.spin.by(1 - by(:mouse_x))
     # (bands: makes a list of values, not one: give each picture its band,
     # by(:music, bands: 32).map { |band| bar.by(band) }.)
-    def by(from, what = nil, toggle: nil, bands: nil, in: nil)
+    def by(from, what = nil, toggle: nil, bands: nil, start: nil, in: nil)
       Reactions.no_toggle(:by, toggle)
       Reactions.no_bands(bands, from)
       raise Messages.error(ArgumentError, :flash_on_by) if flashes
 
-      value = Value.of(from, what, binding.local_variable_get(:in))
+      value = Value.of(from, what, binding.local_variable_get(:in), start)
       Motion.react(self, turn: "value", **value.reaction, curve: value.curve)
     end
 
@@ -467,10 +467,10 @@ module Asobi
     def on_beat(from = :mic, toggle: nil) = Reactions.motion_of(self, :on_beat).on_beat(from, toggle:)
     def on_osc(address = nil, toggle: nil) = Reactions.motion_of(self, :on_osc).on_osc(address, toggle:)
 
-    def by(from, what = nil, toggle: nil, bands: nil, in: nil)
+    def by(from, what = nil, toggle: nil, bands: nil, start: nil, in: nil)
       range = binding.local_variable_get(:in)
       example = Reactions::IN_CLASS.fetch([:osc, "osc"].include?(from) ? :by_osc : :by)
-      Reactions.motion_of(self, :by, example:).by(from, what, toggle:, bands:, in: range)
+      Reactions.motion_of(self, :by, example:).by(from, what, toggle:, bands:, start:, in: range)
     end
 
     # sounding belongs right after a reaction word (Reaction#sounding). On

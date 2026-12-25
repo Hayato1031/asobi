@@ -480,11 +480,13 @@ module Asobi
       #   holes     whether its frames draw the child (once made: done)
       #   split     its holes are in different looks: each node that points
       #             to it gets a part of its own, inline
+      #   resting   in a preview: where the value that turns it starts (its one
+      #             frame is that place's), or nil
       #   top       the scene points to it (its frames are in the reel)
       #   waiting   frames nodes to finish once it is made
       #   index     its number in the table; stats: see table_of
       Part = Struct.new(:node, :context, :hollow, :inline, :natural, :count, :made, :frames, :reader, :follower,
-                        :contexts, :holes, :split, :top, :done, :queued, :waiting, :index, :stats,
+                        :contexts, :holes, :split, :resting, :top, :done, :queued, :waiting, :index, :stats,
                         keyword_init: true) do
         # (in a frame measured before the parts are numbered: see measure)
         def to_json(*) = "0"
@@ -670,8 +672,7 @@ module Asobi
       # bands, and the OSC addresses, in the order the picture first has
       # them; each only when a react uses it. nil when none does.
       def values
-        out = {}
-        out["sliders"] = Values.in_order(@sliders.keys) unless @sliders.empty?
+        out = Values.sliding(Values.in_order(@sliders.keys))
         out["toggles"] = @toggles.keys unless @toggles.empty?
         out["bands"] = @bands if @banded
         out["osc"] = @osc.keys unless @osc.empty?
@@ -835,7 +836,12 @@ module Asobi
       # What a click, a key, a beat or a value turns: the fields of
       # Drawing.turn, around the child.
       def react(node)
+        around = @resting
+        if @first_only && node.turn == "value"
+          @resting = Value.along(node.fields[:curve], Values.start(node.fields[:slider]))
+        end
         inside = build(node.child)
+        @resting = around
         return inside unless inside
 
         @clock = true
@@ -1275,7 +1281,7 @@ module Asobi
       def part_for(node, context, hollow)
         by_context = (@parts[node.key || node] ||= {}.compare_by_identity)
         pair = (by_context[context] ||= [nil, nil])
-        pair[hollow ? 1 : 0] ||= Part.new(node:, context:, hollow:, natural: natural(node))
+        pair[hollow ? 1 : 0] ||= Part.new(node:, context:, hollow:, natural: natural(node), resting: node.value && @resting)
       end
 
       # The part of its own for a frames node whose part is split (see
@@ -1430,6 +1436,7 @@ module Asobi
       # when no such part is left (see made). A part split by its holes'
       # looks asks again for its parts of their own.
       def picture_of(part, i)
+        i = (part.resting * (part.count - 1)).round if part.resting
         key = key_of(part)
         at = [i, part.count]
         kept = @pictures[key]

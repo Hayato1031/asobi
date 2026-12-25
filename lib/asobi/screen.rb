@@ -112,8 +112,7 @@ module Asobi
       raise Messages.error(ArgumentError, :too_many_toggles, count: toggles.size) if toggles.size > Canvas::MAX_TOGGLES
       raise Messages.error(ArgumentError, :too_many_osc, count: osc.size) if osc.size > Canvas::MAX_OSC
 
-      out = {}
-      out["sliders"] = sliders unless sliders.empty?
+      out = Values.sliding(sliders)
       out["toggles"] = toggles unless toggles.empty?
       listened = [base.fetch("bands", 0), bands || 0].max
       out["bands"] = listened if listened.positive?

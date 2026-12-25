@@ -2221,6 +2221,14 @@ class SiteTest < Minitest::Test
     assert_equal [["b", "b", "range", 1], ["c", "c", "range", 1]], sl["labels"], "the name as text and aria-label; a range 0..1"
     assert_equal [[0.3], [0.9], [0]], sl.values_at("back", "kept", "forgotten"), "gone and back; 64 gone names kept, the 65th forgets the oldest"
 
+    st = hand["starts"]
+    assert_equal [[0.5, 0], [0.5, 0]], st["alone"], "values.starts, in both windows"
+    assert_equal [[0.5, 0], [0.7, 0.2]], st.values_at("opened", "changed"), "a new start: there, while nobody moved it"
+    assert_equal [[0.9, 0.4], [0.9, 0], [0.9, 0]], st.values_at("moved", "without", "same"), "moved, it stays"
+    assert_equal [[1], [0.9, 0.8]], st.values_at("other", "back"), "gone and back: moved or not, as it was"
+    assert_equal [[0.3], [0.6]], st.values_at("forgotten", "again"), "the 65th gone name starts anew"
+    assert_empty st["apart"], "a stage window shows the same"
+
     cu = hand["curves"]
     assert_equal 6, cu["slid"].size
     cu["slid"].each { |v, drives| near.(cu["curves"].map { Asobi::Value.along(_1, v) }, drives, "along their curves at #{v}, as Ruby reads them") }

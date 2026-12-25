@@ -313,6 +313,13 @@
     return got;
   }
 
+  // Where a Reel's slider of this name starts.
+  function startOf(reel, name) {
+    var values = reel.values || {};
+    return (values.starts || [])[(values.sliders || []).indexOf(name)] || 0;
+  }
+  function thousandths(v) { return Math.round(v * 1000) / 1000; }
+
   function settings(player, reel, back) {
     if (!reel || reel.asobi !== "canvas") return null;
     var values = reel.values || {}, out = {}, on = {}, pad = 0;
@@ -320,8 +327,8 @@
     var now = told(player, back);
     if (!now.react) return null; // nothing is drawn
     (values.sliders || []).forEach(function (name) {
-      var v = Math.round(now.values.sliders[name] * 1000) / 1000;
-      if (v) (out.s = out.s || Object.create(null))[name] = v;
+      var v = thousandths(now.values.sliders[name]);
+      if (v !== thousandths(startOf(reel, name))) (out.s = out.s || Object.create(null))[name] = v;
     });
     var keys = (values.toggles || []).filter(function (k) { return (now.react.switches[k] || [])[0]; });
     if (keys.length) out.k = keys;
@@ -340,7 +347,7 @@
   function setTo(player, box, reel, set, back) {
     if (!reel || reel.asobi !== "canvas") return;
     box.querySelectorAll(".asobi-knobs input").forEach(function (input) {
-      var v = set.s[input.getAttribute("aria-label")] || 0;
+      var name = input.getAttribute("aria-label"), v = name in set.s ? set.s[name] : startOf(reel, name);
       if (+input.value === v) return;
       input.value = v;
       input.dispatchEvent(new Event("input"));
