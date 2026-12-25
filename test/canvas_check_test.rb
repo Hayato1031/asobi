@@ -272,6 +272,7 @@ class CanvasCheckTest < Minitest::Test
        ["react", {"turn": "value", "from": "music", "what": "pitch"}, ["word", {"is": "orbit", "every": 4, "peak": 4, "radius": 10}, ["draw", 0, 0], [-16, -16, 32, 32]]],
        ["react", {"turn": "value", "from": "music", "band": 7}, ["word", {"is": "fade", "every": 1, "peak": 0.5, "to": 0.1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
        ["react", {"turn": "value", "from": "mic", "band": 0}, ["word", {"is": "bounce", "every": 1, "height": 5}, ["draw", 0, 0], [-6, -11, 12, 17]]],
+       ["react", {"turn": "hover", "once": true, "sound": "hat"}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
        ["react", {"turn": "click", "sound": "bell"}, ["later", 0.25, ["use", 0]]],
        ["look", {"alpha": 0.5}, ["later", 0.5, ["use", 0]]]]],
      "values": {"bands": 8}}
@@ -424,7 +425,8 @@ class CanvasCheckTest < Minitest::Test
                 { "turn" => "value", "from" => "mic", "band" => 0 }, { "bands" => 8 },
                 true, "size", "大きさ", "1", ["size"], ["1", "ArrowUp"], { "turn" => "value", "slider" => "size" },
                 { "turn" => "key", "key" => "1", "toggle" => true }, { "turn" => "click", "toggle" => true },
-                { "turn" => "value", "beat" => "music" }, { "sliders" => ["size"] }, { "toggles" => ["1"] },
+                { "turn" => "hover", "once" => true }, { "turn" => "value", "beat" => "music" }, { "sliders" => ["size"] },
+                { "toggles" => ["1"] },
                 { "crt" => 0.6 }, { "glitch" => { "turn" => "value", "beat" => "mic" } }, 0.5, 1.5, -0.5,
                 "osc", "/kick", "/bass", ["/kick"], { "turn" => "osc", "osc" => "/kick" }, { "turn" => "value", "osc" => "/bass" },
                 { "turn" => "value", "osc" => "/note", "lo" => 0, "hi" => 127 }, { "turn" => "value", "osc" => "/kick", "hit" => true },
@@ -601,6 +603,7 @@ class CanvasCheckTest < Minitest::Test
       ["react", 3] => red.bounce(every: 1, height: 20).when_pressed("a").sounding(:kick),
       ["react", 8] => red.flash(every: 0.25).on_beat(:mic), ["react", 11] => red.pulse(every: 1, to: 2).by(:mouse_y),
       ["react", 14] => music.with(fields: music.fields.merge(band: 7)),
+      ["react", 16] => red.bounce(every: 1, height: 20).when_hovered.sounding(:hat),
       ["values", 3] => red.move(right: 20).spin(every: 4).when_pressed("1", toggle: true),
       ["values", 5] => red.move(right: 20).spin(every: 7).pulse(every: 1, to: 1.5).when_pressed("ArrowUp", toggle: true).sounding(:e4) }
       .each do |(name, at), picture|

@@ -1048,7 +1048,7 @@ class LiveTest < Minitest::Test
     assert_equal Asobi::Live.words, words
     assert_equal words.sort, words
     %w[circle petal star ring repeat in_ring in_fan colored glowing spin pulse orbit trail animate when_clicked
-       while_hovered on_beat by sounding show play save to_art].each { assert_includes words, _1 }
+       while_hovered when_hovered on_beat by sounding show play save to_art].each { assert_includes words, _1 }
     %w[box items style frames every peak flashes at_end inspect to_s object_id send fit points evaluate finish_some
        reel shown song language escape fmt].each { refute_includes words, _1 }
     assert(words.all? { _1.match?(/\A[a-z_][a-z0-9_]*[?!]?\z/) }, words.inspect)

@@ -83,7 +83,7 @@ module CanvasFuzz
                                [red, gold.outlined(:teal, width: 1)].to_art.in_row.shift_color(:navy, :teal, every: 3, all: true),
                                star(5, 8).repeat(4).in_row.spin(every: 2).one_by_one].to_art.in_grid(4, gap: 8)),
       "moving-reacts" => reel.([red.move(right: 20).spin(every: 7).pulse(every: 1, to: 1.5).when_clicked.sounding(:pop),
-                                gold.pulse(every: 1, to: 1.2).while_hovered,
+                                gold.pulse(every: 1, to: 1.2).while_hovered, gold.sway(every: 1).when_hovered.sounding(:c4),
                                 red.bounce(every: 1, height: 20).when_pressed("a").sounding(:kick),
                                 red.flash(every: 0.25).on_beat(:mic), gold.spin(every: 4).by(:mouse_x),
                                 red.pulse(every: 1, to: 1.5).by(:mic, :low), heart(12).spin.pulse.when_clicked,
@@ -162,10 +162,10 @@ module CanvasFuzz
   # twice), each with the answer of the rules written again here.
 
   # A react's fields by its turn, as check.js copies them.
-  TURNS = { "click" => %w[toggle sound note], "hover" => %w[sound note], "key" => %w[key toggle sound note],
+  TURNS = { "click" => %w[toggle sound note], "hover" => %w[once sound note], "key" => %w[key toggle sound note],
             "beat" => %w[from sound note], "osc" => %w[osc sound note],
             "value" => %w[key from slider beat what band osc lo hi hit toggle] }.freeze
-  ORDER = %w[turn key from slider beat what band osc lo hi hit toggle sound note].freeze
+  ORDER = %w[turn once key from slider beat what band osc lo hi hit toggle sound note].freeze
   SOURCES = %w[key from slider beat osc].freeze
   # [good, bad] for each field.
   FIELDS = {
@@ -175,6 +175,7 @@ module CanvasFuzz
                  ["", "1size", "_size", "-size", "size ", " size", "a<b", "a.b", "__proto__", "a" * 33, "𠀋" * 17, 1, ["size"]]],
     "beat" => [%w[mic music], ["mouse_x", "MIC", true]],
     "toggle" => [[true], [false, "true", 1, nil]],
+    "once" => [[true], [false, "true", 1, nil]],
     "what" => [%w[low mid high pitch], %w[bass]],
     "band" => [[0, 1, 3], [4, -1, 1.5, "0"]],
     "sound" => [%w[pop kick bell], %w[boom]],
@@ -226,7 +227,7 @@ module CanvasFuzz
     sources = ["osc"] if osc && turn == "value" && random.rand(12).positive?
     sources.each { react[_1] = field(_1, random) }
     heard = %w[mic music].include?(react["from"])
-    chance = { "key" => 14, "from" => 18, "osc" => 19, "toggle" => react.key?("key") || turn == "click" ? 10 : 1, "sound" => 4, "note" => 4,
+    chance = { "key" => 14, "from" => 18, "osc" => 19, "toggle" => react.key?("key") || turn == "click" ? 10 : 1, "once" => 10, "sound" => 4, "note" => 4,
                "what" => heard ? 6 : 1, "band" => heard ? 5 : 1 } # in 20
     ((turn == "key" ? ["key"] : []) + (turn == "beat" ? ["from"] : []) + (turn == "osc" ? ["osc"] : []) + (allowed - SOURCES - %w[lo hi hit])).each do |name|
       react[name] = field(name, random) if random.rand(20) < chance.fetch(name)
@@ -302,7 +303,7 @@ module CanvasFuzz
 
   def react_pass?(react, bands)
     turn = react["turn"]
-    good = { "key" => method(:key?), "slider" => method(:slider?), "toggle" => true.method(:equal?),
+    good = { "key" => method(:key?), "slider" => method(:slider?), "toggle" => true.method(:equal?), "once" => true.method(:equal?),
              "from" => (turn == "beat" ? %w[mic music] : %w[mouse_x mouse_y mic music]).method(:include?),
              "beat" => %w[mic music].method(:include?), "what" => %w[low mid high pitch].method(:include?),
              "band" => ->(v) { v.is_a?(Integer) && v >= 0 && v < bands }, "sound" => %w[pop kick snare hat clap bell].method(:include?),

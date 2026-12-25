@@ -21,6 +21,7 @@ class ReactionTest < Minitest::Test
     {
       pulse.when_clicked => ["click", nil, nil, nil],
       pulse.while_hovered => ["hover", nil, nil, nil],
+      pulse.when_hovered => ["hover", nil, nil, nil],
       pulse.when_pressed => ["key", nil, nil, nil],
       pulse.when_pressed("a") => ["key", "a", nil, nil],
       pulse.when_pressed(:space) => ["key", " ", nil, nil],
@@ -107,7 +108,7 @@ class ReactionTest < Minitest::Test
   def test_picking_keeps_every_field_of_the_reaction
     pulse = stars.pulse(every: 0.5, to: 2)
     [pulse.when_pressed("1", toggle: true).sounding(:c4), pulse.when_clicked(toggle: true), pulse.while_hovered,
-     pulse.on_beat(:music).sounding(:kick), pulse.by(:mic, :low), pulse.by(Asobi.by(:slider, :size)),
+     pulse.when_hovered, pulse.on_beat(:music).sounding(:kick), pulse.by(:mic, :low), pulse.by(Asobi.by(:slider, :size)),
      pulse.by(Asobi.on_beat(:music)), pulse.by(Asobi.when_pressed("2", toggle: true))].each do |part|
       picked = part.drop(6)
       assert_kind_of Asobi::Reaction, picked, part.inspect
@@ -160,7 +161,7 @@ class ReactionTest < Minitest::Test
   # --- teaching errors ---------------------------------------------------
 
   def test_a_reaction_word_on_a_still_picture_teaches_where_to_write_it
-    %i[when_clicked while_hovered when_pressed on_beat].each do |word|
+    %i[when_clicked while_hovered when_hovered when_pressed on_beat].each do |word|
       e = assert_raises(ArgumentError) { dot.public_send(word) }
       assert_includes e.message, word.to_s
       assert_includes e.message, "pulse"
@@ -284,7 +285,7 @@ class ReactionTest < Minitest::Test
     assert_match(/\A#<Asobi::Reaction click #<Asobi::Motion /, pulse.when_clicked.inspect)
     assert_match(/\A#<Asobi::Reaction value mic low #<Asobi::Motion /, pulse.by(:mic, :low).inspect)
     assert_match(/\A#<Asobi::Reaction key a pop #<Asobi::Motion /, pulse.when_pressed("a").sounding(:pop).inspect)
-    assert_equal %i[motion turn key from what sound slider toggle beat band bands osc lo hi hit sent], pulse.when_clicked.to_h.keys
+    assert_equal %i[motion turn key from what sound slider toggle beat band bands osc lo hi hit sent once], pulse.when_clicked.to_h.keys
   end
 
   def test_colored_all_keeps_what_a_part_follows
@@ -335,7 +336,7 @@ class ReactionTest < Minitest::Test
 
   def test_click_hover_key_and_beat_play_one_loop_like_a_reel
     motion = dot.pulse(every: 2)
-    %i[when_clicked while_hovered when_pressed on_beat].each do |word|
+    %i[when_clicked while_hovered when_hovered when_pressed on_beat].each do |word|
       part = motion.public_send(word)
       seconds, fps = part.moments(30)
       assert_equal Asobi::Reel.moments(motion, 30), [seconds, fps]
@@ -583,7 +584,7 @@ class ReactionTest < Minitest::Test
 
   def test_sounding_keeps_everything_else_and_works_on_every_turn_but_by
     pulse = dot.pulse
-    [pulse.when_clicked, pulse.while_hovered, pulse.when_pressed("a"), pulse.on_beat(:music)].each do |part|
+    [pulse.when_clicked, pulse.while_hovered, pulse.when_hovered, pulse.when_pressed("a"), pulse.on_beat(:music)].each do |part|
       sounding = part.sounding(:pop)
       assert_equal part.to_h.merge(sound: "pop"), sounding.to_h
       assert_nil part.sound, "the reaction itself is not changed"

@@ -135,7 +135,7 @@ class DocsTest < Minitest::Test
                   in_row in_column in_grid in_ring in_fan in_spiral scattered change_each
                   to_art
                   spin pulse sway orbit fade flash bounce drift shift_color one_by_one animate at bpm beats
-                  when_clicked while_hovered when_pressed on_beat by sounding play sending send_osc
+                  when_clicked while_hovered when_hovered when_pressed on_beat by sounding play sending send_osc
                   show save]
     # The screen effects of show (section 16, D3: crt: chromatic: glitch:
     # pixelated: feedback:), each with an entry of its own, named as written

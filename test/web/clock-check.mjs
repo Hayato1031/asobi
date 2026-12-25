@@ -103,7 +103,7 @@ function expected(t, drive, halt, info) {
     const v = drive[s.react], r = info[s.react];
     if (r.turn === "value") return { value: v * (peak || every) - L, open: !delay && !L };
     if (r.toggle) return (v >= Math.ceil(halt[s.react] / every - 1e-9) * every ? 0 : v) - L; // on, or off to its loop's end
-    return (r.turn === "hover" || v <= every ? v : 0) - L;
+    return (r.turn === "hover" && !r.once || v <= every ? v : 0) - L;
   };
   const where = (o, s) => {
     const q = tau(o.every, o.delay || 0, o.peak, s);
