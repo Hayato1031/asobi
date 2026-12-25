@@ -4,6 +4,7 @@ require_relative "test_helper"
 require_relative "photo_files"
 require "json"
 require "objspace"
+require "timeout"
 
 # Values where the picture words take numbers (0.5.0, DESIGN.md section 18,
 # "値を数の所に"): circle(10 + low * 40), star.move(right: x * 50). Where the
@@ -384,6 +385,21 @@ class ValueWordsTest < Minitest::Test
       [0.0, 0.5, 1.0].each do |v|
         same_picture instance_exec(v, &make), at(picture, v), "#{name} at #{v}"
         same_picture instance_exec(v, &make), Clock.at(scene, 0.0, v), "#{name} at #{v}, in the reel"
+      end
+    end
+  end
+
+  # Each slice of a kaleidoscope has a window, which has a picture in it too.
+  # (The first try went round and round in there, and never ended.)
+  def test_words_after_a_kaleidoscope
+    slices = star.move(right: 12).kaleidoscope(3)
+    { "a size" => ->(n) { slices.scale(1 + n) }, "a colour" => ->(n) { slices.colored(hsl(n * 360, 90, 60)) },
+      "a glow" => ->(n) { slices.glowing(1 + n * 9) }, "a motion after a word" => ->(n) { slices.rotate(n * 60).spin },
+      "one inside another" => ->(n) { slices.move(right: 20).kaleidoscope(2).opacity(n) } }.each do |name, make|
+      scene = Timeout.timeout(30) { Clock.of(make.call(low)) }
+      [0.0, 0.5, 1.0].each do |v|
+        picture = make.call(v)
+        same_picture picture.is_a?(Asobi::Motion) ? picture.at(0.5) : picture, Clock.at(scene, 0.5, v), "#{name} at #{v}"
       end
     end
   end

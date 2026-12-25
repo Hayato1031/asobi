@@ -1646,7 +1646,7 @@ module Asobi
           when Path then left -= node.commands.size
           else left -= 1
           end
-          window = node.style[:effects]&.[](:clip) if node.is_a?(Many) || node.is_a?(Styled)
+          window = node.is_a?(Many) || node.is_a?(Styled) ? node.style[:effects]&.[](:clip) : nil
           open << window if window
           return [Same.new(base)] if left.negative?
         end
