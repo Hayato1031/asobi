@@ -208,7 +208,7 @@ module Asobi
       def make(part, art, place = nil) = new(part:, art:, place:)
 
       # Note that a step could not be kept as parts (see Room#many).
-      def baked! = Thread.current[BAKED] = true
+      def baked! = (Thread.current[BAKED] = true if watched?)
 
       # Are two boxes (or nils) the same, to 1e-9?
       def same_box?(a, b)
@@ -216,6 +216,9 @@ module Asobi
 
         [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1].all? { _1.abs < 1e-9 }
       end
+
+      # Does somebody want to know of such a step (watching_bakes)?
+      def watched? = !Thread.current[BAKED].nil?
 
       # Run the block, and answer [its answer, whether a step was baked].
       def watching_bakes
@@ -489,6 +492,10 @@ module Asobi
     # A step a clock part cannot keep (see above).
     class Unexpressible < StandardError; end
 
+    # A frame of frames that seemed to keep theirs cannot be kept after all:
+    # Clock.of starts again without them (Builder#tried).
+    class Unkept < StandardError; end
+
     # A preview's guess at a room (Clock.of with guesses:) was about to go
     # into a frame: the preview is made again with the real rooms (see
     # Canvas::Build).
@@ -511,63 +518,526 @@ module Asobi
 
     # Thread.current: the notes of the Clock.of at work (see Clock.note).
     NOTE = :asobi_clock_notes
-    # Thread.current: true while Clock.of works (see Clock.frame_lambda).
+    # Thread.current: true while Clock.of works.
     BUILDING = :asobi_clock_building
     # Thread.current: true while a Clock.of with guesses: works (a preview).
     GUESSING = :asobi_clock_guessing
-    # Thread.current: how many frames are being made, one inside another
-    # (see Clock.frame_lambda): nil or 0 outside every frame.
+    # Thread.current: true while a frame is being made (see Clock.framed).
     FRAMING = :asobi_clock_framing
-    # Thread.current: the Kept of the frames part whose room is being
-    # measured (see Builder#frames_of).
+    # Thread.current: the Keeping of the canvas build at work.
     KEEPING = :asobi_clock_keeping
+    # Thread.current: who to ask whether to stop (see Clock.unless_stopped).
+    STOP = :asobi_clock_stop
+    # The notes a changed part keeps (Clock.note).
+    CARRIED = %i[owners peaks d1 holes guessed looked].freeze
 
-    # The pictures a whole canvas build measured a frames part's room from
-    # (Motion.frames_room), kept for the part's frames, so your block runs
-    # once a moment and not twice (galaxy: 528,000 runs fewer). A frame
-    # takes its picture and lets it go with the ones before it (frames are
-    # made in order); the last frame lets all go. They are kept from the
-    # room to the frames of one build only: a preview keeps none, and the
-    # frames part (with its Kept) goes with the build. One build keeps at
-    # most AT_MOST pictures (galaxy: 1,100 parts of 480 frames).
-    class Kept
-      AT_MOST = 600_000
+    # --- the frames of a frames part, and the room measured from them -----------
 
-      attr_reader :motion, :count
+    # What a room may be until someone asks for it (Frames#measured,
+    # Motion#measured): it is measured from the pictures of frames, which a
+    # canvas build makes anyway, one after another.
+    #   box    the room (nil: nothing is ever drawn); what is still to be
+    #          made for it is made now
+    #   any?   whether there is one, making as little as that takes
+    #   step   makes one more picture for it; true when none was left to make
+    module Pending; end
 
-      def initialize(motion, every, count)
-        @motion = motion
+    # The pictures a canvas build keeps, from when they are made for a room
+    # to when they are asked for as frames (Film): at most +left+, counted
+    # in small ones (weight). +staying+: a preview's, which are for the
+    # whole reel after it (of films that stay with their motion:
+    # Motion#film), so a frame leaves its picture there. Without one
+    # (outside a build) nothing is kept.
+    class Keeping
+      ALL = 250_000 # (of 300 dots each, 830 frames: some 130 MB; led_wall is 244,800)
+      FEW = 60_000 # in a preview
+
+      attr_reader :staying
+
+      def initialize(left, staying: false)
+        @left = left
+        @staying = staying
+        @films = {}.compare_by_identity
+      end
+
+      # May +film+ keep +picture+, its frame +k+?
+      def keep?(film, k, picture)
+        return false unless film.worth?(k, @staying)
+
+        weight = Keeping.weight(picture)
+        return false if weight > @left
+
+        @left -= weight
+        @films[film] = true
+      end
+
+      def let_go(picture) = @left += Keeping.weight(picture)
+
+      # The build is done: what no frame took is let go.
+      def finish = @staying || @films.each_key(&:let_all_go)
+
+      # +picture+ counted in small ones: each picture in its groups, and a
+      # long path for more than one. (A sum of thousands is a group in a
+      # group for each +, see Many#deep?: no method calls itself here.)
+      def self.weight(picture)
+        weight = 0
+        left = nil
+        while picture
+          case picture
+          when Transformed, Styled then next picture = picture.art
+          when Many then (left ||= []).concat(picture.items)
+          when Path then weight += picture.commands.size / 4
+          end
+          weight += 1
+          picture = left&.pop
+        end
+        weight
+      end
+    end
+
+    # The frames of a frames part, and the room their pictures take
+    # together. Each picture is made once, by whoever comes first: the
+    # room, when it is needed before the frames are made (a row needs it;
+    # the pictures are then kept for the frames), or the frame itself,
+    # whose box is told as it goes by. So your block runs once a moment.
+    #
+    #   call(i, count)    the picture of frame i of count (Frames#frame)
+    #   at(t, at_end)     the picture at t seconds (+at_end+: the very end
+    #                     of the loop), made now
+    #   loose(i, count)   [a list of pictures, k]: frame i of count for a
+    #                     painter that reads pictures (Canvas::Reader). Each
+    #                     may hold what is still to be settled (Settled),
+    #                     and tell(k, box) waits for the box of the one
+    #                     picture (k nil: nobody waits)
+    #
+    # The room is measured from +count+ frames of +every+ seconds; with
+    # +value+ they go up to +to+ seconds, both ends in.
+    class Film
+      include Pending
+
+      # What to do about a frame that turns out to be one that cannot be
+      # kept (Builder#tried); nil: they all can.
+      attr_accessor :fails
+      attr_reader :every, :count, :value, :to
+
+      def initialize(every, count, value: false, to: every, &at)
+        @notes = Thread.current[NOTE]
+        @at = at
+        roll(every, count, value, to)
+      end
+
+      def call(i, count)
+        picture, k = take(i, count)
+        tell(k, picture.box(IDENTITY)) if k
+        picture
+      end
+
+      def at(t, at_end) = checked { Clock.framed(@notes) { @at.call(t, at_end) } }
+
+      def loose(i, count)
+        picture, k = take(i, count)
+        [[picture], k]
+      end
+
+      def tell(k, box)
+        @frames ||= Array.new(@count)
+        return if @frames[k]
+
+        @frames[k] = true
+        @left -= 1
+        return unless box
+
+        @any = true
+        @x0 = box.x0 if box.x0 < @x0
+        @y0 = box.y0 if box.y0 < @y0
+        @x1 = box.x1 if box.x1 > @x1
+        @y1 = box.y1 if box.y1 > @y1
+      end
+
+      # The film itself (Settled#core).
+      def core = self
+
+      # May a frame look inside a moving part (Room.baked!)? Did frame +k+
+      # (nil: any that was made)?
+      def looks? = false
+      def looked?(_k = nil) = false
+
+      # Is the room known?
+      def done? = @left.zero?
+
+      def step
+        return true if done?
+
+        @next += 1 while @frames && @frames[@next]
+        measure(@next)
+        false
+      end
+
+      # Every picture there is still to make for the room, made now.
+      def run = (nil until step)
+
+      def box
+        run
+        so_far
+      end
+
+      def any?
+        step until @any || done?
+        @any
+      end
+
+      # A preview's guess at the room: the boxes of a few of the frames
+      # together (Clock.picks), so never bigger than it. nil when nothing is
+      # drawn in them.
+      def guess
+        Clock.picks(@count).each { measure(_1) unless @frames && @frames[_1] }
+        so_far
+      end
+
+      # Is the picture of frame +k+ worth keeping? In a preview (+staying+)
+      # only the first one is shown.
+      def worth?(k, staying) = !staying || k.zero?
+
+      def let_all_go = @frames&.map! { _1 && true }
+
+      def inspect = "#<#{self.class} #{@count} frames, #{@left} to measure>"
+
+      private
+
+      # Start: nothing measured, of +count+ frames.
+      def roll(every, count, value, to)
+        @rolls = (@rolls || 0) + 1
         @every = every
         @count = count
-        @pictures = nil
-        @from = 0
+        @value = value
+        @to = to
+        @frames = nil # of each frame: nil, or true once its box is told, or the picture kept for it
+        @left = count
+        @next = @from = 0
+        @any = false
+        @x0 = @y0 = Float::INFINITY
+        @x1 = @y1 = -Float::INFINITY
       end
 
-      # Keep +picture+ as frame +i+ (every * i / count seconds).
-      def []=(i, picture)
-        (@pictures ||= Array.new(@count))[i] = picture
+      def so_far = @any ? Box.new(@x0, @y0, @x1, @y1) : nil
+
+      # The seconds of frame +i+ of +count+, and whether they are the end of
+      # the loop.
+      def moment(i, count)
+        return [@every * i / count, false] unless @value
+
+        t = count > 1 ? @to * i / (count - 1.0) : 0.0
+        [t, t >= @every]
       end
 
-      # Let all go.
-      def clear = @pictures = nil
+      # Which of its own frames frame +i+ of +count+ is (the very same
+      # moment), or nil.
+      def number(i, count)
+        return i if count == @count
 
-      # The kept picture of frame +i+ of +c+ (every * i / c seconds, the
-      # very same Float), or nil. Taken, it is let go with the ones before
-      # it.
-      def take(i, c)
-        pictures = @pictures
-        return nil unless pictures
+        k, rest = @value ? (i * (@count - 1)).divmod([count - 1, 1].max) : (i * @count).divmod(count)
+        k if rest.zero? && moment(k, @count) == moment(i, count)
+      end
 
-        k, rest = (i * @count).divmod(c)
-        found = nil
-        if rest.zero? && k >= @from && (c == @count || @every * k / @count == @every * i / c)
-          found = pictures[k]
-          pictures.fill(nil, @from..k)
-          @from = k + 1
+      # The picture of frame +i+ of +count+, and which of its own that is
+      # while its box is still to be told. One that was kept is let go, with
+      # those before it: frames are made in order, and once, but for those
+      # with a hole (a part whose holes are in different looks is split).
+      def take(i, count)
+        k = number(i, count)
+        kept = k && @frames && @frames[k]
+        if kept && !true.equal?(kept)
+          Room.baked! if looked?(k)
+          let_go(k) unless Thread.current[BUILDING] || @fails
+          return [kept, nil]
         end
-        @pictures = nil if i == c - 1
-        found
+        rolls = @rolls
+        picture, box = draw(i, count)
+        return [picture, nil] unless k && same?(k, rolls)
+
+        waits = @left.positive? && !(@frames && @frames[k])
+        again = Thread.current[BUILDING] || Thread.current[KEEPING]&.staying # is it asked for again?
+        return [picture, waits ? k : nil] if box == :own && !again
+
+        tell(k, box == :own ? picture.box(IDENTITY) : box) if waits
+        keep(k, picture) if again
+        [picture, nil]
       end
+
+      # Is frame +k+ of roll +rolls+ the same frame still? (When it has
+      # started again since (MotionFilm), the first one is.)
+      def same?(k, rolls) = @rolls == rolls || k.zero?
+
+      def keep(k, picture)
+        (@frames ||= Array.new(@count))[k] = picture if Thread.current[KEEPING]&.keep?(self, k, picture)
+      end
+
+      def let_go(k)
+        keeping = Thread.current[KEEPING]
+        return if keeping&.staying
+
+        while @from <= k
+          kept = @frames[@from]
+          if kept && !true.equal?(kept)
+            @frames[@from] = true
+            keeping&.let_go(kept)
+          end
+          @from += 1
+        end
+      end
+
+      # Frame +k+ of its own, made for its box.
+      def measure(k)
+        return if k >= @count
+
+        throw STOP if Thread.current[STOP]&.call # (see Clock.unless_stopped)
+        Memo.turn
+        rolls = @rolls
+        picture, box = draw(k, @count)
+        return unless same?(k, rolls)
+
+        tell(k, box == :own ? picture.box(IDENTITY) : box)
+        keep(k, picture)
+      end
+
+      # Frame +i+ of +count+, made now: its picture, and its box, or :own
+      # (the one the picture itself has).
+      def draw(i, count) = [at(*moment(i, count)), :own]
+
+      def checked
+        yield
+      rescue Unexpressible
+        raise unless @fails
+
+        @fails.call
+        raise Unkept
+      end
+    end
+
+    # The pictures of +motion+ as it is at each moment (Motion#at), and its
+    # room: that of the frames of your own block (over the block's own loop;
+    # a moving picture it gets is a Room there: its room), or what no
+    # formula covers. When a step of the block looks inside a moving part
+    # (Room.baked!), it is measured from its pictures without Rooms, over
+    # the whole motion's loop.
+    class MotionFilm < Film
+      attr_reader :motion
+
+      # +value+: for the room of a value's way out (Motion#room). +only+: the
+      # seconds of a loop to have the pictures of, and no more (the room is
+      # known, or another film's).
+      def initialize(motion, value: false, only: nil)
+        plan = motion.plan
+        @motion = motion
+        @sampled = !plan.is_a?(Motion::Plan::Frames)
+        @roomy = !@sampled && plan.source.is_a?(Motion)
+        value &&= !@sampled
+        every = only || (@sampled ? motion.every : plan.every)
+        super(every, value ? Reaction::VALUES : Clock.count_for(every), value:)
+        @left = 0 if only
+        @asked = !only.nil?
+        @own = !value && only.nil? # Motion#film
+        @notes = nil # (the motion keeps it, longer than a build)
+      end
+
+      # Are its frames those of a loop of +every+ seconds? They are asked
+      # for now, if so. (The first says whether the block looks inside a
+      # moving part.)
+      def shows?(every)
+        @asked = true
+        measure(0) if @roomy && !@sampled && !@frames
+        @asked = @every == every && !@value
+      end
+
+      def at(t, at_end) = at_end ? @motion.at_end : @motion.at(t)
+
+      def looks? = @sampled || @roomy
+      def looked?(k = nil) = !@looked.nil? && (k.nil? || @looked.key?(k))
+
+      # (A motion's own film is there for the next build. A block may make
+      # motions itself and measure them, new ones for every frame: nobody
+      # asks for the frames of those.)
+      def worth?(k, staying) = @asked && (@own || super)
+
+      # (None when a step looks inside a moving part.)
+      def guess
+        found = super unless @sampled
+        found unless @sampled
+      end
+
+      private
+
+      def draw(i, count)
+        t, at_end = moment(i, count)
+        return [at(t, at_end), :own] unless looks?
+
+        whole = @sampled || done?
+        box = :own
+        picture, looked = Room.watching_bakes do
+          # (After a look, the frames of the block's own loop are measured all
+          # the same: the rooms of the parts in them are known from then on.)
+          next at(t, at_end) if whole && !(@roomy && @sampled && t < @motion.plan.every)
+
+          roomed = @motion.send(:roomed, t, at_end)
+          # (the room of a part in it may be measured now, from pictures that look)
+          whole ? Room.watching_bakes { roomed.box(IDENTITY) } : box = roomed.box(IDENTITY)
+          Room.resolve(roomed)
+        end
+        return [picture, box] unless looked
+
+        unless whole
+          @sampled = true
+          roll(@motion.every, Clock.count_for(@motion.every), false, @motion.every)
+        end
+        Room.baked!
+        k = whole ? number(i, count) : (0 if i.zero?)
+        (@looked ||= {})[k] = true if k
+        [picture, :own]
+      end
+    end
+
+    # The frames of your block on a moving picture (Builder#live_frames),
+    # each a hole in what the block does around it. The room is the
+    # motion's (Motion#measured_by): measured with the moving picture's
+    # stand-in still there, which +builder+ then takes out.
+    class LiveFilm < Film
+      attr_reader :motion
+
+      def initialize(motion, builder, every, &)
+        super(every, Clock.count_for(every), &)
+        @motion = motion
+        @builder = builder
+      end
+
+      def at(t, at_end) = checked { Clock.framed(@notes) { @builder.still(@at.call(t, at_end)) } }
+
+      def tell(...)
+        super
+        @motion.room if done? && @motion.measured.equal?(self) # it knows now
+      end
+
+      private
+
+      def draw(i, count)
+        checked do
+          Clock.framed(@notes) do
+            picture = @at.call(*moment(i, count))
+            [@builder.still(picture), picture.box(IDENTITY)]
+          end
+        end
+      end
+    end
+
+    # The frames of the part +node+, each changed by the block (Clock.
+    # each_frame). +measure+: for a word that may make them bigger; else
+    # their boxes are of no use.
+    class Changed < Film
+      def initialize(node, measure, &change)
+        @film = node.frame
+        super(node.every, node.count, value: node.value, to: node.value ? @film.core.to : node.every)
+        @measure = measure
+        @change = change
+      end
+
+      def at(t, at_end) = checked { Clock.framed(@notes) { @change.call(@film.at(t, at_end)) } }
+      def looks? = @film.looks?
+      def looked?(k = nil) = @film.looked?(k)
+
+      private
+
+      def draw(i, count)
+        [checked { Clock.framed(@notes) { @change.call(@film.call(i, count)) } }, @measure ? :own : nil]
+      end
+    end
+
+    # The frames a value turns, from 0 to 1 (Builder#by_value), of the part
+    # +node+, up to +to+ seconds of its loop.
+    class Valued < Film
+      def initialize(node, to)
+        @film = node.frame
+        super(node.every, Reaction::VALUES, value: true, to:)
+        @first = node.count
+        @fails = @film.fails
+      end
+
+      def at(t, at_end) = @film.at(t, at_end)
+
+      private
+
+      # (Frame 0 is the part's own, which may be there already.)
+      def draw(i, count) = i.zero? ? [@film.call(0, @first), :own] : super
+    end
+
+    # The pictures of +film+ ready to be drawn: their reacting parts as
+    # Reacts (Builder#still) and, with +holes+, Clock::Hole for every
+    # HoleArt (the last step of Clock.of).
+    class Settled
+      def self.holed(film) = new(film.is_a?(Settled) ? film.film : film, holes: true)
+
+      attr_reader :film
+
+      def initialize(film, holes: false)
+        @film = film
+        @holes = holes
+        @notes = Thread.current[NOTE]
+      end
+
+      def core = @film
+      def looks? = @film.looks?
+      def looked?(k = nil) = @film.looked?(k)
+      def fails = @film.fails
+      def run = @film.run
+      def call(i, count) = settle(@film.call(i, count))
+      def at(t, at_end) = settle(@film.at(t, at_end))
+      def loose(i, count) = @film.loose(i, count)
+      def tell(k, box) = @film.tell(k, box)
+
+      # One picture of a loose frame. +seen+: what was met already in the
+      # pictures of the same part's frame.
+      def settle(picture, seen = {}.compare_by_identity)
+        Clock.framed(@notes) { Clock.settle(picture, seen, holes: @holes) }
+      end
+    end
+
+    # The frames of parts side by side (Clock.merge), all in one: the block
+    # answers the pictures of a frame, and asks its own for each part's.
+    class Joined
+      def initialize(&pictures)
+        @pictures = pictures
+        @notes = Thread.current[NOTE]
+      end
+
+      def core = self
+      def call(i, count) = Many.new(@pictures.call { |part| part.frame.call(i, count) })
+      def loose(i, count) = [@pictures.call { |part| part.frame.core.call(i, count) }, nil]
+      def settle(picture, seen) = Clock.framed(@notes) { Clock.settle(picture, seen) }
+    end
+
+    # A room the block works out from those of others (+parts+: each a room,
+    # or Pending). +any+: there is one as soon as one of them has one.
+    class Late
+      include Pending
+
+      def initialize(parts, any: true, &work)
+        @parts = parts
+        @left = parts.grep(Pending)
+        @any = any
+        @work = work
+      end
+
+      def box
+        @box = @work.call unless defined?(@box)
+        @box
+      end
+
+      def any? = @any ? @parts.any? { _1.is_a?(Pending) ? _1.any? : _1 } : !box.nil?
+
+      def step
+        @left.shift while !@left.empty? && @left.first.step
+        @left.empty?
+      end
+
+      def inspect = "#<#{self.class} of #{@parts.size}>"
     end
 
     # ["word", {is, every, delay?, peak?, params}, child, room]
@@ -636,11 +1106,14 @@ module Asobi
     end
 
     # ["frames", index, every, delay, room(, child)]
+    #   room    Clock.of leaves it Pending (measured) where its frames still
+    #           have to be made: asked for (room), they are made now
     #   count   how many frames (60 a second, at most 3,600; 61 for a value)
     #   frame   ->(i, count) { the picture of frame i of count }, any count:
     #           frame i is the moment every * i / count (for a value, i of
     #           count - 1 of the way to the peak, the last at the loop's end
-    #           when the peak is the loop). Holes are Clock::Hole.
+    #           when the peak is the loop). Holes are Clock::Hole. Clock.of
+    #           makes them Films.
     #   child   what a Hole draws, or nil
     #   value   true when the frames follow a value (61 of them)
     #   key     the same object for frames parts that share one table
@@ -648,6 +1121,12 @@ module Asobi
     Frames = Data.define(:every, :delay, :room, :child, :count, :frame, :value, :key) do
       include Node
       include Ticking
+
+      alias_method :measured, :room
+      def room = (found = measured).is_a?(Pending) ? found.box : found
+
+      # Whether it ever draws anything (whether it has a room).
+      def drawn? = (found = measured).is_a?(Pending) ? found.any? : !found.nil?
 
       def box(m) = Clock.room_box(room, m) { Clock.reach_of(self) }
       def with(**changes) = Clock.noted(super, self)
@@ -845,18 +1324,21 @@ module Asobi
       # part a clock part (see Clock). +guesses+: for a preview, which
       # shows only the first frame of each frames part, an identity Hash:
       # a frames part made outside every frame takes a guess at its room
-      # from a few of its frames (Builder#guessed_room), and is noted in
-      # it. A guess never goes into a frame (Guessed).
+      # from a few of its frames (Builder#guess), and is noted in it. A
+      # guess never goes into a frame (Guessed).
       def of(thing, guesses: nil)
         outer = Thread.current[NOTE]
         building = Thread.current[BUILDING]
         guessing = Thread.current[GUESSING]
         notes = (Thread.current[NOTE] ||= Hash.new { |table, kind| table[kind] = {}.compare_by_identity })
         notes[:guessed] = guesses if guesses
+        at_work = notes[:builder][:now]
+        notes[:builder][:now] = builder = Builder.new
         Thread.current[BUILDING] = true
         Thread.current[GUESSING] = !guesses.nil?
-        Builder.new.tree(thing)
+        builder.tree(thing)
       ensure
+        notes[:builder][:now] = at_work if outer
         Thread.current[NOTE] = outer
         Thread.current[BUILDING] = building
         Thread.current[GUESSING] = guessing
@@ -865,14 +1347,54 @@ module Asobi
       # Does a preview's Clock.of take guesses here (outside every frame)?
       def guessing? = Thread.current[GUESSING] == true && !framing?
 
-      # Is a frame being made (see frame_lambda)?
-      def framing? = (Thread.current[FRAMING] || 0).positive?
+      # Does the Clock.of at work start again, as a frame cannot be kept
+      # after all (Builder#tried)?
+      def again? = Thread.current[BUILDING] == true && note(:builder)[:now].again?
 
-      # The Kept that +motion+'s frames room of +count+ frames goes into
-      # (Motion.frames_room), or nil.
-      def keeping(motion, count)
-        kept = Thread.current[KEEPING]
-        kept if kept && kept.motion.equal?(motion) && kept.count == count
+      # Is a frame being made?
+      def framing? = Thread.current[FRAMING] == true
+
+      # Run the block as the making of a frame (framing?), with the +notes+
+      # of the Clock.of that made what makes it: a canvas build asks for its
+      # frames after Clock.of has answered.
+      def framed(notes)
+        outer = Thread.current[NOTE]
+        framing = Thread.current[FRAMING]
+        Thread.current[NOTE] = notes
+        Thread.current[FRAMING] = true
+        yield
+      ensure
+        Thread.current[NOTE] = outer
+        Thread.current[FRAMING] = framing
+      end
+
+      # A picture of a frame ready to be drawn (see Settled).
+      def settle(picture, seen = {}.compare_by_identity, holes: true)
+        still = note(:builder)[:now].still(picture, resolved: true)
+        holes && !holeless?(still) ? holes(still, seen) : still
+      end
+
+      # Run the block with a canvas build's +keeping+ (Keeping).
+      def keeping(keeping)
+        outer = Thread.current[KEEPING]
+        Thread.current[KEEPING] = keeping
+        yield
+      ensure
+        Thread.current[KEEPING] = outer
+      end
+
+      # Run the block, and answer [its answer]; or nil, at once, when
+      # +stop+ (a callable, or nil: never) answers true. It is asked before
+      # each frame that is made for a room: a picture that needs a room
+      # first (a gradient over what moves, a row) has all of them made in
+      # one piece of a build, and a newer save should not wait for that
+      # (Sketch.finish_some). What was measured so far stays right.
+      def unless_stopped(stop)
+        outer = Thread.current[STOP]
+        Thread.current[STOP] = stop
+        catch(STOP) { [yield] }
+      ensure
+        Thread.current[STOP] = outer
       end
 
       # The frames a preview measures of +count+ (frame i is the moment
@@ -936,56 +1458,34 @@ module Asobi
 
       # What Clock.of notes about its nodes, by +kind+ (an identity Hash):
       #   :owners   the Motion a Word or Frames comes from
-      #   :moments  a Frames part's ->(seconds, at_end) { picture }
       #   :peaks    the seconds a value runs a part to (its farthest point)
       #   :d1       the Reacts that are motions (D1), not 0.3's Reactions
       #   :holes    a Frames part's HoleArt
       #   :guessed  a Frames part whose room a preview guessed (Clock.of's
       #             guesses)
+      #   :looked   a Frames part with a frame that looks inside a moving
+      #             part (Builder#told), or that may (Builder#may_look?)
+      #   :groups   is a Frames part a group in one of its frames? (Clock.
+      #             many?)
       #   :changed  a Frames part's parts changed from it (Clock.each_frame)
-      #   :kept     a Frames part's Kept (Builder#frames_of)
-      #   :budget   under :kept, how many more pictures the build may keep
+      #   :keys     a frames part's key and how it was changed => the new
+      #             key (Clock.same_key)
+      #   :films    such a key => the Film of the parts that share it
+      #   :builder  under :now, the Builder at work
       # Outside Clock.of, a new empty Hash (nothing is kept).
       def note(kind) = Thread.current[NOTE]&.[](kind) || {}.compare_by_identity
 
-      # +made+ (made from +from+ by with) with +from+'s notes.
+      # +made+ (made from +from+ by with) with +from+'s notes: what it still
+      # is, not what was made from it (:changed).
       def noted(made, from)
         notes = Thread.current[NOTE]
         return made unless notes && !made.equal?(from)
 
-        notes.each_value { |table| table[made] = table[from] if table.key?(from) }
+        CARRIED.each { |kind| notes[kind][made] = notes[kind][from] if notes[kind].key?(from) }
         made
       end
 
       def d1?(react) = note(:d1).key?(react)
-
-      # A frame function ->(i, count) that makes its pictures with the notes
-      # of the Clock.of that made it (a canvas build asks for them after
-      # Clock.of has answered). The pictures made while Clock.of works (to
-      # measure a room, or to see that a step can be kept) are remembered,
-      # so a canvas build does not make them again; the ones asked for
-      # later are not, so a big table (1,100 animate blocks side by side:
-      # 480 frames of 1,100 pictures) is not all kept in memory. While a
-      # frame is made, Clock.framing? says so.
-      def frame_lambda(&make)
-        notes = Thread.current[NOTE]
-        made = {}
-        lambda do |i, count|
-          key = (count * 4096) + i
-          made.fetch(key) do
-            framing = Thread.current[FRAMING]
-            keep = Thread.current[BUILDING]
-            outer = Thread.current[NOTE]
-            Thread.current[NOTE] = notes
-            Thread.current[FRAMING] = (framing || 0) + 1
-            picture = make.call(i, count)
-            keep ? made[key] = picture : picture
-          ensure
-            Thread.current[NOTE] = outer
-            Thread.current[FRAMING] = framing
-          end
-        end
-      end
 
       def paint(node, colors, all, seen)
         return Asobi.paint(node, colors) unless all
@@ -1204,14 +1704,17 @@ module Asobi
         end
       end
 
-      # Is 0.3's picture of +node+ a group (a Many) at every moment?
+      # Is 0.3's picture of +node+ a group (a Many) at some moment? (A look
+      # on a group was a look of the group.)
       def many?(node)
         case node
         when Many then true
-        when Transformed then many?(node.art)
+        when Transformed, Styled then many?(node.art)
         when Word, Later then many?(node.child)
         when React then d1?(node) && many?(node.child)
-        when Frames then many?(node.frame.call(0, node.count))
+        when Frames
+          known = note(:groups)
+          known.fetch(node) { known[node] = (0...node.count).any? { |i| many?(node.frame.call(i, node.count)) } }
         when HoleArt then node.children.any? { many?(_1) } # a hole cannot be split
         else false
         end
@@ -1252,16 +1755,17 @@ module Asobi
         end
       end
 
-      # +node+ with every frame changed by the block (and +changes+). Frames
-      # with a hole are all made now, so a step that cannot be kept fails
-      # here, not later; +measure+: the frames may have grown, so the room
-      # is measured again. Parts that shared a table (a key) share a new
-      # one only when they are changed the same way (+same+, a value that
-      # says how; nil: the part gets a table of its own), so one colour each
-      # (colored(:red, :blue)) does not draw every part in the first.
-      # Outside frames, the same part changed the same way again is the same
-      # new part (a group's block runs again for each copy of the group, and
-      # the copies then share their frames: Clock.merge).
+      # +node+ with every frame changed by the block (and +changes+). Of
+      # frames with a hole the first is made now, so a step that cannot be
+      # kept fails here (see Builder#tried); +measure+: the frames may have
+      # grown, so the room is measured again. Parts that shared a table (a
+      # key) share a new one only when they are changed the same way
+      # (+same+, a value that says how; nil: the part gets a table of its
+      # own), so one colour each (colored(:red, :blue)) does not draw every
+      # part in the first. Outside frames, the same part changed the same
+      # way again is the same new part (a group's block runs again for each
+      # copy of the group, and the copies then share their frames:
+      # Clock.merge).
       def each_frame(node, measure: false, same: nil, **changes, &change)
         return frames_changed(node, measure, same, changes, &change) unless same && changes.empty? && !framing?
 
@@ -1269,14 +1773,20 @@ module Asobi
       end
 
       def frames_changed(node, measure, same, changes, &change)
-        old = node.frame
         key = node.key && same && same_key(node.key, same)
-        made = node.with(frame: frame_lambda { |i, count| change.call(old.call(i, count)) }, key:, **changes)
-        return made unless made.child || measure
+        film = film_of(key) { Changed.new(node, measure, &change) }
+        made = node.with(frame: film, key:, **changes)
+        note(:builder)[:now].tried(film) if made.child && film.fails.nil?
+        return made unless measure
 
-        boxes = Array.new(made.count) { |i| made.frame.call(i, made.count).box(IDENTITY) }
-        measure ? made.with(room: Box.union([made.room, *boxes])) : made
+        film.run if film.looks? && Room.watched? # (see Builder#told)
+        # (the film first: the frames it changes tell their boxes as it makes them)
+        made.with(room: Late.new([film, node.measured]) { Box.union([film.box, node.room].reverse) })
       end
+
+      # The film of the parts that share +key+ (nil: of one part), made by
+      # the block the first time.
+      def film_of(key) = key ? note(:films)[key] ||= yield : yield
 
       # The key of the parts that shared +key+'s table and were all changed
       # +same+ way: one new key for each way.
@@ -1293,17 +1803,22 @@ module Asobi
             case node
             when HoleArt then Hole.new
             when Frames
-              old = node.frame
-              frame = frame_lambda do |i, c|
-                picture = old.call(i, c)
-                holeless?(picture) ? picture : holes(picture)
-              end
-              node.with(child: node.child && holes(node.child, seen), frame:)
+              check(node)
+              node.with(child: node.child && holes(node.child, seen), frame: Settled.holed(node.frame))
             when Word, Later, React then node.with(child: holes(node.child, seen))
             when Hole then node
             else map(node) { holes(_1, seen) }
             end
         end
+      end
+
+      # Every frame of +node+ made, when one of them may be one that cannot
+      # be kept (Builder#tried). A preview shows the first only, and has
+      # made that one: it looks at the others only for a room.
+      def check(node)
+        return if node.frame.fails.nil? || (Thread.current[GUESSING] && !node.measured.is_a?(Pending))
+
+        node.frame.run
       end
 
       # Is holes(+node+) +node+ itself (nothing in it that holes makes
@@ -1343,9 +1858,23 @@ module Asobi
       def merged_frames(run)
         first = run.first
         first = first.is_a?(Many) ? first.items.first : first.art until first.is_a?(Frames)
-        frame = frame_lambda { |i, count| Many.new(run.map { |item| rewrap(item) { _1.frame.call(i, count) } }) }
-        Frames.new(every: first.every, delay: first.delay, room: Box.union(run.map { _1.box(IDENTITY) }), child: nil,
+        frame = Joined.new { |&picture| run.map { |item| rewrap(item, &picture) } }
+        Frames.new(every: first.every, delay: first.delay, room: joined_room(run) { run.map { _1.box(IDENTITY) } }, child: nil,
                    count: first.count, frame:, value: first.value, key: nil)
+      end
+
+      # The room of the frames parts in +items+ together, the block their
+      # boxes. (A window around one may leave nothing of it.)
+      def joined_room(items, &boxes)
+        windows = false
+        parts = items.map do |item|
+          until item.is_a?(Frames)
+            windows ||= item.is_a?(Styled) && item.style.key?(:effects)
+            item = item.is_a?(Many) ? item.items.first : item.art
+          end
+          item.measured
+        end
+        Late.new(parts, any: !windows) { Box.union(boxes.call) }
       end
 
       def rewrap(node, &picture)
@@ -1583,13 +2112,13 @@ module Asobi
       # The frames part copies share: frame i holds each part's frame i,
       # placed by +matrices+.
       def shared(first, parts, matrices)
-        frame = Clock.frame_lambda do |i, count|
-          Many.new(parts.each_with_index.map do |part, k|
-            picture = Clock.rewrap(part) { _1.frame.call(i, count) }
-            matrices[k].identity? ? picture : Asobi.transform(picture, matrices[k])
-          end)
+        frame = Joined.new do |&picture|
+          parts.each_with_index.map do |part, k|
+            made = Clock.rewrap(part, &picture)
+            matrices[k].identity? ? made : Asobi.transform(made, matrices[k])
+          end
         end
-        room = Box.union(parts.each_with_index.map { |part, k| part.box(matrices[k]) })
+        room = Clock.joined_room(parts) { parts.each_with_index.map { |part, k| part.box(matrices[k]) } }
         made = SharedFrames.new(pieces: parts.zip(matrices), every: first.every, delay: first.delay, room:, child: nil,
                                 count: first.count, frame:, value: first.value, key: nil)
         @shared[made] = true
@@ -1602,20 +2131,47 @@ module Asobi
       def initialize
         @trees = {}.compare_by_identity
         @stills = {}.compare_by_identity
+        @baked = {}.compare_by_identity # the motions a frame of which could not be kept (see tried)
+        @apart = {}.compare_by_identity # and the one_by_ones that share no table for that
+        @known = {}.compare_by_identity # was the room of a motion known when this build met it?
+        @otherwise = nil # what to do when a frame made now cannot be kept
+        @unsure = [] # the films a later frame of which may be one
       end
 
+      # (Again without the parts a frame of which could not be kept, and
+      # without the rooms measured on the way.)
       def tree(thing)
+        @given_up = given_up
         made = thing.is_a?(Motion) ? motion(thing) : still(Asobi.art(thing))
         Clock.merge(Clock.holes(made))
+      rescue Unkept
+        raise unless again?
+
+        [@trees, @stills, @unsure].each(&:clear)
+        @known.each { |motion, known| motion.forget_room unless known }
+        retry
       end
+
+      # Is there more that cannot be kept than when the tree was begun?
+      def again? = given_up > @given_up
 
       # +motion+ as clock parts, or, where that cannot be kept, as frames.
       def motion(motion)
-        remembered(@trees, motion) do
-          build(motion)
-        rescue Unexpressible
-          bake(motion)
-        end
+        @known[motion] = motion.room_known? unless @known.key?(motion)
+        remembered(@trees, motion) { @baked.key?(motion) ? again(motion) : kept(motion) }
+      end
+
+      # The first frame of +film+ made now: a step that cannot be kept fails
+      # there most of the time (Unexpressible). When it fails in a later
+      # frame (Clock.check asks for them all), +otherwise+ says what is not
+      # to be kept, and the tree is made again (Unkept). Inside a frame, they
+      # are all made now.
+      def tried(film, otherwise = @otherwise)
+        return film.run if otherwise.nil? || Clock.framing?
+
+        film.call(0, film.count)
+        film.fails = otherwise
+        @unsure << film
       end
 
       # A still picture with its reacting parts (0.3's Reactions) as Reacts,
@@ -1638,6 +2194,33 @@ module Asobi
       end
 
       private
+
+      def given_up = @baked.size + @apart.size
+
+      # (When it cannot be, that may be for a part of it that cannot be kept
+      # itself, as a later frame of that part says: Unkept then. A preview
+      # does not ask.)
+      def kept(motion)
+        outer = @otherwise
+        unsure = @unsure.size
+        @otherwise = -> { @baked[motion] = true }
+        build(motion)
+      rescue Unexpressible
+        @unsure.drop(unsure).each(&:run) unless Clock.guessing?
+        bake(motion)
+      ensure
+        @otherwise = outer
+      end
+
+      # +motion+ as frames from the start, as it could not be kept. What it
+      # moves is made all the same when someone watches: a look inside a
+      # moving part, taken on the way, counts for the words around both
+      # (as when it was tried).
+      def again(motion)
+        plan = motion.plan
+        motion(plan.source) if Room.watched? && !plan.is_a?(Motion::Plan::Combine) && plan.source.is_a?(Motion)
+        bake(motion)
+      end
 
       # What +table+ holds for +key+, made by the block the first time. The
       # frames of a frames part are in the reel as they are, so a frame
@@ -1665,9 +2248,8 @@ module Asobi
         end
       end
 
-      def own(node, motion, moment: nil, peak: nil)
+      def own(node, motion, peak: nil)
         Clock.note(:owners)[node] = motion
-        Clock.note(:moments)[node] = moment if moment
         Clock.note(:peaks)[node] = peak if peak
         node
       end
@@ -1776,81 +2358,73 @@ module Asobi
         return staggered_frames(motion, plan) if plan.stagger
         return live_frames(motion, plan) if plan.kind == :animate && plan.source.is_a?(Motion)
 
-        frames_of(motion, plan.every, keep: true) { |t, at_end| picture(motion, t, at_end) }
+        shown(motion, plan.every)
       end
 
-      # A frames part of +every+ seconds whose frame at +t+ is the block's.
-      # Its room is the motion's (Motion#room) unless one is given, or a
-      # guess in a preview (guessed_room). +keep+: the frame at +t+ is
-      # picture(motion, t, false), so a whole build may keep the pictures
-      # its room is measured from for it (Kept).
-      def frames_of(motion, every, child: nil, room: :motion, delay: 0.0, key: nil, peak: nil, keep: false, &moment)
-        guess = room == :motion && guessed_room(motion)
-        count = Clock.count_for(every)
-        kept = Kept.new(motion, every, count) if keep && room == :motion && !guess && keeps?(motion, count)
-        room = guess || measured_room(motion, kept) if room == :motion
-        frame = Clock.frame_lambda do |i, c|
-          found = kept&.take(i, c)
-          found ? still(found, resolved: true) : moment.call(every * i / c, false)
-        end
-        node = Frames.new(every: every.to_f, delay: delay.to_f, room:, child:, count:, frame:, value: false, key:)
+      # 0.3's pictures of +motion+ over +every+ seconds, their reacting parts
+      # as Reacts.
+      def shown(motion, every, **) = part(motion, Settled.new(motion.film(every)), every, **)
+
+      # A frames part of +every+ seconds whose frames are those of +film+. Its
+      # room is the motion's (Motion#room) unless one is given, or a guess in
+      # a preview (guess).
+      def part(motion, film, every, room: nil, child: nil, delay: 0.0, key: nil, peak: nil)
+        guess = guess(motion) unless room
+        looked = told(motion) unless room || guess
+        node = Frames.new(every: every.to_f, delay: delay.to_f, room: room || guess || motion.measured, child:,
+                          count: Clock.count_for(every), frame: film, value: false, key:)
         Clock.note(:guessed)[node] = true if guess
-        Clock.note(:kept)[node] = kept if kept
-        own(node, motion, moment:, peak:)
+        Clock.note(:looked)[node] = true if looked
+        own(node, motion, peak:)
       end
 
-      # A preview shows only the first frame of each frames part, so while
-      # guessing (see Clock.of) it does not wait for the room of +motion+:
-      # the boxes of a few of its frames (Motion.guessed_room), never
-      # bigger, and not the room (the boxes are kept for the room, which
-      # does not measure those frames again). nil (take the room) when the
-      # room is known already, or when the guess sees nothing (the room
-      # says whether the part is drawn at all).
-      def guessed_room(motion)
-        Clock.guessing? && !motion.room_known? ? Motion.guessed_room(motion) : nil
-      end
+      # Does a frame of +motion+ look inside a moving part (Room.baked!)?
+      # Whoever watches for that is told of it once: when this build is the
+      # first to measure the room. The frames that may be such ones are all
+      # made for it, now.
+      def told(motion)
+        return false unless Room.watched?
 
-      # Does a frames part of +motion+ (+count+ frames) keep the pictures
-      # its room is measured from (Kept)? Only in a whole build's Clock.of,
-      # outside every frame, when the room is still to measure and the
-      # build may keep +count+ more (Kept::AT_MOST in all).
-      def keeps?(motion, count)
-        return false unless Thread.current[BUILDING] && !Thread.current[GUESSING] && !Clock.framing?
-        return false if motion.room_known?
+        film = motion.measured
+        film.run if film.is_a?(MotionFilm) && film.looks?
+        return false unless motion.looked?
 
-        budget = Clock.note(:budget)
-        left = budget.fetch(:kept, Kept::AT_MOST) - count
-        return false if left.negative?
-
-        budget[:kept] = left
+        Room.baked! unless @known[motion]
         true
       end
 
-      # motion.room, the pictures it is measured from kept in +kept+.
-      def measured_room(motion, kept)
-        return motion.room unless kept
-
-        saved = Thread.current[KEEPING]
-        Thread.current[KEEPING] = kept
-        motion.room
-      ensure
-        Thread.current[KEEPING] = saved if kept
+      # A preview shows only the first frame of each frames part, so while
+      # guessing (see Clock.of) it does not wait for the room of +motion+
+      # when that is still to be measured: it takes the boxes of a few of its
+      # frames (Film#guess), never bigger, and not the room (which does not
+      # measure those again). nil (take the room) when the guess sees
+      # nothing: the room says whether the part is drawn at all.
+      def guess(motion)
+        room = motion.measured if Clock.guessing?
+        room.guess if room.is_a?(Pending)
       end
-
-      # 0.3's picture of +motion+ at +t+, its reacting parts as Reacts.
-      def picture(motion, t, at_end) = still(at_end ? motion.at_end : motion.at(t), resolved: true)
 
       # Your block on a moving picture: frames on the block's own loop, with
       # the picture it got drawn by a hole on its own clock, when the block
       # only moves, turns, resizes or wraps it (else Unexpressible: frames
       # of 0.3's pictures).
       def live_frames(motion, plan)
-        child = motion(plan.source)
+        motion.measured_by(nil) # (a build before, a preview, may have left its film there)
+        child, looked = Room.watching_bakes { motion(plan.source) }
+        Room.baked! if looked
         hole = HoleArt.new(children: [child])
         given = Live.new(part: plan.source, art: hole)
-        node = frames_of(motion, plan.every, child:) { |t, at_end| block_at(motion, plan, given, t, at_end) }
+        film = LiveFilm.new(motion, self, plan.every) { |t, at_end| block_at(motion, plan, given, t, at_end) }
+        bake = @otherwise
+        tried(film, lambda do
+          motion.measured_by(nil)
+          bake.call
+        end)
+        # (over a picture that looks inside a moving part, the room is that
+        # of at(t)'s own pictures: MotionFilm)
+        motion.measured_by(film) unless Clock.guessed?(child, Clock.note(:looked))
+        node = part(motion, film, plan.every, child:)
         Clock.note(:holes)[node] = hole
-        node.count.times { node.frame.call(_1, node.count) } # all now: a step that cannot be kept fails here
         node
       end
 
@@ -1862,7 +2436,7 @@ module Asobi
         end
         raise Unexpressible if baked
 
-        still(picture)
+        picture
       end
 
       # The block's answer at one moment, drawn from the motion's seed as
@@ -1888,16 +2462,14 @@ module Asobi
       def staggered_frames(motion, plan)
         source = plan.source
         raise Unexpressible if source.is_a?(Motion)
-        unless source.is_a?(Many) && source.size > 1
-          return frames_of(motion, plan.every) { |t, at_end| picture(motion, t, at_end) }
-        end
+        return shown(motion, plan.every) unless source.is_a?(Many) && source.size > 1
 
         unit = plan.stagger == :even ? plan.every / source.size : plan.stagger
         boxes = source.items.map { _1.box(IDENTITY) }
         alone = source.items.each_with_index.map do |item, i|
           boxes[i] ? Asobi.transform(item, Affine.translate(-boxes[i].cx, -boxes[i].cy)) : item
         end
-        shared = template(motion, plan, alone.map { still(_1) })
+        shared = template(motion, plan, alone.map { still(_1) }) unless @apart.key?(motion)
         made = alone.each_with_index.map do |item, i|
           node = shared ? shared.call(still(item), i * unit) : own_frames(motion, plan, item, i * unit)
           boxes[i] ? Asobi.transform(node, Affine.translate(boxes[i].cx, boxes[i].cy)) : node
@@ -1908,15 +2480,15 @@ module Asobi
       def template(motion, plan, children)
         hole = HoleArt.new(children:)
         given = HoleLive.new(part: motion, art: hole)
-        moment = ->(t, at_end) { block_at(motion, plan, given, t, at_end, alone: true) }
-        count = Clock.count_for(plan.every)
-        frame = Clock.frame_lambda { |i, c| moment.call(plan.every * i / c, false) }
-        room = Box.union(Array.new(count) { frame.call(_1, count).box(IDENTITY) })
+        film = Film.new(plan.every, Clock.count_for(plan.every)) do |t, at_end|
+          still(block_at(motion, plan, given, t, at_end, alone: true))
+        end
+        tried(film, -> { @apart[motion] = true })
         key = Object.new
         lambda do |child, delay|
-          node = Frames.new(every: plan.every.to_f, delay: delay.to_f, room:, child:, count:, frame:, value: false, key:)
+          node = part(motion, film, plan.every, room: film, child:, delay:, key:)
           Clock.note(:holes)[node] = hole
-          own(node, motion, moment:)
+          node
         end
       rescue Unexpressible
         nil
@@ -1924,13 +2496,12 @@ module Asobi
 
       # One picture's frames of your block, drawn whole (no hole).
       def own_frames(motion, plan, item, delay)
-        moment = lambda do |t, at_end|
+        film = Film.new(plan.every, Clock.count_for(plan.every)) do |t, at_end|
           phase = at_end ? 1.0 : Motion.phase(t, plan.every)
           still(drawn(motion, alone: true) { Motion.node_at(plan.effect.call(item, phase), t) })
         end
-        count = Clock.count_for(plan.every)
-        room = Memo.apart { Box.union(Array.new(count) { moment.call(plan.every * _1 / count, false).box(IDENTITY) }) }
-        frames_of(motion, plan.every, room:, delay:, &moment)
+        tried(film)
+        part(motion, film, plan.every, room: film, delay:)
       end
 
       # --- pictures put together, trails, reactions ------------------------------
@@ -2025,22 +2596,28 @@ module Asobi
           return node.with(peak:, room:)
         end
 
-        moment = Clock.note(:moments)[node]
-        Clock.note(:kept)[node]&.clear # its frames are the values' now
         to = peak || node.every
-        every = node.every
-        frame = Clock.frame_lambda do |i, count|
-          seconds = count > 1 ? to * i / (count - 1.0) : 0.0
-          moment.call(seconds, seconds >= every)
-        end
-        key = node.key && Clock.same_key(node.key, [:value, to, moment])
-        made = node.with(count: Reaction::VALUES, value: true, frame:, key:)
-        made.with(room: Box.union(Array.new(made.count) { made.frame.call(_1, made.count).box(IDENTITY) }))
+        key = node.key && Clock.same_key(node.key, [:value, to])
+        film = Clock.film_of(key) { Valued.new(node, to) }
+        node.with(room: film, count: Reaction::VALUES, frame: film, value: true, key:)
       end
 
       # 0.3's frames of +motion+ (its whole loop): what cannot be kept as
       # clock parts. A value runs them to the motion's peak, as 0.3 did.
-      def bake(motion) = frames_of(motion, motion.every, peak: motion.peak) { |t, at_end| picture(motion, t, at_end) }
+      def bake(motion)
+        node = shown(motion, motion.every, peak: motion.peak)
+        Clock.note(:looked)[node] = true if may_look?(motion)
+        node
+      end
+
+      # May a picture of +motion+ at some moment look inside a moving part?
+      # (Any with a block that is given one: who made none cannot say.)
+      def may_look?(motion)
+        plan = motion.plan
+        return plan.parts.any?(Motion) if plan.is_a?(Motion::Plan::Combine)
+
+        plan.source.is_a?(Motion) && (plan.is_a?(Motion::Plan::Frames) || may_look?(plan.source))
+      end
     end
 
     # Clock.at: the reel's clocks read in Ruby, with 0.3's formulas.

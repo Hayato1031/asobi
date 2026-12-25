@@ -207,32 +207,63 @@ module Asobi
     # only (a reaction by value: the words it moves from the start to
     # their farthest point). Worked out once.
     def room(range = nil)
+      found = measured(range)
+      found.is_a?(Clock::Pending) ? @rooms[range] = Memo.during { found.box } : found
+    rescue Clock::Unkept # its frames another way (measured_by) will not do
+      @rooms.delete(range)
+      raise if Clock.again? # nor what a room around it was about to be measured from
+      retry
+    end
+
+    # room(+range+) when it is known, or what will know it: a room measured
+    # from the pictures of the motion's frames is their Clock::Film until
+    # those are made, or someone asks for the room (a canvas build makes
+    # those pictures anyway). Internal.
+    def measured(range = nil)
       @rooms ||= {}
-      return @rooms[range] if @rooms.key?(range)
+      found = @rooms[range]
+      return @rooms[range] = found.box if found.is_a?(Clock::Pending) && found.done?
+      return found if @rooms.key?(range)
 
-      @rooms[range] = Memo.during { Motion.room_of(self, range) }
+      found = Memo.during { Motion.room_of(self, range) }
+      return found if found.is_a?(Clock::Pending) && !found.motion.equal?(self) # (a trail's source has it)
+
+      @rooms[range] = found
     end
 
-    # Is room(+range+) worked out already? (A preview guesses the room of
-    # a frames part only when it is not: see Clock::Builder#guessed_room.)
-    # Internal.
-    def room_known?(range = nil) = @rooms&.key?(range) || false
+    # Is room(+range+) worked out already? Internal.
+    def room_known?(range = nil) = !@rooms.nil? && @rooms.key?(range) && !measured(range).is_a?(Clock::Pending)
 
-    # The boxes of the frames a preview's guess measured (the frames
-    # Clock.picks takes of +count+, in that order), kept for the room to
-    # take once (Motion.frames_room). Kept in an Array, not a Hash:
-    # led_wall keeps 2,040 of them while its preview is made, and as small
-    # Hashes they made the first preview in a process run 20 full garbage
-    # collections instead of 6. Internal.
-    def keep_picked(count, boxes) = (@picked = [count, boxes])
+    # The room is measured by +film+ from now on, which makes the motion's
+    # frames another way (Clock::Builder#live_frames); nil: as it was at
+    # first. Not when the room is known. Internal.
+    def measured_by(film)
+      return if room_known?
 
-    # The kept boxes as { frame number => box }, let go (nil when none
-    # were kept for +count+ frames).
-    def take_picked(count)
-      kept = @picked
-      @picked = nil
-      Clock.picks(count).zip(kept.last).to_h if kept&.first == count
+      film ? (@rooms ||= {})[nil] = film : @rooms&.delete(nil)
     end
+
+    # What was worked out about the room goes: it may come from frames that
+    # could not be kept after all (Clock::Builder#tree). Internal.
+    def forget_room
+      @rooms = @room_reaches = nil
+      %i[@item_rooms @item_reaches].each { remove_instance_variable(_1) if instance_variable_defined?(_1) }
+    end
+
+    # The pictures of the motion over +every+ seconds, each made once
+    # (Clock::MotionFilm): those its room is measured from, when they are
+    # the same ones. The film of those stays with the motion: what a
+    # preview made is still there for the reel after it. Internal.
+    def film(every = nil)
+      return @film ||= Clock::MotionFilm.new(self) unless every
+
+      measured
+      @film&.shows?(every) ? @film : Clock::MotionFilm.new(self, only: every)
+    end
+
+    # Did a picture made for the room look inside a moving part
+    # (Room.baked!)? Internal.
+    def looked? = !@film.nil? && @film.looked?
 
     # How far what the motion draws gets from the centre of room(+range+)
     # at any moment of its loop (nil when it draws nothing): never less
@@ -616,7 +647,7 @@ module Asobi
 
       # --- rooms (DESIGN.md section 16, "場所の出し方") ------------------
 
-      # The room of +motion+ (see Motion#room).
+      # The room of +motion+, or what will measure it (see Motion#measured).
       def room_of(motion, range)
         case (plan = motion.plan)
         when Plan::Word
@@ -624,11 +655,11 @@ module Asobi
 
           upto = range == :peak && plan.farthest ? plan.farthest : 1.0
           word_room(plan.is, plan.params, source_room(plan.source), plan.source, upto)
-        when Plan::Frames then frames_room(motion, range == :peak)
+        when Plan::Frames then range == :peak ? Clock::MotionFilm.new(motion, value: true) : motion.film
         when Plan::Combine then combine_room(motion, range)
-        when Plan::Trail then plan.source.room(range)
-        when Plan::React then plan.source.room(plan.turn == "value" ? :peak : nil)
-        else sampled_room(motion)
+        when Plan::Trail then plan.source.measured(range)
+        when Plan::React then plan.source.measured(plan.turn == "value" ? :peak : nil)
+        else motion.film
         end
       end
 
@@ -804,7 +835,7 @@ module Asobi
       # one_by_one: each picture does the word around its own centre.
       def staggered_room(motion)
         rooms = staggered_rooms(motion)
-        rooms ? Box.union(rooms) : sampled_room(motion)
+        rooms ? Box.union(rooms) : motion.film
       end
 
       # The room of each picture of a one_by_one, or nil when its source
@@ -827,82 +858,12 @@ module Asobi
         end
       end
 
-      # Frames: every frame's box together, 60 a second over the part's
-      # own loop (a moving picture it gets is a Room: its room), or the 61
-      # frames of a value. Each frame's picture is asked once: the boxes
-      # worked out for them are let go when the room is known (Memo.apart).
-      # The frames a preview's guess measured (guessed_room) are not
-      # measured again: their boxes are taken, each in its place. When a
-      # canvas build's frames part measures the room for its frames
-      # (Clock.keeping), the pictures are kept for them (Clock::Kept).
-      def frames_room(motion, value)
-        plan = motion.plan
-        n = Reaction::VALUES
-        if value
-          boxes, baked = frame_boxes(motion, Array.new(n) { |i| plan.every * i / (n - 1.0) })
-        else
-          count = (plan.every * 60).round.clamp(1, 3600)
-          picked = motion.take_picked(count) # { frame number => box }, in order
-          frames = picked ? (0...count).reject { picked.key?(_1) } : (0...count)
-          kept = Clock.keeping(motion, count)
-          boxes, baked = frame_boxes(motion, frames.map { |i| plan.every * i / count }, kept, kept && frames.to_a)
-          kept&.clear if baked
-          picked&.each { |i, box| boxes.insert(i, box) }
-        end
-        baked ? sampled_room(motion) : Box.union(boxes)
-      end
-
-      # A preview's guess at the room of a frames motion (Clock.of with
-      # guesses:): the boxes of the frames Clock.picks takes of the ones
-      # frames_room measures (8, evenly over the loop, the first among
-      # them), so it is never bigger than the room. The boxes are kept on
-      # the motion for its room, which then measures only the other
-      # frames (the whole reel is the same as ever). nil when the motion is
-      # not frames, or when a step looked inside a moving part
-      # (frames_room samples the motion then; nothing is kept).
-      def guessed_room(motion)
-        plan = motion.plan
-        return nil unless plan.is_a?(Plan::Frames)
-
-        count = (plan.every * 60).round.clamp(1, 3600)
-        picks = Clock.picks(count)
-        boxes, baked = frame_boxes(motion, picks.map { |i| plan.every * i / count })
-        return nil if baked
-
-        motion.keep_picked(count, boxes)
-        Box.union(boxes)
-      end
-
-      # [the box of +motion+'s picture at each of +moments+, whether a step
-      # looked inside a moving part] (Room.watching_bakes). With +kept+
-      # (a Clock::Kept), the picture at moments[k] is kept as frame
-      # numbers[k].
-      def frame_boxes(motion, moments, kept = nil, numbers = nil)
-        every = motion.plan.every
-        Room.watching_bakes do
-          Memo.apart do
-            if kept
-              moments.each_with_index.map { |t, k| motion.send(:frame_box, t, t >= every, kept, numbers[k]) }
-            else
-              moments.map { |t| motion.send(:frame_box, t, t >= every) }
-            end
-          end
-        end
-      end
-
       # Pictures put together: the box of their picture with a Room for
       # each moving part, the same at every moment. A step that looked
       # inside a part (see Room#many) is sampled instead.
       def combine_room(motion, range)
         found, baked = Room.watching_bakes { motion.roomy(0.0, range).box(IDENTITY) }
-        baked ? sampled_room(motion) : found
-      end
-
-      # The boxes of one loop at 60 a second (at most 3,600), for what no
-      # formula covers. The moments' boxes are let go (Memo.apart).
-      def sampled_room(motion)
-        count = (motion.every * 60).round.clamp(1, 3600)
-        Memo.apart { Box.union(Array.new(count) { |i| motion.at(motion.every * i / count).box(IDENTITY) }) }
+        baked ? motion.film : found
       end
 
       # Motion#item_rooms.
@@ -1199,16 +1160,11 @@ module Asobi
       Room.make(self, Room.resolve(moment(t, rest, react)))
     end
 
-    # The box of the picture at +t+ with its Rooms as they are (their
-    # rooms), for Motion.frames_room. +at_end+: the end of the loop. With
-    # +kept+ (a Clock::Kept), the picture is kept as frame +i+ when it is
-    # what at(t) answers: no Room was made (at would resolve it).
-    def frame_box(t, at_end, kept = nil, i = nil)
+    # The picture at +t+ (+at_end+: the end of the loop) with its Rooms as
+    # they are: at resolves them. For Clock::MotionFilm.
+    def roomed(t, at_end)
       Thread.current[LOOP_END] = true if at_end
-      made = Room.made if kept
-      picture = Motion.quietly(@seed) { Motion.node_at(@function.call(t), t) }
-      kept[i] = picture if kept && !at_end && Room.made == made
-      picture.box(IDENTITY)
+      Motion.quietly(@seed) { Motion.node_at(@function.call(t), t) }
     ensure
       Thread.current[LOOP_END] = nil if at_end
     end
