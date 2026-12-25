@@ -19,6 +19,7 @@ require_relative "drawing"
 require_relative "svg"
 require_relative "canvas"
 require_relative "memo"
+require_relative "image"
 
 # Parts that live in their own files: pictures in motion, the reel a
 # browser plays, reactions, sounds, values (Asobi.by ...) and what a picture
