@@ -139,12 +139,21 @@ class SvgTest < Minitest::Test
   end
 
   # All frames of a reel count together: each is kept until the reel is done.
+  # Each is written before the next picture is made, or the pictures alone
+  # could fill the memory before anything is counted.
   def test_the_frames_of_a_reel_count_together
-    frame = star.spin.at(0.1).svg.bytesize
-    Asobi::Memo.during do
-      Asobi::Memo.shelf(:written).store(:all, Asobi::SVG::MAX_CHARS - frame * 20)
-      e = assert_raises(ArgumentError) { Asobi::Reel.of(star.spin, renderer: :svg) }
-      assert_equal Asobi::Messages.text(:svg_too_long), e.message
+    frame = star.svg.bytesize
+    made = 0
+    turning = Asobi.motion(1) { |t| star.rotate(t * 90).tap { made += 1 } }
+    [turning, turning.when_clicked].each do |picture|
+      Asobi::Reel.of(picture, renderer: :svg) # (its room is measured once)
+      made = 0
+      Asobi::Memo.during do
+        Asobi::Memo.shelf(:written).store(:all, Asobi::SVG::MAX_CHARS - frame * 20)
+        e = assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }
+        assert_equal Asobi::Messages.text(:svg_too_long), e.message
+      end
+      assert_includes 2..15, made, "of 30"
     end
   end
 

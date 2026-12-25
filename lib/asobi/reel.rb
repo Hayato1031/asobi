@@ -111,9 +111,9 @@ module Asobi
     # the notes too.
     def steps(thing, **options) = Steps.new(thing, **options)
 
-    # The work of one reel, done in the same order as always: every
-    # picture, then every box, then every SVG, then the reel itself.
-    # step(seconds) works until about that much time has passed (always
+    # The work of one reel: each picture, its box and its SVG, one picture
+    # after the other, so that one with too much to write (SVG::MAX_CHARS)
+    # stops early; then the reel itself. step(seconds) works until about that much time has passed (always
     # at least one piece), then answers the reel, or nil if it is not
     # ready yet. step without seconds does everything.
     class Steps
@@ -212,13 +212,12 @@ module Asobi
       end
 
       def work_on_svg
-        if @pictures.size < @moments.size
-          @pictures << Asobi.art(@motion.at(@moments[@pictures.size]))
-        elsif @boxes.size < @pictures.size
-          @boxes << @pictures[@boxes.size].box(IDENTITY)
+        if @boxes.size < @pictures.size
+          @boxes << @pictures.last.box(IDENTITY)
         elsif @svgs.size < @pictures.size
-          picture = @pictures[@svgs.size]
-          @svgs << (@motion ? Reel.svg_frame(picture) : picture.svg)
+          @svgs << (@motion ? Reel.svg_frame(@pictures.last) : @pictures.last.svg)
+        elsif @pictures.size < @moments.size
+          @pictures << Asobi.art(@motion.at(@moments[@pictures.size]))
         elsif @built.size < @parts.size
           work_on_part(@parts.list[@built.size])
         else
@@ -238,10 +237,10 @@ module Asobi
         end
         pictures = @part[:pictures]
         svgs = @part[:svgs]
-        if pictures.size < @part[:seconds].size
+        if svgs.size < pictures.size
+          svgs << Reel.svg_frame(pictures.last)
+        elsif pictures.size < @part[:seconds].size
           pictures << reaction.picture_at(@part[:seconds][pictures.size])
-        elsif svgs.size < pictures.size
-          svgs << Reel.svg_frame(pictures[svgs.size])
         else
           @built["p#{@built.size + 1}"] = part_reel(reaction, svgs, @part[:fps])
           @part = nil

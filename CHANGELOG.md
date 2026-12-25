@@ -13,7 +13,7 @@ Numbers can move now: do sums with a value and write the result where a number g
 - Writings whose meaning changes:
   - Sums with a value, and a value where a number goes, were teaching errors. Now they work.
   - Where Ruby has to know the number (`Math.sin(low)`, `low > 0.5`, `low.round`, `repeat(low * 10)`), the error says why and what to write. `if low` is always true, and `"#{low}"` is the text of the code.
-  - A number so large that it would fill the computer's memory, such as `repeat(100_000_000)` or `arc(to: 1e300)`, is an error right away. So is a repeat of a repeat of a repeat that makes more than 1,000,000,000 characters of SVG.
+  - A number so large that it would fill the computer's memory, such as `repeat(100_000_000)` or `arc(to: 1e300)`, is an error right away. So is a repeat of a repeat of a repeat that makes more than 400,000,000 characters of SVG.
 - Live view:
   - OSC goes to Sonic Pi on this computer (127.0.0.1, port 4560). `asobi sketch.rb --osc-to 9000` or `--osc-to 192.168.1.5:9000` sends it elsewhere. A sketch cannot choose this, so one you were given cannot send into your network by itself. The playground and a saved `.html` page send nothing.
   - Key `L` also shows where OSC goes, and the addresses the picture sends to.
@@ -23,7 +23,7 @@ Numbers can move now: do sums with a value and write the result where a number g
 - Playground:
   - "Choose song" is now "Choose file": pick a photo, a logo or a song, or drop it on the page, and its name goes into the code. The file stays in that tab. A share link does not carry it, and asks whoever opens it to choose a photo.
   - It runs Ruby 4.0 (it was 3.4), which builds a picture about a fifth faster.
-- Security: on the website, a sketch from a shared link reaches nothing but its own page. Its Ruby could use the browser's JavaScript, and so ask a playground open in another tab for the code in it.
+- Security: on the website, a sketch from a shared link reaches nothing but the picture it makes. Its Ruby could use the browser's JavaScript, and so ask a playground open in another tab for the code in it.
 - Faster, on one Mac, against 0.4.2:
   - 300 dots moved by hand in `animate` for 12 seconds: after a save, the first picture shows in 0.17 seconds (it was 0.44) and the whole motion in 1.4 (it was 4.6). The Reel is 0.4 MB (it was 8.3).
   - In a 1440 × 900 window at twice the resolution, a frame of `poster.rb` takes 12 ms (it was 118) and one of `tunnel.rb` 12 (it was 85). Every example keeps up with 60 frames a second; four did not.

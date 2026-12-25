@@ -15,9 +15,9 @@ module Asobi
     PIXELS = 512 # the larger side of a saved picture, when no paper is given
     PHOTO = "asobi-image-" # the id of a photo's definition: this and the id of its file
     # The characters written for one page, or for all the frames of one reel,
-    # every picture in it counted (all of it is kept until that is done). The
-    # heaviest example, as a reel of SVG frames, writes 200,000,000.
-    MAX_CHARS = 1_000_000_000
+    # every picture in it counted (all of it is kept until that is done: about
+    # 1.2 GB). The heaviest example, as a reel of SVG frames, writes 200,000,000.
+    MAX_CHARS = 400_000_000
 
     module_function
 
@@ -618,8 +618,8 @@ module Asobi
   end
 
   Messages.add(:svg_too_long,
-               en: "This picture is more than 1,000,000,000 characters of SVG, too many to write. A repeat of a repeat " \
+               en: "This picture is more than 400,000,000 characters of SVG, too many to write. A repeat of a repeat " \
                    "multiplies its copies: use fewer, like circle.repeat(100).repeat(10)",
-               ja: "この絵は SVG で 10 億文字を超え、書ききれません。repeat した物をまた repeat すると、写しは掛け算で" \
+               ja: "この絵は SVG で 4 億文字を超え、書ききれません。repeat した物をまた repeat すると、写しは掛け算で" \
                    "増えます。数を減らしてください。例：circle.repeat(100).repeat(10)")
 end
