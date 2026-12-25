@@ -419,8 +419,12 @@ module Asobi
         # A window object always makes the same mask (its box and whether it
         # tiles come from it too), so inside Memo.during it is written once:
         # a kaleidoscope's windows are the same in every frame of a reel.
+        # (One that shows a photo is written in its own way: see tile.)
         if effect[:effect] == "clip"
-          return Memo.recall(:mask, effect[:window]) { effect[:tile] ? tile(effect, photo: inside.include?(PHOTO)) : mask(effect) }
+          return Memo.recall(:mask, effect[:window]) { mask(effect) } unless effect[:tile]
+
+          photo = Memo.shelf(:photos)&.any? && inside.include?(PHOTO)
+          return Memo.recall(photo ? :photo_mask : :mask, effect[:window]) { tile(effect, photo:) }
         end
 
         area = effect[:area]

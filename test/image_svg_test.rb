@@ -241,6 +241,10 @@ class ImageSvgTest < Minitest::Test
       xs, ys = points.transpose
       assert xs.min.negative? && xs.max.positive? && ys.min.negative? && ys.max.positive?, path
     end
+    # The very same windows, at a moment with the photo and one without it.
+    turning = Asobi.rect(100, 50).animate(1) { |rect, t| t < 0.5 ? rect : logo }.kaleidoscope(8)
+    drawn = (turning.at(0) + turning.at(0.5)).to_svg.scan(%r{<clipPath [^>]*><path d="([^"]*)"/>}).flatten
+    assert_equal((of_rect + of_photo).sort, drawn.sort)
   end
 
   # ---- how many, and how big ----
