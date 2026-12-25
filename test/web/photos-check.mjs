@@ -51,7 +51,7 @@ const server = http.createServer((q, r) => {
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-const c = await launch();
+const c = await launch({ extraArgs: ["--enable-unsafe-swiftshader"] }); // the stage window is 3D, also on a computer without a graphics card
 const errors = [], asked = [];
 c.on((m) => {
   if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
