@@ -37,12 +37,16 @@ class StageCanvasTest < Minitest::Test
     still = [Asobi.circle(20).colored(:crimson).move(right: -40), Asobi.square(30).colored(:gold).move(right: 40, down: 10),
              Asobi.star(5, 14).colored(:teal).move(down: -25)].to_art
     song = { "id" => "0123456789ab", "src" => "assets/beat.wav", "volume" => 1 }
+    File.binwrite(logo = File.join(dir, "logo.svg"), AsobiSite.images["logo.svg"].data)
+    photos = canvas(Asobi.image(AsobiSite::PHOTO, 80).move(right: 120) + Asobi.image(logo, 80).move(left: 120), "photos", on: :black, paper: [200, 120])
+    photos["images"].zip(["user/#{photos["images"][0]["id"]}", "assets/logo.svg"]) { |image, src| image["src"] = src } # one chosen in the playground, one of the site's
     {
       "still" => canvas(still, "still", on: "#1d3557"),
       "slider" => canvas(Asobi.circle(10).colored(:white).pulse(every: 1, to: 2).by(Asobi.by(:slider, :size)), "slider", on: :black),
       "screen" => canvas(Asobi.circle(30).colored(:orange), "screen", on: :black, crt: true, chromatic: 0.35),
       "spill" => canvas([Asobi.circle(30).colored(:white), Asobi.circle(40).colored(:red).orbit(radius: 90, every: 4)].to_art, "spill",
                         on: :black, paper: [200, 120]),
+      "photos" => photos,
       "canvas" => canvas(still, "canvas", on: "#1d3557").merge("song" => song),
       "broken" => canvas(still, "broken").merge("scene" => ["nope", 1]),
       "svg" => Asobi::Reel.of(Asobi.circle(10).colored(:white).spin(every: 2), renderer: :svg)
@@ -164,6 +168,15 @@ class StageCanvasTest < Minitest::Test
     assert(view[0] < paper[0] && view[1] < paper[1] && view[0] + view[2] > paper[0] + paper[2] && view[1] + view[3] > paper[1] + paper[3],
            "drawn over its extent: #{view} around #{paper}")
     assert spill["extent"]["spills"]
+
+    photos = r["photos"]
+    assert photos["shown"]
+    left, _, width = photos["view"]
+    assert_equal [-100, -60, 200, 120], photos["paper"]
+    assert_operator left, :<, -150, "a photo that takes its time is measured once it has come: #{photos["view"]}"
+    assert_operator left + width, :>, 160, "a photo past the paper is measured as it is drawn"
+    assert_operator photos["held"]["right"], :>, 200, "and the art shows all of it: #{photos["held"]}"
+    assert_operator photos["held"]["left"], :>, 50
 
     bye = r["bye"]
     assert_equal [[true], 0], bye["player"].values_at("follows", "closed"), "bye { id }: the playground's player leaving"

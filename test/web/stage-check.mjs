@@ -53,8 +53,9 @@
 // WebGL, under the site's CSP, beside a stand-in for the playground that
 // leads it as the playground does (its player's lead on every hello and here;
 // the Reel on its own channel): the views drawing still.json, slider.json,
-// screen.json and spill.json from REELS, and an address that changes the view
-// and the background at once. Prints a JSON object; exits 2 without Chrome.
+// screen.json, spill.json and photos.json from REELS, and an address that
+// changes the view and the background at once. Prints a JSON object; exits 2
+// without Chrome.
 //
 //   node test/web/stage-check.mjs --stage-canvas SITE REELS
 import { partsOf } from "./chrome-lib.mjs";
@@ -898,11 +899,12 @@ async function canvasWorker(site, dir) {
 // A built site, served as Cloudflare Pages serves it (an address without .html
 // is the page; every answer with the site's CSP, from _headers), and under
 // /__lead/ a stand-in for the playground beside the stage window, both in
-// frames of one page (one origin: the channels reach).
+// frames of one page (one origin: the channels reach). The site's logo takes a
+// second to come, as a big photo does on a slow line.
 function siteServer(site, dir) {
   const csp = fs.readFileSync(path.join(site, "_headers"), "utf8").match(/^\s+Content-Security-Policy: (.*)$/m)[1];
   const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
-    ".svg": "image/svg+xml", ".png": "image/png", ".wav": "audio/wav", ".mp4": "video/mp4", ".wasm": "application/wasm", ".txt": "text/plain" };
+    ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".wav": "audio/wav", ".mp4": "video/mp4", ".wasm": "application/wasm", ".txt": "text/plain" };
   const answer = (res, type, body) => {
     res.writeHead(200, { "content-type": type + (/^text|json|javascript/.test(type) ? "; charset=utf-8" : ""), "content-security-policy": csp, "cache-control": "no-store" });
     res.end(body);
@@ -919,13 +921,15 @@ function siteServer(site, dir) {
     "lead.js": ["text/javascript", `// The playground's side of the stage window, as DESIGN.md section 16 has it
 // (and site/assets/playground.js does): its player leads the stage on every
 // hello and here; setup and code on hello; the Reel on its own channel, sent
-// again when the stage's hello names another.
+// again when the stage's hello names another. A photo chosen in the playground
+// ("user/ID") is the site's marbles here: the stage gets it next to the Reel.
 (() => {
-  const player = AsobiPlayer.mount(document.getElementById("art"), { controls: true, keys: false, language: "en" });
+  const urls = new Map();
+  const player = AsobiPlayer.mount(document.getElementById("art"), { controls: true, keys: false, language: "en", image: (src) => urls.get(src) });
   const channel = new BroadcastChannel("asobi-stage"), reels = new BroadcastChannel("asobi-stage-reel");
   const post = (m) => channel.postMessage(m);
   let now = null;
-  const postReel = () => now && reels.postMessage({ type: "reel", seq: now.seq, json: now.json, frames: 1, fps: 60, parts: false, at: Date.now(), canvas: true });
+  const postReel = () => now && reels.postMessage({ type: "reel", seq: now.seq, json: now.json, frames: 1, fps: 60, parts: false, at: Date.now(), canvas: true, photos: now.photos });
   window.__heard = [];
   channel.onmessage = ({ data: m }) => {
     if (!m || (m.type !== "hello" && m.type !== "here")) return;
@@ -939,9 +943,13 @@ function siteServer(site, dir) {
   };
   window.__show = async (name, seq) => {
     const json = await (await fetch("/__lead/reels/" + name + ".json")).text();
-    const reel = JSON.parse(json);
+    const reel = JSON.parse(json), photos = {};
+    for (const { id, src } of (reel.images || []).filter((image) => image.src.startsWith("user/"))) {
+      photos[id] = await (await fetch("/assets/marbles.jpg")).blob();
+      urls.set(src, URL.createObjectURL(photos[id]));
+    }
     player.update(reel);
-    now = { seq, json, code: reel.code };
+    now = { seq, json, code: reel.code, photos };
     post({ type: "code", code: reel.code });
     postReel();
     return true;
@@ -968,7 +976,8 @@ function siteServer(site, dir) {
       let file = path.join(site, u.endsWith("/") ? u + "index.html" : u);
       if (!path.extname(file) && fs.existsSync(file + ".html")) file += ".html";
       if (file.startsWith(path.resolve(site) + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
-        return answer(res, TYPES[path.extname(file)] || "application/octet-stream", fs.readFileSync(file));
+        const send = () => answer(res, TYPES[path.extname(file)] || "application/octet-stream", fs.readFileSync(file));
+        return u === "/assets/logo.svg" ? void setTimeout(send, 1000) : send();
       }
     }
     process.stderr.write(`404 ${u}\n`);
@@ -994,8 +1003,8 @@ function stageHook() {
     bc.onmessage = ({ data: m }) => keep(__said, { at: performance.now(), type: m && m.type, seq: m && m.seq, id: m && m.id }, 4000);
   } catch {}
   Object.defineProperty(window, "AsobiPaint", { configurable: true, get: () => realPaint, set(v) {
-    realPaint = { ...v, prepare(reel) {
-      const pic = v.prepare(reel), draw = pic.draw;
+    realPaint = { ...v, prepare(...given) {
+      const pic = v.prepare(...given), draw = pic.draw;
       pic.draw = function (ctx, w, h, o) {
         const c = ctx.canvas;
         keep(__draws, { at: performance.now(), art: art(c), live: !!(c && c.isConnected), drive: Array.from((o && o.drive) || []), t: o && o.t }, 4000);
@@ -1188,6 +1197,16 @@ async function stageCanvas(site, dir) {
     const onSpill = await lastArt(spill.code);
     await until(`(${S}.asobiStage.stats().frames3d.extent || {}).spills`, 20000);
     out.spill = { ...out.spill, paper: spill.view, view: onSpill && onSpill.view, extent: (await stats()).frames3d.extent };
+    // Photos past the paper's edges, 80 wide and 120 to each side (the paper ends at 100): they count
+    // in the extent, the one that takes its time too, and the art shows them, the parts past the paper
+    // too: on how many of 16 x 16 looks at such a part there is something else than the black background.
+    const photos = reel("photos");
+    await ev(`${L}.__show("photos", "seq-photos")`);
+    out.photos = { shown: await until(shown(photos.code), 60000) };
+    const onPhotos = await lastArt(photos.code);
+    const held = (x) => `((px) => (px ? px.filter((v, i) => i % 4 === 3 && v > 247 && px[i - 1] + px[i - 2] + px[i - 3] > 30).length : -1))(${artDotsOf(onPhotos.view, [x, -40, 60, 80])})`;
+    await until(`${held(100)} > 200 && ${held(-160)} > 50`, 20000);
+    out.photos = { ...out.photos, paper: photos.view, view: onPhotos.view, held: { right: await ev(held(100)), left: await ev(held(-160)) } };
     // bye { id }: the playground's player leaving (to follow); bye: the playground closed (not to follow).
     const byeFrom = await now(), closed = (await stats()).reel.closed;
     const byes = `${S}.__follows.filter((f) => f.at > ${byeFrom} && f.type === "bye")`;

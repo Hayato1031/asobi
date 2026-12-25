@@ -132,6 +132,11 @@ const idle = () => new Promise((done) => {
 
 let canvas = null;
 
+// A photo of a picture (paint.js: an <img>, with canvases in c once it is read)
+// is there, or never will be: it cannot be read, or has no address.
+const settled = (photo) => photo.c.length || (photo.complete && !photo.naturalWidth) ||
+  new Promise((done) => { photo.addEventListener("load", done); photo.addEventListener("error", done); });
+
 // Measures a checked Reel's extent (see the top), from its source
 // (reel-tools.js: the worker makes each probe's svg). stillWanted() is asked
 // between probes: answer false to give up (another Reel, the 3D view left).
@@ -190,16 +195,19 @@ export async function measureExtent(reel, stillWanted, stats = {}) {
 // the page) instead of from svg: a copy without its background (only that
 // number changes; checked again, AsobiCheck), over the probe, at TIMES, its
 // reacts at rest, without grain; each time drawn in idle time and its box of
-// drawn pixels joined to the others'. Answers the extent, or null.
-export async function measureCanvasExtent(reel, stillWanted, stats = {}) {
+// drawn pixels joined to the others'. A photo counts as what it draws, so the
+// first look waits until each has come or cannot: imageUrl says where they are
+// (the players' image option). Answers the extent, or null.
+export async function measureCanvasExtent(reel, stillWanted, stats = {}, imageUrl) {
   const t0 = performance.now();
   stats.busyMs = 0; stats.probes = 0; stats.samples = TIMES.length;
   await idle();
   if (!stillWanted()) return null;
   const p0 = performance.now();
   let pic;
-  try { pic = globalThis.AsobiPaint.prepare(globalThis.AsobiCheck.reel({ ...reel, background: [0, 0, 0, 0] })); } catch { return null; }
+  try { pic = globalThis.AsobiPaint.prepare(globalThis.AsobiCheck.reel({ ...reel, background: [0, 0, 0, 0] }), imageUrl); } catch { return null; }
   stats.busyMs = performance.now() - p0;
+  await Promise.all(pic.photos.map(settled));
   const view = reel.view;
   for (let pass = 0; pass < PROBE.length; pass++) {
     const probe = probeOf(view, PROBE[pass], PROBE_PX[pass]);
