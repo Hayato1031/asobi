@@ -296,7 +296,7 @@ module Asobi
     # The SVG of this picture alone, without the page around it (what one
     # frame of a reel is). Asobi::SVG writes it; the picture only asks.
     # Written in one Memo.during, so a part met many times is written once.
-    def svg = Memo.during { SVG.fragment(Asobi.art(self)) }
+    def svg = Memo.during { SVG.with_photos(SVG.fragment(Asobi.art(self))) }
 
     def save(path, **options)
       saver = SAVERS[File.extname(path.to_s).downcase]

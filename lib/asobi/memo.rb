@@ -20,6 +20,7 @@ module Asobi
   #   :svg       the SVG written for a picture (Asobi::SVG.fragment)
   #   :drawing   the data form of its drawing (Asobi::Drawing.data)
   #   :mask      the <mask> written for a clip's window (Asobi::SVG)
+  #   :photos    the id of the definition of a photo (Asobi::SVG)
   #   :kept_box  inside Memo.apart: the build's :box shelf, looked at, not
   #              added to
   # A renderer that wants to remember its own work uses a shelf of its own.

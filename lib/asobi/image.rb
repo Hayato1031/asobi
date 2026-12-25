@@ -28,9 +28,13 @@ module Asobi
     # The biggest file image takes (10 MB), and the most pixels in one.
     LIMIT = 10 * 1024 * 1024
     PIXELS = 50_000_000
-    # How many files asobi remembers: the 16 one picture may hold, twice
+    # How many different files one picture may show, and how big they may be
+    # together (40 MB).
+    MOST = 16
+    TOGETHER = 40 * 1024 * 1024
+    # How many files asobi remembers: those one picture may show, twice
     # (the picture on show, and the one before it).
-    REMEMBERED = 32
+    REMEMBERED = MOST * 2
 
     # Kinds asobi can tell but not draw, by how the file starts, and by the
     # ending of its name. AVIF stands before HEIC, whose brands it names too.
@@ -108,6 +112,18 @@ module Asobi
       # The picture with this id, if a sketch opened it; nil for any other
       # id. Never a path taken from anywhere else.
       def find(id) = @mutex.synchronize { @files.each_value.find { _1.id == id } }
+
+      # A teaching error when +files+, the different ones of one picture, are
+      # too many, or too big together: whoever looks at the picture gets them
+      # all.
+      def check_together(files)
+        raise Messages.error(ArgumentError, :too_many_images) if files.size > MOST
+
+        size = files.sum { _1.data.bytesize }
+        return if size <= TOGETHER
+
+        raise Messages.error(ArgumentError, :images_too_big, size: megabytes(size), file: files.max_by { _1.data.bytesize }.name.inspect)
+      end
 
       # [kind, the reader for it], by how +bytes+ start. +within+ says where
       # they stand, when that is not the file itself ("SVG + ").
@@ -859,6 +875,18 @@ module Asobi
                    "like 2000 pixels on its long side. (The number in image(\"cat.jpg\", 300) only changes how big it looks.)",
                ja: "%{file} は大きすぎます（いまは %{size}）。image で使えるのは 10 MB・5,000 万画素までです。写真アプリで小さく書き出してください。" \
                    "例：長い辺を 2000 画素にする（image(\"cat.jpg\", 300) の数が変えるのは、見た目の大きさだけです）")
+  Messages.add(:images_too_big,
+               en: "The photos in this picture are too big together (%{size}): one picture takes 40 MB at most. Export them smaller " \
+                   "from a photo app, the biggest one first (%{file}), like 2000 pixels on its long side. " \
+                   "(The number in image(\"cat.jpg\", 300) only changes how big it looks.)",
+               ja: "この絵の写真は、合わせると大きすぎます（いまは %{size}）。1 つの絵で使えるのは、合わせて 40 MB までです。" \
+                   "いちばん大きい %{file} から、写真アプリで小さく書き出してください。" \
+                   "例：長い辺を 2000 画素にする（image(\"cat.jpg\", 300) の数が変えるのは、見た目の大きさだけです）")
+  Messages.add(:too_many_images,
+               en: "One picture can show 16 different photos at most. The same one may be in it as often as you like, " \
+                   "like image(\"cat.jpg\").repeat(20).in_ring",
+               ja: "1 つの絵に出せる写真は、16 種類までです。同じ写真なら、何回出してもかまいません。" \
+                   "例：image(\"cat.jpg\").repeat(20).in_ring")
   Messages.add(:image_no_size,
                en: "%{file} doesn't say how big it is. Open it in a text editor and add a viewBox to its first tag, " \
                    "like <svg viewBox=\"0 0 100 100\" ...> (from the left, from the top, width, height)",

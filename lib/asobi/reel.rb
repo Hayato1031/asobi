@@ -217,7 +217,8 @@ module Asobi
         elsif @boxes.size < @pictures.size
           @boxes << @pictures[@boxes.size].box(IDENTITY)
         elsif @svgs.size < @pictures.size
-          @svgs << @pictures[@svgs.size].svg
+          picture = @pictures[@svgs.size]
+          @svgs << (@motion ? Reel.svg_frame(picture) : picture.svg)
         elsif @built.size < @parts.size
           work_on_part(@parts.list[@built.size])
         else
@@ -240,7 +241,7 @@ module Asobi
         if pictures.size < @part[:seconds].size
           pictures << reaction.picture_at(@part[:seconds][pictures.size])
         elsif svgs.size < pictures.size
-          svgs << pictures[svgs.size].svg
+          svgs << Reel.svg_frame(pictures[svgs.size])
         else
           @built["p#{@built.size + 1}"] = part_reel(reaction, svgs, @part[:fps])
           @part = nil
@@ -350,7 +351,7 @@ module Asobi
       end
 
       view = SVG.view(box, paper:).map { _1.to_f.round(3) }
-      svg = first.svg
+      svg = svg_frame(first)
       svg += SVG.grain(view, strength) if strength
       reel = { "frames" => [svg], "fps" => rate, "view" => view, "background" => background, "code" => code,
                "error" => nil, "pending" => true }
@@ -381,6 +382,17 @@ module Asobi
       return if found.empty?
 
       raise Messages.error(ArgumentError, found.any? { svg_values?(_1) } ? :svg_values : :svg_reaction_clock)
+    end
+
+    # The SVG of +picture+ for a list of frames, of a motion or of a reacting
+    # part. Each frame is whole by itself, so each would carry the photos in
+    # it along: a teaching error instead (DESIGN.md section 18). The one
+    # frame of a still picture may have them.
+    def svg_frame(picture)
+      svg = picture.svg
+      raise Messages.error(ArgumentError, :svg_image) if svg.include?("<image ")
+
+      svg
     end
 
     # The Plan::React of +motion+ and of the motions it is made of, into
@@ -590,6 +602,12 @@ module Asobi
                    "b.pulse(every: 3)).when_clicked。部品ごとに自分の周期で1回動く）は描けません。renderer: :svg を" \
                    "外せば（Canvas で描けば。renderer: :canvas）、書いたとおりに描けます。renderer: :svg のままなら、" \
                    "部品の every をそろえてください（値で動かすときは動きの言葉も）。")
+
+  Messages.add(:svg_image,
+               en: "renderer: :svg cannot draw a photo in a picture that moves or reacts: every frame would carry the whole " \
+                   "file. Leave out renderer: :svg, like show image(\"cat.jpg\").spin",
+               ja: "renderer: :svg では、動く絵や反応する絵に写真を入れられません（コマごとに写真が丸ごと入り、" \
+                   "大きくなりすぎるため）。renderer: :svg を消せば動きます。例：show image(\"cat.jpg\").spin")
 
   Messages.add(:bad_controls,
                en: "controls can be true or false, like show flower, controls: false. You gave %{got}.",
