@@ -363,6 +363,50 @@
         show bars.to_art(align: :bottom, gap: 3), on: :black
       words: [pulse, to_art]
 
+- id: sums
+  title: { en: "Sums with what moves", ja: "値で計算する" }
+  steps:
+    - text:
+        en: "A value like `by(:mouse_x)` is a number from 0 to 1 that changes while the picture plays (see “Make it react”). You can write it where a picture word takes a number. Here the pointer's place from left to right is the thickness of a line. Move it to the right and the lines grow thicker."
+        ja: "`by(:mouse_x)` のような値は、再生中に変わる 0 から 1 の数です(「反応させる」の章)。絵の言葉が数を取る所なら、その場所に書けます。まずは、マウスの左右の位置を線の太さにします。右へ動かすほど、線が太くなります。"
+      code: |
+        x = by(:mouse_x)
+        flower = petal(50, 20).outlined(:hotpink, width: 0.5 + x).repeat(12).in_fan
+        show flower, on: :black
+      words: [by]
+    - text:
+        en: "0 to 1 is small, so do sums with it: `+ - * /`, and `**` for a power. `30 + x * 60` goes from 30 to 90. Here it is the size of a ring of dots, and `3 + x * 4` makes the dots bigger too. The browser does the sums as you move the pointer, so Ruby does not run again."
+        ja: "0 から 1 では小さいので、足したり掛けたりして使います。`+ - * /` と、累乗の `**` が使えます。`30 + x * 60` は 30 から 90 まで変わります。ここでは点の輪の大きさにして、`1 + x * 4` で点も大きくします。計算はマウスに合わせてブラウザがするので、Ruby は動き直しません。"
+      code: |
+        x = by(:mouse_x)
+        dots = circle(1 + x * 4).colored(:cyan).repeat(36).in_ring(30 + x * 60)
+        show dots, on: :black
+    - text:
+        en: "`move` can take one value for right and another for down, and the numbers of a colour can be values too. Subtract 0.5 first, and the middle of the screen is where nothing moves. Here an eye follows the pointer and changes colour as it goes."
+        ja: "`move` は、右と下に別の値を渡せます。色の数にも値が書けます。先に 0.5 を引くと、画面の真ん中が「動かない位置」になります。ここでは、目がマウスを追いかけ、色も変わります。"
+      code: |
+        x = by(:mouse_x) - 0.5
+        y = by(:mouse_y) - 0.5
+        iris = circle(10).colored(hsl(200 + x * 200, 90, 65)).move(right: x * 36, down: y * 36)
+        eye = ring(radius: 34, thickness: 1).colored(:white)
+        show iris.glowing + eye, on: :black
+      words: [move, hsl]
+    - text:
+        en: "A sum can leave the range a word takes: here `x * 80 - 20` is -20 at the left edge, and a circle cannot have that radius. `clamp(4, 30)` holds it between 4 and 30. Without it, asobi stops at that line and shows you this fix. `abs` is there too: `x.abs`."
+        ja: "計算の結果が、言葉の受け取れる範囲を出ることがあります。`x * 80 - 20` は左の端で -20 になり、丸の半径にはできません。`clamp(4, 30)` を付けると、4 から 30 の間に収まります。付けないと、その行でエラーになり、この直し方を教えてくれます。絶対値の `abs` も使えます。`x.abs` と書きます。"
+      code: |
+        x = by(:mouse_x)
+        sun = circle((x * 80 - 20).clamp(4, 30)).colored(:gold).glowing(1 + x * 4)
+        show sun + ring(radius: 36, thickness: 0.5).colored(:gray), on: :black
+    - text:
+        en: "A knob starts at 0, but `start: 0.5` puts it in the middle. Some places cannot take a value: a count (`repeat(x * 10)`), a time (`spin(every: x)`) and the number of a motion word (`pulse(to: x)`); the error shows what to write instead. Only asobi's words follow a value: `Math.sin(x)` is an error, and `if x` or `\"#{x}\"` run once, when the sketch is read, and do not change after that."
+        ja: "つまみは 0 から始まりますが、`start: 0.5` と書くと真ん中から始まります。値を書けない所もあります。個数(`repeat(x * 10)`)、時間(`spin(every: x)`)、動きの言葉の数(`pulse(to: x)`)です。書くと、代わりの書き方をエラーが教えます。値についてくるのは asobi の言葉だけです。`Math.sin(x)` はエラーになり、`if x` や `\"#{x}\"` はスケッチを読むときに1回だけ動いて、あとから変わりません。"
+      code: |
+        size = by(:slider, :size, start: 0.5)
+        flower = petal(20 + size * 30, 6 + size * 12).repeat(12).in_fan.colored(:hotpink, :gold)
+        show flower, on: :black
+      words: [by]
+
 - id: glow
   title: { en: "Make it glow", ja: "光らせる" }
   steps:

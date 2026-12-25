@@ -171,7 +171,7 @@ class DocsTest < Minitest::Test
   def test_guide_schema
     assert_kind_of Array, GUIDE
     assert_operator GUIDE.size, :>=, 8
-    assert_operator GUIDE.size, :<=, 14
+    assert_operator GUIDE.size, :<=, 16
     ids = GUIDE.map { _1["id"] }
     assert_equal ids.uniq, ids, "guide ids must be unique"
     names = WORDS.map { _1["word"] }
