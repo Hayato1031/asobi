@@ -2531,11 +2531,11 @@ module AsobiSite
 
         ## Reactions & Sound
 
-        - A reaction word comes right after a motion and says who turns its frames instead of the clock: `flower.pulse.when_clicked`, `flower.spin.while_hovered`, `flower.spin.when_pressed("a")`, `ring.pulse.on_beat` (the microphone) or `on_beat(:music)`.
+        - A reaction word comes right after a motion and says who turns its frames instead of the clock: `flower.pulse.when_clicked`, `flower.spin.while_hovered`, `string.pulse.when_hovered` (once each time the pointer comes over it, to its end), `flower.spin.when_pressed("a")`, `ring.pulse.on_beat` (the microphone) or `on_beat(:music)`.
         - `by` picks the frame from a value: `by(:mouse_x)`, `by(:mouse_y)`, `by(:mic)`, `by(:mic, :low)` (also `:mid`, `:high`, `:pitch`), `by(:music)`, `by(:music, :low)`.
         - The answer is still a picture: `dot.pulse.when_clicked.repeat(12).in_ring(60)` gives twelve dots that each react on their own.
         - `play "song.mp3"` is a top-level word like `show`: one song per sketch, looped, read from the sketch's folder (`volume: 0.5` to turn it down). `:music` means the sound asobi itself plays.
-        - `sounding(sound)` comes right after `when_clicked`, `while_hovered`, `when_pressed` or `on_beat`, never after `by(...)` or a plain motion. Sounds: `:pop`, `:kick`, `:snare`, `:hat`, `:clap`, `:bell`, or a note such as `:c4`, `:cs4`, `"Bb3"`.
+        - `sounding(sound)` comes right after `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed` or `on_beat`, never after `by(...)` or a plain motion. Sounds: `:pop`, `:kick`, `:snare`, `:hat`, `:clap`, `:bell`, or a note such as `:c4`, `:cs4`, `"Bb3"`.
         - Browsers start sound and the microphone only after a click or key press on the picture. A saved `.html` still reacts and carries its song (up to 20 MB); a saved `.svg` shows the picture at rest.
         - `show art, controls: false` hides the buttons for projecting; in the player, `f` is full screen and `m` mutes.
         - The local live view (`asobi sketch.rb`): `0` shows the picture alone, `1` or `3` puts the code beside it, `c` shows or hides the code (as subtitles over the picture), `r` records. A Stage window (`/stage`, `/stage#side`) mirrors the picture and code for a projector and makes no sound. A moving sketch keeps playing while an edit is being built.
@@ -2594,7 +2594,7 @@ module AsobiSite
            - Custom classes: define `def to_art` (optionally `include Asobi::Art` to chain words like `spin`, `colored`, `move`).
         2. **Art to Object**: Every picture is an immutable Ruby value (`Data` / `Asobi::Art`). Calling `.colored(:crimson)` or `.rotate(45)` returns a new picture without mutating the original—never mutating a global canvas.
         3. **Pure-Function Motion**: Animations (`Asobi::Motion`) are pure functions of `seconds -> art`, allowing live browser reload without resetting motion phase and clean `.trail` afterimages.
-        4. **Reactions and Sound**: A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_pressed("a")`, `on_beat`, or `by(:mouse_x)` / `by(:mic, :low)` / `by(:music)`. `play "song.mp3"` loops a song, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a synthesized drum sound or note. Editing the code does not restart the song, for live coding and VJ sets.
+        4. **Reactions and Sound**: A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed("a")`, `on_beat`, or `by(:mouse_x)` / `by(:mic, :low)` / `by(:music)`. `play "song.mp3"` loops a song, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a synthesized drum sound or note. Editing the code does not restart the song, for live coding and VJ sets.
         5. **Live Coding to a Tempo**: `bpm 128` sets the tempo and every motion word takes `beats:` (`spin(beats: 8)`); `noise(x, loop: t)` gives smooth numbers that loop seamlessly inside `animate`; `kaleidoscope(6)` lays mirrored slices round the centre; gradients and `shift_color` mix colours in Oklab so their middles stay vivid. The local live view shows the picture alone (`0`) or beside its code (`1`), and opens a silent Stage window for a projector.
 
         ## Quick Example

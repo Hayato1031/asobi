@@ -219,12 +219,11 @@ module Asobi
         end
       end
 
-      # The teaching error for +sent+, written before the reaction word of
-      # +turn+: what follows a value has no moment to send it at.
-      def sent_early(sent, turn)
-        return Sending.needs_moment if turn == "value"
+      # The teaching error for +sent+, written before the reaction +word+:
+      # what follows a value (by) has no moment to send it at.
+      def sent_early(sent, word)
+        return Sending.needs_moment if word == :by
 
-        word = Reactions::WORDS.fetch(turn)
         example = "#{Reactions::EXAMPLES.fetch(word).sub(/\Aflower\.\w+/, "dot.pulse")}.#{sent.code}"
         Messages.error(ArgumentError, :sending_before_reaction, word:, example:)
       end

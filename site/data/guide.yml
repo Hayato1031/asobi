@@ -311,13 +311,13 @@
         show flower.spin(every: 1).when_clicked
       words: [when_clicked]
     - text:
-        en: "`while_hovered` plays while the pointer is over the picture. `when_pressed` plays when you press a key. Name one, like `when_pressed(\"a\")`, or leave it out for any key."
-        ja: "`while_hovered` は、マウスが上にある間だけ動きます。`when_pressed` は、キーを押すと動きます。`when_pressed(\"a\")` のようにキーを決めることも、省いてどのキーでも動くようにすることもできます。"
+        en: "`while_hovered` plays while the pointer is over the picture, and stops when it leaves. `when_hovered` plays once each time the pointer comes over, and goes on to the end. `when_pressed` plays when you press a key. Name one, like `when_pressed(\"a\")`, or leave it out for any key."
+        ja: "`while_hovered` は、マウスが上にある間だけ動き、離れると止まります。`when_hovered` は、マウスが上に来るたびに1回、離れても最後まで動きます。`when_pressed` は、キーを押すと動きます。`when_pressed(\"a\")` のようにキーを決めることも、省いてどのキーでも動くようにすることもできます。"
       code: |
         twinkle = star(radius: 20).colored(:gold).spin(every: 1).while_hovered
         ball = circle(20).colored(:dodgerblue).bounce(every: 0.6).when_pressed
         show twinkle.beside(ball, gap: 30)
-      words: [while_hovered, when_pressed]
+      words: [while_hovered, when_hovered, when_pressed]
     - text:
         en: "`by(:mouse_x)` lets the pointer choose the moment. From the left edge to the right edge, the wheel turns once round. `:mouse_y` goes from top to bottom."
         ja: "`by(:mouse_x)` にすると、マウスの位置で動きの瞬間が決まります。左の端から右の端まで動かすと、ちょうど1周します。`:mouse_y` は上から下です。"

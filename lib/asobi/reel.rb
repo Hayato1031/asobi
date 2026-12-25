@@ -59,7 +59,7 @@ module Asobi
     # words on the clock, heart.spin.pulse.when_clicked; a reaction that
     # moves parts each in its own loop, (a.spin(every: 2) + b.pulse(every:
     # 3)).when_clicked; ③: a slider, a switch, a value of a key or of the
-    # beat, :svg_values). Without renderer:, Reel.default_renderer: :canvas
+    # beat, :svg_values; when_hovered). Without renderer:, Reel.default_renderer: :canvas
     # (the default) makes every picture a Canvas reel, moving and reacting
     # ones too (CANVAS_MOVES_BY_DEFAULT); :svg, the reel below. A motion
     # that is your own object with every and at(t) is the reel below
@@ -374,14 +374,15 @@ module Asobi
     # that leaves other motion words of +motion+ on the page clock (D1:
     # heart.spin.pulse.when_clicked; the Motion's plan has a Plan::React);
     # nor one with a slider, a switch, a band of a sound or a value of a key
-    # or of the beat (svg_values!): when one of those is such a word, :svg_values is the
-    # error (leaving out renderer: :svg is the way for both).
+    # or of the beat, or when_hovered (svg_values!): when one of those is such a
+    # word, its own error is raised (leaving out renderer: :svg is the way for all).
     def svg_draws!(motion)
       found = []
       clock_reactions(motion, {}.compare_by_identity, found)
       return if found.empty?
 
-      raise Messages.error(ArgumentError, found.any? { svg_values?(_1) } ? :svg_values : :svg_reaction_clock)
+      found.each { svg_values!(_1) }
+      raise Messages.error(ArgumentError, :svg_reaction_clock)
     end
 
     # The SVG of +picture+ for a list of frames, of a motion or of a reacting
@@ -413,11 +414,13 @@ module Asobi
     # ③ (DESIGN.md section 16, "③ の細部"): the SVG reel, 0.3's, cannot
     # play a slider, a switch (toggle: true: a click's, a key's, or a
     # value's) or a value of a key or of the beat (by(when_pressed("1")),
-    # by(on_beat)): its parts would only rest, and nothing would say why.
+    # by(on_beat)): its parts would only rest, and nothing would say why;
+    # nor when_hovered (0.5.0), whose parts would go round and round.
     # A teaching error says to leave out renderer: :svg. A still picture
     # saved as .svg draws them at rest, as always (no reel).
     def svg_values!(reaction)
       raise Messages.error(ArgumentError, :svg_values) if svg_values?(reaction)
+      raise Messages.error(ArgumentError, :svg_hovered) if reaction.once
     end
 
     # Does +reaction+ (a Reaction or a Plan::React) use a slider, a switch,
@@ -610,6 +613,10 @@ module Asobi
                ja: "renderer: :svg では、反応の言葉の前に時計で動く言葉が残る形（例：heart.spin.pulse.when_clicked。" \
                    "spin は回り続け、pulse はクリックを待つ）は描けません。renderer: :svg を外せば（Canvas で描けば。" \
                    "renderer: :canvas）、書いたとおりに描けます。")
+
+  Messages.add(:svg_hovered,
+               en: "when_hovered plays only on the Canvas renderer. Leave out renderer: :svg, like show flower",
+               ja: "when_hovered は Canvas でだけ動きます。renderer: :svg を外してください。例：show flower")
 
   Messages.add(:svg_reaction_periods,
                en: "renderer: :svg cannot draw a reaction that moves parts each in its own loop, like " \

@@ -398,12 +398,14 @@ module Asobi
     # "music") or osc: (an OSC address, with lo: and hi:, the ends of its
     # in:, or with hit: true for on_osc); toggle: true is a switch (a
     # click's, a key's, or a value of a key's). turn "osc" has its osc:.
+    # once: true is a hover that plays once (when_hovered).
     # Only the fields it has, in this order (the order the browser's check
     # copies a react in: DESIGN.md section 16, "Canvas リール v1", and
-    # section 17); none of slider:, beat:, osc: and toggle: is in a reel of
-    # SVG frames (it cannot play them: Reel.svg_values!).
+    # section 17); none of once:, slider:, beat:, osc: and toggle: is in a
+    # reel of SVG frames (it cannot play them: Reel.svg_values!).
     def turn(reaction)
       out = { turn: reaction.turn }
+      out[:once] = true if reaction.once
       out[:key] = reaction.key if reaction.key
       out[:from] = reaction.from if reaction.from
       out[:slider] = reaction.slider if reaction.slider
