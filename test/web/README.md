@@ -87,7 +87,8 @@ an error takes the error away. It also checks what the live view's pages use: `s
 song, no microphone, no audio context, no hint), `code: false` (`c` does nothing), `takes(key)`,
 `hold(markup)`, and that a click a moment after the frame's clock still plays its part. Its last part
 (`test/hovered_test.rb`) is `when_hovered`, frame by frame: strokes, thin lines, fingers, a pause, a
-new Reel, another window; and the copies of an SVG Reel, which the same code hovers.
+new Reel, another window; and the copies of an SVG Reel, which the same code hovers. After that come
+photos: read where the page's `image:` says, and drawn when they come, also paused or being recorded.
 
     node test/web/pending-check.js lib/asobi/web/player.js
 
@@ -114,6 +115,12 @@ JavaScript, leaving), while the test hears the OSC that the live view then sends
 with the mouse and with a finger, and says what played there and in its stage window, and when:
 
     node test/web/hovered-check.mjs http://127.0.0.1:4567/
+
+`photos-check.mjs` (run by `test/live_test.rb`) looks for the photo of a sketch in such a page, its side
+view and its stage window, in a page of another address, where it must not show, and in a saved page
+opened with the network cut:
+
+    node test/web/photos-check.mjs http://127.0.0.1:4567/ PHOTO_ID SONG_ID saved.html
 
 Headless example:
 
@@ -267,12 +274,13 @@ entry in `LOAD` (Node: file to spec) and one in `DRAW` (page: spec into a canvas
     rake pixels                             # every one at device scale 1 and 2, about 10 s
     node test/web/pixels-corpus.mjs --only kinds/glow --paint other-paint.js
 
-Each pair is compared by what it has: words 99 % of pixels within 32/255, glow, blur or shadow 99 % within
-16/255, anything else 99.5 % within 8/255; a picture with grain without it, plus the grain's mean and
-standard deviation against the SVG's. Pictures with effects are also painted as where `ctx.filter` is
-missing. Writes `tmp/pixels/summary.json` and `tmp/pixels/report.html` (worst first, with the images of the
+Each pair is compared by what it has: words 99 % of pixels within 32/255, photos 99.4 % within 32/255,
+glow, blur or shadow 99 % within 16/255, anything else 99.5 % within 8/255; a picture with grain without
+it, plus the grain's mean and standard deviation against the SVG's. Pictures with effects are also painted
+as where `ctx.filter` is missing. Writes `tmp/pixels/summary.json` and `tmp/pixels/report.html` (worst first, with the images of the
 worst 16). `test/paint_test.rb` checks the painter in plain Node on fake canvases (`paint-check.js`), and that
 a reel of items and tracks asks a canvas for exactly what the same reel in whole frames does (`same-check.js`).
+`test/image_canvas_test.rb` does the same with photos that come when they are told to (`photo-check.js`).
 
 ## The painter's shortcuts: `shortcuts-check.mjs` (`test/shortcuts_test.rb`)
 

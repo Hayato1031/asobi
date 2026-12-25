@@ -670,6 +670,35 @@ class LiveTest < Minitest::Test
     assert_match(%r{\AHTTP/1.1 200}, get("/image/#{dog}"))
   end
 
+  # In headless Chrome (test/web/photos-check.mjs): the photo of a Canvas reel
+  # in the live view, its side view and its stage window, turned the right way
+  # up; nothing for a page of another address; and a saved page with the
+  # network cut.
+  def test_photos_show_in_our_own_windows_and_nowhere_else
+    node = node_with_chrome
+    Asobi::Reel.default_renderer = :canvas
+    photo = picture_file("cat.jpg", jpg(QUARTERS, each: 4, turn: 6))
+    song = picture_file("beat.wav", "RIFF#{[836].pack("V")}WAVEfmt #{[16, 1, 1, 8000, 8000, 1, 8].pack("VvvVVvv")}data#{[800].pack("V")}#{"\x80" * 800}")
+    write "play \"beat.wav\"\nshow image(\"cat.jpg\", 60), on: \"#102030\", paper: [100, 100]\n"
+    start_run
+    saved = File.join(@dir, "saved.html")
+    Asobi.image(File.join(@dir, "cat.jpg"), 60).save(saved, on: "#102030", paper: [100, 100])
+    refute_includes File.binread(saved), "cat.jpg"
+    out, err, status = capture3_utf8(node, File.expand_path("web/photos-check.mjs", __dir__), @server.url, photo, song, saved)
+    skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
+    assert status.success?, err
+
+    r = JSON.parse(out)
+    turned = [BLUE, RED, WHITE, GREEN] # QUARTERS, a quarter turn to the right
+    %w[flat side stage saved].each do |window|
+      assert r[window], "#{window}: the photo shows"
+      r[window].zip(turned) { |seen, color| seen.zip(color) { |a, b| assert_in_delta b, a, 6, "#{window}: #{r[window]}" } }
+    end
+    assert_empty r["asked"], "a saved page asks the network for nothing"
+    assert_equal({ "photo" => "shown", "song" => "shown" }, r["own"])
+    assert_equal({ "photo" => "refused", "song" => "refused" }, r["other"], "a page of another address")
+  end
+
   def test_byte_range_reads_the_header
     assert_nil Asobi::Live.byte_range(nil, 10)
     assert_equal [2, 5], Asobi::Live.byte_range("bytes=2-5", 10)
