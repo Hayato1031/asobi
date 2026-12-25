@@ -297,6 +297,33 @@
         show dots.change_each { |dot, t, i| i.even? ? dot : nothing }
   see: [space, change_each]
 
+- word: image
+  group: shapes
+  signature: "image(file, size = 100, width: nil, height: nil)"
+  summary: { en: "A photo or a logo as a picture.", ja: "写真やロゴを絵にする。" }
+  details:
+    en: |-
+      Put the file next to your sketch and write its name. It takes PNG, JPG and SVG, up to 10 MB each, and 16 in one picture. `size` is the longer side. `width:` or `height:` keeps the shape, and both together stretch it. Every word works on it, such as `move`, `spin` and `kaleidoscope`.
+
+      `colored` paints every part you can see. Write it on the image itself; on a group, it needs `all: true`.
+
+      The copy asobi shows and saves leaves out what the camera noted, such as where the photo was taken. A saved `.html` or `.svg` holds the photo inside it. In the playground, drop your own file and write its name: it stays in that tab, and a shared link does not carry it.
+    ja: |-
+      ファイルをスケッチと同じフォルダに置いて、名前を書きます。PNG・JPG・SVG が使えます。1枚 10 MB まで、1つの絵に16枚までです。`size` は長い辺の長さです。`width:` か `height:` だけなら形を保ち、両方書くとその大きさに伸ばします。`move`、`spin`、`kaleidoscope` など、絵の言葉が全部使えます。
+
+      `colored` は、見えている所を全部塗ります。写真やロゴに直接書きます。まとまりに書くときは `all: true` を付けます。
+
+      asobi が画面に出したり保存したりする写しには、撮った場所などの記録は入りません。保存した `.html` や `.svg` には、写真が丸ごと入ります。遊び場では、自分のファイルをドロップして、名前を書きます。ファイルはそのタブの中だけで、共有のリンクには入りません。
+  examples:
+    - code: |
+        show image("marbles.jpg"), on: :black
+      caption: { en: "marbles.jpg is the sample photo.", ja: "marbles.jpg は見本の写真です。" }
+    - code: |
+        logo = image("logo.svg", 30).colored(:gold)
+        show logo.repeat(6).in_ring(45).spin(every: 8), on: :black
+      caption: { en: "A logo painted gold.", ja: "ロゴを金色に塗ります。" }
+  see: [colored, kaleidoscope, play]
+
 - word: hsl
   group: shapes
   signature: "hsl(hue = 0, saturation = 70, lightness = 50)"

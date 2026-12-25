@@ -16,6 +16,11 @@ module DocsHelper
   # The one song the website ships (as assets/beat.wav): play "beat.wav" works
   # in every documented example, as it does on the site and in the playground.
   SONG = File.join(ROOT, "examples", "reactions", "beat.wav")
+  # The sample photo and logo of the website (assets/): image "marbles.jpg" and
+  # image "logo.svg" work in every documented example. The site writes its logo
+  # itself; here a small flower stands in for it.
+  PHOTO = File.join(ROOT, "examples", "reactions", "marbles.jpg")
+  LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>'
 
   module_function
 
@@ -30,7 +35,8 @@ module DocsHelper
   # playground run it: a Canvas reel (DESIGN.md section 16).
   def run(code)
     Dir.mktmpdir("asobi-docs") do |dir|
-      FileUtils.cp(SONG, dir)
+      FileUtils.cp([SONG, PHOTO], dir)
+      File.write(File.join(dir, "logo.svg"), LOGO)
       path = File.join(dir, "sketch.rb")
       File.write(path, %(require "asobi"\n#{code}), encoding: "UTF-8")
       Dir.chdir(dir) { Asobi::Sketch.evaluate(path) }
@@ -128,7 +134,7 @@ class DocsTest < Minitest::Test
     documented = WORDS.map { _1["word"] }
     # Words a sketch author uses, as named in DESIGN.md sections 4 to 9.
     expected = %w[circle ellipse rect square triangle polygon star line text path arc wave ring heart petal
-                  space nothing hsl noise
+                  space nothing image hsl noise
                   on under + repeat * beside above
                   move rotate scale mirror flip
                   colored outlined stroke opacity kaleidoscope

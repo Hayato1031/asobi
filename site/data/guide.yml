@@ -521,6 +521,36 @@
         en: "An effect covers only the picture: knobs and meters stay sharp on top of it. A recording keeps the effect, and so does a page saved with `save(\"flower.html\", crt: true)`. A still `.svg` file has none, and `renderer: :svg` cannot draw one. Effects need WebGL; a browser without it shows the picture with no effect, and says so in a small note."
         ja: "効果がかかるのは絵だけで、つまみやメーターはその上にくっきり残ります。録画にも、`save(\"flower.html\", crt: true)` で保存したページにも、効果が入ります。止まった絵の `.svg` には入らず、`renderer: :svg` でも描けません。効果は WebGL で描きます。WebGL のないブラウザでは、効果なしで絵を出し、小さく知らせます。"
 
+- id: photo
+  title: { en: "Use photos and logos", ja: "写真を使う" }
+  steps:
+    - text:
+        en: "`image` turns a photo or a logo into a picture like any shape. Put the file next to your sketch and write its name. It takes PNG, JPG and SVG, up to 10 MB each, and its longer side is 100. Here and in the playground, `marbles.jpg` is a sample photo; use your own on your computer. The copy asobi shows leaves out what the camera noted, such as where the photo was taken."
+        ja: "`image` は、写真やロゴを、形と同じ「絵」にします。ファイルをスケッチと同じフォルダに置いて、名前を書きます。PNG・JPG・SVG が使えて、1枚 10 MB までです。長い辺が 100 になります。このページと遊び場では、`marbles.jpg` が見本の写真です。自分のパソコンでは、自分の写真を使ってください。asobi が画面に出す写しには、撮った場所などの記録は入りません。"
+      code: |
+        show image("marbles.jpg"), on: :black
+      words: [image]
+    - text:
+        en: "A photo can do what any picture does: copy it, arrange it and move it. A second number sets its size."
+        ja: "写真にも、絵と同じ言葉が使えます。増やしたり、並べたり、動かしたりできます。2つ目の数で大きさを決めます。"
+      code: |
+        photo = image("marbles.jpg", 30)
+        show photo.repeat(8).in_ring(50).spin(every: 12), on: :black
+      words: [image, in_ring, spin]
+    - text:
+        en: "`colored` paints every part you can see, which suits a logo with a clear background. Here the logo is asobi's flower, `logo.svg`. Write `colored` on the image itself: on a group, it needs `all: true`."
+        ja: "`colored` は、見えている所を全部塗ります。背景が透明なロゴに向いています。ここでのロゴは、asobi の花の `logo.svg` です。`colored` は写真やロゴに直接書きます。まとまりに書くときは `all: true` を付けます。"
+      code: |
+        logo = image("logo.svg", 30).colored(:hotpink)
+        show logo.repeat(8).in_ring(50).spin(every: 8), on: :black
+      words: [image, colored]
+    - text:
+        en: "In a kaleidoscope, a photo becomes a pattern that changes as it turns. In the playground you can drop your own photo and write its name."
+        ja: "写真を万華鏡に入れると、回るにつれて形を変える模様になります。遊び場では、自分の写真をドロップして、その名前を書けます。"
+      code: |
+        show image("marbles.jpg", 200).spin(every: 24).kaleidoscope(8), on: :black
+      words: [image, kaleidoscope]
+
 - id: live
   title: { en: "Show it live, and record it", ja: "ライブで見る、録画する" }
   steps:

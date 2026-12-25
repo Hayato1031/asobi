@@ -2554,6 +2554,13 @@ module AsobiSite
         - `show art, controls: false` hides the buttons for projecting; in the player, `f` is full screen and `m` mutes.
         - The local live view (`asobi sketch.rb`): `0` shows the picture alone, `1` or `3` puts the code beside it, `c` shows or hides the code (as subtitles over the picture), `r` records. A Stage window (`/stage`, `/stage#side`) mirrors the picture and code for a projector and makes no sound. A moving sketch keeps playing while an edit is being built.
 
+        ## Photos and logos
+
+        - `image("cat.jpg")` makes a photo or logo a picture (PNG, JPG, SVG; 10 MB each; 16 per picture), with the longer side 100; `image("cat.jpg", 80)`, `width:`, `height:` (both stretch it). All picture words work on it: `image("cat.jpg", 200).spin(every: 20).kaleidoscope(8)`.
+        - The file lies next to the sketch. `.colored(:hotpink)` on the image itself paints what can be seen (on a group, `colored(..., all: true)`).
+        - The copies asobi shows or saves leave out the camera's records, such as the place. A saved `.html` or `.svg` holds the photo. In the playground, drop your own file and write its name.
+        - `renderer: :svg` cannot draw a moving picture with a photo.
+
         ## OSC: Sonic Pi and other music tools
 
         - Receiving: `ring.flash.on_osc("/kick")` plays once per message; `by(:osc, "/bass")` follows the first number (0 to 1; `in: 0..127` for another range). The live view listens on port 4568 (`asobi sketch.rb --osc 9000`).
@@ -2619,7 +2626,7 @@ module AsobiSite
            - Custom classes: define `def to_art` (optionally `include Asobi::Art` to chain words like `spin`, `colored`, `move`).
         2. **Art to Object**: Every picture is an immutable Ruby value (`Data` / `Asobi::Art`). Calling `.colored(:crimson)` or `.rotate(45)` returns a new picture without mutating the original—never mutating a global canvas.
         3. **Pure-Function Motion**: Animations (`Asobi::Motion`) are pure functions of `seconds -> art`, allowing live browser reload without resetting motion phase and clean `.trail` afterimages.
-        4. **Reactions and Sound**: A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed("a")`, `on_beat`, or `by(:mouse_x)` / `by(:mic, :low)` / `by(:music)`. On its own, `by(...)` is a value you can do sums with and write where a number goes: `circle(10 + by(:music, :low) * 40)` (not for counts or times). `play "song.mp3"` loops a song, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a synthesized drum sound or note. Editing the code does not restart the song, for live coding and VJ sets. In the live view a picture also talks OSC both ways: `on_osc("/kick")` receives, `sending("/step")` and `send_osc` send (to Sonic Pi on port 4560; `asobi sketch.rb --osc-to N` changes it).
+        4. **Reactions and Sound**: A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed("a")`, `on_beat`, or `by(:mouse_x)` / `by(:mic, :low)` / `by(:music)`. On its own, `by(...)` is a value you can do sums with and write where a number goes: `circle(10 + by(:music, :low) * 40)` (not for counts or times). `play "song.mp3"` loops a song, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a synthesized drum sound or note. `image("cat.jpg")` is a photo or logo as a picture (PNG, JPG, SVG). Editing the code does not restart the song, for live coding and VJ sets. In the live view a picture also talks OSC both ways: `on_osc("/kick")` receives, `sending("/step")` and `send_osc` send (to Sonic Pi on port 4560; `asobi sketch.rb --osc-to N` changes it).
         5. **Live Coding to a Tempo**: `bpm 128` sets the tempo and every motion word takes `beats:` (`spin(beats: 8)`); `noise(x, loop: t)` gives smooth numbers that loop seamlessly inside `animate`; `kaleidoscope(6)` lays mirrored slices round the centre; gradients and `shift_color` mix colours in Oklab so their middles stay vivid. The local live view shows the picture alone (`0`) or beside its code (`1`), and opens a silent Stage window for a projector.
 
         ## Quick Example
