@@ -22,7 +22,10 @@ Numbers can move now: do sums with a value and write the result where a number g
 - Playground:
   - "Choose song" is now "Choose file": pick a photo, a logo or a song, or drop it on the page, and its name goes into the code. The file stays in that tab. A share link does not carry it, and asks whoever opens it to choose a photo.
   - It runs Ruby 4.0 (it was 3.4), which builds a picture about a fifth faster.
-- Faster: 【速さ: …】
+- Faster, on one Mac, against 0.4.2:
+  - 300 dots moved by hand in `animate` for 12 seconds: after a save, the first picture shows in 0.17 seconds (it was 0.44) and the whole motion in 1.4 (it was 4.6). The Reel is 0.4 MB (it was 8.3).
+  - In a 1440 × 900 window at twice the resolution, a frame of `poster.rb` takes 12 ms (it was 118) and one of `tunnel.rb` 12 (it was 85). Every example keeps up with 60 frames a second; four did not.
+  - `galaxy.rb` has 60 frames a second. It was too big for that, and had 30.
   - `animate` is lighter: your block runs once a frame, and not more, so a block that counts its own calls sees fewer of them.
   - Motions you draw yourself and pictures with many points are built and sent to the browser in less time and space.
   - Many see-through shapes, and many letters that stay still, draw faster. The pictures look the same (a few edges differ too little to see).
@@ -33,7 +36,7 @@ Numbers can move now: do sums with a value and write the result where a number g
 - Fixed: a moving, glowing group put into a row or a ring (`dots.spin.glowing.in_row`) stayed one picture and was not arranged.
 - Fixed: a `kaleidoscope` of a picture beside the middle showed only crumbs, or nothing. It now looks toward the picture; one over the middle looks as before.
 - Fixed: a mistyped count or size stops with an error that shows what to write, instead of using up the memory.
-- Saved pages carry a bigger drawer: 【大きさ: …】. The browser files stay under their size limit, now 98,000 bytes. Still no dependencies.
+- Saved pages carry a bigger drawer: one circle is 162 KB (it was 149). The browser files stay under their size limit, now 98,000 bytes. Still no dependencies.
 - The Reel format (see [docs/canvas-reel-v1.md](docs/canvas-reel-v1.md)): `v` stays 1 and every Reel that played before still plays. It gains parts written once with the numbers that move as lists (`items`, `tracks`, `between`), values that move numbers (`curve`, `values.starts`), photos (`images`, the `image` shape, `own`), OSC to send (`sends`, `send`) and `once` for `when_hovered`.
 - New examples, in the gallery and in `examples/`: `bloom.rb`, a flower that opens into a deep shape under the mouse; `marbles.rb`, a photo of marbles in a kaleidoscope; and `harp.rb`, a harp of light to play with the mouse. `examples/reactions/` has a finer version of each, and there Sonic Pi plays the harp.
 
