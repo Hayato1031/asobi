@@ -40,13 +40,15 @@ class StageCanvasTest < Minitest::Test
     File.binwrite(logo = File.join(dir, "logo.svg"), AsobiSite.images["logo.svg"].data)
     photos = canvas(Asobi.image(AsobiSite::PHOTO, 80).move(right: 120) + Asobi.image(logo, 80).move(left: 120), "photos", on: :black, paper: [200, 120])
     photos["images"].zip(["user/#{photos["images"][0]["id"]}", "assets/logo.svg"]) { |image, src| image["src"] = src } # one chosen in the playground, one of the site's
+    late = canvas(Asobi.circle(20).colored(:gold) + Asobi.image(logo, 80).move(left: 120), "late", on: :black, paper: [200, 120])
+    late["images"][0]["src"] = "assets/never.svg" # (the check's server never answers this one)
     {
       "still" => canvas(still, "still", on: "#1d3557"),
       "slider" => canvas(Asobi.circle(10).colored(:white).pulse(every: 1, to: 2).by(Asobi.by(:slider, :size)), "slider", on: :black),
       "screen" => canvas(Asobi.circle(30).colored(:orange), "screen", on: :black, crt: true, chromatic: 0.35),
       "spill" => canvas([Asobi.circle(30).colored(:white), Asobi.circle(40).colored(:red).orbit(radius: 90, every: 4)].to_art, "spill",
                         on: :black, paper: [200, 120]),
-      "photos" => photos,
+      "photos" => photos, "late" => late,
       "canvas" => canvas(still, "canvas", on: "#1d3557").merge("song" => song),
       "broken" => canvas(still, "broken").merge("scene" => ["nope", 1]),
       "svg" => Asobi::Reel.of(Asobi.circle(10).colored(:white).spin(every: 2), renderer: :svg)
@@ -177,6 +179,7 @@ class StageCanvasTest < Minitest::Test
     assert_operator left + width, :>, 160, "a photo past the paper is measured as it is drawn"
     assert_operator photos["held"]["right"], :>, 200, "and the art shows all of it: #{photos["held"]}"
     assert_operator photos["held"]["left"], :>, 50
+    assert_equal({ "shown" => true, "view" => [-100, -60, 200, 120] }, r["late"], "a photo that never comes does not hold back the rest")
 
     bye = r["bye"]
     assert_equal [[true], 0], bye["player"].values_at("follows", "closed"), "bye { id }: the playground's player leaving"

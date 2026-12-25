@@ -53,9 +53,9 @@
 // WebGL, under the site's CSP, beside a stand-in for the playground that
 // leads it as the playground does (its player's lead on every hello and here;
 // the Reel on its own channel): the views drawing still.json, slider.json,
-// screen.json, spill.json and photos.json from REELS, and an address that
-// changes the view and the background at once. Prints a JSON object; exits 2
-// without Chrome.
+// screen.json, spill.json, photos.json and late.json from REELS, and an
+// address that changes the view and the background at once. Prints a JSON
+// object; exits 2 without Chrome.
 //
 //   node test/web/stage-check.mjs --stage-canvas SITE REELS
 import { partsOf } from "./chrome-lib.mjs";
@@ -900,7 +900,7 @@ async function canvasWorker(site, dir) {
 // is the page; every answer with the site's CSP, from _headers), and under
 // /__lead/ a stand-in for the playground beside the stage window, both in
 // frames of one page (one origin: the channels reach). The site's logo takes a
-// second to come, as a big photo does on a slow line.
+// second to come, as a big photo does on a slow line; never.svg hangs.
 function siteServer(site, dir) {
   const csp = fs.readFileSync(path.join(site, "_headers"), "utf8").match(/^\s+Content-Security-Policy: (.*)$/m)[1];
   const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
@@ -973,6 +973,7 @@ function siteServer(site, dir) {
     } else if (u.startsWith("/__lead/") && lead[u.slice(8)]) {
       return answer(res, ...lead[u.slice(8)]);
     } else {
+      if (u === "/assets/never.svg") return;
       let file = path.join(site, u.endsWith("/") ? u + "index.html" : u);
       if (!path.extname(file) && fs.existsSync(file + ".html")) file += ".html";
       if (file.startsWith(path.resolve(site) + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
@@ -1207,6 +1208,10 @@ async function stageCanvas(site, dir) {
     const held = (x) => `((px) => (px ? px.filter((v, i) => i % 4 === 3 && v > 247 && px[i - 1] + px[i - 2] + px[i - 3] > 30).length : -1))(${artDotsOf(onPhotos.view, [x, -40, 60, 80])})`;
     await until(`${held(100)} > 200 && ${held(-160)} > 50`, 20000);
     out.photos = { ...out.photos, paper: photos.view, view: onPhotos.view, held: { right: await ev(held(100)), left: await ev(held(-160)) } };
+    // A photo that never comes, on a line that hangs: the rest of the picture is shown without it.
+    const late = reel("late");
+    await ev(`${L}.__show("late", "seq-late")`);
+    out.late = { shown: await until(shown(late.code), 20000), view: ((await lastArt(late.code)) || {}).view };
     // bye { id }: the playground's player leaving (to follow); bye: the playground closed (not to follow).
     const byeFrom = await now(), closed = (await stats()).reel.closed;
     const byes = `${S}.__follows.filter((f) => f.at > ${byeFrom} && f.type === "bye")`;

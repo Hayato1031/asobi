@@ -35,6 +35,7 @@ const ALPHA = 4;                 // a pixel counts as drawn from this alpha (of 
 const SNAP_PX = 1.5;             // a drawing that leaves the paper by less (probe px: edge smoothing) does not spill
 const PAD_PX = 2;                // padding beyond the measured box, in probe px ...
 const BAND = 0.03;               // ... plus this share of the drawing's size: the outer band that fades
+const LATE = 5000;               // ms to wait for a picture's photos: one on a line that hangs must not hold the stage
 
 // The paper as an extent (nothing past it).
 export function plainExtent(view) {
@@ -196,8 +197,8 @@ export async function measureExtent(reel, stillWanted, stats = {}) {
 // number changes; checked again, AsobiCheck), over the probe, at TIMES, its
 // reacts at rest, without grain; each time drawn in idle time and its box of
 // drawn pixels joined to the others'. A photo counts as what it draws, so the
-// first look waits until each has come or cannot: imageUrl says where they are
-// (the players' image option). Answers the extent, or null.
+// first look waits until each has come or cannot (or is LATE): imageUrl says
+// where they are (the players' image option). Answers the extent, or null.
 export async function measureCanvasExtent(reel, stillWanted, stats = {}, imageUrl) {
   const t0 = performance.now();
   stats.busyMs = 0; stats.probes = 0; stats.samples = TIMES.length;
@@ -207,7 +208,7 @@ export async function measureCanvasExtent(reel, stillWanted, stats = {}, imageUr
   let pic;
   try { pic = globalThis.AsobiPaint.prepare(globalThis.AsobiCheck.reel({ ...reel, background: [0, 0, 0, 0] }), imageUrl); } catch { return null; }
   stats.busyMs = performance.now() - p0;
-  await Promise.all(pic.photos.map(settled));
+  await Promise.race([Promise.all(pic.photos.map(settled)), new Promise((done) => setTimeout(done, LATE))]);
   const view = reel.view;
   for (let pass = 0; pass < PROBE.length; pass++) {
     const probe = probeOf(view, PROBE[pass], PROBE_PX[pass]);
