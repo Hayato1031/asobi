@@ -236,7 +236,7 @@ module Asobi
     def blended(mode = :screen)
       name = mode.to_s.downcase
       unless (mode.is_a?(Symbol) || mode.is_a?(String)) && Effects::BLENDS.include?(name)
-        raise Messages.error(ArgumentError, :bad_blend, got: mode.inspect,
+        raise Messages.error(ArgumentError, :bad_blend, got: Check.shown(mode),
                                                        modes: Effects::BLENDS.map { ":#{_1}" }.join(", "))
       end
 
@@ -290,7 +290,7 @@ module Asobi
     # placed anywhere still becomes a kaleidoscope.
     def kaleidoscope(slices_ = nil, slices: slices_ || 6, mirror: true)
       n = Check.whole(slices, word: :kaleidoscope, name: :slices, example: "kaleidoscope(6)", min: 2, max: Check::MOST_PARTS)
-      raise Messages.error(ArgumentError, :bad_mirror, got: mirror.inspect) unless [true, false].include?(mirror)
+      raise Messages.error(ArgumentError, :bad_mirror, got: Check.shown(mirror)) unless [true, false].include?(mirror)
 
       Kaleidoscope.of(self, n, mirror)
     end
@@ -299,7 +299,7 @@ module Asobi
     # A still picture has no past: it stays as it is.
     def trail(count_ = nil, count: count_ || 5, gap: nil)
       n = Check.whole(count, word: :trail, name: :count, example: "trail(count: 5, gap: 0.1)", min: 1, max: Check::MOST_PARTS)
-      Check.number(gap, word: :trail, name: :gap, example: "trail(count: 5, gap: 0.1)", min: 0) unless gap.nil?
+      Check.number(gap, word: :trail, name: :gap, example: "trail(count: 5, gap: 0.1)", min: 0, of: :time) unless gap.nil?
       return self unless defined?(Motion)
 
       found = Motion.reach(self)
@@ -337,7 +337,7 @@ module Asobi
     def save(path, **options)
       saver = SAVERS[File.extname(path.to_s).downcase]
       unless saver
-        raise Messages.error(ArgumentError, :bad_save, got: path.inspect, kinds: SAVERS.keys.join(" / "))
+        raise Messages.error(ArgumentError, :bad_save, got: Check.shown(path), kinds: SAVERS.keys.join(" / "))
       end
 
       saver.call(self, path.to_s, **options)
@@ -553,7 +553,7 @@ module Asobi
     # The all: of colored and shift_color: true or false, or a teaching error.
     def all_option(value, word:, example:)
       unless [true, false].include?(value)
-        raise Messages.error(ArgumentError, :bad_all, word:, example:, got: value.inspect)
+        raise Messages.error(ArgumentError, :bad_all, word:, example:, got: Check.shown(value))
       end
 
       value
@@ -710,7 +710,7 @@ module Asobi
         return key
       end
 
-      raise Messages.error(ArgumentError, :bad_anchor, word:, name:, example:, got: anchor.inspect,
+      raise Messages.error(ArgumentError, :bad_anchor, word:, name:, example:, got: Check.shown(anchor),
                                                        names: list(POINTS), hint: suggestion(anchor, POINTS))
     end
 
@@ -756,7 +756,7 @@ module Asobi
       key = name_of(value)
       return key if fits.include?(key)
 
-      said = { word:, example:, got: value.inspect, names: list(fits) }
+      said = { word:, example:, got: Check.shown(value), names: list(fits) }
       raise Messages.error(ArgumentError, elsewhere, **said) if others.include?(key)
 
       raise Messages.error(ArgumentError, :bad_align, **said, hint: suggestion(value, fits))

@@ -264,7 +264,7 @@ module Asobi
     def toggle(value)
       return value if value == true || value == false
 
-      raise Messages.error(ArgumentError, :bad_toggle, got: value.inspect)
+      raise Messages.error(ArgumentError, :bad_toggle, got: Check.shown(value))
     end
 
     # On a word that has no toggle: (while_hovered, when_hovered, on_beat, by),
@@ -303,7 +303,7 @@ module Asobi
 
       name = key.is_a?(Symbol) ? key.to_s : key
       ok = name.is_a?(String) && (name.size == 1 || name.match?(/\A[A-Za-z][A-Za-z0-9]+\z/))
-      raise Messages.error(ArgumentError, :bad_key, got: key.inspect) unless ok
+      raise Messages.error(ArgumentError, :bad_key, got: Check.shown(key)) unless ok
 
       name.downcase == "space" ? " " : name
     end
@@ -312,7 +312,7 @@ module Asobi
       name = from.to_s if from.is_a?(Symbol) || from.is_a?(String)
       return name if BEAT_SOURCES.include?(name)
 
-      raise Messages.error(ArgumentError, :bad_beat_source, got: from.inspect, sources: list(BEAT_SOURCES))
+      raise Messages.error(ArgumentError, :bad_beat_source, got: Check.shown(from), sources: list(BEAT_SOURCES))
     end
 
     def value_source(from)
@@ -320,17 +320,17 @@ module Asobi
       return name if VALUE_SOURCES.include?(name)
       raise Messages.error(ArgumentError, :by_mouse, got: from.inspect) if name.to_s.start_with?("mouse", "pointer")
 
-      raise Messages.error(ArgumentError, :bad_value_source, got: from.inspect, sources: list(VALUE_SOURCES))
+      raise Messages.error(ArgumentError, :bad_value_source, got: Check.shown(from), sources: list(VALUE_SOURCES))
     end
 
     # What of the sound to follow; nil for the overall loudness.
     def sound_part(from, what)
       return nil if what.nil?
-      raise Messages.error(ArgumentError, :by_mouse_what, from: ":#{from}", got: what.inspect) if from.start_with?("mouse")
+      raise Messages.error(ArgumentError, :by_mouse_what, from: ":#{from}", got: Check.shown(what)) if from.start_with?("mouse")
 
       name = what.to_s if what.is_a?(Symbol) || what.is_a?(String)
       unless SOUND_PARTS.include?(name)
-        raise Messages.error(ArgumentError, :bad_sound_part, from: ":#{from}", got: what.inspect, parts: list(SOUND_PARTS))
+        raise Messages.error(ArgumentError, :bad_sound_part, from: ":#{from}", got: Check.shown(what), parts: list(SOUND_PARTS))
       end
 
       name == "volume" ? nil : name

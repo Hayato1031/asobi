@@ -164,7 +164,7 @@ module Asobi
 
     # The picture at +seconds+ (any number; it repeats every +every+ seconds).
     def at(seconds = 0)
-      Check.number(seconds, word: :at, name: :seconds, example: "motion.at(0.5)")
+      Check.number(seconds, word: :at, name: :seconds, example: "motion.at(0.5)", of: :time)
       made = Room.made
       found = Motion.quietly(@seed) { Motion.node_at(@function.call(seconds.to_f), seconds.to_f) }
       Room.made == made ? found : Room.resolve(found)
@@ -375,7 +375,7 @@ module Asobi
     #
     #   dot.repeat(12).in_ring.pulse(every: 1).one_by_one
     def one_by_one(gap_ = nil, gap: gap_)
-      Check.number(gap, word: :one_by_one, name: :gap, example: "one_by_one(gap: 0.1)", min: 0) unless gap.nil?
+      Check.number(gap, word: :one_by_one, name: :gap, example: "one_by_one(gap: 0.1)", min: 0, of: :time) unless gap.nil?
       raise Messages.error(ArgumentError, :no_motion_word) unless @stagger
 
       @stagger.call(gap.nil? ? :even : gap.to_f)
@@ -402,7 +402,8 @@ module Asobi
     def trail(count_ = nil, count: count_ || 5, gap: nil)
       n = Check.whole(count, word: :trail, name: :count, example: "trail(count: 5, gap: 0.1)", min: 1, max: Check::MOST_PARTS)
       tidy = gap.nil?
-      gap = tidy ? TRAIL_GAP : Check.number(gap, word: :trail, name: :gap, example: "trail(count: 5, gap: 0.1)", min: 0)
+      Check.number(gap, word: :trail, name: :gap, example: "trail(count: 5, gap: 0.1)", min: 0, of: :time) unless tidy
+      gap = tidy ? TRAIL_GAP : gap.to_f
       source = self
       stagger = @stagger && ->(g) { source.stagger_by(g).trail(count: n, gap: tidy ? nil : gap) }
       # (no peak of its own: a reaction by value goes through it, see peak)
@@ -1096,7 +1097,7 @@ module Asobi
 
       # A number of seconds (more than 0), or a teaching error.
       def seconds(value, word, name, example)
-        Check.number(value, word:, name:, example:, min: 0)
+        Check.number(value, word:, name:, example:, min: 0, of: :time)
         unless value.positive?
           raise Messages.error(ArgumentError, :need_positive, word:, name:, example:, got: value.inspect)
         end
@@ -1111,7 +1112,7 @@ module Asobi
       def period(word, every, beats, default, example, in_beats)
         return seconds(every.nil? ? default : every, word, :every, example) if beats.nil?
         unless every.nil?
-          raise Messages.error(ArgumentError, :every_and_beats, word:, every: every.inspect, beats: beats.inspect,
+          raise Messages.error(ArgumentError, :every_and_beats, word:, every: Check.shown(every), beats: Check.shown(beats),
                                                                  example: in_beats)
         end
 
@@ -1438,7 +1439,11 @@ module Asobi
       end
       period = Motion.period(:shift_color, every, beats, 4, "shift_color(to: :crimson, every: 4)",
                              "shift_color(:navy, :gold, beats: 8)")
-      css = colors.map { Color.css(_1) }
+      css = colors.map do |color|
+        raise Messages.error(TypeError, :value_in_shift, got: color.code, value: color.bare.code) if color.is_a?(Value)
+
+        Color.css(color)
+      end
       all = Asobi.all_option(all, word: :shift_color, example: "row.shift_color(:navy, :gold, all: true)")
       eased = Ease.check(ease, word: :shift_color, default: :smooth)
       source = Motion.reach(self)

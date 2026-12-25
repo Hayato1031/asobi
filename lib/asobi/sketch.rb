@@ -197,7 +197,7 @@ module Asobi
       def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
         # Fail on the line of the show, with a teaching message.
         Reel.motion?(picture) || Asobi.art(picture)
-        Color.css(on)
+        Color.background(on)
         SVG.paper_size(paper) if paper
         SVG.grain_strength(grain)
         Reel.controls(controls)

@@ -90,7 +90,6 @@ class ValueWordsTest < Minitest::Test
     "arc(from:, to:)" => ->(n) { arc(20, from: n * 90, to: 100 + n * 90) },
     "wave, the length" => ->(n) { wave(n) },
     "wave, the height" => ->(n) { wave(100, n) },
-    "wave(waves:)" => ->(n) { wave(waves: n) },
     "ring, the radius" => ->(n) { ring(5 + n, 4) },
     "ring, the thickness" => ->(n) { ring(20, n) },
     "heart" => ->(n) { heart(n) },
@@ -302,6 +301,21 @@ class ValueWordsTest < Minitest::Test
   end
 
   # --- the same writing is the same part -----------------------------------------
+
+  # An Array with itself in it is no point and no number, as ever, and the
+  # search for values in it comes to an end.
+  def test_an_array_with_itself_in_it
+    round = [1]
+    round << round
+    [-> { path(round, round) }, -> { star.rotate(9, around: round) }, -> { dots.scattered(over: round) }, -> { star.shadowed(round) },
+     -> { hsl(round) }, -> { star.to_svg(paper: round) }].each do |write|
+      assert_includes assert_raises(ArgumentError, TypeError) { write.call }.message, "You gave [1, [...]]."
+    end
+    # (a part has a copy of what it was given)
+    [-> { path([0, 0], [low, round]) }, -> { star.scale(low, from: round) }, -> { star.move(right: low, up: round) }].each do |write|
+      assert_match(/ You gave .*\[1, .*\[\.\.\.\]\]/, assert_raises(ArgumentError, TypeError) { write.call }.message)
+    end
+  end
 
   def test_the_same_writing_is_the_same_part
     assert_same circle(10 + low * 40), circle(10 + low * 40)

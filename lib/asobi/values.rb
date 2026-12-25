@@ -249,8 +249,7 @@ module Asobi
       def bands(from, n, what = nil, range = nil, start = nil)
         source = Reactions.value_source(from)
         unless %w[mic music].include?(source) && what.nil?
-          got = "by(#{[from.inspect, what&.inspect, "bands: #{n.inspect}"].compact.join(", ")})"
-          raise Messages.error(ArgumentError, :bands_need_sound, got:)
+          raise Messages.error(ArgumentError, :bands_need_sound, got: written(from, what, bands: n))
         end
         no_range!(from, what, range, bands: n)
         no_start!(from, what, start, bands: n)
@@ -318,7 +317,7 @@ module Asobi
           return -String.new(address, encoding: Encoding::UTF_8) # a frozen copy: the sketch may change its own
         end
 
-        raise Messages.error(ArgumentError, :bad_osc_address, got: address.inspect, example: osc_example(address, word))
+        raise Messages.error(ArgumentError, :bad_osc_address, got: Check.shown(address), example: osc_example(address, word))
       end
 
       # A slider named +name+ (see SLIDER_NAME), remembered in the order the
@@ -328,7 +327,7 @@ module Asobi
         raise Messages.error(ArgumentError, :slider_needs_name, got: name.inspect) if name.nil?
 
         text = slider_name(name)
-        raise Messages.error(ArgumentError, :bad_slider_name, got: name.inspect) unless text
+        raise Messages.error(ArgumentError, :bad_slider_name, got: Check.shown(name)) unless text
 
         no_start!(:slider, name, start) unless Check.number?(start) && start.between?(0, 1)
         Values.add_slider(text, start&.to_f)
@@ -372,7 +371,7 @@ module Asobi
              ends[0].to_f != ends[1].to_f
         return ends if ok
 
-        raise Messages.error(ArgumentError, :bad_osc_range, got: range.inspect,
+        raise Messages.error(ArgumentError, :bad_osc_range, got: Check.shown(range),
                                                             example: "by(:osc, #{address.inspect}, in: 0..127)")
       end
 
@@ -692,23 +691,30 @@ module Asobi
   # --- a value where a picture word takes a number --------------------------------
 
   class Value
+    # How deep in Arrays the numbers of a word can lie: path([[0, 0], [low, 5]])
+    # has them in the points of a list among what it was given. An Array that
+    # has itself in it is never followed further round.
+    DEEP = 3
+
     class << self
       # Is there a value among +things+, or in an Array there (as in the
       # points of path)? A word asks when it was given something that is no
       # plain number.
-      def any?(*things) = things.any? { |thing| thing.is_a?(Value) || (thing.is_a?(Array) && any?(*thing)) }
+      def any?(*things) = among?(things)
+
+      def among?(things, deep = DEEP)
+        things.any? { |thing| thing.is_a?(Value) || (deep.positive? && thing.is_a?(Array) && among?(thing, deep - 1)) }
+      end
 
       # Is +thing+ a value that is a number (not a colour, hsl(low * 360))?
       def number?(thing) = thing.is_a?(Value) && !thing.color?
 
       # +thing+ where what the values follow is at +v+: a value is its number
       # (or colour) there, and an Array has each of its things so.
-      def now(thing, v)
-        case thing
-        when Value then thing.at(v)
-        when Array then thing.map { now(_1, v) }
-        else thing
-        end
+      def now(thing, v, deep = DEEP)
+        return thing.at(v) if thing.is_a?(Value)
+
+        thing.is_a?(Array) && deep.positive? ? thing.map { now(_1, v, deep - 1) } : thing
       end
 
       # The value that +things+ follow, what +word+ was given: one alone
@@ -724,8 +730,12 @@ module Asobi
       end
 
       # Every value among +things+, also those in Arrays there.
-      def each_in(things, &block)
-        things.each { |thing| thing.is_a?(Value) ? yield(thing) : thing.is_a?(Array) && each_in(thing, &block) }
+      def each_in(things, deep = DEEP, &block)
+        things.each do |thing|
+          next yield(thing) if thing.is_a?(Value)
+
+          each_in(thing, deep - 1, &block) if deep.positive? && thing.is_a?(Array)
+        end
       end
 
       # hsl with a value among its numbers: a colour that changes.
@@ -804,9 +814,9 @@ module Asobi
 
       # What a word was given, as its part keeps it: the sketch may change
       # its own Arrays and Strings later.
-      def kept(thing)
+      def kept(thing, deep = DEEP)
         case thing
-        when Array then thing.map { kept(_1) }.freeze
+        when Array then deep.positive? ? thing.map { kept(_1, deep - 1) }.freeze : thing
         when Hash then thing.transform_values { kept(_1) }.freeze
         when String then -thing
         else thing
@@ -903,37 +913,37 @@ module Asobi
       end
 
       # The error the word raised at +v+, about the value it was given there:
-      # out of the range the word takes, or a number for a colour (and the
-      # other way round). Any other mistake is as it always was.
+      # out of the range the word takes, or a number for a colour. Any other
+      # mistake is as it always was, and shows the value as it is written.
       def explained(error, v)
         key, said = Messages.about(error)
-        given, first = said && culprit(said[:got], v)
+        shown, given, first = said && culprit(said[:got], v)
         return error unless given
 
-        case key
-        when :need_at_least, :need_between, :bad_area
-          number = Sums.tidy(given.at(v)) if key != :bad_area || given.at(v).negative?
-          return error unless number
-
+        if %i[need_at_least need_between].include?(key) || (key == :bad_area && given.at(v).negative?)
           name = said[:name] || :over
-          Messages.error(error.class, :value_out_of_range, value: given.bare.code, v: Sums.tidy(v), word:, name:, got: number,
-                                                           example: within_limits(given, first ? nil : name, said))
-        when :bad_color then Messages.error(TypeError, :value_not_color, word:, got: given.code, value: given.bare.code)
-        when :need_number then Messages.error(TypeError, :need_number, **said, got: given.code)
-        else error
+          return Messages.error(error.class, :value_out_of_range, value: given.bare.code, v: Sums.tidy(v), word:, name:,
+                                                                  got: Sums.tidy(given.at(v)),
+                                                                  example: within_limits(given, first ? nil : name, said))
         end
+        return Messages.error(TypeError, :value_not_color, word:, got: given.code, value: given.bare.code) if key == :bad_color
+
+        Messages.error(error.class, key, **said, got: shown)
       end
 
-      # [the value that is what the word complains about at +v+, does it stand
-      # first in the word?], or nil.
+      # What the word complains about at +v+, as it is written: a value, or an
+      # Array with one in it (a point); then that value, and whether it stands
+      # first in the word. Or nil.
       def culprit(got, v)
         [args, options.values].each_with_index do |things, named|
           things.each_with_index do |thing, i|
-            values = []
-            Value.each_in([thing]) { values << _1 }
-            next unless values.any? && Value.now(thing, v).inspect == got
+            [thing, *(thing if thing.is_a?(Array))].each do |part|
+              values = []
+              Value.each_in([part]) { values << _1 }
+              next unless values.any? && Value.now(part, v).inspect == got
 
-            return [values.min_by { _1.color? ? 0 : _1.at(v) }, named.zero? && i.zero?]
+              return [Check.shown(part), values.min_by { _1.color? ? 0 : _1.at(v) }, named.zero? && i.zero?]
+            end
           end
         end
         nil
@@ -1478,12 +1488,15 @@ module Asobi
     # :osc follows the first number OSC sends to an address (0 to 1, or
     # with in:, from that range), 0 until one comes (DESIGN.md section 17).
     #   by(:osc, "/bass"), by(:osc, "/note", in: 0..127)
+    # A block is a mistake (:by_no_block): no Ruby runs while it plays.
     def by(source, what = nil, toggle: nil, bands: nil, start: nil, in: nil)
       Reactions.no_toggle(:by, toggle)
       range = binding.local_variable_get(:in)
-      return Value.bands(source, bands, what, range, start) unless bands.nil?
+      found = bands.nil? ? Value.by(source, what, range, start) : Value.bands(source, bands, what, range, start)
+      return found unless block_given?
 
-      Value.by(source, what, range, start)
+      listed = "by(:#{source}, bands: #{found.size}).map { |band| star.pulse.by(band) }" if bands
+      raise Messages.error(ArgumentError, :by_no_block, example: listed || "circle(#{found.code} * 50)")
     end
 
     # A value that is 1 on each beat heard (:mic, or :music: the song asobi

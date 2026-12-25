@@ -84,6 +84,15 @@ module Asobi
       @css[value] || remember(value, checked(value))
     end
 
+    # css of the colour behind a picture (on:). It stays the same while the
+    # picture plays, so a value there is told to go behind the picture.
+    def background(given)
+      return css(given) unless given.is_a?(Value)
+
+      color = given.color? ? given.code : "hsl(#{given.bare.code} * 360, 90, 60)"
+      raise Messages.error(TypeError, :value_in_background, got: given.code, color:)
+    end
+
     def remember(value, css)
       @css.clear if @css.size >= KEPT
       @css[value] = css
@@ -97,7 +106,7 @@ module Asobi
       return name.freeze if value.is_a?(String) && (HEX.match?(name) || rgba(name))
 
       hint = suggestion(key)
-      raise Messages.error(ArgumentError, :bad_color, got: value.inspect, hint:)
+      raise Messages.error(ArgumentError, :bad_color, got: Check.shown(value), hint:)
     end
 
     # [r, g, b, alpha] with r, g, b in 0..255 and alpha in 0..1, or nil.

@@ -270,23 +270,24 @@ class ValuesTest < Minitest::Test
   # --- no value where a number belongs ------------------------------------------
   # (The picture words take one from 0.5.0 on: value_words_test.rb.)
 
+  # (Every place that takes a number and no value: test/value_errors_test.rb.)
   def test_a_value_where_a_number_belongs_teaches_by
     knob = by(:slider, :size)
     {
-      -> { dot.pulse(to: knob) } => %w[pulse to],
-      -> { dot.spin(every: knob) } => %w[spin every],
-      -> { dot.repeat(knob) } => %w[repeat times]
-    }.each do |write, (word, name)|
-      e = assert_raises(TypeError, word) { write.call }
-      assert_includes e.message, "#{word} needs a number for #{name}; a value like by(:slider, :size) can't stand in for one."
-      assert_includes e.message, "like flower.pulse(to: 3).by(by(:slider, :size))"
+      -> { dot.pulse(to: knob) } => ["pulse needs a number for to that stays the same.", "flower.pulse(to: 3).by(by(:slider, :size))"],
+      -> { dot.spin(every: knob) } => ["How long a motion takes is settled", "star.spin.by(by(:slider, :size))"],
+      -> { dot.repeat(knob) } => ["How many there are is settled", "dots.fade(from: 0, to: 1).by(by(:slider, :size))"]
+    }.each do |write, (said, example)|
+      e = assert_raises(TypeError, said) { write.call }
+      assert_includes e.message, said
+      assert_includes e.message, "like #{example}"
     end
-    e = assert_raises(TypeError) { circle("big") }
-    refute_includes e.message, "a value like", "anything else that is no number is as before"
+    assert_equal "circle needs a number for radius, like circle(radius: 10). You gave \"big\".",
+                 assert_raises(TypeError) { circle("big") }.message, "anything else that is no number is as before"
     in_language(:ja) do
       e = assert_raises(TypeError) { dot.pulse(to: on_beat) }
-      assert_includes e.message, "pulse の to には数を渡してください。on_beat のような値は数の代わりになりません。"
-      assert_includes e.message, "例：flower.pulse(to: 3).by(by(:slider, :size))"
+      assert_includes e.message, "pulse の to には、変わらない数を渡してください（いまの on_beat は、動いている間に変わる値です）。"
+      assert_includes e.message, "例：flower.pulse(to: 3).by(on_beat)"
     end
   end
 
@@ -697,7 +698,7 @@ class ValuesTest < Minitest::Test
     assert_equal [0.0, 50.0], [0, 1].map { (by(:osc, "/n", in: 0..127) * 50).at(_1) }
     assert_equal "2 * on_osc(\"/kick\")", (2 * on_osc("/kick")).code
     e = assert_raises(TypeError) { dot.pulse(to: by(:osc, "/n", in: 0..127)) }
-    assert_includes e.message, "a value like by(:osc, \"/n\", in: 0..127) can't stand in for one"
+    assert_includes e.message, "You gave by(:osc, \"/n\", in: 0..127), which changes while the picture plays."
   end
 
   def test_osc_needs_its_address

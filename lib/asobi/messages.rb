@@ -211,11 +211,45 @@ module Asobi
         ja: "値を追う部品が %{most} 個を超えました（数が違うと、別の部品になります）。animate の中では、" \
             "値の付く数をどのコマでも同じにしてください。例：star.animate(2) { |s, t| s.rotate(t * 72).scale(1 + %{value}) }"
       },
+      # A value where no word can follow one: how many, how long, the
+      # background, the colours of shift_color, and any other number that
+      # stays the same.
+      value_count: {
+        en: "How many there are is settled when Ruby makes the picture, so a value can't change it. You gave %{word} " \
+            "%{got} for %{name}. To bring pictures in and out, fade them, like dots.fade(from: 0, to: 1).by(%{value})",
+        ja: "数を増やしたり減らしたりは、絵を作るとき（Ruby の側）に決まるので、値では変えられません" \
+            "（いまは %{word} の %{name} が %{got}）。出したり消したりするなら、濃さを値に合わせます。" \
+            "例：dots.fade(from: 0, to: 1).by(%{value})"
+      },
+      value_time: {
+        en: "How long a motion takes is settled when Ruby makes the picture, so a value can't change it. You gave " \
+            "%{word} %{got} for %{name}. Let the value move the motion itself, like star.spin.by(%{value})",
+        ja: "動きの1回の長さは、絵を作るとき（Ruby の側）に決まるので、値では変えられません" \
+            "（いまは %{word} の %{name} が %{got}）。動きそのものを、値で進めてください。例：star.spin.by(%{value})"
+      },
+      value_in_background: {
+        en: "The background keeps one colour while the picture plays, so a value can't change it (on: %{got}). " \
+            "Put a big rectangle behind the picture and colour that, like show rect(400, 300).colored(%{color}) + flower",
+        ja: "背景は、絵が動いている間ずっと同じ色なので、値では変えられません（いまは on: %{got}）。" \
+            "絵の後ろに大きな四角を置いて、その色を変えてください。例：show rect(400, 300).colored(%{color}) + flower"
+      },
+      value_in_shift: {
+        en: "The colours of shift_color stay the same while the picture plays. You gave %{got}. Let the value move " \
+            "the picture from one colour to the next, like star.shift_color(:navy, :gold).by(%{value})",
+        ja: "shift_color には、動いている間に変わらない色を渡してください（いまは %{got}）。" \
+            "色の移り変わりを、値で進められます。例：star.shift_color(:navy, :gold).by(%{value})"
+      },
       value_as_number: {
-        en: "%{word} needs a number for %{name}; a value like %{got} can't stand in for one. To let a value move " \
-            "a motion, write it after the motion with by, like flower.pulse(to: 3).by(by(:slider, :size))",
-        ja: "%{word} の %{name} には数を渡してください。%{got} のような値は数の代わりになりません。" \
-            "値で動きを進めるときは、動きの後ろに by で付けます。例：flower.pulse(to: 3).by(by(:slider, :size))"
+        en: "%{word} needs a number for %{name} that stays the same. You gave %{got}, which changes while the picture " \
+            "plays. Let a value move a motion with by, like flower.pulse(to: 3).by(%{value}), or write it where a " \
+            "picture word takes a number, like flower.scale(1 + %{value})",
+        ja: "%{word} の %{name} には、変わらない数を渡してください（いまの %{got} は、動いている間に変わる値です）。" \
+            "動きを値で進めるなら、後ろに by で付けます。例：flower.pulse(to: 3).by(%{value})。" \
+            "大きさや場所などには、値をそのまま書けます。例：flower.scale(1 + %{value})"
+      },
+      by_no_block: {
+        en: "by takes no block. Use what it answers instead, like %{example}",
+        ja: "by にブロックは付けられません。by(…) が返すものを、そのまま使ってください。例：%{example}"
       },
       slider_needs_name: {
         en: "A slider needs a name, which is also its label, like by(:slider, :size). You gave %{got}.",
@@ -270,8 +304,10 @@ module Asobi
       },
       svg_values: {
         en: "Sliders, switches (toggle: true), the bands of a sound (bands:), values from when_pressed and on_beat, " \
+            "numbers and sums that follow a value (circle(10 + by(:mouse_x) * 40)), " \
             "and OSC (by(:osc, ...), on_osc) play only on the Canvas renderer. Leave out renderer: :svg, like show flower",
-        ja: "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値・OSC（by(:osc, ...)・on_osc）は " \
+        ja: "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値・" \
+            "値に合わせて変わる数と計算（circle(10 + by(:mouse_x) * 40)）・OSC（by(:osc, ...)・on_osc）は " \
             "Canvas でだけ動きます。renderer: :svg を外してください。例：show flower"
       },
       bands_on_motion: {
@@ -405,8 +441,10 @@ module Asobi
 
   # Checks for numbers given to the words. Each answers the value as a Float
   # (or Integer for whole) or raises a teaching error. A value
-  # (by(:slider, :size) ...) where a number belongs is :value_as_number,
-  # which shows how a value moves a motion instead (DESIGN.md section 16).
+  # (by(:slider, :size) ...) is no such number: a word that can follow one
+  # asks for it before it comes here. What it is told then depends on what
+  # the number is +of+, how many (:count) or how long (:time); any other is
+  # :value_as_number (DESIGN.md section 18).
   module Check
     # The most of each thing in one picture: far more than anybody draws. A
     # slip of the keyboard, or a sum that came out as 1e300, is told so at
@@ -415,6 +453,9 @@ module Asobi
     MOST_CORNERS = 100_000    # polygon, star
     MOST_PARTS = 10_000       # kaleidoscope, trail, wave
     MOST_DEGREES = 360_000    # arc: 1,000 times round
+
+    # What a value is told where Ruby has to know the number.
+    SETTLED = { count: :value_count, time: :value_time }.freeze
 
     module_function
 
@@ -426,8 +467,8 @@ module Asobi
 
     def number?(value) = plain?(value) || (value.is_a?(Numeric) && value.real? && value.finite?)
 
-    def number(value, word:, name:, example:, min: nil, max: nil)
-      raise not_a_number(value, word, name, example) unless number?(value)
+    def number(value, word:, name:, example:, min: nil, max: nil, of: nil)
+      raise not_a_number(value, word, name, example, of) unless number?(value)
 
       if min && max && !(min <= value && value <= max)
         raise Messages.error(ArgumentError, :need_between, min:, max: commas(max), **talk(value, word, name, example))
@@ -439,10 +480,10 @@ module Asobi
       value.to_f
     end
 
-    def whole(value, word:, name:, example:, min: 0, max: nil)
+    def whole(value, word:, name:, example:, min: 0, max: nil, of: :count)
       ok = number?(value) && value == value.round && value >= min
       unless ok
-        raise not_a_number(value, word, name, example) if value.is_a?(Value)
+        raise not_a_number(value, word, name, example, of) if Value.number?(value)
 
         raise Messages.error(ArgumentError, :need_whole, min:, **talk(value, word, name, example))
       end
@@ -456,14 +497,23 @@ module Asobi
     # A whole number as people write it: 1000000 is "1,000,000".
     def commas(number) = number.is_a?(Integer) ? number.to_s.gsub(/(?<=\d)(?=(\d{3})+\z)/, ",") : number
 
-    def talk(value, word, name, example) = { word:, name:, example:, got: value.inspect }
+    def talk(value, word, name, example) = { word:, name:, example:, got: shown(value) }
 
-    # The error for +value+, which is no number: :need_number, or
-    # :value_as_number for a value.
-    def not_a_number(value, word, name, example)
-      return Messages.error(TypeError, :value_as_number, word:, name:, got: value.code) if value.is_a?(Value)
+    # +thing+ as a message shows it: as Ruby does, but a value, also one in an
+    # Array, as the sketch has it (by(:music, :low) * 10).
+    def shown(thing)
+      return thing.code if thing.is_a?(Value)
+      return thing.inspect unless thing.is_a?(Array) && thing.any?(Value)
 
-      Messages.error(TypeError, :need_number, **talk(value, word, name, example))
+      "[#{thing.map { _1.is_a?(Value) ? _1.code : _1.inspect }.join(", ")}]"
+    end
+
+    # The error for +value+, which is no number: :need_number, or for a value
+    # that is one while the picture plays what SETTLED says (+of+: see above).
+    def not_a_number(value, word, name, example, of = nil)
+      return Messages.error(TypeError, :need_number, **talk(value, word, name, example)) unless Value.number?(value)
+
+      Messages.error(TypeError, SETTLED.fetch(of, :value_as_number), word:, name:, got: value.code, value: value.bare.code)
     end
   end
 end

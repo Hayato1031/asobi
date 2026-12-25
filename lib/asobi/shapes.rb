@@ -123,9 +123,10 @@ module Asobi
     # +height+ from the top of a crest to the bottom of a trough.
     def wave(length_ = nil, height_ = nil, waves_ = nil,
              length: length_ || 100, height: height_ || 10, waves: waves_ || 3)
-      return Value.part(nil, :wave, length, height, waves) if Value.any?(length, height, waves)
-
       example = "wave(length: 100, height: 10, waves: 3)"
+      raise Check.not_a_number(waves, :wave, :waves, example, :count) if waves.is_a?(Value) # (how many, though 2.5 is fine)
+      return Value.part(nil, :wave, length, height, waves) if Value.any?(length, height)
+
       l = Shapes.size(length, :wave, :length, example)
       h = Shapes.size(height, :wave, :height, example)
       w = Check.number(waves, word: :wave, name: :waves, example:, min: 0)
@@ -192,7 +193,7 @@ module Asobi
       w = width.nil? ? nil : Shapes.size(width, :image, :width, "image(\"cat.jpg\", width: 80)")
       h = height.nil? ? nil : Shapes.size(height, :image, :height, "image(\"cat.jpg\", height: 80)")
       if size && (width || height)
-        got = [size.inspect, *{ width:, height: }.compact.map { |name, value| "#{name}: #{value.inspect}" }]
+        got = [Check.shown(size), *{ width:, height: }.compact.map { |name, value| "#{name}: #{Check.shown(value)}" }]
         raise Messages.error(ArgumentError, :image_size_twice, got: got.join(", "))
       end
 
@@ -328,7 +329,7 @@ module Asobi
         x, y = point if point.is_a?(Array) && point.size == 2
         next [x.to_f, y.to_f] if Check.plain?(x) && Check.plain?(y)
         return if Value.any?(point)
-        raise Messages.error(ArgumentError, :bad_point, got: point.inspect) unless Check.number?(x) && Check.number?(y)
+        raise Messages.error(ArgumentError, :bad_point, got: Check.shown(point)) unless Check.number?(x) && Check.number?(y)
 
         [x.to_f, y.to_f]
       end

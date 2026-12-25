@@ -539,6 +539,7 @@ class ReelTest < Minitest::Test
               [Asobi.circle, star.pulse.by(size)].to_art.spin(every: 2),
               (star.spin(every: 2) + Asobi.circle.pulse(every: 3)).when_pressed("1", toggle: true)]
     text = "Sliders, switches (toggle: true), the bands of a sound (bands:), values from when_pressed and on_beat, " \
+           "numbers and sums that follow a value (circle(10 + by(:mouse_x) * 40)), " \
            "and OSC (by(:osc, ...), on_osc) play only on the Canvas renderer. Leave out renderer: :svg"
     stage3.each do |picture|
       assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }.message, text, picture.inspect
@@ -548,7 +549,8 @@ class ReelTest < Minitest::Test
     assert_raises(ArgumentError) { Asobi::Reel.steps(stage3[6], renderer: :svg) }
     in_language(:ja) do
       assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(stage3[0], renderer: :svg) }.message,
-                      "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値・OSC（by(:osc, ...)・on_osc）は " \
+                      "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値・" \
+                      "値に合わせて変わる数と計算（circle(10 + by(:mouse_x) * 40)）・OSC（by(:osc, ...)・on_osc）は " \
                       "Canvas でだけ動きます。renderer: :svg を外してください"
       assert_includes Asobi::Sketch.run("show circle.spin.when_clicked(toggle: true), renderer: :svg\n", name: "s.rb")["error"],
                       "Canvas でだけ動きます"

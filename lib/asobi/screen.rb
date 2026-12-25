@@ -50,10 +50,10 @@ module Asobi
       return STRENGTH.fetch(name) if given == true
       return given if Value.number?(given)
 
-      raise Messages.error(ArgumentError, :screen_bands, name:, got: given.inspect) if given.is_a?(Array)
+      raise Messages.error(ArgumentError, :screen_bands, name:, got: Check.shown(given)) if given.is_a?(Array)
       return given.to_f if Check.number?(given) && given >= 0 && given <= 1
 
-      raise Messages.error(ArgumentError, :screen_strength, name:, got: given.is_a?(Value) ? given.code : given.inspect)
+      raise Messages.error(ArgumentError, :screen_strength, name:, got: Check.shown(given))
     end
 
     # The "screen" field of a reel for the strengths +read+ made: effect name

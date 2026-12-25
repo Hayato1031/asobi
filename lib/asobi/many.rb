@@ -434,7 +434,7 @@ module Asobi
 
       w, h = over.is_a?(Array) ? over : [over, over]
       ok = (over.is_a?(Array) ? over.size == 2 : true) && [w, h].all? { Asobi::Check.number?(_1) && _1 >= 0 }
-      raise Asobi::Messages.error(ArgumentError, :bad_area, got: over.inspect) unless ok
+      raise Asobi::Messages.error(ArgumentError, :bad_area, got: Asobi::Check.shown(over)) unless ok
 
       [w.to_f, h.to_f]
     end

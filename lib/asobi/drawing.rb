@@ -539,7 +539,7 @@ module Asobi
       strength = grain_strength(grain)
       view = view(art.box(IDENTITY), margin:, paper:)
       size = paper && paper_size(paper)
-      background = Color.css(on)
+      background = Color.background(on)
       background = nil if %w[none transparent].include?(background)
       { view:, paper: size, background:, grain: strength,
         line_join: LINE_JOIN, line_cap: LINE_CAP, defaults: DEFAULTS, picture: art }
@@ -562,10 +562,13 @@ module Asobi
     end
 
     def paper_size(paper)
-      ok = paper.is_a?(Array) && paper.size == 2 && paper.all? { Check.number?(_1) && _1.positive? }
-      raise Messages.error(ArgumentError, :bad_paper, got: paper.inspect) unless ok
+      sides = paper.is_a?(Array) && paper.size == 2
+      return paper.map(&:to_f) if sides && paper.all? { Check.number?(_1) && _1.positive? }
 
-      paper.map(&:to_f)
+      follows = sides && paper.index { Value.number?(_1) }
+      raise Check.not_a_number(paper[follows], :paper, %i[width height][follows], nil) if follows
+
+      raise Messages.error(ArgumentError, :bad_paper, got: Check.shown(paper))
     end
 
     # true is 0.12; false or nil is none; a number from 0 to 1.

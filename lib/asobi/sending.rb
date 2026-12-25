@@ -33,7 +33,7 @@ module Asobi
 
     # How it is written: sending("/note", 60).
     def code
-      written = [address, *args].map { _1.is_a?(Value) ? _1.code : _1.inspect }.join(", ")
+      written = [address, *args].map { Check.shown(_1) }.join(", ")
       on == :change ? "send_osc #{written}" : "sending(#{written})"
     end
 
@@ -67,10 +67,10 @@ module Asobi
 
       # +args+ as they are sent, or the teaching error :bad_osc_args.
       def checked(args, word)
-        bad = args.map(&:inspect).join(", ") if args.size > MAX_ARGS
+        bad = args.map { Check.shown(_1) }.join(", ") if args.size > MAX_ARGS
         sent = args.map do |given|
           fine = one(given)
-          bad ||= given.is_a?(Value) ? given.code : given.inspect if fine.nil?
+          bad ||= Check.shown(given) if fine.nil?
           fine
         end
         return sent.freeze unless bad
