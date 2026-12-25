@@ -65,7 +65,7 @@ module Asobi
       # from the session seed and the call count.
       def generator(seed = nil)
         return ::Random.new(next_seed) if seed.nil?
-        raise Messages.error(ArgumentError, :bad_seed, got: seed.inspect) unless seed.is_a?(Integer)
+        raise Messages.error(ArgumentError, :bad_seed, got: Check.shown(seed)) unless seed.is_a?(Integer)
 
         ::Random.new(seed)
       end

@@ -246,6 +246,46 @@ class RoomTest < Minitest::Test
     assert_equal Asobi::Transformed.new(Asobi::Clock::Hole.new, Asobi::Affine.scale(1.25)), tree.frame.call(60, 240)
   end
 
+  # A look on a look: the second one is for the picture in the hole too, not
+  # only for the look the first one put around it. (Until 0.5.0 Canvas drew
+  # the first of these in gold, not in red.)
+  def test_a_second_look_in_a_block_is_on_the_moving_picture_as_the_first_is
+    flower = petal(20, 9).repeat(6).in_fan
+    {
+      "a colour after a line" => [flower.colored(:gold), ->(f) { f.stroke(:white, width: 2).colored(:red) }],
+      "a line after an opacity" => [flower.outlined(:gold), ->(f) { f.opacity(0.5).outlined(:red, width: 3) }],
+      "an opacity after a colour" => [flower.opacity(0.5), ->(f) { f.colored(:red).opacity(0.3) }],
+      "a glow after a colour" => [flower.glowing(5), ->(f) { f.colored(:red).glowing(3) }],
+      "a colour each after a line" => [flower, ->(f) { f.stroke(:white).colored(:red, :blue, all: true) }],
+      "one by one" => [flower.colored(:gold), ->(f) { f.stroke(:white).colored(:red) }, :one_by_one]
+    }.each do |name, (picture, look, *after)|
+      motion = after.empty? ? picture.spin : picture
+      motion = after.reduce(motion.animate(1) { |f, t| look.call(f).move(right: t * 10) }) { |made, word| made.public_send(word) }
+      tree = Asobi::Clock.of(motion)
+      [0.0, 0.3, 0.7].each { |t| assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "#{name} at #{t}" }
+    end
+    tree = Asobi::Clock.of(flower.spin.animate(1) { |f, t| f.colored(:red).stroke(:white, width: 1 + t).colored(:blue) })
+    assert_equal "spin", tree.child.is, "where the picture has no look of its own it stays in its hole"
+    assert_equal({ fill: "blue", stroke: "white", stroke_width: 1.0 }, tree.frame.call(0, 60).style)
+  end
+
+  # (Until 0.5.0 Canvas drew both stars in red.)
+  def test_one_animated_picture_in_two_colours_each_with_a_glow
+    turning = star.animate(1) { |s, t| s.rotate(t * 72) }
+    pair = turning.colored(:red).glowing(3) + turning.colored(:blue).move(right: 50).glowing(3)
+    tree = Asobi::Clock.of(pair)
+    [0.0, 0.4].each { |t| assert_same_drawing pair.at(t), Asobi::Clock.at(tree, t), "at #{t}" }
+  end
+
+  # (Until 0.5.0 Canvas drew both glows.)
+  def test_the_same_effect_again_takes_the_place_of_the_one_a_moving_group_has
+    flower = petal(20, 9).repeat(6).in_fan
+    [flower.glowing(5).spin.glowing(3), flower.glowing(5).blurred(1).spin.animate(1) { |f, t| f.glowing(3 + t) }].each do |motion|
+      tree = Asobi::Clock.of(motion)
+      [0.0, 0.5].each { |t| assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "at #{t}" }
+    end
+  end
+
   def test_one_by_one_of_an_animate_block_shares_one_table_of_frames
     tree = Asobi::Clock.of(row.animate(2) { |pic, t| pic.scale(1 + t) }.one_by_one)
     parts = tree.items.map(&:art)
@@ -834,7 +874,7 @@ class RoomTest < Minitest::Test
     }.each do |name, motion|
       tree = Asobi::Clock.of(motion)
       plan = motion.plan
-      moving = plan.targets.to_h { [_1, true] }.compare_by_identity
+      moving = Asobi::Motion.resting(plan)
       [[0.0, 0.0], [0.7, 0.3], [2.3, 0.5]].each do |t, d|
         own = plan.turn == "value" ? d * (plan.source.peak || plan.source.every) : d
         expected = Asobi::Room.resolve(plan.source.moment(t, moving, own))

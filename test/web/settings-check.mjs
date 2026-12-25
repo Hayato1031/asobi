@@ -8,7 +8,7 @@
 //
 // Serves the built site as beside-check.mjs does, with a pretend
 // ruby-worker.js that answers each code from answers.json. ASK (in the
-// environment): { flower, fewer, plain: codes; sent, switches: ids of pieces
+// environment): { flower, fewer, plain, started: codes; sent, switches: ids of pieces
 // people sent; word }. Prints what the pages said as JSON;
 // test/settings_test.rb checks it. Exits with 2 when there is no Chrome.
 import fs from "node:fs";
@@ -99,6 +99,16 @@ for (const id of [ask.sent, ask.switches]) {
 await open("/ja/playground#code=" + Buffer.from(ask.flower).toString("base64url"));
 await inPlayground();
 out.plain = [await value(), (await c.evaluate("sent()")).settings];
+
+// ---- a slider that starts half way (start: 0.5): untouched, moved to 0, and opened again ---------
+await open("/ja/playground#code=" + Buffer.from(ask.started).toString("base64url"));
+await inPlayground();
+const untouched = [await value(), (await c.evaluate("sent()")).settings];
+await c.evaluate(`slide("#stage", 0)`);
+const zero = await c.evaluate("sent()");
+await open(zero.link);
+await until(`!!knob("#stage") && !by("remix").hidden`);
+out.started = [untouched, [await value(), zero.settings]];
 
 // ---- the tools for AI agents, on every kind of page ---------------------------------------------
 out.tools = {};

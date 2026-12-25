@@ -33,7 +33,7 @@ module Asobi
       return name if NAMES.include?(name)
 
       found = NOTE.match(name.to_s)
-      raise Messages.error(ArgumentError, :bad_sound, got: sound.inspect, names: Reactions.list(NAMES)) unless found
+      raise Messages.error(ArgumentError, :bad_sound, got: Check.shown(sound), names: Reactions.list(NAMES)) unless found
 
       letter, sign, octave = found.captures
       12 * (octave.to_i + 1) + STEPS.fetch(letter) + { "s" => 1, "b" => -1 }.fetch(sign, 0)
@@ -111,7 +111,7 @@ module Asobi
       def open(name, volume: 1, from: Dir.pwd)
         name = name.to_path if name.respond_to?(:to_path)
         unless name.is_a?(String) && !name.strip.empty?
-          raise Messages.error(ArgumentError, :play_needs_file, got: name.inspect)
+          raise Messages.error(ArgumentError, :play_needs_file, got: Check.shown(name))
         end
         unless KINDS.key?(File.extname(name).downcase)
           raise Messages.error(ArgumentError, :play_kind, got: name.inspect, kinds: KINDS.keys.join(" "))

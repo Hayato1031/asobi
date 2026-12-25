@@ -11,6 +11,7 @@ module Asobi
     #   Bones      what a picture is made of, all but its numbers
     #   Reader     a frame's nodes as bones and one row of numbers
     #   Follower   frame after frame: which picture is which of the frame before
+    #   Straight   do the first frame and the last of a value's part say it all?
     #   Items      (in the Builder) the pictures written back as nodes
     #
     # Every number is the one a whole frame has (Canvas.num), none left out.
@@ -1290,6 +1291,55 @@ module Asobi
       end
     end
 
+    # Is a part that follows a value straight (DESIGN.md section 18, "Ruby の
+    # 形")? All its +count+ frames draw the same things, and each number is
+    # where the line from the first frame to the last has it. A browser works
+    # out what is between two frames, so those two are enough.
+    class Straight
+      NEAR = 0.001 + 1e-9 # as far as rounding to three decimals takes a number from a line
+      FAR = Tracks::MOST / 1000 # past it a number has no track: an item for each frame (Items#spans), nothing between
+
+      def initialize(count)
+        @count = count
+        # the ends, then the middle: there a curve is far from the line
+        @left = [0, count - 1, (count - 1) / 2] | (0...count).to_a
+        @seen = 0
+        @straight = true
+      end
+
+      # Which frame it has to see next (nil: it knows).
+      def next = @left[@seen]
+
+      def straight? = @straight
+
+      # That frame, as a Reader reads it. How much work that was.
+      def look(bones, row)
+        i = @left[@seen]
+        @seen += 1
+        case @seen
+        when 1 then @bones, @first = bones, row
+        when 2 then @last = row
+        end
+        same = bones == @bones && (@seen < 3 || row.each_with_index.all? { |x, at| along?(x, @first[at], @last[at], i / (@count - 1.0)) })
+        @left = [] unless (@straight = same)
+        row.size + 100
+      end
+
+      private
+
+      # Is +x+ on the way from +a+ to +b+ at +v+? (Where a transform only
+      # moves its first number is true: 1.)
+      def along?(x, a, b, v)
+        return x.each_with_index.all? { |n, at| along?(n, a[at], b[at], v) } if x.is_a?(Array)
+        return true if x == a && a == b
+
+        x = 1 if x == true
+        a = 1 if a == true
+        b = 1 if b == true
+        (x - a - ((b - a) * v)).abs <= NEAR && a.abs < FAR && b.abs < FAR
+      end
+    end
+
     # A life as one item, or a piece of one: from frame +from+ to frame +to+,
     # its +first+ numbers there, and { place => numbers } of those that move
     # (of a colour or a path: the numbers of each of its places).
@@ -1356,11 +1406,22 @@ module Asobi
       # nodes), or one for each frame when a number of it is too big for a track.
       def spans(life)
         columns = life.columns
+        one_transform(life, columns) if @writing.part.between?
         size = life.to - life.from + 1
         cuts = columns.empty? ? [] : cuts(life, columns)
         [0, *cuts, size].each_cons(2).flat_map do |from, to|
           span = span(life, columns, from, to)
           fits?(span) ? span : (from...to).map { |i| span(life, columns, i, i + 1) }
+        end
+      end
+
+      # Between two frames of a value's part the numbers of an item go on: so
+      # a transform that only moves in some of them is one item with the
+      # others ([1, 0, 0, 1, x, y] there).
+      def one_transform(life, columns)
+        life.bones.turns.each do |place|
+          column = columns[place]
+          columns[place] = column.map { _1 == true ? 1 : _1 } if column&.any? { _1 != true }
         end
       end
 

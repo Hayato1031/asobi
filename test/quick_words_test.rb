@@ -61,10 +61,12 @@ class QuickWordsTest < Minitest::Test
     end
   end
 
+  # (A value stands for a number there, except in noise: value_words_test.rb.)
   def test_what_is_no_number_teaches
     WORDS.each do |word, make|
       [Float::NAN, Float::INFINITY, Complex(1, 0), "3", :three, [3], by(:slider, :size)].each do |wrong|
         next if word.start_with?("path") && wrong.is_a?(Array) # path's own errors: see shapes_test.rb
+        next if wrong.is_a?(Asobi::Value) && !word.start_with?("noise")
 
         error = assert_raises(TypeError, ArgumentError, "#{word} with #{wrong.inspect}") { instance_exec(wrong, &make) }
         assert_includes error.message, word[/\w+/], "#{word} with #{wrong.inspect}"

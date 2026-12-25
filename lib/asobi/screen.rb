@@ -11,7 +11,8 @@ module Asobi
   #
   # A strength is nil or false (no effect), true (the strength in STRENGTH),
   # a number from 0 to 1, or a value (Asobi::Value: a slider, a key, a
-  # switch, a beat, the pointer, how loud or high a sound is, OSC). The reel
+  # switch, a beat, the pointer, how loud or high a sound is, OSC), or a sum
+  # with one (glitch: low * 0.5), which is kept from 0 to 1. The reel
   # writes them in its "screen" field (Canvas.reel), in the order they are
   # laid on, whatever order they were written in.
   module Screen
@@ -47,24 +48,25 @@ module Asobi
     def strength(name, given)
       return nil if given.nil? || given == false
       return STRENGTH.fetch(name) if given == true
-      return given if given.is_a?(Value)
+      return given if Value.number?(given)
 
-      raise Messages.error(ArgumentError, :screen_bands, name:, got: given.inspect) if given.is_a?(Array)
+      raise Messages.error(ArgumentError, :screen_bands, name:, got: Check.shown(given)) if given.is_a?(Array)
       return given.to_f if Check.number?(given) && given >= 0 && given <= 1
 
-      raise Messages.error(ArgumentError, :screen_strength, name:, got: given.inspect)
+      raise Messages.error(ArgumentError, :screen_strength, name:, got: Check.shown(given))
     end
 
     # The "screen" field of a reel for the strengths +read+ made: effect name
     # => a number from 0 to 1, or the head of the react node that value
-    # makes (as .by(value) writes it: {"turn" => "value", "slider" => "size"}),
-    # in the order the effects are laid on.
+    # makes (as .by(value) writes it: {"turn" => "value", "slider" => "size"},
+    # and its curve), in the order the effects are laid on.
     def field(read)
       EFFECTS.each_with_object({}) do |name, out|
         next unless read.key?(name)
 
         strength = read[name]
-        out[name.to_s] = strength.is_a?(Value) ? Canvas.react_fields(turn: "value", **strength.reaction) : strength
+        given = strength.is_a?(Value) && { turn: "value", **strength.reaction, curve: strength.curve }
+        out[name.to_s] = given ? Canvas.react_fields(given) : strength
       end
     end
 
@@ -110,8 +112,7 @@ module Asobi
       raise Messages.error(ArgumentError, :too_many_toggles, count: toggles.size) if toggles.size > Canvas::MAX_TOGGLES
       raise Messages.error(ArgumentError, :too_many_osc, count: osc.size) if osc.size > Canvas::MAX_OSC
 
-      out = {}
-      out["sliders"] = sliders unless sliders.empty?
+      out = Values.sliding(sliders)
       out["toggles"] = toggles unless toggles.empty?
       listened = [base.fetch("bands", 0), bands || 0].max
       out["bands"] = listened if listened.positive?
