@@ -235,37 +235,53 @@ class MemoTest < Minitest::Test
     assert_equal reel_frames(m.trail(4, gap: 1 / 15.0)), reel_frames(m.trail(4))
   end
 
-  # --- boxes of pictures asked once: Memo.apart ---------------------------------
+  # --- boxes of pictures asked once: Memo.turn ----------------------------------
 
-  def test_apart_lets_its_boxes_go_and_uses_the_builds
-    before = circle(3)
-    fresh = circle(5)
+  # Between frames, once there are many boxes, those nobody has asked for
+  # since the last turn are let go; what is asked for again and again (a
+  # picture that is in every frame) is worked out once.
+  def test_a_turn_lets_go_of_the_boxes_nobody_asks_for
+    staying = circle(3)
+    going = circle(5)
     motion = circle(4).move(right: 20).spin(every: 2)
+    many = -> { Array.new(Asobi::Memo::MANY) { circle(1).box(Asobi::IDENTITY) } }
     Asobi::Memo.during do
-      box = before.box(Asobi::IDENTITY)
-      shelf = notes[:box]
-      moment = nil
-      Asobi::Memo.apart do
-        assert_same box, before.box(Asobi::IDENTITY), "a box on the build's shelf is used"
-        fresh.box(Asobi::IDENTITY)
-        refute_same shelf, notes[:box]
-        moment = Asobi::Memo.at(motion, 0.5)
+      box = staying.box(Asobi::IDENTITY)
+      first = going.box(Asobi::IDENTITY)
+      moment = Asobi::Memo.at(motion, 0.5)
+      Asobi::Memo.turn
+      assert notes[:box].key?(going), "a few boxes: nothing to let go"
+
+      many.call
+      Asobi::Memo.turn
+      assert_empty notes[:box], "many: a new shelf"
+      assert_same box, staying.box(Asobi::IDENTITY), "what was on the one before is taken from there"
+      assert_same first, going.box(Asobi::IDENTITY)
+
+      2.times do
+        many.call
+        Asobi::Memo.turn
+        assert_same box, staying.box(Asobi::IDENTITY), "asked for between the turns: the same box"
       end
-      assert_same shelf, notes[:box]
-      refute notes[:box].key?(fresh), "a box worked out inside is let go"
-      refute notes.key?(:kept_box)
-      assert_same moment, Asobi::Memo.at(motion, 0.5), "the other shelves are shared"
+      refute [notes[:box], notes[:old_box]].any? { _1.key?(going) }, "not asked for between two turns: let go"
+      assert_equal first, going.box(Asobi::IDENTITY), "worked out again: the same numbers"
+      assert_same moment, Asobi::Memo.at(motion, 0.5), "the other shelves stay as they are"
     end
     assert_nil notes
+    assert_nil Asobi::Memo.turn, "without notes there is nothing to do"
   end
 
   # A room is measured from 60 moments a second; each moment's picture is
-  # asked once, and its boxes are not kept until the reel is done.
-  def test_the_moments_a_room_is_measured_from_leave_no_boxes
-    dots = Asobi.motion(2) { |s| Array.new(5) { |k| circle(2).move(right: (k * 10) + s) }.to_art }
+  # asked once, so its boxes are not kept until the reel is done.
+  def test_the_moments_a_room_is_measured_from_do_not_pile_up
+    dots = Asobi.motion(30) { |s| Array.new(5) { |k| circle(2).move(right: (k * 10) + s) }.to_art }
+    asked = 0
     Asobi::Memo.during do
       dots.room
-      assert_empty notes.fetch(:box, {}), "120 moments of 6 pictures each: none kept"
+      asked = 1800 * 6
+      kept = notes[:box].size + notes.fetch(:old_box, {}).size
+      assert_operator kept, :<, 2 * (Asobi::Memo::MANY + 20), "of #{asked} pictures asked"
+      assert_operator kept, :<, asked
     end
   end
 

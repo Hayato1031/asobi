@@ -278,6 +278,17 @@ class RoomTest < Minitest::Test
     [0.0, 0.7].each { |t| assert_same_drawing motion.colored(:red, :blue).at(t), Asobi::Clock.at(Asobi::Clock.of(motion.colored(:red, :blue)), t) }
   end
 
+  # A part changed one way, and changed another way first, then that way:
+  # two different parts.
+  def test_a_part_changed_twice_is_not_the_part_changed_once
+    flag = (circle(3).colored(:green) + square(2)).animate(2) { |p, t| p.move(right: 10 * t) }
+    once = flag.colored(:blue)
+    twice = flag.colored(:red, all: true).colored(:blue)
+    [once + twice.move(down: 20), twice + once.move(down: 20)].each_with_index do |both, i|
+      [0.0, 0.7].each { |t| assert_same_drawing both.at(t), Asobi::Clock.at(Asobi::Clock.of(both), t), "#{i} at #{t}" }
+    end
+  end
+
   def test_frames_side_by_side_become_one_part
     cells = Array.new(5) { |i| circle(3).move(right: i * 10).animate(2) { |s, t| s.scale(1 + t) } }
     tree = Asobi::Clock.of(cells.to_art)
@@ -346,6 +357,128 @@ class RoomTest < Minitest::Test
     [[merged, 7], [live, 100]].each do |frames, i|
       first = frames.frame.call(i, frames.count)
       assert_equal first, frames.frame.call(i, frames.count), "made again, not kept: the same picture"
+    end
+  end
+
+  # A step of your block that a clock part cannot keep, met only in a
+  # later frame than the first: the part is what it would be if the first
+  # frame had it.
+  def test_a_step_no_rule_keeps_may_come_in_a_later_frame
+    pair = circle(2) + square(3)
+    shaded = circle(2).repeat(3).in_row.colored(from: :red, to: :blue)
+    late = ->(before, after) { ->(p, t) { t < 0.6 ? before.(p, t) : after.(p, t) } }
+    move = ->(p, t) { p.move(right: 10 * t) }
+    {
+      "paints it again" => [pair.colored(:red).spin(every: 2), ->(p, _t) { p.colored(:blue) }],
+      "spreads a gradient again" => [shaded.pulse(every: 2), ->(p, _t) { p.scale(width: 2) }],
+      "looks inside" => [pair.spin(every: 2), ->(p, _t) { p.items.first }],
+      "looks inside, another loop" => [pair.spin(every: 3), ->(p, _t) { p.items.first }]
+    }.each do |name, (picture, step)|
+      motion = picture.animate(2, &late.(move, step))
+      room = picture.animate(2, &late.(move, step)).room
+      tree = Asobi::Clock.of(motion)
+      assert_instance_of Asobi::Clock::Frames, tree, name
+      assert_nil tree.child, "#{name}: no hole"
+      assert_equal (motion.every * 60).round, tree.count, name
+      assert_box [room.x0, room.y0, room.x1, room.y1], tree.box(ID), name
+      [0.0, 0.5, 1.5, 3.7].each { |t| assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "#{name} at #{t}" }
+    end
+  end
+
+  # The room of frames your block looks inside of is that of the pictures
+  # of the whole loop, and of no others, also when only a later frame says
+  # so (the moments of the block's own loop are others then).
+  def test_the_room_of_a_look_inside_is_that_of_every_picture
+    pair = [circle(2).move(right: 3), square(3)].to_art
+    [0.0, 0.6].each do |from|
+      sizes = []
+      motion = pair.spin(every: 1.01).animate(0.505) do |c, t|
+        sizes << ((t - 0.6).abs < 1e-9 ? 90 : 1 + (30 * t))
+        t < from ? c : [c.items.first, circle(sizes.last)].to_art
+      end
+      room = motion.room
+      assert_equal from.positive?, sizes.include?(90), "the first frame that looks inside is not one of the whole loop's"
+      boxes = Array.new(61) { |i| motion.at(1.01 * i / 61).box(ID) }
+      assert_equal Asobi::Box.union(boxes), room, "from #{from}"
+    end
+  end
+
+  # A look inside a moving part is noticed by the words around it too, when
+  # the build is the first to measure its room: they are then frames of the
+  # whole picture, and the room is that of the very pictures. The numbers
+  # are 0.4's, also after a preview.
+  def test_a_look_inside_a_moving_part_and_the_words_around_it
+    pair = -> { [circle(1).move(right: 10), circle(1)].to_art.spin(every: 4) }
+    steps = { always: ->(c, _t) { c.items.first }, late: ->(c, t) { t > 0.5 ? c.items.first : c } }
+    words = {
+      turned: ->(a) { a.rotate(30, around: :center) },
+      scaled: ->(a) { a.scale(2, from: :top) },
+      beside: ->(a) { a.beside(circle(2)) },
+      moved: ->(a) { a.animate(1) { |c, t| c.rotate(30, around: :center).move(right: t) } },
+      apart: ->(a) { a.spin(every: 2) }
+    }
+    turned = [-7.464, -7.464, 14.928, 14.928]
+    {
+      %i[always turned] => [[-6, -6, 12, 12], "frames", "frames"],
+      %i[always scaled] => [[-10, -6, 20, 20], "frames", "place"],
+      %i[always beside] => [[-8, -6, 16, 12], "frames", "frames"],
+      %i[always moved] => [[-5.598, -6, 12.333, 12], "frames", "frames"],
+      %i[always apart] => [[-7.657, -7.657, 15.314, 15.314], "word", "word"],
+      %i[late turned] => [turned, "frames", "place"],
+      %i[late scaled] => [[-10, -6, 20, 20], "frames", "place"],
+      %i[late beside] => [[-8, -6, 16, 12], "frames", "frames"],
+      %i[late moved] => [[-5.598, -6, 12.333, 12], "frames", "frames"],
+      %i[late apart] => [[-7.657, -7.657, 15.314, 15.314], "word", "word"]
+    }.each do |(step, word), (view, alone, known)|
+      make = -> { pair.call.animate(1, &steps[step]) }
+      reel = Asobi::Reel.of(words[word].(make.call), renderer: :canvas)
+      assert_equal [view, alone], [reel["view"], reel["scene"].first], "#{step} #{word}"
+      part = make.call.tap(&:room)
+      reel = Asobi::Reel.of(words[word].(part), renderer: :canvas)
+      assert_equal [view, known], [reel["view"], reel["scene"].first], "#{step} #{word}, the room known"
+      picture = words[word].(make.call)
+      Asobi::Reel.preview(picture, renderer: :canvas)
+      assert_equal view, Asobi::Reel.of(picture, renderer: :canvas)["view"], "#{step} #{word}, after a preview"
+    end
+  end
+
+  # Whoever asks for the room, and when, it is the same: before a build,
+  # and after one that made the frames another way.
+  def test_a_build_leaves_the_rooms_as_they_are
+    grow = ->(c, t) { c.scale(1 + t, from: :bottom) }
+    {
+      "a picture" => -> { star.animate(2, &grow) },
+      "a moving picture" => -> { star.spin(every: 3).animate(2, &grow) },
+      "one looked inside of" => -> { (circle(2) + star).spin(every: 3).animate(2) { |c, t| c.items.last.scale(1 + t) } },
+      "one put together" => -> { (star.spin + dot.animate(2, &grow)).animate(1) { |c, t| c.rotate(40 * t) } },
+      "two blocks" => -> { star.animate(2, &grow).animate(3) { |c, t| c.rotate(90 * t, around: :center) } },
+      "one by one" => -> { row.animate(2, &grow).one_by_one }
+    }.each do |name, make|
+      before = make.call.room
+      motion = make.call
+      Asobi::Reel.of(motion, renderer: :canvas)
+      assert_same_box before, motion.room, name
+    end
+  end
+
+  # The same for one_by_one, also where it reacts in another picture's frames.
+  def test_a_later_frame_may_say_that_one_by_one_shares_no_frames
+    late = ->(step) { row.animate(2) { |p, t| t < 0.6 ? p.move(right: 10 * t) : step.(p) }.one_by_one }
+    {
+      "when it measures its picture, each has frames of its own" => [->(p) { p.move(right: p.bounds.width) }, 4],
+      "when it draws random numbers, there are frames of the whole group" => [->(p) { p + circle(1).scattered(5) }, 1]
+    }.each do |name, (step, count)|
+      motion = late.(step)
+      tree = Asobi::Clock.of(motion)
+      assert_equal [[nil, nil]] * count, frames_parts(tree).map { [_1.key, _1.child] }, name
+      [0.0, 0.5, 1.5].each { |t| assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "#{name} at #{t}" }
+
+      reaction = late.(step).when_clicked
+      outer = square(9).animate(0.1) { |s, t| s + reaction.move(down: 20 * t) }
+      inside = frames_parts(Asobi::Clock.of(outer).frame.call(3, 6))
+      assert_equal [[nil, nil, 120]] * count, inside.map { [_1.key, _1.child, _1.count] }, "#{name}, inside a frame"
+      whole = Asobi::Clock.of(reaction).child
+      inside.zip(frames_parts(whole)) { |a, b| assert_same_drawing b.frame.call(90, 120), a.frame.call(90, 120), name }
     end
   end
 
@@ -484,7 +617,15 @@ class RoomTest < Minitest::Test
       "trail" => [dot.pulse.trail.when_clicked, [0.0, 0.2, 0.5]],
       "one_by_one" => [row.pulse.one_by_one.when_clicked, [0.0, 0.2, 0.5]],
       "animate" => [star.animate(2) { |s, t| s.rotate(t * 90) }.when_clicked, [0.0, 0.5, 1.5]],
-      "animate value" => [star.animate(2) { |s, t| s.rotate(t * 90) }.by(:mic), [0.0, 0.5, 1.0]]
+      "animate value" => [star.animate(2) { |s, t| s.rotate(t * 90) }.by(:mic), [0.0, 0.5, 1.0]],
+      # (each word is in the frames the value turns, not only in those of the loop)
+      "coloured value" => [star.animate(2) { |s, t| s.rotate(t * 90) }.colored(:red).by(:mic), [0.0, 0.5, 1.0]],
+      "outlined value" => [star.animate(2) { |s, t| s.rotate(t * 90) }.outlined(:red, width: 2).by(:mic), [0.0, 0.5, 1.0]],
+      "stretched value" => [row.colored(from: :red, to: :blue).pulse(every: 2, height: 2).by(:mic), [0.0, 0.5, 1.0]],
+      "faint stretched value" => [row.colored(from: :red, to: :blue).pulse(every: 2, height: 2).opacity(0.5).by(:mic), [0.0, 0.5, 1.0]],
+      "outlined stretched value" =>
+        [row.colored(from: :red, to: :blue).pulse(every: 2, height: 2).outlined(:red, width: 3).by(:mic), [0.0, 0.5, 1.0]],
+      "faint value" => [star.animate(2) { |s, t| s.rotate(t * 90) }.opacity(0.5).colored(:red, all: true).by(:mic), [0.0, 0.5, 1.0]]
     }.each do |name, (reaction, drives)|
       tree = Asobi::Clock.of(reaction)
       assert_instance_of Asobi::Clock::React, tree, name
@@ -539,6 +680,10 @@ class RoomTest < Minitest::Test
     reel = Asobi::Reel.of(motion, renderer: :canvas)
     assert_equal 1, reel["gradients"].size, message
     expected.zip(reel["gradients"].first[1, expected.size]).each { |e, n| assert_in_delta e, n, 1e-3, "#{message}: the Canvas reel's" }
+  end
+
+  def assert_same_box(expected, box, message = nil)
+    assert_box [expected.x0, expected.y0, expected.x1, expected.y1], box, message
   end
 
   def assert_box(expected, box, message = nil)

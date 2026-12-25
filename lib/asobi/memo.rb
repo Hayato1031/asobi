@@ -20,8 +20,7 @@ module Asobi
   #   :svg       the SVG written for a picture (Asobi::SVG.fragment)
   #   :drawing   the data form of its drawing (Asobi::Drawing.data)
   #   :mask      the <mask> written for a clip's window (Asobi::SVG)
-  #   :kept_box  inside Memo.apart: the build's :box shelf, looked at, not
-  #              added to
+  #   :old_box   the :box shelf before the last turn (Memo.turn)
   # A renderer that wants to remember its own work uses a shelf of its own.
   #
   # The notes are keyed by the object itself (equal?), not by == : two
@@ -70,8 +69,8 @@ module Asobi
 
       found = (notes[shelf] ||= {}.compare_by_identity)
       found.fetch(object) do
-        kept = notes[:kept_box] if shelf == :box # inside Memo.apart
-        kept&.key?(object) ? kept[object] : (found[object] = yield)
+        old = notes[:old_box] if shelf == :box
+        found[object] = old&.key?(object) ? old[object] : yield
       end
     end
 
@@ -81,29 +80,22 @@ module Asobi
       notes && (notes[name] ||= {}.compare_by_identity)
     end
 
-    # Run the block with a :box shelf of its own, let go when the block
-    # ends: the boxes it works out are kept only while it runs, and the
-    # boxes already on the build's shelf are used as they are. For
-    # pictures asked once and never again, such as the moments a room is
-    # measured from (Motion). Kept with the whole build's notes, the 480
-    # moments of each of 1,100 animate blocks would keep 528,000 pictures
-    # alive until the reel is done, and slow every garbage collection. The
-    # other shelves are shared as always (a trail's moments, asked again by
-    # the frames: Memo.at).
-    def apart
-      notes = Thread.current[NOTES]
-      return yield unless notes
+    # How many boxes are many.
+    MANY = 4000
 
-      had = notes.key?(:box)
-      boxes = notes.delete(:box)
-      kept = notes[:kept_box]
-      notes[:kept_box] = kept || boxes # the build's shelf, also inside an inner apart
-      begin
-        yield
-      ensure
-        had ? notes[:box] = boxes : notes.delete(:box)
-        kept ? notes[:kept_box] = kept : notes.delete(:kept_box)
-      end
+    # Asked between the frames of a build, and between the moments a room is
+    # measured from: once there are many boxes, let go of those that nobody
+    # has asked for since the last time. So a picture that is in one frame
+    # after another is measured once, and the pictures of frames gone by do
+    # not pile up: 3,600 frames of 300 dots would keep 1,080,000 dots alive
+    # until the reel is done, and slow every garbage collection.
+    def turn
+      notes = Thread.current[NOTES]
+      boxes = notes && notes[:box]
+      return if boxes.nil? || boxes.size < MANY
+
+      notes[:old_box] = boxes
+      notes[:box] = {}.compare_by_identity
     end
 
     # motion.at(seconds), remembered for that motion and that exact number
