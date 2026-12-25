@@ -48,10 +48,12 @@ class ImageFileTest < Minitest::Test
     curve = "curv\0\0\0\0".b + [curve, *[0x0233] * curve].pack("Nn*")
     white = [0.9642, 1, 0.8249]
     name = version == 2 ? ["desc", 0, 6, "asobi", "", 0].pack("a4NNa6a77C") : ["mluc", 0, 1, 12, "enUS", 10, 28, *"asobi".bytes].pack("a4N3a4NNn5")
-    entries = { "desc" => name, "cprt" => "text\0\0\0\0Copyright 1998 The Makers\0".b, "wtpt" => xyz.(*white), "rXYZ" => xyz.(0.4361, 0.2225, 0.0139),
+    rights = "Copyright of the makers of this profile"
+    rights = version == 2 ? "text\0\0\0\0#{rights}\0".b : ["mluc", 0, 1, 12, "enUS", 78, 28, *rights.bytes].pack("a4N3a4NNn39")
+    entries = { "desc" => name, "cprt" => rights, "wtpt" => xyz.(*white), "rXYZ" => xyz.(0.4361, 0.2225, 0.0139),
                 "gXYZ" => xyz.(0.3851, 0.7169, 0.0971), "bXYZ" => xyz.(0.1431, 0.0606, 0.7141), "rTRC" => curve, "gTRC" => curve, "bTRC" => curve }
     screen = %w[mmod dscm vcgt ndin dmnd dmdd calt targ meas abcd].to_h { [_1, "#{_1}\0\0\0\0#{SECRET}"] } if records
-    entries = { **screen.first(4).to_h, **entries, "desc" => screen["dscm"], **screen } if records
+    entries = { **screen.first(4).to_h, **entries, "desc" => screen["dscm"], "cprt" => "text\0\0\0\0#{SECRET}\0", **screen } if records
     start = 132 + 12 * entries.size
     body = "".b
     places = entries.values.uniq.to_h { |part| [part, start + body.bytesize].tap { body << part << "\0" * (-part.bytesize % 4) } }
@@ -533,7 +535,7 @@ class ImageFileTest < Minitest::Test
     [2, 4].each do |version|
       clean = profile(version:)
       whole = profile(version:, records: true)
-      assert_equal 12, whole.scan("35.6586N").size
+      assert_equal 13, whole.scan("35.6586N").size
       assert_equal png(before: iccp(Zlib.deflate(clean))), read(png(before: iccp(Zlib.deflate(whole, 9), "Mei's screen\0\0"))).data, version.to_s
       assert_equal jpg(before: icc(clean).join), read(jpg(before: icc(whole, 300).join)).data, version.to_s
     end
@@ -550,7 +552,7 @@ class ImageFileTest < Minitest::Test
       "an entry more than there are" => with.(128, 10), "an entry past the end" => with.(136, whole.bytesize), "one 4 GB away" => with.(136, 0xFFFF_FFFF),
       "one of 4 GB" => with.(140, 0xFFFF_FFFF), "one in the head" => with.(136, 0), "one in the list" => with.(136, 140),
       "one that reaches into the next" => with.(140, 97), "one that begins in the one before" => with.(148, 132 + 12 * 9 + 95),
-      "one with nothing in it" => with.(152, 0), "one that is not where the list says" => whole.dup.tap { |b| b[300, 0] = b.slice!(400, 9) }
+      "one with nothing in it" => with.(164, 0), "one that is not where the list says" => whole.dup.tap { |b| b[300, 0] = b.slice!(400, 9) }
     }.each do |what, lie|
       taken = bytes_taken do
         assert_equal png, read(png(before: iccp(Zlib.deflate(lie)))).data, what
@@ -1001,9 +1003,9 @@ class ImageFileTest < Minitest::Test
     assert_includes refused { drawn("<image href=\"data:image/jpeg;base64,#{base64(jpg(finish: ""))}\"/>") }, "asobi can't read \"logo.svg\""
     assert_includes refused { drawn("<image href=\"data:image/png;base64,#{base64(png(width: 9000, height: 9000))}\"/>") }, "too big (9000 × 9000 px)"
     assert_includes refused { drawn("<image href=\"data:image/png;base64,\"/>") }, "asobi can't read \"logo.svg\""
-    # What is no picture is left out; a font is not a picture, and stays.
+    # What is no picture is left out; a font is not a picture, and stays in a style.
     assert_equal "<image/><image/><use/>", drawn('<image href="data:text/html,mei"/><image href="data:,"/><use href="javascript:mei()"/>')
-    %w[data:font/woff2;base64,d09G data:application/x-font-ttf;charset=utf-8;base64,AAEA data:application/font-woff;base64,d09G].each do |font|
+    %w[data:font/woff2;base64,d09GMgAB data:application/x-font-ttf;charset=utf-8;base64,AAEAAAAP data:application/font-woff;base64,d09GRgAB].each do |font|
       css = "@font-face{font-family:M;src:url(#{font}) format('woff')}"
       assert_equal "<style>#{css}</style>", drawn("<style>#{css}</style>")
     end
