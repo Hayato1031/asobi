@@ -124,6 +124,9 @@ export async function launch({ headless = true, width = 1280, height = 800, scal
   };
   await send("Page.enable");
   await send("Runtime.enable");
+  // What a page saves (a recording, a page as HTML) stays out of the Downloads
+  // folder of whoever runs a check: a check looks at the Blob.
+  await send("Browser.setDownloadBehavior", { behavior: "deny" });
   // emulate: false keeps the real window and display scale (a visible run).
   if (emulate) await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
 
