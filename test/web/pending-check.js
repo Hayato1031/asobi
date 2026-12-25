@@ -565,8 +565,24 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
     run(3000);
     const stayed = [h.now(), h.told.length];
     h.go(540, 300);
-    const back = h.go(580, 300, "pointermove", 1, 20), again = (h.go(540, 300), h.go(580, 300, "pointermove", 1, 2));
-    once.comes = { entered, stayed, back, again, told: h.told.length };
+    const back = h.go(580, 300, "pointermove", 1, 20), again = (h.go(540, 300, "pointermove", 1, 5), h.go(580, 300, "pointermove", 1, 2));
+    h.go(540, 300, "pointermove", 1, 2); // away for two frames only: it goes on
+    once.comes = { entered, stayed, back, again, on: h.go(580, 300, "pointermove", 1, 2), told: h.told.length };
+  }
+  { // where it rests counts, not where it is as it plays: one that swells (0, on top of the others) leaves its neighbour
+    // to the pointer, and does not begin again when the pointer comes in where there is nothing at rest
+    const big = ["move", 0, 0, ["react", ONCE, word("pulse", { to: 30 }, ["draw", 1, 0])]], h = play([string(12), big]);
+    h.go(300, 300); h.go(400, 300, "pointermove", 1, 30);
+    const swells = h.now(), beside = h.go(490, 300, "pointermove", 1, 2);
+    h.go(490, 300, "pointerleave", 1, 6);
+    const [, on] = h.go(340, 300, "pointermove", 1, 2);
+    once.rests = { swells, beside, on, told: h.told.length };
+  }
+  { // six thin lines, 6 px apart, are one string: crossed slowly, 1 px a frame, it plays once
+    const lines = ["group", Array.from({ length: 6 }, (_, i) => ["move", 0.8 * i - 2, 0, ["draw", 4, 0]])], h = play([["react", ONCE, word("pulse", { to: 2 }, lines)]]);
+    h.go(300, 300);
+    for (let x = 380; x < 421; x += 2) h.go(x, 300);
+    once.bundle = h.told.length;
   }
   { // P: nothing starts, and nothing of the way is made up for; then what is under the pointer
     const h = play(undefined, { keys: true });

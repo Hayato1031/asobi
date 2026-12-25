@@ -165,7 +165,15 @@ class HoveredTest < Minitest::Test
     assert_equal [[0] * 6, 1], comes["stayed"], "once, however long it stays"
     assert_equal [0, 0, 0, 0, 0.333, 0], comes["back"]
     assert_in_delta 0.033, comes["again"][4], 0.001, "it comes again while it plays: from the start"
+    assert_operator comes["on"][4], :>, comes["again"][4], "away for a moment only: it goes on"
     assert_equal 3, comes["told"]
+
+    rests = r["rests"]
+    assert_equal [0, 0.5], rests["swells"]
+    assert_in_delta 2 * frame, rests["beside"][0], 0.001, "one that swells over its neighbour leaves it to the pointer"
+    assert_operator rests["on"], :>, rests["beside"][1], "and does not begin again where it is not at rest"
+    assert_equal 2, rests["told"]
+    assert_equal 1, r["bundle"], "a bundle of thin lines, crossed slowly, is one string"
 
     assert_equal ["0,0,0,0,0,0", 0], r["pause"]["paused"], "P: nothing starts"
     assert_equal [2], playing(r["pause"]["after"]), "then only what is under it"

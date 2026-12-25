@@ -1646,11 +1646,11 @@
     en: |-
       Write it right after a motion. When the pointer comes over the picture, the motion plays once and goes on to its end, even after the pointer has left, like a string you pluck. `while_hovered` plays only while the pointer is there, and stops when it leaves.
 
-      If the pointer comes back while the motion still plays, it starts again from the beginning. A quick stroke plays every picture on its way. On a phone, slide a finger across.
+      If the pointer comes back while the motion still plays, it starts again from the beginning. What counts is where the picture rests, so a string that swings does not play itself. A quick stroke plays every picture on its way. On a phone, slide a finger across.
     ja: |-
       動きのすぐ後ろに書きます。マウスが絵の上に来ると、動きが1回だけ始まり、マウスが離れても最後まで動きます。弦をはじくのと同じです。`while_hovered` は、マウスが上にある間だけ動き、離れると止まります。
 
-      動いている間にまた来ると、始めから動きます。すばやくなぞっても、通り道にある絵はどれも動きます。スマートフォンでは、指でなぞります。
+      動いている間にまた来ると、始めから動きます。見るのは、休んでいるときの場所です。揺れた弦が、ひとりでに鳴り直すことはありません。すばやくなぞっても、通り道にある絵はどれも動きます。スマートフォンでは、指でなぞります。
   examples:
     - code: |
         tile = square(12).colored(:hotpink).fade(from: 0.15, to: 1, every: 1.2).when_hovered
