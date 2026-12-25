@@ -5,8 +5,8 @@
 //
 // input.json: { still: a still Canvas reel, reels: { code: JSON of its Reel },
 //   files: { name: { path, photo: what Asobi::Web.read_photo says of it,
-//   bytes and copy: the file's and its copy's, base64 } }, mark: words that are in
-//   the photos and must stay there }.
+//   bytes and copy: the file's and its copy's, base64, quarters: its colours as
+//   it is seen, "RGBW" } }, mark: words that are in the photos and must stay there }.
 // Serves the built site with its own Content-Security-Policy, and a pretend
 // ruby-worker.js (no ruby.wasm, no network) that answers like pretend-files.js.
 // Files are chosen with the button and dropped as a hand does it. Prints what
@@ -18,7 +18,6 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { launch, partsOf } from "./chrome-lib.mjs";
 import pretend from "./pretend-files.js";
-import IMAGES from "./images-for-now.js";
 
 const [dir, inputFile] = process.argv.slice(2);
 const { still, reels, files, mark } = JSON.parse(fs.readFileSync(inputFile, "utf8"));
@@ -39,14 +38,15 @@ const WORKER = `${pretend.answer}
     else if (m.type === "read") postMessage({ id: m.id, photo: read(m.name, m.bytes) });
     else postMessage({ id: m.id, json: reels[m.code] || JSON.stringify(answer(m.code, songs, photos, still)) });
   };`;
+const nowhere = []; // what a page asked for that is not there
 const server = http.createServer((q, r) => {
   const { pathname } = new URL(q.url, "http://x");
   const send = (status, type, body) => { r.writeHead(status, { "Content-Type": type, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": csp }); r.end(body); };
   if (/^\/assets\/[0-9a-f]{12}\/ruby-worker\.js$/.test(pathname)) { send(200, "text/javascript", WORKER); return; }
   const file = [pathname, pathname + ".html"].map((p) => path.join(dir, p)).find((p) => fs.existsSync(p) && fs.statSync(p).isFile());
-  if (!file) { send(404, "text/html", "not found"); return; }
+  if (!file) { nowhere.push(pathname); send(404, "text/html", "not found"); return; }
   const body = fs.readFileSync(file);
-  send(200, TYPES[path.extname(file)] || "application/octet-stream", pathname.endsWith("/check.js") ? body + IMAGES : body);
+  send(200, TYPES[path.extname(file)] || "application/octet-stream", body);
 });
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -55,28 +55,40 @@ const c = await launch();
 const errors = [], asked = [];
 c.on((m) => {
   if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  if (m.method === "Runtime.consoleAPICalled" && /^(?:warning|error)$/.test(m.params.type)) errors.push(m.params.args.map((a) => a.value ?? a.description).join(" "));
   if (m.method === "Network.requestWillBeSent") asked.push(m.params.request.url);
 });
 await c.send("Network.enable");
 await c.send("Page.setInterceptFileChooserDialog", { enabled: true });
 // What the page does, noted down on every page and in every frame: the options
-// of each player and the Reel it shows, each Blob that gets an address, what the
-// page's own rules forbid.
+// of each player and the Reel it shows, each Blob that gets an address, each
+// picture read, what the page's own rules forbid.
 await c.send("Page.addScriptToEvaluateOnNewDocument", { source: `
   const by = (id) => document.getElementById(id), seen = (e) => !!e && e.getClientRects().length > 0;
-  window.players = [], window.blobs = [], window.forbidden = [];
+  window.players = [], window.blobs = [], window.read = [], window.forbidden = [];
   addEventListener("securitypolicyviolation", (e) => forbidden.push(e.blockedURI));
   { let api; Object.defineProperty(window, "AsobiPlayer", { get: () => api, set: (given) => {
-      api = { ...given, mount: (host, options) => { const player = given.mount(host, options), note = { options, reel: null };
+      api = { ...given, mount: (host, options) => { const player = given.mount(host, options), note = { host, options, reel: null };
         players.push(note);
         return { ...player, update: (reel) => { note.reel = reel; return player.update(reel); } }; } }; } });
     const address = URL.createObjectURL;
-    URL.createObjectURL = (blob) => { const url = address.call(URL, blob); blobs.push({ blob, url }); return url; }; }
+    URL.createObjectURL = (blob) => { const url = address.call(URL, blob); blobs.push({ blob, url }); return url; };
+    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+    Object.defineProperty(HTMLImageElement.prototype, "src", { ...src, set(url) { read.push(url); src.set.call(this, url); } }); }
+  // The middle of each quarter of picture +i+ on a player's canvas (pretend-files.js draws it 80 wide):
+  // R, G, B or W for red, green, blue or white (the paper, too), x for any other colour, "-" for none yet.
+  window.quarters = ({ host, reel }, i) => {
+    const canvas = host.querySelector("canvas.asobi-canvas"), [k, x, y] = AsobiPaint.fit(reel.view, canvas.width, canvas.height);
+    return [[-20, -20], [20, -20], [-20, 20], [20, 20]].map(([right, down]) => {
+      const color = [...canvas.getContext("2d").getImageData(x + k * (100 * i + right), y + k * down, 1, 1).data].map((v) => (v > 220 ? 1 : v < 35 ? 0 : 2));
+      return { "1,0,0,1": "R", "0,1,0,1": "G", "0,0,1,1": "B", "1,1,1,1": "W", "0,0,0,0": "-" }[color] || "x";
+    }).join("");
+  };
   const base64 = async (blob) => btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));` });
 
 const until = async (what) => {
   for (let i = 0; i < 600; i++) { if (await c.evaluate(what).catch(() => false)) return; await sleep(50); }
-  throw new Error("never: " + what + " at " + await c.evaluate("location.href") + "\n" + JSON.stringify(await look().catch(String)) + "\n" + new Error().stack);
+  throw new Error("never: " + what + " at " + await c.evaluate("location.href") + "\n" + JSON.stringify([await look().catch(String), errors, nowhere]) + "\n" + new Error().stack);
 };
 const hash = (code) => "#code=" + Buffer.from(code).toString("base64url");
 const codeOf = (link) => Buffer.from(/#code=([^&]*)/.exec(link)[1], "base64url").toString();
@@ -87,12 +99,25 @@ const open = async (address, { width = 1280, height = 800 } = {}) => {
 };
 // Which file a Blob is the copy of ("cat.jpg"), or the file itself of ("cat.jpg itself").
 const nameOf = (data) => Object.keys(files).map((n) => (data === files[n].copy ? n : data === files[n].bytes ? n + " itself" : null)).find(Boolean) || null;
-// The pictures of what player +n+ of a window shows: the src in the Reel, and what is at the address its player is given for it.
+// The pictures of what player +n+ of a window shows: the src in the Reel, what is at the
+// address its player is given for it (a Blob; in a saved page, the src itself), and what of
+// it is on the canvas: looked at until it is what the file has (its quarters in input.json;
+// one of the site's own: any colours), for 10 s at most.
 const pictures = async (n = 0, win = "window") => {
-  const list = await c.evaluate(`(async () => { const { players, blobs } = ${win}, { options, reel } = players[${n}];
+  const list = await c.evaluate(`(async () => { const { players, blobs, quarters } = ${win}, note = players[${n}], { options, reel } = note;
     if (!reel || reel.error) return null;
-    return Promise.all((reel.images || []).map(async ({ src, turn }) => { const url = options.image(src), one = blobs.find((b) => b.url === url);
-      return { src, turn: turn || 1, url: one ? "blob" : url, type: one && one.blob.type, data: one && await base64(one.blob) }; })); })()`);
+    const colors = new Map(${JSON.stringify(Object.values(files).map((f) => [f.copy, f.quarters]))});
+    return Promise.all((reel.images || []).map(async ({ src, turn }, i) => {
+      const url = options?.image ? options.image(src) : src, one = blobs.find((b) => b.url === url), inside = /^data:([^;]+);base64,(.*)$/.exec(url);
+      const type = one ? one.blob.type : inside?.[1], data = one ? await base64(one.blob) : inside?.[2], right = colors.get(data);
+      let drawn;
+      for (let t = 0; t < 200; t++) {
+        drawn = quarters(note, i);
+        if (right ? drawn === right : !/[-W]/.test(drawn)) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return { src: inside ? "data" : src, turn: turn || 1, url: one ? "blob" : inside ? "data" : url, type, data, drawn };
+    })); })()`);
   return list && list.map(({ data, type, ...p }) => (data ? { ...p, src: p.src.replace(/[0-9a-f]{12}$/, "ID"), type, copy: nameOf(data) } : p));
 };
 const look = async () => ({ ...(await c.evaluate(`({ code: by("code") ? by("code").value : by("view-code").textContent, error: (() => { const e = document.querySelector("#stage .asobi-error.asobi-on") || (seen(by("view-error")) && by("view-error")); return e ? e.textContent : null; })(),
@@ -131,6 +156,11 @@ out.start = await look();
 out.mode = await changed(() => choose("cat.jpg"));
 out.chosen = await look();
 out.address = codeOf(await c.evaluate("location.href"));
+// An edit that keeps the photo: it is not read again (nor would it be gone for a moment).
+const were = await c.evaluate("read.length");
+await write('show image("cat.jpg", 60)\n');
+await until(`players[0].reel.code.includes("60")`);
+out.edited = { ...(await look()), read: await c.evaluate("read.length") - were };
 out.drop = await changed(() => drop(".play", "dog.png"));
 out.dropped = await look();
 await changed(() => c.evaluate(`by("undo").click()`));
@@ -160,6 +190,7 @@ await c.evaluate(`(() => { const f = document.createElement("iframe"); f.id = "w
 const stage = `by("window").contentWindow`;
 await until(`${stage}.players.length > 0 && ${stage}.players[0].reel && (${stage}.players[0].reel.images || []).length === 2`);
 out.stage = await pictures(0, stage);
+out.stageRead = await c.evaluate(`${stage}.read.length`); // (measured, and drawn on the 3D art)
 out.stageForbidden = await c.evaluate(`${stage}.forbidden`);
 // It makes an address only of a picture's Blob, and only for a picture of the Reel that is not the site's.
 out.stageTakes = await c.evaluate(`(async () => {
@@ -244,6 +275,8 @@ for (const lang of ["", "/ja"]) {
 }
 
 out.elsewhere = [...new Set(asked.filter((url) => !url.startsWith(base) && !/^(?:blob:|data:|about:)/.test(url)))];
+// (A picture made when the site was built is looked for first, and the stars are not in its files.)
+out.nowhere = nowhere.filter((pathname) => !/^\/(?:stars|reels\/r[0-9a-f]{8}\.js)$/.test(pathname));
 
 // ---- the saved page --------------------------------------------------------------------
 const page = path.join(path.dirname(inputFile), "saved.html");
@@ -251,9 +284,8 @@ fs.writeFileSync(page, html);
 asked.length = 0;
 await open(pathToFileURL(page).href);
 await until("players.length > 0 && players[0].reel");
-const reel = await c.evaluate("players[0].reel");
 out.saved = {
-  error: reel.error || null, images: (reel.images || []).map((i) => ({ type: i.src.split(";")[0], turn: i.turn || 1, copy: nameOf(i.src.split(",")[1]) })), mark: html.includes(mark) || html.includes(Buffer.from(mark).toString("base64").slice(4, -4)),
+  error: await c.evaluate("players[0].reel.error"), pictures: await pictures(), mark: html.includes(mark) || html.includes(Buffer.from(mark).toString("base64").slice(4, -4)),
   addresses: /blob:|user\/[0-9a-f]{12}/.test(html), asked: asked.filter((url) => !/^(?:data:|blob:)/.test(url)).map((url) => url.split("/").pop())
 };
 

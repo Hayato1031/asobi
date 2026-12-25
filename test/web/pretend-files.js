@@ -7,8 +7,9 @@
 //     offered them; still: a still Canvas reel, which gets them.
 //
 // Every text in the code that ends like a picture's name is one for image
-// (name = "cat.jpg" too); #{n} in it is 2. A line play "NAME" plays a song. A
-// file that is not there: an error Reel that says which.
+// (name = "cat.jpg" too); #{n} in it is 2. They are drawn side by side, each 80
+// wide, 100 from one middle to the next. A line play "NAME" plays a song. A file
+// that is not there: an error Reel that says which.
 "use strict";
 function answer(code, songs, photos, still) {
   const shipped = { "marbles.jpg": { id: "aaaaaaaaaaaa", src: "assets/marbles.jpg" }, "logo.svg": { id: "bbbbbbbbbbbb", src: "assets/logo.svg" } };
@@ -22,6 +23,9 @@ function answer(code, songs, photos, still) {
     const { id, turn } = photos[name] || {};
     return !id ? shipped[name] : turn > 1 ? { id, src: "user/" + id, turn } : { id, src: "user/" + id };
   });
-  return { ...still, code, ...(song && { song: { id: songs[song], src: "user/" + songs[song] } }), ...(images.length && { images }) };
+  const nodes = images.map((_, i) => ["move", 100 * i, 0, ["draw", i, 0]]);
+  const drawn = images.length && { images, view: [-50, -50, 100 * images.length, 100], looks: [{ own: true }], shapes: images.map((_, i) => ["image", i, 80, 80]),
+    scene: images.length > 1 ? ["group", nodes] : nodes[0] };
+  return { ...still, code, ...(song && { song: { id: songs[song], src: "user/" + songs[song] } }), ...drawn };
 }
 module.exports = { answer };

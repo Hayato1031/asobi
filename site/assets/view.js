@@ -59,7 +59,7 @@
       player = AsobiPlayer.mount(stage, {
         controls: false, knobs: true, keys: true, code: false, language: cfg.lang,
         song: function (src) { return files ? files.songUrl(src) : AsobiSite.fileUrl(src); },
-        image: function (src) { return files ? files.photoUrl(src) : AsobiSite.fileUrl(src); }
+        image: function (src) { return AsobiSketch.photoUrl(src); }
       });
       Steps.hands(stage, function () { return AsobiSketch.settings(player, onScreen); });
       Steps.took("view");
@@ -127,6 +127,7 @@
     if (files) { give(); return; }
     AsobiSketch.load(cfg, "files.js").then(function () {
       files = AsobiFiles(cfg, function (offer) { engine.offer(offer); });
+      AsobiSketch.photoUrl = files.photoUrl;
       files.takeDrops(document, document.body, take);
       choose.addEventListener("click", function () { fileInput.click(); });
       fileInput.addEventListener("change", function () {

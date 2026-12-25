@@ -400,11 +400,12 @@ class PlaygroundTest < Minitest::Test
   def seen
     @@seen ||= Dir.mktmpdir do |dir|
       files = { "cat.jpg" => cat, "dog.png" => dog, "tune.mp3" => "ID3 a song".b, "notes.txt" => "hello".b }
+      quarters = { "cat.jpg" => CAT["drawn"], "dog.png" => DOG["drawn"] }
       photos = ruby(%(puts JSON.generate(GIVEN.to_h { |name, _| [name, read(name)] })), files.slice("cat.jpg", "dog.png"))
       input = files.to_h do |name, bytes|
         File.binwrite(File.join(dir, name), bytes)
         photo = photos[name]
-        [name, { path: File.join(dir, name), bytes: [bytes].pack("m0"), photo: photo&.except("copy", "at"), copy: photo&.fetch("copy") }]
+        [name, { path: File.join(dir, name), bytes: [bytes].pack("m0"), photo: photo&.except("copy", "at"), copy: photo&.fetch("copy"), quarters: quarters[name] }]
       end
       made = [OSC, "show circle(radius: 3)\n"].to_h { [_1, Asobi::Reel.json(Asobi::Sketch.run(_1))] }
       file = File.join(dir, "input.json")
@@ -416,12 +417,16 @@ class PlaygroundTest < Minitest::Test
     end
   end
 
-  CAT = { "src" => "user/ID", "turn" => 6, "url" => "blob", "type" => "image/jpeg", "copy" => "cat.jpg" }.freeze
-  DOG = { "src" => "user/ID", "turn" => 1, "url" => "blob", "type" => "image/png", "copy" => "dog.png" }.freeze
+  # What a page's player shows of them: where the Reel says they are, what is
+  # at the address the page gives for that, and the quarters on the canvas (red,
+  # green, blue, white), the way round they are seen.
+  CAT = { "src" => "user/ID", "turn" => 6, "url" => "blob", "type" => "image/jpeg", "copy" => "cat.jpg", "drawn" => "BRWG" }.freeze
+  DOG = { "src" => "user/ID", "turn" => 1, "url" => "blob", "type" => "image/png", "copy" => "dog.png", "drawn" => "RGBW" }.freeze
 
   def test_choosing_dropping_undo_and_writing_in_the_playground
-    assert_equal [{ "src" => "assets/marbles.jpg", "turn" => 1, "url" => "assets/marbles.jpg" }], seen["start"]["pictures"]
-    { "chosen" => [%(show image("cat.jpg", 80)\n), [CAT]], "dropped" => [%(show image("dog.png", 80)\n), [DOG]], "undone" => [%(show image("cat.jpg", 80)\n), [CAT]],
+    assert_equal [{ "src" => "assets/marbles.jpg", "turn" => 1, "url" => "assets/marbles.jpg", "drawn" => "xxxx" }], seen["start"]["pictures"]
+    { "chosen" => [%(show image("cat.jpg", 80)\n), [CAT]], "edited" => [%(show image("cat.jpg", 60)\n), [CAT]],
+      "dropped" => [%(show image("dog.png", 60)\n), [DOG]], "undone" => [%(show image("cat.jpg", 60)\n), [CAT]],
       "written" => [%(show image("dog.png") + image("cat.jpg").move(up: 40)\n), [DOG, CAT]] }.each do |name, (code, pictures)|
       assert_equal [code, pictures, nil], seen[name].values_at("code", "pictures", "error"), name
     end
@@ -431,7 +436,8 @@ class PlaygroundTest < Minitest::Test
     assert_equal seen["written"]["code"], seen["shared"], "a link has the code, and no file"
     assert_equal [fill(ui["file_kind"], "notes.txt"), seen["written"]["code"]], seen["refused"].values_at("error", "code")
     assert_equal [[CAT], nil], seen["after"].values_at("pictures", "error")
-    assert_equal [[], [], []], seen.values_at("errors", "forbidden", "elsewhere")
+    assert_equal 0, seen["edited"]["read"], "a photo that stays is not read again"
+    assert_equal [[], [], [], []], seen.values_at("errors", "forbidden", "elsewhere", "nowhere")
   end
 
   def test_the_place_a_photo_was_taken_stays_out_of_the_page_and_of_what_it_saves
@@ -439,12 +445,13 @@ class PlaygroundTest < Minitest::Test
     (seen["blobs"] + seen["linkBlobs"]).each { refute _1["mark"], _1["copy"] }
     saved = seen["saved"]
     refute saved["mark"]
-    assert_equal [{ "type" => "data:image/png", "turn" => 1, "copy" => "dog.png" }, { "type" => "data:image/jpeg", "turn" => 6, "copy" => "cat.jpg" }], saved["images"]
+    assert_equal [DOG, CAT].map { _1.merge("src" => "data", "url" => "data") }, saved["pictures"]
     assert_equal [nil, false, ["saved.html"]], saved.values_at("error", "addresses", "asked"), "it opens on its own, from the disk"
   end
 
   def test_the_stage_window_shows_them_and_makes_the_addresses_itself
     assert_equal [DOG, CAT], seen["stage"]
+    assert_equal 2, seen["stageRead"], "each once"
     assert_empty seen["stageForbidden"]
     assert_equal ["user/a"], seen["stageTakes"], "a picture's Blob, for a picture of the Reel; no address from elsewhere"
   end

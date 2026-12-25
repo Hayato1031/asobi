@@ -16,6 +16,11 @@
  *   AsobiSketch.checked(value) -> the Reel as a page may use it, or null
  *   AsobiSketch.loadScreen(parts) -> a promise: screen.js has been asked for
  *       (window.AsobiScreen when it came)
+ *   AsobiSketch.picture(reel) -> what AsobiPaint makes of a Canvas reel, to look
+ *       into (what moves and reacts), not to draw
+ *   AsobiSketch.photoUrl(src) -> where a Reel's photo is, as the players' image
+ *       option says it: the site's own, until a page that takes files (files.js)
+ *       puts its own function here
  *   AsobiSketch.settings(player, reel, back) -> how the picture on screen is
  *       set by hand (what a link keeps: see code-url.js), or null: all at its
  *       start
@@ -323,6 +328,10 @@
     return screenJs;
   }
 
+  // The painter keeps the photos of the last picture it made and reads only
+  // others: one made to look into asks for them where the page's players do.
+  function picture(reel) { return AsobiPaint.prepare(reel, window.AsobiSketch.photoUrl); }
+
   // ---- how a sketch is set: sliders, switches, pads ---------------------------
   // Read and set through what the player has for a stage window (lead and
   // follow: DESIGN.md section 16, 窓どうしのメッセージ) and its sliders' own
@@ -335,7 +344,7 @@
     if (!list) {
       list = [];
       try {
-        AsobiPaint.prepare(reel).reacts.forEach(function (r, i) {
+        picture(reel).reacts.forEach(function (r, i) {
           if (r.toggle && (r.turn === "key" || r.turn === "click")) list.push([i, r.turn === "key" ? r.key : null]);
         });
       } catch (e) { list = []; } // (a Reel the player cannot draw either)
@@ -417,5 +426,6 @@
   }
 
   window.AsobiSketch = { start: start, photos: photos, load: load, checked: checked, loadScreen: loadScreen,
+                         picture: picture, photoUrl: function (src) { return AsobiSite.fileUrl(src); },
                          settings: settings, setTo: setTo, keepTime: keepTime };
 })();

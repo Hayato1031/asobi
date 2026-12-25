@@ -192,8 +192,10 @@ Temporary files (the Chrome profile) go in `TMPDIR` and are removed at the end.
   only the copies are shown, saved and sent to the stage window, what is refused and why, and a crash.
 - `photos-check.mjs` (run by `test/playground_test.rb`) does the same in headless Chrome, as a hand does
   it: files chosen with the button and dropped, in the playground (with its stage window, a saved page
-  opened from the disk, and a reload) and on the page a shared link opens. It looks for the words
-  hidden in the photos in everything the pages made, and at the buttons on small and large screens.
+  opened from the disk, and a reload) and on the page a shared link opens. It looks at the photos'
+  colours on every canvas (they show the right way round), for the words hidden in the photos in
+  everything the pages made, for a photo read twice or asked for where it is not, and at the buttons
+  on small and large screens.
   The worker is a pretend one, which answers like `pretend-files.js`.
 
       node test/web/photos-check.mjs _site input.json

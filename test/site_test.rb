@@ -459,10 +459,11 @@ class SiteTest < Minitest::Test
     assert File.exist?(part("screen.js"))
   end
 
-  # site.js with a pretend page and player: how the pages mount a player.
+  # site.js with a pretend page, player and painter: how the pages mount a player,
+  # and look into a picture (sketch-engine.js, which a page loads before site.js).
   SITE_JS_MOUNT = <<~'JS'
     const fs = require("fs");
-    const [file, lang, knobs] = process.argv.slice(1);
+    const [file, lang, knobs, engine] = process.argv.slice(1);
     const attrs = { "data-root": lang === "ja" ? "../" : "" };
     if (knobs === "1") attrs["data-knobs"] = "";
     const mounted = [];
@@ -477,7 +478,8 @@ class SiteTest < Minitest::Test
     globalThis.addEventListener = () => {};
     globalThis.matchMedia = () => ({ matches: false });
     globalThis.AsobiPlayer = { mount: (host, options) => { mounted.push(options); return { update() {}, destroy() {} }; } };
-    (0, eval)(fs.readFileSync(file, "utf8"));
+    globalThis.AsobiPaint = { prepare: (reel, image) => ({ image, reacts: [] }) };
+    [engine, file].forEach((name) => (0, eval)(fs.readFileSync(name, "utf8")));
     const S = window.AsobiSite;
     const reel = { asobi: "canvas", song: { id: "3ff79180f05b", src: "assets/beat.wav", volume: 0.5 } };
     window.asobiReel("r00000000", reel);
@@ -489,7 +491,8 @@ class SiteTest < Minitest::Test
                    "assets/../beat.wav", "assets/sub/beat.wav", "https://example.com/beat.wav", "../assets/beat.wav", "assets/", null];
     console.log(JSON.stringify({
       names: Object.keys(o).sort(), controls: o.controls, keys: o.keys, language: o.language, knobs: o.knobs,
-      sameSong: mounted.length === 2 && mounted[1].song === o.song, urls: forms.map((s) => o.song(s)), images: ["assets/marbles.jpg", ...forms.slice(1)].map((s) => o.image(s)),
+      sameSong: mounted.length === 2 && mounted[1].song === o.song, urls: forms.map((s) => o.song(s)),
+      images: [o, AsobiSketch.picture(reel)].map(({ image }) => ["assets/marbles.jpg", ...forms.slice(1)].map((s) => image(s))),
       untouched: got === reel && got.song.src === "assets/beat.wav",
       clock: S.clock() >= 0, loops: [S.inLoop(2.45, 4), S.inLoop(6.4, 4), S.inLoop(75.25, 0), S.inLoop(0, 2), S.inLoop(-0.004, 4)]
     }));
@@ -503,7 +506,7 @@ class SiteTest < Minitest::Test
   def test_pages_mount_players_with_the_song_and_the_pictures_through_the_page
     site_js = part("site.js")
     { %w[ja 1] => "../assets/", %w[en 0] => "assets/" }.each do |(lang, knobs), assets|
-      out, err, status = capture3_utf8(node, "-e", SITE_JS_MOUNT, site_js, lang, knobs)
+      out, err, status = capture3_utf8(node, "-e", SITE_JS_MOUNT, site_js, lang, knobs, part("sketch-engine.js"))
       assert status.success?, err
       got = JSON.parse(out)
       assert_equal (knobs == "1" ? %w[controls image keys knobs language song] : %w[controls image keys language song]), got["names"], lang
@@ -511,7 +514,7 @@ class SiteTest < Minitest::Test
       knobs == "1" ? assert_equal(true, got["knobs"]) : assert_nil(got["knobs"])
       assert got["sameSong"], "one function for every player"
       assert_equal ["#{assets}beat.wav"] + [nil] * 9, got["urls"], lang
-      assert_equal ["#{assets}marbles.jpg"] + [nil] * 9, got["images"], lang
+      assert_equal [["#{assets}marbles.jpg"] + [nil] * 9] * 2, got["images"], "#{lang}: for a player, and to look into a picture"
       assert got["untouched"], "the reel keeps its src"
       assert got["clock"]
       assert_equal %w[2.4 2.4 75.2 0.0 0.0], got["loops"]
@@ -2585,6 +2588,7 @@ class SiteTest < Minitest::Test
     shipped = builder.send(:site_images, reel, snippet)
     assert_equal [{ "id" => logo.id, "src" => "assets/logo.svg" }, { "id" => marbles.id, "src" => "assets/marbles.jpg" }], shipped["images"]
     assert_equal reel.except("images"), shipped.except("images")
+    [logo, marbles].each { assert_equal _1.data, File.binread(File.join(@out, _1.src)), "#{_1.src}: the copy asobi makes, whose size and way round the reels go by" }
     other = reel.merge("images" => [{ "id" => "0123456789ab", "src" => "/image/0123456789ab" }])
     error = assert_raises(AsobiSite::BuildError) { builder.send(:site_images, other, snippet) }
     assert_equal 'words.yml, image, example 1: the site has only two pictures; use image "marbles.jpg" or image "logo.svg"', error.message

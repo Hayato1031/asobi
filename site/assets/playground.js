@@ -34,6 +34,7 @@
   // for a Reel's song and its pictures: the Reel keeps the src it was checked with.
   var files = AsobiFiles(cfg, function (offer) { if (engine) engine.offer(offer); });
   var fill = files.fill;
+  AsobiSketch.photoUrl = files.photoUrl;
   var player = AsobiPlayer.mount(stage, { controls: true, keys: true, language: cfg.lang,
                                          song: files.songUrl, image: files.photoUrl });
   var playerT0 = performance.now(); // the player's own clock starts at mount and never resets
@@ -244,7 +245,7 @@
       return { moving: many, dynamic: !!(many || reel.parts || reel.song) };
     }
     var pic = null;
-    try { pic = window.AsobiPaint ? AsobiPaint.prepare(reel) : null; } catch (e) { pic = null; }
+    try { pic = window.AsobiPaint ? AsobiSketch.picture(reel) : null; } catch (e) { pic = null; }
     var moving = !pic || pic.moving; // (the page cannot draw it without the painter: count it as moving)
     return { moving: moving, dynamic: !!(moving || pic.reacts.length || reel.song || reel.screen || reel.values || reel.images) };
   }

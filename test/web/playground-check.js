@@ -97,7 +97,6 @@ const paintSource = fs.readFileSync(path.join(assets, "paint.js"), "utf8");
 // (starts the worker; the waits before it is asked for again are cut short)
 const engineSource = fs.readFileSync(path.join(assets, "sketch-engine.js"), "utf8").replace("[1000, 3000]", "[10, 10]");
 const filesSource = fs.readFileSync(path.join(assets, "files.js"), "utf8");
-const IMAGES = require("./images-for-now.js");
 const { answer } = require("./pretend-files.js");
 const ATTACK = '<image href="x:" onerror="alert(1)"/>';
 const config = fs.readFileSync(playHtml, "utf8").match(/id="play-config">([\s\S]*?)<\/script>/)[1];
@@ -398,6 +397,7 @@ function page(options) {
     addEventListener: () => {},
     console: { error: () => {}, log: () => {} },
     AsobiPlayer: FakePlayer,
+    Image: class { addEventListener() {} }, // (a photo is asked for and never comes: test/web/photos-check.mjs has real ones)
     AsobiCodeURL: { fromHash: () => null, key: () => "k", encode: () => "e", settings: () => null, withSettings: (hash) => hash },
     AsobiSteps: { took: () => {}, shared: () => {}, hands: () => {} }, // (test/steps_test.rb has the real one)
     AsobiSite: { loadReel: (key, done) => { if (options.prebuilt) setTimeout(() => done(options.prebuilt), 0); },
@@ -406,7 +406,6 @@ function page(options) {
   win.window = win;
   vm.createContext(win);
   if (!options.noChecker) [safeSource, checkSource, paintSource].forEach((js) => vm.runInContext(js, win));
-  if (options.images) vm.runInContext(IMAGES, win);
   // import() (screen.js): a pretend module that brings AsobiScreen, after a moment.
   const imports = [];
   const importHook = {
@@ -814,7 +813,7 @@ async function photoScenarios() {
   const result = { ui: cfg.ui };
   const last = (list) => list[list.length - 1];
   const answers = (m, songs, photos) => ({ whole: JSON.stringify(answer(m.code, songs, photos, still)) });
-  const photoPage = async (more = {}) => { const p = page({ selftest: false, images: true, answers, ...more }); await sleep(50); return p; };
+  const photoPage = async (more = {}) => { const p = page({ selftest: false, answers, ...more }); await sleep(50); return p; };
   const write = async (p, code) => { p.edit(code); await sleep(450); };
   const PHOTO = 3000; // bytes
   const photo = (p, name, size = PHOTO) => p.file(name, size, "");
@@ -891,7 +890,7 @@ async function photoScenarios() {
 
   // 3. Chosen while Ruby is still on its way: it is fetched once, then read.
   async function early() {
-    const p = page({ selftest: false, images: true, answers });
+    const p = page({ selftest: false, answers });
     p.edit("show circle\n");
     p.choose([photo(p, "cat.jpg")]);
     const now = p.workers.length;
@@ -940,7 +939,7 @@ async function photoScenarios() {
     const fresh = p.workers[p.workers.length - 1];
     result.crash = { told: fresh.got.map((m) => (m.type || "run") + " " + (m.name || m.code)) };
 
-    const q = page({ selftest: false, images: true, answers, failBootAfter: 0, protocol: "file:", pageEngine: true });
+    const q = page({ selftest: false, answers, failBootAfter: 0, protocol: "file:", pageEngine: true });
     await sleep(200);
     await write(q, 'show image("marbles.jpg")\n');
     q.choose([photo(q, "cat.jpg")]);
