@@ -62,6 +62,7 @@ class ValueWordsTest < Minitest::Test
   def low = by(:music, :low)
   def high = by(:music, :high)
   def dots = (1..6).map { circle(_1) }.to_art
+  def flower = petal(20, 9).repeat(6).in_fan
 
   # Every number the picture words take, as a word with that number (one from
   # 0 to 1, so that opacity takes it too).
@@ -542,6 +543,12 @@ class ValueWordsTest < Minitest::Test
      circle(4).repeat(5).in_row(gap: low * 9), dots.in_ring(20).scale(1 + low)].each do |picture|
       frames(canvas(picture)).each { |part| assert_equal [2, [[0, 1]], true], [part["n"], part["items"].map { _1.first(2) }.uniq, part["between"]] }
     end
+  end
+
+  # (The line of a group is the group's: all in it is as it was.)
+  def test_a_group_whose_line_goes_straight_has_two_frames
+    assert_equal [2], frame_counts(canvas(flower.stroke(:white, width: 1 + low * 4)))
+    assert_equal [61], frame_counts(canvas(flower.stroke(:white, width: 1 + low * low * 4)))
   end
 
   # Every other part has its 61: what turns or bends, what is not there all

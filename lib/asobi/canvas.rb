@@ -1321,7 +1321,7 @@ module Asobi
         end
         return if @line.next
 
-        part.natural = 2 if @line.straight? && part.contexts.size < 2
+        part.natural = 2 if @line.straight? && (part.inline || part.contexts.size < 2)
         part.reader = @line = @loose_memory = nil
         @unlooked.shift
       end
