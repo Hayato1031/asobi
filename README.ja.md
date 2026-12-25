@@ -352,7 +352,7 @@ show lace.kaleidoscope(6).colored(from: :cyan, to: :hotpink, around: true).glowi
 
 ### クリック、マウス、音に反応する
 
-動きのあとに「だれが動かすか」を書くと、時計の代わりに、クリックやマウスや音がその動きを進めます。`when_clicked` はクリックで1回、`while_hovered` はマウスが乗っている間、`when_pressed("a")` はキーを押すと1回動きます。`by` は値に合わせて動きの途中を選びます。`by(:mouse_x)` ならマウスの左右です。
+動きのあとに「だれが動かすか」を書くと、時計の代わりに、クリックやマウスや音がその動きを進めます。`when_clicked` はクリックで1回、`while_hovered` はマウスが乗っている間、`when_hovered` はマウスが上に来るたびに1回（離れても最後まで）、`when_pressed("a")` はキーを押すと1回動きます。`by` は値に合わせて動きの途中を選びます。`by(:mouse_x)` ならマウスの左右です。
 
 ```ruby
 dot = circle(8).colored(:deeppink)
@@ -520,7 +520,7 @@ end
 | **動かす** | `spin` `pulse` `sway` `orbit` `fade` `flash` `bounce` `drift` `shift_color` `animate` `one_by_one`、拍で数える `bpm` と `beats:`（`beats(4)`） |
 | **動き方を整える** | 速さの付け方 `ease:`（`:smooth` `:linear` `:snap` `:bounce`）、3色以上を巡る `shift_color(:magenta, :cyan, :gold)`、点から一方向に伸ばす `pulse(height: 4, from: :bottom)` |
 | **なめらかに変える** | 0 から 1 のなめらかな乱数 `noise(x, y)`、`animate` の中で継ぎ目なくループする `noise(x, loop: t)` |
-| **反応させる** | `when_clicked` `while_hovered` `when_pressed` `on_beat`、値に合わせる `by`（`:mouse_x` `:mouse_y` `:mic` `:music`）、帯ごとの値 `by(:music, bands: 32)` |
+| **反応させる** | `when_clicked` `while_hovered` `when_hovered` `when_pressed` `on_beat`、値に合わせる `by`（`:mouse_x` `:mouse_y` `:mic` `:music`）、帯ごとの値 `by(:music, bands: 32)` |
 | **OSC を受ける** | 値は `by(:osc, "/bass")` と `by(:osc, "/note", in: 0..127)`、跳ねる値は `on_osc("/kick")`（動きの後ろに書くと、届くたびに1回再生）。`asobi --osc N` と `--osc-lan`。**L** で届いたものが見える |
 | **手元で操る** | つまみ `by(:slider, :size)`、スイッチは `when_pressed` と `when_clicked` の `toggle: true`、使い回す値は単独で書いた `by(...)` `on_beat` `when_pressed("1")`。**P** で一時停止、**L** で音のメーター |
 | **音を鳴らす** | `play` で曲、`sounding` で効果音と音階 |

@@ -85,7 +85,9 @@ held back, so the motion, its reacting parts and its song go on and only the wai
 the whole Reel swaps in; an error puts the dot out and keeps the picture moving; a first look after
 an error takes the error away. It also checks what the live view's pages use: `sound: false` (no
 song, no microphone, no audio context, no hint), `code: false` (`c` does nothing), `takes(key)`,
-`hold(markup)`, and that a click a moment after the frame's clock still plays its part.
+`hold(markup)`, and that a click a moment after the frame's clock still plays its part. Its last part
+(`test/hovered_test.rb`) is `when_hovered`, frame by frame: strokes, thin lines, fingers, a pause, a
+new Reel, another window; and the copies of an SVG Reel, which the same code hovers.
 
     node test/web/pending-check.js lib/asobi/web/player.js
 
@@ -107,6 +109,11 @@ headless Chrome, and does there what the test tells it on standard input (a clic
 JavaScript, leaving), while the test hears the OSC that the live view then sends:
 
     node test/web/send-check.mjs http://127.0.0.1:4567/
+
+`hovered-check.mjs` (run by `test/hovered_test.rb`) strokes five bars of `when_hovered` in such a page,
+with the mouse and with a finger, and says what played there and in its stage window, and when:
+
+    node test/web/hovered-check.mjs http://127.0.0.1:4567/
 
 Headless example:
 

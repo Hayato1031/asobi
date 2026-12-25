@@ -693,7 +693,7 @@ module Asobi
       end
     end
 
-    # ["react", {turn, key?, from?, what?|band?, osc?, sound?|note?}, child]:
+    # ["react", {turn, once?, key?, from?, what?|band?, osc?, sound?|note?}, child]:
     # the fields of Drawing.turn (turn "click" "hover" "key" "beat" "osc"
     # "value").
     React = Data.define(:turn, :fields, :child) do
@@ -2047,15 +2047,16 @@ module Asobi
     class Reading
       def initialize(drives) = @drives = drives
 
-      # +react+: nil on the page clock, else { drive:, turn:, later: } for
-      # the parts a React moves.
+      # +react+: nil on the page clock, else { drive:, turn:, loops:, later: }
+      # for the parts a React moves (+loops+: it goes round and round).
       def at(node, t, react)
         case node
         when Word then word(node, t, react)
         when Frames then frames(node, t, react)
         when React
           drive = @drives.is_a?(Hash) ? @drives.fetch(node, 0.0) : @drives
-          at(node.child, t, { drive: drive.to_f, turn: node.turn, later: 0.0 })
+          loops = node.turn == "hover" && !node.fields[:once]
+          at(node.child, t, { drive: drive.to_f, turn: node.turn, loops:, later: 0.0 })
         when Later then at(node.child, t - node.seconds, react && react.merge(later: react[:later] + node.seconds))
         when Hole, HoleArt then raise ArgumentError, "a hole outside frames"
         when Transformed
@@ -2088,7 +2089,7 @@ module Asobi
           return Motion.phase(tau - node.delay, node.every)
         end
         drive = react[:drive]
-        drive = 0.0 if react[:turn] != "hover" && drive >= node.every # one loop, then rest
+        drive = 0.0 if !react[:loops] && drive >= node.every # one loop, then rest
         Motion.phase(drive - later - node.delay, node.every)
       end
 

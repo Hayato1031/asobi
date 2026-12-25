@@ -192,7 +192,8 @@ class ValuesTest < Minitest::Test
       on_beat: picture_class { circle(20).pulse(to: 2).by(on_beat) },
       when_pressed: picture_class { circle(20).pulse(to: 2).by(when_pressed("1")) },
       when_clicked: picture_class { when_clicked },
-      while_hovered: picture_class { while_hovered }
+      while_hovered: picture_class { while_hovered },
+      when_hovered: picture_class { when_hovered }
     }.each do |word, planet|
       [-> { planet.new.to_art }, -> { planet.new.spin }, -> { Asobi.art(planet.new) }].each do |make|
         e = assert_raises(ArgumentError, word.to_s) { make.call } # not a SystemStackError
@@ -347,12 +348,14 @@ class ValuesTest < Minitest::Test
   def test_toggle_on_a_word_without_one_teaches_where_it_belongs
     [
       [:while_hovered, -> { dot.spin.while_hovered(toggle: true) }],
+      [:when_hovered, -> { dot.spin.when_hovered(toggle: true) }],
       [:on_beat, -> { dot.pulse.on_beat(toggle: true) }],
       [:on_beat, -> { on_beat(toggle: true) }],
       [:on_beat, -> { dot.pulse.on_beat(:music, toggle: false) }],
       [:by, -> { dot.pulse.by(:mouse_x, toggle: true) }],
       [:by, -> { by(:mic, toggle: true) }],
-      [:while_hovered, -> { [dot.spin, dot].to_art.while_hovered(toggle: true) }]
+      [:while_hovered, -> { [dot.spin, dot].to_art.while_hovered(toggle: true) }],
+      [:when_hovered, -> { [dot.spin, dot].to_art.when_hovered(toggle: true) }]
     ].each do |word, write|
       e = assert_raises(ArgumentError, word.to_s) { write.call }
       assert_includes e.message, "#{word} has no toggle:."
@@ -384,7 +387,7 @@ class ValuesTest < Minitest::Test
       assert_same pulse, part.motion
       assert_equal "value", part.turn
       want = { key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil, bands: nil,
-               osc: nil, lo: nil, hi: nil, hit: nil, sent: nil }.merge(fields)
+               osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil }.merge(fields)
       assert_equal want, part.to_h.except(:motion, :turn), part.inspect
     end
     assert_equal pulse.by(:mic, :low), pulse.by(by(:mic, :low)), "the same part as 0.3's writing"
@@ -682,7 +685,7 @@ class ValuesTest < Minitest::Test
       assert_same pulse, part.motion
       assert_equal "value", part.turn
       want = { key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil, bands: nil,
-               osc: nil, lo: nil, hi: nil, hit: nil, sent: nil }.merge(fields)
+               osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil }.merge(fields)
       assert_equal want, part.to_h.except(:motion, :turn), part.inspect
       assert_equal({ turn: "value" }.merge(fields), Asobi::Drawing.turn(part))
     end
