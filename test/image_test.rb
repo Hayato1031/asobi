@@ -7,8 +7,8 @@ require "rbconfig"
 require_relative "photo_files"
 
 # Photos and logos as pictures (DESIGN.md section 18, "写真とロゴ"): the word
-# image, its node Asobi::Image and its colours. Reading the files is
-# test/image_file_test.rb.
+# image, its node Asobi::Image and its colours; and files made to do harm, or
+# to carry words along. Reading the others is test/image_file_test.rb.
 class ImageTest < Minitest::Test
   include PhotoFiles
 
@@ -280,5 +280,178 @@ class ImageTest < Minitest::Test
     assert Object.private_method_defined?(:image)
     refute_respond_to 5, :image
     assert_respond_to Asobi, :image
+  end
+
+  # ---- an SVG that draws the same again and again ----
+
+  # What stands in the copy of a drawing with +inside+ in it.
+  def copy_of(inside) = Asobi::ImageFile.read(svg_file(inside).b, name: "logo.svg").data[/viewBox="0 0 20 10"[^>]*>(.*)<\/svg>/mn, 1]
+
+  def refused(inside, what)
+    message = assert_raises(ArgumentError, what) { copy_of(inside) }.message
+    assert_includes message, "\"logo.svg\" draws the same parts again and again", what
+    message
+  end
+
+  # Part a1 draws a0 eight times, a2 draws a1 eight times, and so on; and
+  # then a tag that draws the last. The block writes a part: its name, and the
+  # name of the one it draws.
+  def parts_of_parts(steps, draw)
+    "<g id=\"a0\"><path/></g>#{(1..steps).map { |i| yield("a#{i}", "a#{i - 1}") }.join}#{draw.sub("LAST", "a#{steps}")}"
+  end
+
+  def test_an_svg_of_1_kb_that_draws_a_million_shapes
+    {
+      "use" => ["<use href=\"#LAST\"/>", ->(id, last) { "<g id=\"#{id}\">#{"<use href=\"##{last}\"/>" * 8}</g>" }],
+      "symbol" => ["<use xlink:href=\"#LAST\"/>", ->(id, last) { "<symbol id=\"#{id}\">#{"<use xlink:href=\"##{last}\"/>" * 8}</symbol>" }],
+      "pattern" => ["<path fill=\"url(#LAST)\"/>", ->(id, last) { "<pattern id=\"#{id}\">#{"<path fill=\"url(##{last})\"/>" * 8}</pattern>" }],
+      "mask" => ["<path mask=\"url(#LAST)\"/>", ->(id, last) { "<mask id=\"#{id}\">#{"<path style=\"mask: url('##{last}')\"/>" * 8}</mask>" }],
+      "clip" => ["<path clip-path=\"url(#LAST)\"/>", ->(id, last) { "<clipPath id=\"#{id}\">#{"<path clip-path=\"url(##{last})\"/>" * 8}</clipPath>" }],
+      "marker" => ["<path marker-end=\"url(#LAST)\"/>", ->(id, last) { "<marker id=\"#{id}\"><path d=\"M0 0#{"L1 1" * 7}\" marker-mid=\"url(##{last})\"/></marker>" }],
+      "a group" => ["<path fill=\"url(#LAST)\"/>", ->(id, last) { "<pattern id=\"#{id}\"><g fill=\"url(##{last})\">#{"<path/>" * 8}</g></pattern>" }],
+      "a class" => ["<path class=\"to-LAST\"/>", lambda { |id, last|
+        "<style>.other, g .to-#{last} { stroke: url(##{last}) }</style><pattern id=\"#{id}\">#{"<path class=\"thin to-#{last}\"/>" * 8}</pattern>"
+      }]
+    }.each do |what, (draw, part)|
+      refused("<style>.to-a7 { fill: url(#a7) }</style>#{parts_of_parts(7, draw, &part)}", what)
+      small = parts_of_parts(2, draw, &part)
+      assert_equal small.count("<"), copy_of(small).count("<"), "#{what}: a few are fine"
+    end
+  end
+
+  def test_what_the_error_says
+    million = parts_of_parts(7, "<use href=\"#LAST\"/>") { |id, last| "<g id=\"#{id}\">#{"<use href=\"##{last}\"/>" * 8}</g>" }
+    assert_equal "\"logo.svg\" draws the same parts again and again, more often than a browser can take. " \
+                 "Open it in the app it came from and export it as a PNG. Then use that, like image(\"logo.png\")", refused(million, "use")
+    in_language(:ja) do
+      assert_equal "\"logo.svg\" は、同じ部品をくり返し描く回数が多すぎて、ブラウザでは描ききれません。" \
+                   "作ったアプリで開いて PNG で書き出し、そちらを使ってください。例：image(\"logo.png\")",
+                   assert_raises(ArgumentError) { copy_of(million) }.message
+    end
+  end
+
+  # The one inside draws 100,000 shapes, which is fine once, but not three
+  # times.
+  def test_an_svg_in_an_svg_counts_too
+    inner = parts_of_parts(5, "<use href=\"#LAST\"/>") { |id, last| "<g id=\"#{id}\">#{"<use href=\"##{last}\"/>" * 8}</g>" }
+    image = "<image href=\"data:image/svg+xml;base64,#{[svg_file(inner)].pack("m0")}\"/>"
+    assert_includes copy_of(image), "data:image/svg+xml;base64,"
+    refused(image * 3, "three of them")
+  end
+
+  def test_parts_in_a_circle_and_long_chains
+    chain = ->(uses) { "<defs>#{(0..20_000).map { |i| "<g id=\"a#{i}\">#{"<use href=\"#a#{i + 1}\"/>" * uses}</g>" }.join}</defs><use href=\"#a0\"/>" }
+    [
+      "<g id=\"a\"><use href=\"#a\"/></g>", "<g id=\"a\"><use href=\"#b\"/></g><g id=\"b\"><use href=\"#a\"/><use href=\"#a\"/></g>",
+      "<pattern id=\"a\" fill=\"url(#a)\"><path/></pattern><path fill=\"url(#a)\"/>", "<use href=\"#nobody\"/><use href=\"#\"/>",
+      chain.(1)
+    ].each { |inside| assert_equal inside, copy_of(inside) }
+    refused(chain.(2), "twice as many with every step")
+  end
+
+  # A browser takes the first of two parts with one name.
+  def test_two_parts_with_one_name
+    many = "<g id=\"a\">#{"<path/>" * 1000}</g>"
+    one = "<g id=\"a\"><path/></g>"
+    uses = "<use href=\"#a\"/>" * 300
+    refused(many + one + uses, "the first has many")
+    assert_equal one + many + uses, copy_of(one + many + uses)
+  end
+
+  # What apps write: a plot with one dot for each number, icons, and colours
+  # for all there is.
+  def test_a_drawing_may_use_a_part_often
+    dots = "<clipPath id=\"c\"><path/></clipPath><defs><path id=\"dot\"/></defs><g clip-path=\"url(#c)\">#{"<use href=\"#dot\" x=\"1\"/>" * 5000}</g>"
+    colours = "<linearGradient id=\"g\">#{"<stop/>" * 100}</linearGradient><style>g > * { fill: url(#g) }</style><g>#{"<path/>" * 5000}</g>"
+    line = "<marker id=\"m\"><path/></marker><path marker-mid=\"url(#m)\" d=\"M0 0#{"L1 1" * 5000}\"/>"
+    [dots, colours, line].each { |inside| assert_equal inside.count("<"), copy_of(inside).count("<") }
+  end
+
+  # ---- words and addresses that would come along ----
+
+  def test_a_font_in_an_svg_is_one_and_stands_in_a_style
+    photo = "data:font/jpeg;base64,#{[jpg([[RED]], turn: 6)].pack("m0")}"
+    font = "data:font/woff2;base64,#{["wOF2\0\1\0\0"].pack("m0")}"
+    face = ->(address) { "<style>@font-face{font-family:Mei;src:url(#{address})}</style>" }
+    assert_equal "<image/><use/>", copy_of("<image href=\"#{photo}\"/><use xlink:href=\"#{font}\"/>")
+    assert_equal face.(font), copy_of(face.(font))
+    assert_equal face.(""), copy_of(face.(photo))
+    ["wOFF", "OTTO", "\0\1\0\0", "true", "ttcf"].each do |start|
+      assert_equal face.("data:font/x;base64,#{["#{start}...."].pack("m0")}"), copy_of(face.("data:font/x;base64,#{["#{start}...."].pack("m0")}"))
+    end
+  end
+
+  def test_an_address_in_quotes_stays_behind
+    address = "https://example.com/mei"
+    ["image-set(\"#{address}\" 1x, '#{address}' 2x)", "-webkit-image-set( \"#{address}\" 1x)", "IMAGE-SET(url(#{address}) 1x, \"#{address}\" 2x)"].each do |set|
+      refute_includes copy_of("<style>.a{background:#{set};content:\"mei\"}</style><path style=\"fill:#{set.tr("\"", "'")}\"/>"), "example.com", set
+    end
+    ["@namespace \"#{address}\";", "@namespace mei '#{address}';", "@import \"#{address}\";"].each do |rule|
+      refute_includes copy_of("<style>#{rule}.a{fill:red}</style>"), "example.com", rule
+      assert_includes copy_of("<style>#{rule}.a{fill:red}</style>"), ".a{fill:red}", rule
+    end
+    # Quoted words that name no file stay.
+    said = "<style>@namespace url(http://www.w3.org/2000/svg);.a{font-family:'Mei Sans',\"b\";content:'(c) mei'}</style>".tr("\"", "'")
+    assert_equal said, copy_of(said)
+  end
+
+  # ---- words in the colours of a photo ----
+
+  CURVE = "curv\0\0\0\0\0\0\0\1\2\x33".b
+  STEPS = "para\0\0\0\0\0\3\0\0".b + "\0\1\0\0".b * 5
+
+  def xyz(number) = ["XYZ ", 0, number, number + 1, number + 2].pack("a4N4")
+
+  # A colour profile as an app writes it, with +changed+ parts.
+  def profile(changed = {})
+    parts = { "desc" => "text\0\0\0\0Mei's screen".b, "cprt" => "text\0\0\0\0taken by Mei\0".b, "wtpt" => xyz(1), "rXYZ" => xyz(4), "gXYZ" => xyz(7),
+              "bXYZ" => xyz(10), "rTRC" => CURVE, "gTRC" => CURVE, "bTRC" => STEPS, **changed }
+    at = 132 + 12 * parts.size
+    bodies = parts.values.map { |said| said + "\0" * (-said.bytesize % 4) }
+    list = parts.zip(bodies).map { |(name, said), body| [name, at, said.bytesize].pack("a4NN").tap { at += body.bytesize } }
+    [at, "", 0x02100000, "mntrRGB XYZ ", 2026, 12, 24, 18, 30, 0, "acsp", "", 0xF6D6, 0x10000, 0xD32D, "", parts.size]
+      .pack("Na4Na12n6a4a28N3a48N") + list.join + bodies.join
+  end
+
+  def iccp(profile) = png_chunk("iCCP", "ICC\0\0".b + Zlib.deflate(profile))
+
+  # The copy of a photo with these +chunks+ in it.
+  def png_with(*chunks) = Asobi::ImageFile.read(png(WIDE).insert(33, chunks.join), name: "wide.png").data
+
+  # The colour profile in the copy of a photo that has +profile+; nil when it
+  # was left out.
+  def profile_of(profile)
+    copy = png_with(iccp(profile))
+    at = copy.index("iCCP")
+    at && Zlib.inflate(copy.byteslice(at + 9, copy.unpack1("N", offset: at - 4) - 5))
+  end
+
+  def test_a_colour_profile_keeps_numbers_and_no_words
+    clean = profile_of(profile)
+    assert_includes clean, "Copyright of the makers of this profile\0"
+    [xyz(1), xyz(4), xyz(7), xyz(10), CURVE, STEPS].each { |numbers| assert_includes clean, numbers }
+    refute_includes clean, "Mei"
+    longer = { "gXYZ" => xyz(7), "gTRC" => CURVE, "bTRC" => STEPS }.transform_values { |numbers| "#{numbers}taken by Mei" }
+    assert_equal clean, profile_of(profile(longer)), "what stands behind the numbers stays behind"
+    assert_nil profile_of(profile("gXYZ" => "text\0\0\0\0taken by Mei\0".b)), "words where numbers belong"
+    assert_nil profile_of(profile("gXYZ" => xyz(7).byteslice(0, 12))), "too few numbers"
+  end
+
+  # The second isn't even unpacked: with a thousand of them that took half a
+  # minute.
+  def test_only_the_first_colour_profile_of_a_png_counts
+    other = iccp(profile("gXYZ" => xyz(70)))
+    assert_equal png_with(iccp(profile)), png_with(iccp(profile), other)
+    assert_equal png(WIDE), png_with(iccp("no profile"), other)
+  end
+
+  # A PNG has each of these once, and most are as long as they always are.
+  def test_a_png_keeps_the_first_of_each_and_only_in_its_length
+    whole = png(WIDE)
+    { "gAMA" => 4, "cHRM" => 32, "sRGB" => 1, "sBIT" => 4, "cICP" => 4, "mDCV" => 24, "cLLI" => 8 }.each do |kind, length|
+      first = png_chunk(kind, "\1" * length)
+      assert_equal whole.dup.insert(33, first), png_with(first, png_chunk(kind, "\2" * length)), kind
+      assert_equal whole, png_with(png_chunk(kind, "\1" * (length + 1)), png_chunk(kind, "taken by Mei")), kind
+    end
   end
 end

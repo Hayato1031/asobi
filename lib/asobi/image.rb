@@ -162,6 +162,7 @@ module Asobi
       def no_size(name) = Messages.error(ArgumentError, :image_no_size, file: name.inspect)
       def other_kind(name, kind) = Messages.error(ArgumentError, :image_kind, file: name.inspect, kind:)
       def too_big(name, size) = Messages.error(ArgumentError, :image_too_big, file: name.inspect, size:)
+      def repeats(name) = Messages.error(ArgumentError, :image_repeats, file: name.inspect)
 
       # [width, height] of a picture made of pixels, or a teaching error. The
       # numbers are the file's word: nothing is made as big as they say.
@@ -276,10 +277,14 @@ module Asobi
     module PNG
       START = "\x89PNG\r\n\x1A\n".b.freeze
       FINISH = "\0\0\0\0IEND\xAEB`\x82".b.freeze
-      # The chunks that stay: the pixels, and how their colours are meant.
-      # Not eXIf, tEXt, iTXt, zTXt, tIME, the frames of a moving PNG, or any
-      # chunk an app made up.
-      KEPT = %w[IHDR PLTE IDAT tRNS cHRM gAMA iCCP sBIT sRGB cICP mDCV cLLI].freeze
+      # The chunks that stay, and how long each may be: the pixels, and how
+      # their colours are meant. (A longer one would bring something else
+      # along.) Not eXIf, tEXt, iTXt, zTXt, tIME, the frames of a moving PNG,
+      # or any chunk an app made up.
+      KEPT = {
+        "IHDR" => 13..13, "PLTE" => 3..768, "IDAT" => 0.., "tRNS" => 1..256, "cHRM" => 32..32, "gAMA" => 4..4, "iCCP" => 0..,
+        "sBIT" => 1..4, "sRGB" => 1..1, "cICP" => 4..4, "mDCV" => 24..24, "cLLI" => 8..8
+      }.freeze
 
       module_function
 
@@ -289,6 +294,7 @@ module Asobi
         require "zlib"
         copy = START.dup
         size = drawn = nil
+        found = {} # the kinds that stand in the copy, but for the pixels
         at = START.bytesize
         loop do
           length, kind = bytes.unpack("Na4", offset: at)
@@ -297,10 +303,14 @@ module Asobi
           raise ImageFile.broken(name) unless size.nil? == (kind == "IHDR") # first, and only there
           break if kind == "IEND"
 
-          if KEPT.include?(kind)
-            if Zlib.crc32(bytes.byteslice(at + 4, length + 4)) == bytes.unpack1("N", offset: past - 4)
-              size ||= ImageFile.pixels(*bytes.unpack("NN", offset: at + 8), name) if length == 13
+          # Only the pixels may come in more than one chunk. Of any other kind
+          # the first counts, and asobi doesn't even look at a second one: a
+          # thousand colour profiles take half a minute to unpack.
+          if KEPT.key?(kind) && !found[kind]
+            if KEPT[kind].cover?(length) && Zlib.crc32(bytes.byteslice(at + 4, length + 4)) == bytes.unpack1("N", offset: past - 4)
+              size ||= ImageFile.pixels(*bytes.unpack("NN", offset: at + 8), name)
               drawn ||= kind == "IDAT"
+              found[kind] = kind != "IDAT"
               copy << (kind == "iCCP" ? icc(bytes.byteslice(at + 8, length)) : bytes.byteslice(at, past - at))
             elsif kind.match?(/\A[A-Z]/) # a picture can't do without; the browser leaves the others out too
               raise ImageFile.broken(name)
@@ -324,12 +334,15 @@ module Asobi
       end
 
       # +data+ unpacked; "" when it is broken, or gets longer than any file
-      # asobi reads (a few bytes can stand for gigabytes).
+      # asobi reads, or than a profile can get: a few bytes can stand for
+      # gigabytes. (Of 120 real profiles one was packed to a 28th of its
+      # length, the others to a third at most.)
       def unpacked(data)
         out = "".b
+        most = [LIMIT, 100 * data.bytesize].min
         Zlib::Inflate.new.inflate(data) do |piece|
           out << piece
-          return "" if out.bytesize > LIMIT
+          return "" if out.bytesize > most
         end
         out
       rescue Zlib::Error
@@ -497,26 +510,34 @@ module Asobi
     # many entries; the name, place and length of each), and the entries. The
     # profile of a screen says which screen it is, too, with its name and its
     # serial number, and screenshots carry it along. So this one is also put
-    # together anew, from the entries colours are made with.
+    # together anew: from the entries colours are made with, and of each only
+    # what is said about colours in it.
     module Profile
-      # White, black and the colours; curves; tables. And cprt, whose profile
-      # it is: its makers ask for that line to stay.
-      KEPT = %w[
-        cprt wtpt bkpt chad cicp rXYZ gXYZ bXYZ rTRC gTRC bTRC kTRC gamt
-        A2B0 A2B1 A2B2 A2B3 B2A0 B2A1 B2A2 B2A3 D2B0 D2B1 D2B2 D2B3 B2D0 B2D1 B2D2 B2D3
-      ].freeze
-      # What these are, which each of them starts with: words; numbers;
-      # curves; tables.
-      TYPES = ["text", "mluc", "XYZ ", "sf32", "cicp", "curv", "para", "mft1", "mft2", "mAB ", "mBA ", "mpet"].freeze
+      # The entries that stay, and the types each may have. (The first four
+      # letters of an entry say its type. One of another type may hold any
+      # words.) White, black and the colours; curves; tables.
+      #
+      # D2B0 and its like stay behind: tables in a way of writing no browser
+      # reads. Whoever has them has A2B0 as well.
+      KEPT = {
+        %w[wtpt bkpt rXYZ gXYZ bXYZ] => ["XYZ "], %w[chad] => ["sf32"], %w[cicp] => ["cicp"], %w[rTRC gTRC bTRC kTRC] => %w[curv para],
+        %w[A2B0 A2B1 A2B2 A2B3 B2A0 B2A1 B2A2 B2A3 gamt] => ["mft1", "mft2", "mAB ", "mBA "]
+      }.flat_map { |names, types| names.map { |name| [name, types] } }.to_h.freeze
+      # How many numbers a para has (a curve told by a formula), by its kind.
+      PARAMETERS = [1, 3, 4, 5, 7].freeze
       # What stays of the head: the version, what the profile is for, the mark
       # of every profile, and how to use it. Not who made it, when, and for
       # which machine; a day has to stand there, so it is always the same one.
       HEAD = [8...24, 36...40, 64...80].freeze
       DAY = [2000, 1, 1, 0, 0, 0].pack("n6").freeze
-      # A profile has to have a name (desc), so the copy has one of its own.
-      # Since version 4 names are written another way.
-      NAME = "desc\0\0\0\0\0\0\0\x06asobi\0".b.ljust(96, "\0").freeze
-      NAME_4 = "mluc\0\0\0\0\0\0\0\1\0\0\0\x0CenUS\0\0\0\x0A\0\0\0\x1C\0a\0s\0o\0b\0i".b.freeze
+      # A profile has to have a name (desc) and to say whose it is (cprt), and
+      # some programs write your name there. So the copy has words of its own.
+      # Since version 4 words are written another way.
+      WHOSE = "Copyright of the makers of this profile"
+      WORDS = { "desc" => "desc\0\0\0\0\0\0\0\x06asobi\0".b.ljust(96, "\0").freeze, "cprt" => "text\0\0\0\0#{WHOSE}\0".b.freeze }.freeze
+      WORDS_4 = { "desc" => "asobi", "cprt" => WHOSE }.transform_values do |words|
+        ["mluc", 0, 1, 12, "enUS", 2 * words.size, 28, *words.bytes].pack("a4N3a4N2n*").freeze
+      end.freeze
 
       module_function
 
@@ -524,17 +545,17 @@ module Asobi
       def copy(bytes)
         entries = entries(bytes) or return nil
 
-        name = bytes.getbyte(8) < 4 ? NAME : NAME_4
-        start = 132 + 12 * (entries.size + 1)
-        list = [entries.size + 1, "desc", start, name.bytesize].pack("Na4NN")
-        body = padded(name)
-        places = {} # where a part stands in the file => and in the copy
-        entries.each do |entry, *place|
-          unless places.key?(place)
-            places[place] = start + body.bytesize
-            body << padded(bytes.byteslice(*place))
+        entries = [*(bytes.getbyte(8) < 4 ? WORDS : WORDS_4), *entries]
+        start = 132 + 12 * entries.size
+        list = [entries.size].pack("N")
+        body = "".b
+        places = {}.compare_by_identity # what an entry holds => where it stands in the copy
+        entries.each do |entry, part|
+          unless places.key?(part)
+            places[part] = start + body.bytesize
+            body << part << "\0" * (-part.bytesize % 4)
           end
-          list << [entry, places[place], place.last].pack("a4NN")
+          list << [entry, places[part], part.bytesize].pack("a4NN")
         end
         head = "\0".b * 128
         HEAD.each { |part| head[part] = bytes.byteslice(part) }
@@ -543,11 +564,11 @@ module Asobi
         head << list << body
       end
 
-      # The entries of +bytes+ that stay, as [name, place, length]; nil when
-      # the list can't be true. Two may be the same place (red, green and blue
-      # often have one curve), but one that reaches into another would bring
-      # it along; and so would one that is not where the list says, in a file
-      # that lost some bytes and got others.
+      # The entries of +bytes+ that stay, as [name, what it holds]; nil when
+      # the list, or one of them, can't be true. Two may be the same place
+      # (red, green and blue often have one curve), but one that reaches into
+      # another would bring it along; and so would one that is not where the
+      # list says, in a file that lost some bytes and got others.
       def entries(bytes)
         return nil unless bytes.bytesize > 132 && bytes.byteslice(36, 4) == "acsp"
 
@@ -559,11 +580,216 @@ module Asobi
         places = list.map { |_, at, size| [at, at + size] }.uniq.sort
         return nil unless [[0, first], *places, [length, length]].each_cons(2).all? { |(_, past), (at, _)| past <= at }
 
-        kept = list.select { |name, *| KEPT.include?(name) }.uniq(&:first)
-        kept if kept.all? { |_, at, size| size >= 8 && TYPES.include?(bytes.byteslice(at, 4)) }
+        parts = Hash.new { |all, place| all[place] = part(bytes.byteslice(*place)) }
+        kept = list.select { |name, *| KEPT.key?(name) }.uniq(&:first).map { |name, *place| [name, parts[place]] }
+        kept if kept.all? { |name, part| part && KEPT[name].include?(part.byteslice(0, 4)) }
       end
 
-      def padded(part) = part + "\0" * (-part.bytesize % 4)
+      # What stays of +bytes+, one entry: what it says about colours, in the
+      # places it has there, and zeros between. Programs may write anything
+      # else into the gaps and behind the end.
+      def part(bytes)
+        places = places(bytes) if bytes.bytesize >= 12
+        return nil unless places&.all? { |at, size| at + size <= bytes.bytesize }
+
+        copy = "\0".b * places.map(&:sum).max
+        places.each { |at, size| copy[at, size] = bytes.byteslice(at, size) }
+        copy
+      end
+
+      # Where that stands in +bytes+, as [place, length], the type first; nil
+      # for a type no entry of ours has, and when it can't be told.
+      def places(bytes)
+        case type = bytes.byteslice(0, 4)
+        when "XYZ " then [[0, 4], [8, 12]]
+        when "sf32" then [[0, 4], [8, 36]]
+        when "cicp" then [[0, 4], [8, 4]]
+        when "curv", "para" then curve(bytes, 0)
+        when "mft1", "mft2" then table(bytes, type) if bytes.bytesize >= 52
+        when "mAB ", "mBA " then new_table(bytes, type) if bytes.bytesize >= 32
+        end
+      end
+
+      # The curve that starts at +from+: its type, how many numbers, and the
+      # numbers.
+      def curve(bytes, from)
+        type, count = bytes.unpack("a4x4N", offset: from) if from + 12 <= bytes.bytesize
+        case type
+        when "curv" then [[from, 4], [from + 8, 4 + 2 * count]]
+        when "para"
+          count = PARAMETERS[count >> 16]
+          [[from, 4], [from + 8, 2], [from + 12, 4 * count]] if count
+        end
+      end
+
+      # A table: a curve for each colour that goes in, a grid with the colours
+      # that come out, and a curve for each of those.
+      def table(bytes, type)
+        ins, outs, grid, before, after = bytes.unpack("x8C3x37n2")
+        before = after = 256 if type == "mft1"
+        numbers = before * ins + grid**ins * outs + after * outs
+        [[0, 4], [8, 3], [12, type == "mft1" ? 36 + numbers : 40 + 2 * numbers]]
+      end
+
+      # A table as version 4 writes it. It says where its curves (up to three
+      # rows), its matrix and its grid stand; 0 is one it has not.
+      def new_table(bytes, type)
+        ins, outs, first, matrix, second, grid, third = bytes.unpack("x8C2x2N5")
+        places = [[0, 4], [8, 2], [12, 20]]
+        places << [matrix, 48] if matrix.positive?
+        if grid.positive?
+          return nil if ins > 16 || grid + 20 > bytes.bytesize
+
+          *sides, wide = bytes.unpack("C17", offset: grid)
+          places << [grid, ins] << [grid + 16, 1] << [grid + 20, sides.first(ins).reduce(outs * wide, :*)]
+        end
+        near, far = type == "mAB " ? [outs, ins] : [ins, outs]
+        [[first, near], [second, near], [third, far]].each do |at, many|
+          (at.positive? ? many : 0).times do
+            curve = curve(bytes, at) or return nil
+            places.concat(curve)
+            length = curve.last.sum - at
+            at += length + -length % 4
+          end
+        end
+        places
+      end
+    end
+
+    # Counts what an SVG draws. A drawing may name a part of itself (<use
+    # href="#leaf"/>, fill="url(#dots)") as often as it likes, and that part
+    # may name others. So a file of 1 KB can ask for a million shapes, and a
+    # browser takes all the memory there is to draw them. This is no browser:
+    # it knows the ways a drawing app writes, not every trick there is.
+    class Repeats
+      # How much may be drawn on top of what stands in the file, counted in
+      # tags. A browser takes about 4 KB for each, so this is 1 GB. A plot with
+      # 95,000 dots comes to 190,000; of 4,000 logos and icons none came to 500.
+      MOST = 250_000
+      # What a tag weighs when that isn't 1. For each mask, pattern and filter
+      # a browser takes a canvas of its own, for feImage large ones. A gradient
+      # is next to nothing.
+      WEIGHTS = {
+        "mask" => 60, "pattern" => 60, "filter" => 60, "feImage" => 5000, "linearGradient" => 0, "radialGradient" => 0, "stop" => 0
+      }.freeze
+      # Tags that are drawn where they are named, not where they stand; and
+      # those whose href draws nothing.
+      HIDDEN = %w[defs symbol mask pattern filter marker clipPath linearGradient radialGradient].to_set.freeze
+      IDLE = %w[a image animate animateMotion animateTransform set].freeze
+      # What a tag wears, the tags in it wear, too.
+      WORN = %w[fill stroke marker marker-start marker-mid marker-end].freeze
+      # A property that names a part: fill:url(#dots)
+      NAMED = /(fill|stroke|marker(?:-start|-mid|-end)?|mask|clip-path|filter)\s{0,9}:\s{0,9}url\(\s{0,9}["']?#([^"')]{1,200})/n
+
+      # A tag with an id and all in it: what that weighs, the parts it draws
+      # (by their ids) => how often, and what it all comes to, once asobi knows.
+      Part = Struct.new(:weight, :draws, :total) do
+        def draw(id, times = 1) = (self.draws ||= Hash.new(0))[id] += times
+      end
+      private_constant :Part
+
+      # What the tags of the file weigh, and what is drawn in all (too_much?).
+      attr_reader :file, :total
+
+      # +text+ is the whole file: a map may have 100,000 ids, and only those
+      # that it names somewhere (#leaf) matter here.
+      def initialize(text)
+        @named = Set.new
+        text.scan(/#([^\s"'()<>&]{1,200})/n) { @named << $1 }
+        @all = @part = Part.new(0)
+        @parts = {} # an id => its part
+        @worn = {} # what the tags here wear: "fill" => an id
+        @rules = {} # "path", ".a" or "#b" in a style sheet => what it names, like @worn
+        @open = []
+        @tags = @file = @held = 0
+      end
+
+      # A tag opens, with these +attributes+.
+      def open(tag, attributes)
+        @open << @part << @worn
+        start_part(tag, attributes["id"])
+        weight = WEIGHTS.fetch(tag, 1)
+        @tags += 1
+        @file += weight
+        @part.weight += weight + @held
+        @held = 0
+        note_names(tag, attributes)
+      end
+
+      def close
+        @part, @worn = @open.pop(2)
+      end
+
+      # Another SVG stands in the tag that opens next.
+      def hold(inner)
+        @file += inner.file
+        @held += inner.total
+      end
+
+      # Takes note of a style sheet: which parts a rule names. The last word
+      # before its { says for which tags; it is * where asobi can't tell.
+      def sheet(text)
+        text.each_line("}") do |rule|
+          selectors, _, body = rule.rpartition("{") if rule.include?("url(")
+          names = body.to_s.scan(NAMED).to_h
+          next if names.empty?
+
+          keys = selectors.rpartition("{").last.split(",", 1000).map { _1.strip[/[.#:]?[\w\x80-\xFF-]{1,99}\z/n] || "*" }
+          keys.each { |key| (@rules[key] ||= {}).update(names) }
+        end
+      end
+
+      # Works out each part once, as they may double with every step, and goes
+      # from one to the next without calling itself: there may be a chain of
+      # 100,000. A part inside itself is not drawn again.
+      def too_much?
+        most = MOST + @file # no number has to grow past it
+        @rules["*"]&.each_value { |id| @all.draw(id, @tags) }
+        way = [@all]
+        until way.empty?
+          part = way.last
+          if part.total.nil?
+            part.total = :soon
+            part.draws&.each_key { |id| way << @parts[id] if @parts[id] && @parts[id].total.nil? }
+          else
+            part.total = [part.weight + part.draws.to_h.sum { |id, times| times * known(@parts[id]) }, most + 1].min if part.total == :soon
+            way.pop
+          end
+        end
+        @total = @all.total
+        @total > most
+      end
+
+      private
+
+      def known(part) = part.nil? || part.total == :soon ? 0 : part.total
+
+      # A part begins where a tag has an id (of two with the same one, browsers
+      # take the first), and where it isn't drawn in its place.
+      def start_part(tag, id)
+        id = nil if @parts.key?(id) || !@named.include?(id)
+        return unless id || HIDDEN.include?(tag)
+
+        @part.draw(id) unless HIDDEN.include?(tag)
+        @part = Part.new(0)
+        @parts[id] = @part if id
+      end
+
+      # Notes the parts a tag draws: with its href, and with what it wears.
+      def note_names(tag, attributes)
+        keys = [tag, *attributes["class"].to_s.split(" ", 100).map { ".#{_1}" }, "##{attributes["id"]}"] if @rules.any?
+        own = @rules.values_at(*keys).compact.reduce({}, :merge)
+        attributes.each do |key, value|
+          own.update((key == "style" ? value : "#{key}:#{value}").scan(NAMED).to_h) if value.include?("url(")
+          @part.draw(value.delete_prefix("#")) if key.end_with?("href") && value.start_with?("#") && !IDLE.include?(tag)
+        end
+        @worn = @worn.merge(own.slice(*WORN)) if own.any?
+        own.update(@worn).each do |property, id|
+          # a line has a marker at each corner, and about two of " ,L" for each
+          corners = attributes.values_at("d", "points").join.count(" ,A-Za-z") / 2 if %w[marker marker-mid].include?(property)
+          @part.draw(id, 1 + corners.to_i)
+        end
+      end
     end
 
     # Reads an SVG: a drawing written down in tags (XML). The copy is written
@@ -629,10 +855,15 @@ module Asobi
       LENGTH = /\A(#{NUMBER})(?:px)?\z/in
       VIEW_BOX = /\A#{NUMBER}[\s,]+?#{NUMBER}[\s,]+?(#{NUMBER})[\s,]+?(#{NUMBER})\z/n
       # What may stand in a style about its maker: a note, or where another
-      # file is (@import "…"; and url(…)). Quoted words are here because no
-      # note starts inside them; they end with their line.
+      # file is: url(…), and a quoted word in a rule or in brackets that take
+      # one (@import "…"; and image-set("…")). The other quoted words are here
+      # because no note starts inside them; they end with their line.
       QUOTED = /"[^"\n\r]*?(?:"|(?=[\n\r])|\z)|'[^'\n\r]*?(?:'|(?=[\n\r])|\z)/n
-      STYLE = %r{/\*.*?(?:\*/|\z)|@import|;|url\(\s*?(#{QUOTED}|[^\s"')][^)]*?(?=\)|\z))(?:\s*?\))?|#{QUOTED}}imn
+      FILES = /(?:image(?:(?:-|\\-|\\0{0,4}2d\s?)set)?|src)\(/in
+      STYLE = %r{/\*.*?(?:\*/|\z)|@import|@namespace|;|url\(\s*?(#{QUOTED}|[^\s"')][^)]*?(?=\)|\z))(?:\s*?\))?|#{QUOTED}|#{FILES}|[()]}imn
+      # How a font starts: WOFF, WOFF 2, OpenType, TrueType (twice), and
+      # several in one file.
+      FONT = /\A(?:wOFF|wOF2|OTTO|\x00\x01\x00\x00|true|ttcf)/n
       # A character written with a backslash in a style: \75 is u, and so is \u.
       ESCAPED = /\\(?:(\h{1,6})(?:\r\n|\s)?|(\r\n|.))/mn
       # The size in the style of the outermost tag, not stroke-width.
@@ -662,7 +893,10 @@ module Asobi
         @spelled = 0 # bytes that came out of entities
         @open = []
         @copy = "".b
+        @repeats = Repeats.new(bytes)
       end
+
+      attr_reader :repeats
 
       # [width, height, turn, copy]. What comes after the outermost tag stays
       # behind.
@@ -672,6 +906,8 @@ module Asobi
 
         @scanner.skip(/\xEF\xBB\xBF/n)
         piece until @size && @open.empty?
+        raise ImageFile.repeats(@file) if @repeats.too_much?
+
         [*@size, 1, @copy]
       end
 
@@ -706,7 +942,11 @@ module Asobi
         name = plain(written) if parent.nil? || (parent.name && parent.name != "style")
         name = nil unless TAGS.include?(name) && movable?(attributes["attributeName"])
         broken unless (parent || name == "svg") && @open.size < NESTED
-        write(name, parent ? kept(attributes) : sized(kept(attributes)), empty) if name
+        if name
+          attributes = kept(attributes)
+          @repeats.open(name, attributes)
+          write(name, parent ? attributes : sized(attributes), empty)
+        end
         @css = "".b if name == "style"
         @open << Tag.new(written, name, prefixes, name && (name == "text" || parent&.text))
         close(written, empty) if empty
@@ -717,10 +957,20 @@ module Asobi
         broken unless tag && tag.written == written
 
         tag.prefixes.each { @prefixes[_1].pop }
-        return if empty || tag.name.nil?
+        return if tag.name.nil?
 
-        @copy << encode(css(@css)) if tag.name == "style"
+        @repeats.close
+        return if empty
+
+        style if tag.name == "style"
         @copy << "</" << tag.name << ">"
+      end
+
+      # The style sheet that was read just now.
+      def style
+        text = css(@css)
+        @repeats.sheet(text)
+        @copy << encode(text)
       end
 
       # Text is drawn inside <text> only; in a <style> it says how things look.
@@ -803,21 +1053,40 @@ module Asobi
       # +text+, from a style or an attribute, without notes and without the
       # names of other files.
       def css(text)
-        return text unless text.match?(%r{url\(|/\*|@import|\\}in)
+        return text unless text.match?(%r{(?:url|image|set|src)\(|/\*|@import|@namespace|\\}in)
 
-        import = false
+        rule = nil # an @import or @namespace, which goes on up to a ;
+        brackets = [] # the open ones: does a quoted word in it name a file?
         unescaped(text).gsub(STYLE) do |found|
           if (named = $1)
-            named = named[1..].chomp(named[0]) if named.start_with?("\"", "'")
-            kept = address(named)
-            kept == named ? found : "url(#{kept})"
+            brackets << false unless found.end_with?(")") # url("…" and more)
+            url(found, named)
           elsif found.start_with?("/") then " " # not "", or u/**/rl(…) would become url(…)
-          elsif found.start_with?("\"", "'") then import ? "\"\"" : found
+          elsif found.start_with?("\"", "'") then rule || brackets.last ? quoted(found) : found
           else
-            import = found != ";" # an @import goes on up to there
+            case found
+            when ";" then rule = nil
+            when ")" then brackets.pop
+            when "(" then brackets << false
+            else found.start_with?("@") ? rule = found : brackets << true
+            end
             found
           end
         end
+      end
+
+      # What stays of url(…), +found+, which names +named+.
+      def url(found, named)
+        named = named[1..].chomp(named[0]) if named.start_with?("\"", "'")
+        kept = font(named) || address(named)
+        kept == named ? found : "url(#{kept})"
+      end
+
+      # What stays of the quoted word +found+, which names a file.
+      def quoted(found)
+        named = found[1..].chomp(found[0])
+        kept = address(named)
+        kept == named ? found : "\"#{kept}\""
       end
 
       # +text+ with its letters as they are, so that STYLE finds \75rl(…) too,
@@ -833,24 +1102,50 @@ module Asobi
         end
       end
 
-      # What stays of an address: #a, which is in this drawing, and what the
-      # address itself holds (data:…), a font as it is and a picture as a copy
-      # without records. nil for another file: a browser does not open one
-      # from inside a picture, and its name may say whose it is.
+      # What stays of an address: #a, which is in this drawing, and a picture
+      # the address itself holds (data:…), as a copy without records. nil for
+      # another file: a browser does not open one from inside a picture, and
+      # its name may say whose it is.
       def address(text)
         text = text.strip
-        return text if text.start_with?("#") || text.match?(%r{\Adata:(?:font/|application/[\w.-]{0,40}font)}in)
-        return text if PREFIXES.key?(text) # @namespace url(…): not a file
+        return text if text.start_with?("#") || PREFIXES.key?(text) # (@namespace url(…): not a file)
 
         head, _, body = text.partition(",")
         return nil unless head.match?(%r{\Adata:image/}in) && head.bytesize < 200
 
-        body = body.gsub(/%(\h\h)/n) { $1.hex.chr } if body.include?("%")
-        body = body.unpack1("m") if head.match?(/;\s*?base64\s*?\z/in)
+        body = held(head, body)
         kind, reader = ImageFile.reader_of(body, @file, within: "SVG + ")
-        _, _, turn, copy = kind == :svg ? reader.read(body, @file, @depth + 1) : reader.read(body, @file)
+        return "data:image/svg+xml;base64,#{[drawing(body)].pack("m0")}" if kind == :svg
+
+        _, _, turn, copy = reader.read(body, @file)
         copy = JPG.with_turn(copy, turn) if turn > 1
         "data:#{KINDS.fetch(".#{kind}")};base64,#{[copy].pack("m0")}"
+      end
+
+      # The copy of an SVG inside this one.
+      def drawing(bytes)
+        inner = SVG.new(bytes, @file, @depth + 1)
+        *, copy = inner.read
+        @repeats.hold(inner.repeats)
+        copy
+      end
+
+      # The address +text+ when it holds a font, which only a style may name;
+      # else nil. The first bytes decide, or a photo that says it is a font
+      # would keep its records.
+      def font(text)
+        text = text.strip
+        head, _, body = text.partition(",")
+        return nil unless head.match?(%r{\Adata:(?:font/|application/[\w.-]{0,40}font)}in) && head.bytesize < 200
+
+        text if held(head, body[0, 1000]).match?(FONT)
+      end
+
+      # The bytes +body+ stands for, in an address that says in its +head+ how
+      # they are written.
+      def held(head, body)
+        body = body.gsub(/%(\h\h)/n) { $1.hex.chr } if body.include?("%")
+        head.match?(/;\s*?base64\s*?\z/in) ? body.unpack1("m") : body
       end
 
       def encode(text) = text.gsub(/[&<>"]/n, ESCAPES)
@@ -926,6 +1221,11 @@ module Asobi
                    "like <svg viewBox=\"0 0 100 100\" ...> (from the left, from the top, width, height)",
                ja: "%{file} には大きさが書いてありません。テキストエディターで開いて、最初の <svg に viewBox を足してください。" \
                    "例：<svg viewBox=\"0 0 100 100\" ...>（左、上、幅、高さの順）")
+  Messages.add(:image_repeats,
+               en: "%{file} draws the same parts again and again, more often than a browser can take. " \
+                   "Open it in the app it came from and export it as a PNG. Then use that, like image(\"logo.png\")",
+               ja: "%{file} は、同じ部品をくり返し描く回数が多すぎて、ブラウザでは描ききれません。" \
+                   "作ったアプリで開いて PNG で書き出し、そちらを使ってください。例：image(\"logo.png\")")
   Messages.add(:image_broken,
                en: "asobi can't read %{file}: it is broken, cut off partway, or not a file asobi may open. " \
                    "Open it in the app it came from, or in a photo app, and export it again. Then use the new file, like image(\"cat.jpg\")",
