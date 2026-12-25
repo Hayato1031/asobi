@@ -399,8 +399,8 @@
         sun = circle((x * 80 - 20).clamp(4, 30)).colored(:gold).glowing(1 + x * 4)
         show sun + ring(radius: 36, thickness: 0.5).colored(:gray), on: :black
     - text:
-        en: "A knob starts at 0, but `start: 0.5` puts it in the middle. Some places cannot take a value: a count (`repeat(x * 10)`), a time (`spin(every: x)`) and the number of a motion word (`pulse(to: x)`); the error shows what to write instead. Only asobi's words follow a value: `Math.sin(x)` is an error, and `if x` or `\"#{x}\"` run once, when the sketch is read, and do not change after that."
-        ja: "つまみは 0 から始まりますが、`start: 0.5` と書くと真ん中から始まります。値を書けない所もあります。個数(`repeat(x * 10)`)、時間(`spin(every: x)`)、動きの言葉の数(`pulse(to: x)`)です。書くと、代わりの書き方をエラーが教えます。値についてくるのは asobi の言葉だけです。`Math.sin(x)` はエラーになり、`if x` や `\"#{x}\"` はスケッチを読むときに1回だけ動いて、あとから変わりません。"
+        en: "A knob starts at 0, but `start: 0.5` puts it in the middle. A value cannot be a count, a time, the number of a motion word, the background or a colour of `shift_color`, and Ruby's own words such as `Math.sin(x)`, `x.round` and `x > 0.5` cannot take one: the error shows what to write instead. Only `if x` and `\"#{x}\"` give no error: they run once, when the sketch is read, and do not follow the value."
+        ja: "つまみは 0 から始まりますが、`start: 0.5` と書くと真ん中から始まります。個数、時間、動きの言葉の数、背景、`shift_color` の色には、値を書けません。`Math.sin(x)`、`x.round`、`x > 0.5` のような Ruby の言葉も、値を受け取れません。どれも、代わりの書き方をエラーが教えます。エラーにならないのは `if x` と `\"#{x}\"` だけです。スケッチを読むときに1回動くだけで、値にはついてきません。"
       code: |
         size = by(:slider, :size, start: 0.5)
         flower = petal(20 + size * 30, 6 + size * 12).repeat(12).in_fan.colored(:hotpink, :gold)
@@ -545,8 +545,8 @@
         show logo.repeat(8).in_ring(50).spin(every: 8), on: :black
       words: [image, colored]
     - text:
-        en: "In a kaleidoscope, a photo becomes a pattern that changes as it turns. In the playground you can drop your own photo and write its name."
-        ja: "写真を万華鏡に入れると、回るにつれて形を変える模様になります。遊び場では、自分の写真をドロップして、その名前を書けます。"
+        en: "In a kaleidoscope, a photo becomes a pattern that changes as it turns. In the playground, press Choose file or drop a photo of your own on it: its name goes into the code by itself."
+        ja: "写真を万華鏡に入れると、回るにつれて形を変える模様になります。遊び場では、「ファイルを選ぶ」を押すか、自分の写真をドロップします。名前はコードに自分で入ります。"
       code: |
         show image("marbles.jpg", 200).spin(every: 24).kaleidoscope(8), on: :black
       words: [image, kaleidoscope]
