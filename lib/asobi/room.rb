@@ -529,7 +529,7 @@ module Asobi
     # Thread.current: who to ask whether to stop (see Clock.unless_stopped).
     STOP = :asobi_clock_stop
     # The notes a changed part keeps (Clock.note).
-    CARRIED = %i[owners peaks d1 holes guessed].freeze
+    CARRIED = %i[owners peaks d1 holes guessed looked].freeze
 
     # --- the frames of a frames part, and the room measured from them -----------
 
@@ -872,18 +872,27 @@ module Asobi
         return [at(t, at_end), :own] unless looks?
 
         whole = @sampled || done?
-        picture, looked = Room.watching_bakes { whole ? at(t, at_end) : @motion.send(:roomed, t, at_end) }
-        return [whole ? picture : Room.resolve(picture), whole ? :own : picture.box(IDENTITY)] unless looked
+        box = :own
+        picture, looked = Room.watching_bakes do
+          # (After a look, the frames of the block's own loop are measured all
+          # the same: the rooms of the parts in them are known from then on.)
+          next at(t, at_end) if whole && !(@roomy && @sampled && t < @motion.plan.every)
+
+          roomed = @motion.send(:roomed, t, at_end)
+          # (the room of a part in it may be measured now, from pictures that look)
+          whole ? Room.watching_bakes { roomed.box(IDENTITY) } : box = roomed.box(IDENTITY)
+          Room.resolve(roomed)
+        end
+        return [picture, box] unless looked
 
         unless whole
-          picture.box(IDENTITY) # (the rooms of the parts in it are known from now on: Builder#told)
           @sampled = true
           roll(@motion.every, Clock.count_for(@motion.every), false, @motion.every)
         end
         Room.baked!
         k = whole ? number(i, count) : (0 if i.zero?)
         (@looked ||= {})[k] = true if k
-        [Room.resolve(picture), :own]
+        [picture, :own]
       end
     end
 
@@ -1338,6 +1347,10 @@ module Asobi
       # Does a preview's Clock.of take guesses here (outside every frame)?
       def guessing? = Thread.current[GUESSING] == true && !framing?
 
+      # Does the Clock.of at work start again, as a frame cannot be kept
+      # after all (Builder#tried)?
+      def again? = Thread.current[BUILDING] == true && note(:builder)[:now].again?
+
       # Is a frame being made?
       def framing? = Thread.current[FRAMING] == true
 
@@ -1451,7 +1464,9 @@ module Asobi
       #   :guessed  a Frames part whose room a preview guessed (Clock.of's
       #             guesses)
       #   :looked   a Frames part with a frame that looks inside a moving
-      #             part (Builder#told)
+      #             part (Builder#told), or that may (Builder#may_look?)
+      #   :groups   is a Frames part a group in one of its frames? (Clock.
+      #             many?)
       #   :changed  a Frames part's parts changed from it (Clock.each_frame)
       #   :keys     a frames part's key and how it was changed => the new
       #             key (Clock.same_key)
@@ -1689,14 +1704,17 @@ module Asobi
         end
       end
 
-      # Is 0.3's picture of +node+ a group (a Many) at every moment?
+      # Is 0.3's picture of +node+ a group (a Many) at some moment? (A look
+      # on a group was a look of the group.)
       def many?(node)
         case node
         when Many then true
-        when Transformed then many?(node.art)
+        when Transformed, Styled then many?(node.art)
         when Word, Later then many?(node.child)
         when React then d1?(node) && many?(node.child)
-        when Frames then many?(node.frame.call(0, node.count))
+        when Frames
+          known = note(:groups)
+          known.fetch(node) { known[node] = (0...node.count).any? { |i| many?(node.frame.call(i, node.count)) } }
         when HoleArt then node.children.any? { many?(_1) } # a hole cannot be split
         else false
         end
@@ -2122,20 +2140,23 @@ module Asobi
 
       # (Again without the parts a frame of which could not be kept.)
       def tree(thing)
-        given_up = @baked.size + @apart.size
+        @given_up = given_up
         made = thing.is_a?(Motion) ? motion(thing) : still(Asobi.art(thing))
         Clock.merge(Clock.holes(made))
       rescue Unkept
-        raise if @baked.size + @apart.size == given_up
+        raise unless again?
 
         [@trees, @stills, @unsure].each(&:clear)
         retry
       end
 
+      # Is there more that cannot be kept than when the tree was begun?
+      def again? = given_up > @given_up
+
       # +motion+ as clock parts, or, where that cannot be kept, as frames.
       def motion(motion)
         @known[motion] = motion.room_known? unless @known.key?(motion)
-        remembered(@trees, motion) { @baked.key?(motion) ? bake(motion) : kept(motion) }
+        remembered(@trees, motion) { @baked.key?(motion) ? again(motion) : kept(motion) }
       end
 
       # The first frame of +film+ made now: a step that cannot be kept fails
@@ -2172,6 +2193,8 @@ module Asobi
 
       private
 
+      def given_up = @baked.size + @apart.size
+
       # (When it cannot be, that may be for a part of it that cannot be kept
       # itself, as a later frame of that part says: Unkept then. A preview
       # does not ask.)
@@ -2185,6 +2208,16 @@ module Asobi
         bake(motion)
       ensure
         @otherwise = outer
+      end
+
+      # +motion+ as frames from the start, as it could not be kept. What it
+      # moves is made all the same when someone watches: a look inside a
+      # moving part, taken on the way, counts for the words around both
+      # (as when it was tried).
+      def again(motion)
+        plan = motion.plan
+        motion(plan.source) if Room.watched? && !plan.is_a?(Motion::Plan::Combine) && plan.source.is_a?(Motion)
+        bake(motion)
       end
 
       # What +table+ holds for +key+, made by the block the first time. The
@@ -2569,7 +2602,20 @@ module Asobi
 
       # 0.3's frames of +motion+ (its whole loop): what cannot be kept as
       # clock parts. A value runs them to the motion's peak, as 0.3 did.
-      def bake(motion) = shown(motion, motion.every, peak: motion.peak)
+      def bake(motion)
+        node = shown(motion, motion.every, peak: motion.peak)
+        Clock.note(:looked)[node] = true if may_look?(motion)
+        node
+      end
+
+      # May a picture of +motion+ at some moment look inside a moving part?
+      # (Any with a block that is given one: who made none cannot say.)
+      def may_look?(motion)
+        plan = motion.plan
+        return plan.parts.any?(Motion) if plan.is_a?(Motion::Plan::Combine)
+
+        plan.source.is_a?(Motion) && (plan.is_a?(Motion::Plan::Frames) || may_look?(plan.source))
+      end
     end
 
     # Clock.at: the reel's clocks read in Ruby, with 0.3's formulas.

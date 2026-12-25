@@ -211,6 +211,7 @@ module Asobi
       found.is_a?(Clock::Pending) ? @rooms[range] = Memo.during { found.box } : found
     rescue Clock::Unkept # its frames another way (measured_by) will not do
       @rooms.delete(range)
+      raise if Clock.again? # nor what a room around it was about to be measured from
       retry
     end
 
