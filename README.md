@@ -58,12 +58,12 @@ Every piece below is one Ruby file that runs as it is. Select a picture to read 
 <td align="center"><b><a href="examples/showcase/lace.rb">Lace</a></b><br>132 hairline ellipses folding in waves · 6 lines</td>
 </tr>
 <tr>
-<td align="center" width="50%"><a href="examples/showcase/spectrum.rb"><img src="docs/readme/media/spectrum.gif" alt="A ring of 240 thin bars, cyan to violet to pink, leaps like a music visualiser, with a faint echo of itself around it." width="100%"></a></td>
-<td align="center" width="50%"><a href="examples/showcase/galaxy.rb"><img src="docs/readme/media/galaxy.gif" alt="Eleven hundred gold-to-violet seeds on a sunflower spiral wind into turning galaxy arms over twinkling white stars." width="100%"></a></td>
+<td align="center" width="50%"><a href="examples/reactions/bloom.rb"><img src="docs/readme/media/bloom.gif" alt="A hundred and thirty thin outlines, orange at the heart through pink and violet to blue, make a deep flower with six petals. It bends toward the moving mouse and twists with the music." width="100%"></a></td>
+<td align="center" width="50%"><a href="examples/reactions/marbles.rb"><img src="docs/readme/media/marbles.gif" alt="A photo of glass marbles, mirrored eight ways, makes red and blue flowers that change shape as the photo slides." width="100%"></a></td>
 </tr>
 <tr>
-<td align="center"><b><a href="examples/showcase/spectrum.rb">Spectrum without a song</a></b><br>240 bars <code>in_fan</code>, each on its own beat · 10 lines</td>
-<td align="center"><b><a href="examples/showcase/galaxy.rb">Galaxy</a></b><br>1,100 seeds <code>in_spiral</code>, winding into arms · 10 lines</td>
+<td align="center"><b><a href="examples/reactions/bloom.rb">Into the flower</a></b><br>130 flat outlines, moved by sums with <code>by(:mouse_x)</code> · 22 lines</td>
+<td align="center"><b><a href="examples/reactions/marbles.rb">Marbles in a kaleidoscope</a></b><br>a photo, <code>image("marbles.jpg")</code>, folded by eight mirrors · 8 lines</td>
 </tr>
 <tr>
 <td align="center" width="50%"><a href="examples/showcase/poster.rb"><img src="docs/readme/media/poster.gif" alt="Eight rings of cyan and pink letters reading RUBY IS PLAY, ASOBI and あそび surround a glowing あそび; waves of light run round them." width="100%"></a></td>
@@ -494,6 +494,10 @@ live_loop :steps do
 end
 ```
 
+<p align="center"><a href="examples/reactions/harp.rb"><img src="docs/readme/media/harp.gif" alt="Fifteen strings of light, from amber to cyan, stand side by side on black. As the pointer passes, each string swings open and slowly comes to rest." width="480"></a></p>
+
+This [harp of light](examples/reactions/harp.rb) is `when_hovered` and `sending` together: draw the pointer across the strings, and Sonic Pi plays each one.
+
 ### Save the file, see the change
 
 While a sketch runs, asobi watches its file. Save it in your editor and the picture in the browser is replaced without a page reload. The animation clock keeps running, so you can tune a number while watching the motion. While a new motion is being built, the old one keeps playing and a small dot lights up in the corner; the new one, with its song, takes over the moment it is ready.
@@ -542,7 +546,7 @@ Each piece is a single Ruby file. Select a picture to read its code. From a chec
 </tr>
 </table>
 
-<!-- gallery: flower, kaleidoscope, harp -->
+Two more: [Galaxy](examples/showcase/galaxy.rb), 1,100 seeds that wind into arms, and [Spectrum without a song](examples/showcase/spectrum.rb), 240 bars that leap, each on its own beat.
 
 The examples on the website can be edited right in the browser. Select an animation, then **Open in playground**.
 

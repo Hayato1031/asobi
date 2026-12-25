@@ -35,7 +35,7 @@ Numbers can move now: do sums with a value and write the result where a number g
 - Fixed: a mistyped count or size stops with an error that shows what to write, instead of using up the memory.
 - Saved pages carry a bigger drawer: 【大きさ: …】. The browser files stay under their size limit, now 98,000 bytes. Still no dependencies.
 - The Reel format (see [docs/canvas-reel-v1.md](docs/canvas-reel-v1.md)): `v` stays 1 and every Reel that played before still plays. It gains parts written once with the numbers that move as lists (`items`, `tracks`, `between`), values that move numbers (`curve`, `values.starts`), photos (`images`, the `image` shape, `own`), OSC to send (`sends`, `send`) and `once` for `when_hovered`.
-- New examples: `examples/reactions/bloom.rb`, a flower that opens into a deep shape under the mouse; `examples/reactions/marbles.rb`, a photo of marbles in a kaleidoscope; and `examples/reactions/harp.rb`, a harp of light that Sonic Pi plays.
+- New examples, in the gallery and in `examples/`: `bloom.rb`, a flower that opens into a deep shape under the mouse; `marbles.rb`, a photo of marbles in a kaleidoscope; and `harp.rb`, a harp of light to play with the mouse. `examples/reactions/` has a finer version of each, and there Sonic Pi plays the harp.
 
 ## 0.4.2
 

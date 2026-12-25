@@ -183,7 +183,7 @@
   title: { en: "Kaleidoscope lace", ja: "万華鏡のレース" }
   text: { en: "Three wavy threads wander with noise in one slice, and the kaleidoscope's mirrors turn them into lace that pulses at 128 bpm and loops every two bars without a seam.", ja: "1切れの中で波の糸3本が noise でさまよい、万華鏡の鏡がそれをレースに変えます。128 bpm で脈打ち、2小節ごとに継ぎ目なくループします。" }
   since: "0.3"
-  near: [wormhole, aurora, knob_flower]
+  near: [wormhole, aurora, marbles]
   try:
     from: "kaleidoscope(6)"
     to: "kaleidoscope(12)"
@@ -265,7 +265,7 @@
   title: { en: "Chimes", ja: "音の輪" }
   text: { en: "Eight notes in a ring, and a bell in the middle. Click them to play a tune: in any order, they sound good together.", ja: "輪になった8つの音と、真ん中のベル。クリックして曲を弾いてみてください。どの順に鳴らしても、きれいに響きます。" }
   since: "0.2"
-  near: [crown, twist, knob_flower]
+  near: [crown, harp, knob_flower]
   try:
     from: "in_ring(58)"
     to: "in_row(gap: 8).move(up: 40)"
@@ -329,7 +329,7 @@
   title: { en: "A crown of light", ja: "光の冠" }
   text: { en: "The song split into 36 bands, a ring for each, with the low notes in the middle. Silent, the rings lie flat as a disc; the kick lifts the middle into a dome, and the hi-hat lifts the rim. `reduce(:+)` stacks the rings, as `+` stacks two. All 36 in one go nest too deep for the playground, so it stacks six at a time, then the stacks. Click the picture for sound.", ja: "曲を36の帯に分けて、帯ごとに輪を1つ置きます。低い音が真ん中です。音がないと輪は平らな円盤ですが、キックで真ん中がドームのように、ハイハットでふちが浮き上がります。`reduce(:+)` は、`+` で2つの絵を重ねるように、輪を重ねます。36個を一度に重ねると遊び場には深すぎるので、6つずつ重ねてから、その束を重ねます。絵をクリックすると音が出ます。" }
   since: "0.4"
-  near: [twist, chimes, knob_flower]
+  near: [twist, chimes, bloom]
   try:
     from: "from: :hotpink, to: :cyan"
     to: "from: :gold, to: :crimson"
@@ -367,7 +367,7 @@
   title: { en: "Into the flower", ja: "花の奥へ" }
   text: { en: "Sixty flat outlines of a flower, and a few sums. `by(:mouse_x)` is a number from 0 to 1 that follows your mouse, and each outline goes its own share of the way, the heart the furthest: the flat rings turn into a deep flower you look into. Click the picture for sound: the bass opens the heart, and the high notes twist it.", ja: "平らな花の輪郭を60枚重ねて、少し計算しただけの絵です。`by(:mouse_x)` は、マウスについて動く 0〜1 の数です。輪郭ごとにマウスへ寄る割合が違い、芯ほど遠くまで動くので、奥をのぞきこむような深い花になります。絵をクリックすると音が出ます。低い音で芯が開き、高い音でねじれます。" }
   since: "0.5"
-  near: [wormhole, crown, twist]
+  near: [wormhole, marbles, harp]
   try:
     from: "points: 6"
     to: "points: 3"

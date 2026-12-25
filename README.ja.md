@@ -58,12 +58,12 @@ show silk.glowing, on: :black, paper: [832, 624]
 <td align="center"><b><a href="examples/showcase/lace.rb">レース</a></b><br>髪の毛ほど細い楕円132本が波打つ · 6行</td>
 </tr>
 <tr>
-<td align="center" width="50%"><a href="examples/showcase/spectrum.rb"><img src="docs/readme/media/spectrum.gif" alt="水色からすみれ色、ピンクへ移る細い棒240本の輪が、音楽ビジュアライザーのように跳ね、外側に薄いこだまが広がる。" width="100%"></a></td>
-<td align="center" width="50%"><a href="examples/showcase/galaxy.rb"><img src="docs/readme/media/galaxy.gif" alt="金からすみれ色へ移る1,100粒の種がひまわりのらせんに並び、瞬く白い星の上で銀河の腕のように巻いて回る。" width="100%"></a></td>
+<td align="center" width="50%"><a href="examples/reactions/bloom.rb"><img src="docs/readme/media/bloom.gif" alt="細い輪郭130枚が、芯のオレンジからピンク・すみれ色・青へ移りながら重なり、奥行きのある6枚花びらの花になる。動くマウスのほうへ曲がり、音楽に合わせてねじれる。" width="100%"></a></td>
+<td align="center" width="50%"><a href="examples/reactions/marbles.rb"><img src="docs/readme/media/marbles.gif" alt="ガラス玉の写真が8方向に映り、赤と青の花のような模様になる。写真がすべるにつれて形が変わる。" width="100%"></a></td>
 </tr>
 <tr>
-<td align="center"><b><a href="examples/showcase/spectrum.rb">曲のないスペクトラム</a></b><br>240本の棒を <code>in_fan</code> で輪に、1本ずつ別の拍で · 10行</td>
-<td align="center"><b><a href="examples/showcase/galaxy.rb">銀河</a></b><br>1,100粒の種を <code>in_spiral</code> に並べ、腕に巻く · 10行</td>
+<td align="center"><b><a href="examples/reactions/bloom.rb">花の奥へ</a></b><br>平らな輪郭130枚を、<code>by(:mouse_x)</code> の計算で動かす · 22行</td>
+<td align="center"><b><a href="examples/reactions/marbles.rb">ビー玉の万華鏡</a></b><br>写真を <code>image("marbles.jpg")</code> で読み、8枚の鏡で折りたたむ · 8行</td>
 </tr>
 <tr>
 <td align="center" width="50%"><a href="examples/showcase/poster.rb"><img src="docs/readme/media/poster.gif" alt="RUBY IS PLAY・ASOBI・あそび と読める水色とピンクの文字の輪が8重に、光る「あそび」を囲み、明るさの波が輪を回る。" width="100%"></a></td>
@@ -494,6 +494,10 @@ live_loop :steps do
 end
 ```
 
+<p align="center"><a href="examples/reactions/harp.rb"><img src="docs/readme/media/harp.gif" alt="黒の上に、琥珀色から水色へ移る光の弦が15本並ぶ。ポインタが通ると、弦が1本ずつ大きく揺れ、ゆっくり静まる。" width="480"></a></p>
+
+この[光のハープ](examples/reactions/harp.rb)は、`when_hovered` と `sending` を合わせたものです。マウスで弦をなぞると、Sonic Pi が1本ずつ鳴らします。
+
 ### 保存するたびに、絵が変わる
 
 スケッチを実行している間、asobi はファイルを見張っています。エディタで保存すると、ページを読み込み直さなくても絵が差し替わります。アニメーションの時計は止まらないので、動きを見ながら数字を調整できます。新しい動きを作っている間は前の動きが流れ続け、隅に小さな点が灯ります。できあがった瞬間に、曲ごと新しい動きに入れ替わります。
@@ -542,7 +546,7 @@ end
 </tr>
 </table>
 
-<!-- gallery: flower, kaleidoscope, harp -->
+ほかに、1,100粒の種が腕に巻く[銀河](examples/showcase/galaxy.rb)と、240本の棒が1本ずつ別の拍で跳ねる[曲のないスペクトラム](examples/showcase/spectrum.rb)があります。
 
 公式サイトの作例は、ブラウザの中でそのまま書き換えられます。画像を選び、「遊び場で開く」を押してください。
 
