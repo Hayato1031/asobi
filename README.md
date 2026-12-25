@@ -317,6 +317,17 @@ show glow, on: :black, grain: true
 </tr>
 </table>
 
+### Photos and logos
+
+`image("marbles.jpg")` is a picture like any other. Move it, repeat it, spin it, or put it in a kaleidoscope. It takes a PNG, JPG or SVG file of up to 10 MB, looked for from the folder of the sketch. The longer side is 100; give `image("marbles.jpg", 200)`, `width:` or `height:` for another size. `image("logo.png").colored(:hotpink)` paints every part of a logo that you can see.
+
+```ruby
+marbles = image("marbles.jpg", 200).rotate(by(:mouse_x) * 90).move(right: 40, up: 50)
+show marbles.kaleidoscope(8).spin(every: 30), on: :black
+```
+
+`marbles.jpg` is in [examples/reactions](examples/reactions/). Copy it next to your sketch, or use a photo of your own. A saved `.html` or `.svg` file carries the photo inside. Cameras write notes into a photo, such as where and when it was taken. asobi leaves them out of the copy it shows and saves. In the playground, you can drop your own photo on the page. It stays in that tab and does not go into a share link.
+
 ### Put an effect on the whole screen
 
 One word in `show` lays an effect over the whole screen, background and all: `crt:` turns it into an old TV, `chromatic:` pulls red, green and blue apart, `glitch:` breaks it up, `pixelated:` draws it in big square pixels, and `feedback:` lays each frame over a bigger, turned copy of the one before. `true` picks a strength that suits the effect, a number from 0 to 1 sets your own, and a value moves it while the picture plays. Here the bass of the song swells the flower, and every beat pulls the colours apart.
@@ -531,6 +542,8 @@ Each piece is a single Ruby file. Select a picture to read its code. From a chec
 </tr>
 </table>
 
+<!-- gallery: flower, kaleidoscope, harp -->
+
 The examples on the website can be edited right in the browser. Select an animation, then **Open in playground**.
 
 | Flower | Through a heart |
@@ -551,6 +564,7 @@ Look up arguments and defaults in the [method reference](https://asobi.myura.me/
 | --- | --- |
 | **Start with a shape** | `circle` `ellipse` `rect` `square` `triangle` `polygon` `star` `line` `text` |
 | **Playful shapes** | `heart` `petal` |
+| **Photos and logos** | `image("cat.jpg")` (PNG, JPG, SVG), with a size, `width:` or `height:` |
 | **Draw lines** | `arc` `wave` `ring` `path` |
 | **Layer and combine** | `+` `on` `under` `beside` `above` `repeat` (`*`), and `align:` to line two pictures up by an edge |
 | **Arrange** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each`, and `in_row(align: :bottom)` or `to_art(align: :bottom, gap: 2)` for a bar chart |

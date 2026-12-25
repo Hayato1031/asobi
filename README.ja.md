@@ -317,6 +317,17 @@ show glow, on: :black, grain: true
 </tr>
 </table>
 
+### 写真とロゴを使う
+
+`image("marbles.jpg")` は、ほかの絵と同じ「絵」です。動かす、並べる、回す、万華鏡にする、どれもできます。PNG・JPG・SVG のファイル（10 MB まで）を、スケッチのあるフォルダから探します。大きさは、長い辺が 100 です。`image("marbles.jpg", 200)` や `width:`、`height:` で変えられます。`image("logo.png").colored(:hotpink)` は、ロゴの見えている所を全部塗ります。
+
+```ruby
+marbles = image("marbles.jpg", 200).rotate(by(:mouse_x) * 90).move(right: 40, up: 50)
+show marbles.kaleidoscope(8).spin(every: 30), on: :black
+```
+
+`marbles.jpg` は [examples/reactions](examples/reactions/) にあります。スケッチの隣にコピーするか、自分の写真を使ってください。保存した `.html` や `.svg` には、写真も一緒に入ります。写真には、撮った場所や時刻が記録されていることがあります。asobi が表示や保存に使う写しには、その記録を入れません。遊び場では、自分の写真をページにドロップできます。写真はそのタブの中だけにあり、共有リンクには入りません。
+
 ### 画面全体に効果をかける
 
 `show` に1語足すだけで、背景も含めた画面全体に効果がかかります。`crt:` は古いテレビ、`chromatic:` は赤・緑・青のずれ、`glitch:` は画面の乱れ、`pixelated:` は大きな四角い画素、`feedback:` は前の画面を少し大きく回して重ねる残像です。`true` はその効果にちょうどよい強さ、0 から 1 の数は自分で決めた強さです。値を渡すと、再生しながら強さが動きます。この例では、曲の低い音で花がふくらみ、拍ごとに色がずれます。
@@ -531,6 +542,8 @@ end
 </tr>
 </table>
 
+<!-- gallery: flower, kaleidoscope, harp -->
+
 公式サイトの作例は、ブラウザの中でそのまま書き換えられます。画像を選び、「遊び場で開く」を押してください。
 
 | 花 | ハートの窓 |
@@ -551,6 +564,7 @@ end
 | --- | --- |
 | **形を作る** | `circle` `ellipse` `rect` `square` `triangle` `polygon` `star` `line` `text` |
 | **遊びの形** | `heart` `petal` |
+| **写真とロゴ** | `image("cat.jpg")`（PNG・JPG・SVG）。大きさは数か `width:` `height:` |
 | **線を描く** | `arc` `wave` `ring` `path` |
 | **重ねる・並べる** | `+` `on` `under` `beside` `above` `repeat`（`*`）、辺でそろえる `align:` |
 | **配置する** | `in_row` `in_column` `in_grid` `in_ring` `in_fan` `in_spiral` `scattered` `change_each`、棒グラフは `in_row(align: :bottom)` か `to_art(align: :bottom, gap: 2)` |
