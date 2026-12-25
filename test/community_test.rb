@@ -224,6 +224,17 @@ class CommunityTest < Minitest::Test
     end
   end
 
+  # For now: nobody has looked at a photo in a piece someone sends.
+  def test_a_picture_file_is_refused
+    sites, inside = AsobiSite.images["marbles.jpg"].entry, { "id" => "0123456789ab", "src" => "data:image/png;base64,iVBORw0KGgo=" }
+    [sites, inside].each do |image|
+      with_star do |data, star|
+        write(data, "tiny_star", star.merge("reel" => star["reel"].merge("images" => [image])))
+        assert_includes refusal(data), "its reel shows a picture file (image): the pieces people send have none for now", image["src"][0, 20]
+      end
+    end
+  end
+
   def test_wrong_types_and_unknown_keys_are_refused
     { { "every" => "5" } => "every should be null or a number of seconds",
       { "every" => -1 } => "every should be null or a number of seconds",

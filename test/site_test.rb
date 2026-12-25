@@ -489,27 +489,29 @@ class SiteTest < Minitest::Test
                    "assets/../beat.wav", "assets/sub/beat.wav", "https://example.com/beat.wav", "../assets/beat.wav", "assets/", null];
     console.log(JSON.stringify({
       names: Object.keys(o).sort(), controls: o.controls, keys: o.keys, language: o.language, knobs: o.knobs,
-      sameSong: mounted.length === 2 && mounted[1].song === o.song, urls: forms.map((s) => o.song(s)),
+      sameSong: mounted.length === 2 && mounted[1].song === o.song, urls: forms.map((s) => o.song(s)), images: ["assets/marbles.jpg", ...forms.slice(1)].map((s) => o.image(s)),
       untouched: got === reel && got.song.src === "assets/beat.wav",
       clock: S.clock() >= 0, loops: [S.inLoop(2.45, 4), S.inLoop(6.4, 4), S.inLoop(75.25, 0), S.inLoop(0, 2), S.inLoop(-0.004, 4)]
     }));
   JS
 
-  # The pages never rewrite a reel's song (check.js refuses other forms): the
-  # player gets a song function that turns only "assets/<name>" into a URL
-  # from the page's root, so the site's song plays from / and /ja/ alike.
-  # No buttons, no keys; the sliders with data-knobs.
-  def test_pages_mount_players_with_the_song_through_the_page
+  # The pages never rewrite a reel's song or its pictures (check.js refuses
+  # other forms): the player gets a function for each that turns only
+  # "assets/<name>" into a URL from the page's root, so the site's song and
+  # its pictures come to / and /ja/ alike. No buttons, no keys; the sliders
+  # with data-knobs.
+  def test_pages_mount_players_with_the_song_and_the_pictures_through_the_page
     site_js = part("site.js")
-    { %w[ja 1] => "../assets/beat.wav", %w[en 0] => "assets/beat.wav" }.each do |(lang, knobs), url|
+    { %w[ja 1] => "../assets/", %w[en 0] => "assets/" }.each do |(lang, knobs), assets|
       out, err, status = capture3_utf8(node, "-e", SITE_JS_MOUNT, site_js, lang, knobs)
       assert status.success?, err
       got = JSON.parse(out)
-      assert_equal (knobs == "1" ? %w[controls keys knobs language song] : %w[controls keys language song]), got["names"], lang
+      assert_equal (knobs == "1" ? %w[controls image keys knobs language song] : %w[controls image keys language song]), got["names"], lang
       assert_equal [false, false, lang], got.values_at("controls", "keys", "language")
       knobs == "1" ? assert_equal(true, got["knobs"]) : assert_nil(got["knobs"])
       assert got["sameSong"], "one function for every player"
-      assert_equal [url] + [nil] * 9, got["urls"], lang
+      assert_equal ["#{assets}beat.wav"] + [nil] * 9, got["urls"], lang
+      assert_equal ["#{assets}marbles.jpg"] + [nil] * 9, got["images"], lang
       assert got["untouched"], "the reel keeps its src"
       assert got["clock"]
       assert_equal %w[2.4 2.4 75.2 0.0 0.0], got["loops"]
@@ -2566,6 +2568,27 @@ class SiteTest < Minitest::Test
     assert_includes message, "words.yml, ring, example 1: the site has only one song"
   ensure
     FileUtils.rm_rf(File.dirname(other))
+  end
+
+  # image finds the two the site ships, as assets/<name>; any other stops the build.
+  def test_an_example_shows_only_the_pictures_the_site_ships
+    snippet = AsobiSite::Snippet.new(code: "", file: "words.yml", entry: "image, example 1", label: "image")
+    builder = AsobiSite::Builder.new(data: FIXTURES, out: Dir.mktmpdir, log: nil)
+    logo, marbles = AsobiSite.images.values_at("logo.svg", "marbles.jpg")
+    reel = { "asobi" => "canvas", "images" => [logo, marbles].map { |file| { "id" => file.id, "src" => "/image/#{file.id}" } }, "scene" => ["draw", 0, 0] }
+    shipped = builder.send(:site_images, reel, snippet)
+    assert_equal [{ "id" => logo.id, "src" => "assets/logo.svg" }, { "id" => marbles.id, "src" => "assets/marbles.jpg" }], shipped["images"]
+    assert_equal reel.except("images"), shipped.except("images")
+    other = reel.merge("images" => [{ "id" => "0123456789ab", "src" => "/image/0123456789ab" }])
+    error = assert_raises(AsobiSite::BuildError) { builder.send(:site_images, other, snippet) }
+    assert_equal 'words.yml, image, example 1: the site has only two pictures; use image "marbles.jpg" or image "logo.svg"', error.message
+
+    { %(show image("cat.jpg", 40)) => 'The site has only two pictures; use image "marbles.jpg" or image "logo.svg"',
+      %(show image("marbles.jpg", 40), renderer: :svg) => "the playground does not draw image with renderer: :svg; leave renderer: :svg out" }.each do |code, words|
+      message = build_error { |data| edit(File.join(data, "words.yml")) { _1.sub("show ring.colored(:teal)", code) } }
+      assert_includes message, "ring, example 1", code
+      assert_includes message, words, code
+    end
   end
 
   # A heavy motion is drawn again at a lower fps, with everything show and

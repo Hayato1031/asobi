@@ -152,6 +152,10 @@ module AsobiSite
   # Reel is from the site's root; the page's script puts its root in front.
   SONG = File.join(ROOT, "examples", "reactions", "beat.wav")
   SONG_SRC = "assets/beat.wav"
+  # The photo the site ships (as assets/marbles.jpg), and next to it a logo, the
+  # site's own flower (assets/logo.svg, Decor): image "marbles.jpg" and image
+  # "logo.svg" are for the examples, like the song (AsobiSite.images).
+  PHOTO = File.join(ROOT, "examples", "reactions", "marbles.jpg")
 
   class BuildError < StandardError; end
 
@@ -708,6 +712,20 @@ module AsobiSite
   # The id of the site's song (the same as play gives it: Asobi::Song).
   def song_id = @song_id ||= Digest::SHA256.file(SONG).hexdigest[0, 12]
 
+  # The files of the pictures the site ships: name => bytes. The examples run
+  # next to them.
+  def image_files = @image_files ||= { "marbles.jpg" => File.binread(PHOTO), "logo.svg" => Decor.logo }.freeze
+
+  # The same as image sees them (Asobi::ImageFile), by name. What the site
+  # serves is their copies, as everywhere, and their src in a Reel is from the
+  # site's root.
+  def images
+    @images ||= image_files.to_h { |name, bytes| [name, Asobi::ImageFile.read(bytes, name:).with(src: "assets/#{name}")] }.freeze
+  end
+
+  # For an error: image "marbles.jpg" or image "logo.svg".
+  def images_to_write = images.keys.map { "image #{_1.inspect}" }.join(" or ")
+
   # FNV-1a (32 bit) of the UTF-8 bytes: names a reel file. The playground
   # computes the same in JavaScript to find a pre-rendered picture.
   def code_key(code)
@@ -901,7 +919,8 @@ module AsobiSite
   #
   #   - in Ruby: its size, its JSON, its keys and their types, its id, the
   #     SHA-256 of the piece's code (a stale file stops the build), the
-  #     reel's code, REEL_BUDGET, and the site's one song (beat.wav);
+  #     reel's code, REEL_BUDGET, the site's one song (beat.wav), and no
+  #     picture files (image);
   #   - in node, once for all pieces (site/community_check.cjs), with the
   #     checkers the pages themselves use: AsobiCheck.reel
   #     (lib/asobi/web/check.js) for a Canvas reel, AsobiSafeReel.reel
@@ -1032,6 +1051,8 @@ module AsobiSite
         raise Invalid, "its reel plays a song other than the site's own (beat.wav): the site has only one song; " \
                        "the piece must use play \"beat.wav\""
       end
+      # (check.js lets a photo through that is inside the reel: nobody here has looked at it.)
+      raise Invalid, "its reel shows a picture file (image): the pieces people send have none for now" if reel.key?("images")
 
       size = Asobi::Reel.json(reel).bytesize
       if size > REEL_BUDGET
@@ -1802,12 +1823,15 @@ module AsobiSite
   module Decor
     module_function
 
+    # A fan of petals: the browser-tab icon, and the logo for image "logo.svg".
+    def flower = Asobi.petal(length: 20, width: 9).repeat(6).in_fan.colored(:deeppink, :cyan)
+    def logo = Asobi::SVG.document(flower, margin: 2, background: nil).freeze
+
     def pictures
       a = Asobi
       plus = a.line(length: 5).outlined("#ffffff", width: 0.6) + a.line(length: 5).rotate(90).outlined("#ffffff", width: 0.6)
       {
-        # a fan of petals: the browser-tab icon
-        "favicon.svg" => [a.petal(length: 20, width: 9).repeat(6).in_fan.colored(:deeppink, :cyan), { margin: 2, background: :black }],
+        "favicon.svg" => [flower, { margin: 2, background: :black }],
         # the registration mark pinned to the corners of paper cards
         "mark.svg" => [a.ring(radius: 5, thickness: 0.8).colored("#9a9aa6") + a.line(length: 18).outlined("#9a9aa6", width: 0.8) +
                        a.line(length: 18).rotate(90).outlined("#9a9aa6", width: 0.8), { margin: 0, background: nil }],
@@ -1935,6 +1959,7 @@ module AsobiSite
       Asobi.language = :en
       scratch = Dir.mktmpdir("asobi-site") # a sketch that saves a file saves it here, not in the project
       FileUtils.cp(SONG, scratch)           # so play "beat.wav" finds the site's song
+      AsobiSite.image_files.each { |file, bytes| File.binwrite(File.join(scratch, file), bytes) } # and image its pictures
       snippets.group_by(&:code).each do |code, same|
         first = same.first
         name = first.label.to_s.gsub(/[^\w]+/, "_") + ".rb"
@@ -1944,10 +1969,10 @@ module AsobiSite
           Asobi::Reel.error("took longer than #{RUN_TIMEOUT} seconds")
         end
         if reel["error"]
-          same.each { failures << [_1, reel["error"]] }
+          same.each { failures << [_1, reel["error"] + other_image(code)] }
           next
         end
-        reel = site_song(lighter(reel, code, same.first), same.first)
+        reel = site_images(site_song(lighter(reel, code, same.first), same.first), same.first)
         key = AsobiSite.code_key(code)
         if (other = @results.values.find { _1.key == key })
           raise BuildError, "two different examples have the same picture key #{key}; change one of them slightly (#{other.reel["code"].lines.first})"
@@ -1982,6 +2007,33 @@ module AsobiSite
       end
 
       reel.merge("song" => song.merge("src" => SONG_SRC))
+    end
+
+    # The pictures of image come from the site itself, too (assets/marbles.jpg),
+    # and it has only two. Not in a SVG reel (renderer: :svg): there the picture
+    # is inside every frame, and the playground does not draw it.
+    def site_images(reel, snippet)
+      where = "#{snippet.file}, #{snippet.entry}"
+      if reel["asobi"] != "canvas"
+        return reel unless reel["frames"].any? { _1.include?("<image ") }
+
+        raise BuildError, "#{where}: the playground does not draw image with renderer: :svg; leave renderer: :svg out"
+      end
+      return reel unless reel["images"]
+
+      reel.merge("images" => reel["images"].map do |image|
+        file = AsobiSite.images.each_value.find { _1.id == image["id"] }
+        raise BuildError, "#{where}: the site has only two pictures; use #{AsobiSite.images_to_write}" unless file
+
+        image.merge("src" => file.src)
+      end)
+    end
+
+    # What to add to the error of an example that names a picture the site does
+    # not have, else "".
+    def other_image(code)
+      names = code.scan(/\bimage[ (]+["']([^"'\n]+)["']/).flatten - AsobiSite.images.keys
+      names.empty? ? "" : "\nThe site has only two pictures; use #{AsobiSite.images_to_write}"
     end
 
     # Pages must stay light. A Canvas reel heavier than REEL_BUDGET stops the
@@ -2066,6 +2118,7 @@ module AsobiSite
       assets = File.join(@out, "assets")
       Dir.glob(File.join(ASSETS, "*")).reject { part?(_1) }.each { FileUtils.cp(_1, assets) }
       FileUtils.cp(SONG, File.join(@out, SONG_SRC))
+      AsobiSite.images.each_value { File.binwrite(File.join(@out, _1.src), _1.data) }
       cards = (@content.examples.map { _1["id"] } + ["sonic_pi"] + @content.articles.map { "learn-#{_1.slug}" }).map { File.join(CARDS, "#{_1}.png") }.select { File.file?(_1) }
       FileUtils.mkdir_p(File.join(@out, "cards"))
       FileUtils.cp(cards, File.join(@out, "cards"))
@@ -3324,7 +3377,7 @@ module AsobiSite
       ratio = (w.to_f / [hgt.to_f, 1e-9].max).clamp(0.6, 2.4).round(3)
       bg = r.background
       still = if file then %(<img class="pic-still" src="#{root}reels/#{r.key}.svg" alt="" loading="lazy">)
-              else r.still('class="pic-still"', ' aria-hidden="true" focusable="false"')
+              else from_assets(r.still('class="pic-still"', ' aria-hidden="true" focusable="false"'))
               end
       player = ""
       if live && r.live?
@@ -3337,6 +3390,14 @@ module AsobiSite
       kind = AsobiSite.light?(bg) ? "paper" : "screen"
       pic = %(<div class="pic" role="img" aria-label="#{h(ui(:picture_of, label))}" style="background:#{h(bg)};--r:#{ratio}"#{player}>#{still}</div>)
       %(<div class="shot #{kind} #{css}" style="--r:#{ratio}">#{pic}#{readout ? readout_for(r) : ""}</div>)
+    end
+
+    # Inline SVG that shows the site's own pictures by their address, not with the
+    # whole file inside (as asobi writes it): a page can have many.
+    def from_assets(svg)
+      return svg unless svg.include?("<image ")
+
+      AsobiSite.images.each_value.reduce(svg) { |text, file| text.gsub(file.data_uri) { "#{root}#{file.src}" } }
     end
 
     # Does this page show a picture with screen effects (so it loads screen.js)?

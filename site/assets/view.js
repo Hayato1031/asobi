@@ -51,7 +51,7 @@
       stage.hidden = false;
       // No buttons: a sketch's own sliders, keys, clicks and sound work.
       player = AsobiPlayer.mount(stage, { controls: false, knobs: true, keys: true, code: false,
-                                         language: cfg.lang, song: AsobiSite.songUrl });
+                                         language: cfg.lang, song: AsobiSite.fileUrl, image: AsobiSite.fileUrl });
       Steps.hands(stage, function () { return AsobiSketch.settings(player, onScreen); });
       Steps.took("view");
     }
