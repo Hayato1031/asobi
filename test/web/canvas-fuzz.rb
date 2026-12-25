@@ -15,10 +15,12 @@
 # OUT_DIR/cases.jsonl (a case's JSON on each line), OUT_DIR/moving.jsonl
 # (the same from the moving reels, with SEED + 1) and OUT_DIR/values.jsonl
 # (stage 3's sliders and toggles and 0.4.1's OSC at random, with SEED + 3:
-# [whether the check passes it, the reel]). test/canvas_check_test.rb runs the same kind
+# [whether the check passes it, the reel]) and OUT_DIR/items.jsonl (the same
+# of 0.5.0's items and tracks, with SEED + 5). test/canvas_check_test.rb runs the same kind
 # of cases through check.js (test/web/canvas-check.js); a test of the
 # painter can draw the ones check.js lets through.
 require "json"
+require_relative "../../tools/canvas/whole"
 
 module CanvasFuzz
   SEED = 20_261_211
@@ -336,6 +338,229 @@ module CanvasFuzz
         list.uniq.size == list.size && list.sort == names.sort
     end
   end
+
+  # --- 0.5.0's items and tracks (DESIGN.md section 18, "コマの新しい書き方:リール"):
+  # small reels of one part of items (and one of whole frames), drawing shapes,
+  # colours, looks, moves and shared parts of tracks; now and then a number
+  # out of range, a text cut short, a track of another length or where none
+  # may be, an item the wrong way round. Few frames, items and numbers.
+  def items_cases(count: COUNT, seed: SEED + 5)
+    random = Random.new(seed)
+    Array.new(count) do
+      reel = Items.new(random).reel
+      JSON.generate([ItemRules.new(reel).pass?, reel])
+    end
+  end
+
+  # Makes such a reel. A length of nil: where no track may be.
+  class Items
+    NUMBERS = { "n" => -> { _1.rand(-50.0..50.0).round(3) }, "p" => -> { _1.rand(0.001..50.0).round(3) }, "z" => -> { [0, _1.rand(0.0..9.0).round(3)].sample(random: _1) },
+                "a" => -> { [0, 1, _1.rand(0.0..1.0).round(3)].sample(random: _1) }, "A" => -> { _1.rand(0.001..0.999).round(3) },
+                "b" => -> { _1.rand(0..255) } }.freeze
+
+    def initialize(random)
+      @random = random
+      @tracks = []
+      @tables = { "colors" => [[0, 0, 0, 1]], "gradients" => [["linear", 0, 0, 9, 9, [0, 0]]], "looks" => [{ "fill" => 0 }], "shapes" => [["circle", 1]], "shared" => [["draw", 0, 0]] }
+    end
+
+    def slip?(one_in = 60) = @random.rand(one_in).zero?
+
+    def reel
+      n = @random.rand(1..6)
+      items = Array.new(@random.rand(0..5)) do
+        first, last = Array.new(2) { @random.rand(n) }.minmax
+        node = node(last - first + 1, 0)
+        first, last = [[last, first], [first - 1, last], [first, n], [first + 0.5, last]].sample(random: @random) if slip?
+        [first, last, node]
+      end
+      part = { "n" => slip? ? [0, -1, 3601, 2.5].sample(random: @random) : n, "items" => items }
+      part["between"] = slip?(20) ? false : true if @random.rand(4).zero?
+      frames = [part, Array.new(2) { [node(nil, 1)] }]
+      scene = ["group", [["frames", 0, 1, 0, [0, 0, 9, 9]], ["frames", 1, 2, 0, [0, 0, 9, 9]], node(nil, 1)]]
+      reel = { "asobi" => "canvas", "v" => 1, "view" => [0, 0, 10, 10], "background" => [255, 255, 255, 1], "fps" => 60 }
+      reel["tracks"] = @tracks if @tracks.any? || slip?
+      reel.merge(@tables.slice("colors", "gradients", "looks", "shapes"), "fonts" => [], "shared" => @tables["shared"], "frames" => frames,
+                 "scene" => scene, "code" => nil, "error" => nil)
+    end
+
+    # A number of +kind+ (check.js's letters), or a track of them +length+ long.
+    def number(kind, length)
+      kind = NUMBERS.keys.sample(random: @random) if slip?(200)
+      length = @random.rand(1..6) if slip?(length ? 200 : 400)
+      return NUMBERS[kind].call(@random) if !length || @random.rand(3).zero?
+
+      used = @tracks.each_index.select { |i| @made && @made[i] == [kind, length] }
+      return [used.sample(random: @random)] if used.any? && @random.rand(3).zero?
+
+      (@made ||= [])[@tracks.size] = [kind, length]
+      unit = (kind == "b") ^ slip?(200) ? 1 : 1000
+      numbers = Array.new(length) { NUMBERS[kind].call(@random) }
+      numbers = Array.new(length, numbers[0]) if @random.rand(4).zero?
+      @tracks << broken(WholeReel.text(numbers.map { (_1 * unit).round }, way: @random.rand(3), unit:))
+      [@tracks.size - 1]
+    end
+
+    def broken(text)
+      return text unless slip?(100)
+
+      at = @random.rand(text.size)
+      odd = @random.rand(31..127).chr
+      [text[0, at], text + odd, text[0, at] + odd + text[at + 1..], text[0, at] + text[at + 1..]].sample(random: @random)
+    end
+
+    def numbers(kinds, length) = kinds.chars.map { number(_1, length) }
+
+    # The place in table +name+ of a plain entry, or of a new one made by the block.
+    def entry(name, length)
+      return @random.rand(@tables[name].size) if slip?(150)
+      return 0 if @random.rand(3).zero?
+
+      made = yield
+      @tables[name].push(made).size - 1
+    end
+
+    def colour(length) = entry("colors", length) { numbers("bbba", length) }
+
+    def gradient(length)
+      entry("gradients", length) { @random.rand(2).zero? ? ["linear", *numbers("nnnn", length), [colour(length), 0]] : ["radial", *numbers("nnz", length), [0, colour(length), 0]] }
+    end
+
+    def look(length)
+      entry("looks", length) do
+        fill = @random.rand(3).zero? ? { "fill_gradient" => gradient(length) } : { "fill" => colour(length) }
+        @random.rand(2).zero? ? fill : fill.merge("stroke" => colour(length), "width" => number("p", length))
+      end
+    end
+
+    def shape(length)
+      entry("shapes", length) do
+        case @random.rand(4)
+        when 0 then ["circle", number("p", length)]
+        when 1 then ["ellipse", *numbers("pp", length)]
+        when 2 then ["rect", *numbers("nnpp", length)]
+        else ["path", [0, *numbers("nn", length), 2, *numbers("nnnnnn", length), 4], "nonzero"]
+        end
+      end
+    end
+
+    def node(length, depth)
+      case depth > 3 ? 0 : @random.rand(9)
+      when 0, 1 then ["draw", shape(length), look(length)]
+      when 2, 3 then ["move", *numbers("nn", length), node(length, depth + 1)]
+      when 4 then ["place", numbers("nnnnnn", length), node(length, depth + 1)]
+      when 5 then ["group", Array.new(2) { node(length, depth + 1) }]
+      when 6 then ["look", { "alpha" => number("A", length), "effects" => [["glow", number("z", length), colour(length)]], "region" => numbers("nnpp", length) }, node(length, depth + 1)]
+      when 7 then ["react", { "turn" => "click" }, node(length, depth + 1)]
+      else ["use", entry("shared", length) { node(length, depth + 1) }]
+      end
+    end
+  end
+
+  # The rules, once more: does check.js pass one of Items' reels? A look at a
+  # thing answers how long the tracks in it are (none: []), each one's
+  # numbers as their place asks, and all in one thing alike.
+  class ItemRules
+    KINDS = { "n" => ->(_) { true }, "p" => ->(v) { v.positive? }, "z" => ->(v) { v >= 0 }, "a" => ->(v) { v.between?(0, 1) },
+              "A" => ->(v) { v.positive? && v < 1 }, "b" => ->(v) { v == v.to_i && v.between?(0, 255) } }.freeze
+
+    def initialize(reel) = @reel = reel
+
+    def pass?
+      catch(:refused) do
+        @tracks = @reel.fetch("tracks", []).map { |text| read(text) }
+        @lives = {}
+        %w[colors gradients looks shapes shared].each { |name| @reel[name].each_index { |i| life(name, i) } }
+        part, whole = @reel["frames"]
+        refused unless part["n"].is_a?(Integer) && part["n"].between?(1, 3600) && part.fetch("between", true) == true
+        part["items"].each do |first, last, node|
+          refused unless first.is_a?(Integer) && last.is_a?(Integer) && first >= 0 && first <= last && last < part["n"]
+          refused unless (node(node) - [last - first + 1]).empty?
+        end
+        refused unless (whole.flatten(1) + [@reel["scene"]]).all? { node(_1).empty? }
+        true
+      end
+    end
+
+    def refused = throw(:refused, false)
+
+    def read(text)
+      refused unless text.match?(/\A[0-5][ !\#-;=?-\[\]-~]+\z/)
+      WholeReel.read(text)
+    rescue ArgumentError
+      refused
+    end
+
+    def one(lengths) = lengths.uniq.then { _1.size > 1 ? refused : _1 }
+
+    def number(value, kind)
+      return KINDS[kind].call(value) ? [] : refused unless value.is_a?(Array)
+
+      all, unit = @tracks[value[0]]
+      all.each { refused unless KINDS[kind].call(unit == 1 ? _1 : _1 / 1000.0) }
+      [all.size]
+    end
+
+    def numbers(values, kinds) = one(values.zip(kinds.chars).flat_map { |v, kind| number(v, kind) })
+
+    def life(name, index)
+      @lives[[name, index]] ||=
+        begin
+          entry = @reel[name][index]
+          case name
+          when "colors" then numbers(entry, "bbba")
+          when "gradients" then one(numbers(entry[1..-2], entry[0] == "linear" ? "nnnn" : "nnz") + entry[-1].flat_map { life("colors", _1) })
+          when "looks" then one(look(entry))
+          when "shapes" then shape(entry)
+          else
+            refused if uses(entry).any? { _1 >= index } # only the parts before it
+            node(entry)
+          end
+        end
+    end
+
+    def look(look)
+      look.flat_map do |field, value|
+        case field
+        when "fill_gradient" then life("gradients", value)
+        when "width" then number(value, "p")
+        else life("colors", value)
+        end
+      end
+    end
+
+    def shape(shape)
+      kind, *rest = shape
+      return numbers(rest[0][1, 2] + rest[0][4, 6], "nnnnnnnn") if kind == "path"
+
+      numbers(rest, { "circle" => "p", "ellipse" => "pp", "rect" => "nnpp" }.fetch(kind))
+    end
+
+    def uses(node)
+      case node[0]
+      when "use" then [node[1]]
+      when "group" then node[1].flat_map { uses(_1) }
+      when "draw", "frames" then []
+      else uses(node[-1])
+      end
+    end
+
+    def node(node)
+      kind, *rest = node
+      one(case kind
+          when "draw" then life("shapes", rest[0]) + life("looks", rest[1])
+          when "move" then numbers(rest[0, 2], "nn") + node(rest[2])
+          when "place" then numbers(rest[0], "nnnnnn") + node(rest[1])
+          when "group" then rest[0].flat_map { node(_1) }
+          when "react" then node(rest[1])
+          when "use" then life("shared", rest[0])
+          when "frames" then []
+          else
+            glow = rest[0]["effects"][0]
+            number(rest[0]["alpha"], "A") + number(glow[1], "z") + life("colors", glow[2]) + numbers(rest[0]["region"], "nnpp") + node(rest[1])
+          end)
+    end
+  end
 end
 
 if $PROGRAM_NAME == __FILE__
@@ -352,7 +577,8 @@ if $PROGRAM_NAME == __FILE__
   seed = Integer(ARGV[2] || CanvasFuzz::SEED)
   { "cases.jsonl" => CanvasFuzz.cases(bases, count:, seed:),
     "moving.jsonl" => CanvasFuzz.cases(moving, count:, seed: seed + 1),
-    "values.jsonl" => CanvasFuzz.values_cases(count:, seed: seed + 3) }.each do |file, cases|
+    "values.jsonl" => CanvasFuzz.values_cases(count:, seed: seed + 3),
+    "items.jsonl" => CanvasFuzz.items_cases(count:, seed: seed + 5) }.each do |file, cases|
     File.write(File.join(out, file), cases.join("\n") << "\n")
     puts "#{cases.size} cases in #{File.join(out, file)}"
   end

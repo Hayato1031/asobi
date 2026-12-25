@@ -236,8 +236,8 @@ class TempoTest < Minitest::Test
   def test_frames_made_later_keep_the_sketchs_tempo
     whole = Asobi::Sketch.run(SWING, name: "swing.rb")
     assert_nil whole["error"]
-    assert_equal ["move", 4.286, 0], whole["frames"][0][0][0].first(3) # 60 / 140 * 10, not 5
-    assert_equal [103], whole["frames"].map(&:size) # 4 beats at 140 bpm: 1.714 seconds, 60 frames a second
+    assert_equal ["move", 4.286, 0], whole_frames(whole)[0][0][0].first(3) # 60 / 140 * 10, not 5
+    assert_equal [103], frame_counts(whole) # 4 beats at 140 bpm: 1.714 seconds, 60 frames a second
 
     first = Asobi::Sketch.run(SWING, name: "swing.rb", preview: true)
     assert first["pending"]

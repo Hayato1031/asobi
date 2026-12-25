@@ -22,6 +22,7 @@ class SendingTest < Minitest::Test
   def reacts(reel)
     found = []
     walk = lambda do |node|
+      node = node["items"] if node.is_a?(Hash) # (a part of the frames table)
       next unless node.is_a?(Array)
 
       found << node[1] if node[0] == "react"

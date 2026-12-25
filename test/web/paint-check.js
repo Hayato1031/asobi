@@ -12,13 +12,28 @@
 //
 // As a module (test/web/clock-check.mjs, formula-check.mjs): load(paint,
 // check) gives a page of these canvases with AsobiPaint in it, and
-// Recorder() a quicker canvas that keeps each shape it is asked to draw.
+// Recorder() a quicker canvas that keeps each shape it is asked to draw;
+// record(f) what f draws on these canvases (test/web/same-check.js).
 "use strict";
 const fs = require("fs");
 const vm = require("vm");
 
-let canvases = 0, log = [];
+let canvases = 0, log = [], drawn = null;
 const plain = (v) => (v && v.id !== undefined ? `canvas${v.id}` : v && v.kind ? v.kind : v);
+
+// Every call that draws or cuts, in order, with what it is drawn with: a path
+// as its commands, a gradient with its stops, the transform and its fields.
+function record(f) {
+  drawn = [];
+  f();
+  const calls = drawn;
+  drawn = null;
+  return calls;
+}
+const whole = (v) => (v && v.id !== undefined ? { canvas: v.id } : v && v.kind ? [v.kind, ...(v.ops || v.stops || [])] : v);
+const FIELDS = [[/^fill/, ["fillStyle", "globalAlpha", "globalCompositeOperation"]], [/^stroke/, ["strokeStyle", "lineWidth", "globalAlpha", "globalCompositeOperation"]],
+  [/Text$/, ["font", "textAlign"]], [/^drawImage$/, ["globalAlpha", "globalCompositeOperation", "filter"]]];
+const SHADOW = ["shadowColor", "shadowBlur", "shadowOffsetX", "shadowOffsetY"]; // (what is left of the last one says nothing)
 
 // A path that keeps what it is made of; as points, each part a list of
 // [x, y] (curves and arcs in short lines) and whether it was closed.
@@ -109,8 +124,8 @@ function Canvas() {
     // A dot drawn blurred shows next to itself only where filters blur.
     getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(/blur/.test(state.filter) ? 255 : 0), width: w, height: h }),
     createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
-    createLinearGradient: (...a) => ({ kind: "linear:" + a.join(","), addColorStop() {} }),
-    createRadialGradient: (...a) => ({ kind: "radial:" + a.join(","), addColorStop() {} }),
+    createLinearGradient: (...a) => ({ kind: "linear:" + a.join(","), stops: [], addColorStop(...s) { this.stops.push(s); } }),
+    createRadialGradient: (...a) => ({ kind: "radial:" + a.join(","), stops: [], addColorStop(...s) { this.stops.push(s); } }),
     createPattern: () => ({ kind: "pattern" }),
     isPointInPath: (path, x, y, rule) => inside(path, ...back(m, x, y), rule),
     isPointInStroke: (path, x, y) => onLine(path, ...back(m, x, y), state.lineWidth),
@@ -119,6 +134,10 @@ function Canvas() {
     "fillText", "strokeText", "drawImage", "clip", "putImageData"]) {
     ctx[name] = (...args) => {
       log.push([id, name, ...args.map(plain)]);
+      if (drawn && !/^(save|restore|setTransform)$/.test(name)) {
+        const fields = FIELDS.flatMap(([re, names]) => (re.test(name) ? names : [])).concat(name === "drawImage" && state.shadowColor !== "rgba(0,0,0,0)" ? SHADOW : []);
+        drawn.push([{ canvas: id }, name, args.map(whole), m, Object.fromEntries(fields.map((k) => [k, whole(state[k])]))]);
+      }
       if (name === "setTransform") m = args;
       if (name === "drawImage" && state.shadowColor !== "rgba(0,0,0,0)") {
         // Where the shadow lands, from where the picture itself goes.
@@ -186,7 +205,7 @@ function load(paint, check, make = Canvas, fonts = undefined) {
   return sandbox;
 }
 
-module.exports = { Canvas, Recorder, Path2D, load, inside, onLine };
+module.exports = { Canvas, Recorder, Path2D, load, record, inside, onLine };
 
 // --- toggles (DESIGN.md section 16, "トグル"): a toggle's parts go round
 // while it is on; switched off (halt: its seconds then), each finishes its

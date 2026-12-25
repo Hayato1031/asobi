@@ -22,6 +22,8 @@
 //   moving.jsonl    the same from the moving reels
 //   values.jsonl    [passes, reel]: stage 3's fields at random, answered by
 //                   its rules written again in Ruby: check.js answers the same
+//   items.jsonl     the same of 0.5.0's items and tracks
+//   whole.json      moving-items.json with its items in whole frames: passes
 // and each MORE_DIR (tmp/canvas/corpus, kinds and moving: rake
 // canvas_fixtures) more reels asobi made, NAME.canvas.json, checked as
 // good/ is.
@@ -65,7 +67,7 @@ const answer = (value) => {
 // (a) the limits, as check.js tells them
 result.limits = {};
 for (const name of ["MAX_NODES", "MAX_DEPTH", "MAX_WORK", "MAX_CHARS", "MAX_TEXT", "MAX_FONT", "MAX_NAMES", "MAX_SONG",
-  "MAX_FRAMES", "MAX_ALL_FRAMES", "MAX_BANDS"]) {
+  "MAX_FRAMES", "MAX_ALL_FRAMES", "MAX_TRACKED", "MAX_BANDS"]) {
   result.limits[name] = Check[name];
 }
 result.frozen = Object.isFrozen(Check);
@@ -116,11 +118,14 @@ for (const other of more) {
 
 const baseText = fs.readFileSync(path.join(dir, "base.json"), "utf8");
 
+// The nodes of a frames part, whole frames or items.
+const partNodes = (part) => (Array.isArray(part) ? part.flat() : part.items.map((item) => item[2]));
+
 // Every node of reel r: the scene's, the shared parts', the frames parts'
 // and the windows'.
 function nodes(r) {
   const out = [];
-  const stack = [r.scene, ...r.shared, ...(r.frames || []).flat(2)];
+  const stack = [r.scene, ...r.shared, ...(r.frames || []).flatMap(partNodes)];
   while (stack.length) {
     const n = stack.pop();
     out.push(n);
@@ -414,6 +419,15 @@ const fields = (base, what, get, values) => values.map(([name, value]) => [`${wh
   else o[key] = value;
 }]);
 const INF = { raw: "1e999" };
+// Whole number n as a track writes one (docs/canvas-reel-v1.md, "Tracks"), and a track of list by its differences.
+const LETTERS = Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i)).filter((c) => !'"<>\\'.includes(c));
+const letters = (n) => {
+  let out = "";
+  for (; n >= 45; n = Math.floor(n / 45)) out += LETTERS[45 + n % 45];
+  return out + LETTERS[n];
+};
+const track = (list, unit = 1000) => (unit > 1 ? "1" : "4") + list.map((x, i) => Math.round((x - (list[i - 1] || 0)) * unit))
+  .map((d) => letters(d < 0 ? -2 * d - 1 : 2 * d)).join("");
 
 const MOVING_ATTACKS = [
   // the frames table, values and pending
@@ -861,6 +875,112 @@ const MOVING_ATTACKS = [
     r.shapes.push(["path", [0, 0, 0].concat(Array(9997).fill(4)), "nonzero"]);
     r.frames.push([Array(2000).fill(["hole"])]);
     r.scene = ["group", Array(2000).fill(["frames", 2, 1, 0, ROOM, ["draw", 4, 0]])];
+  }],
+  // 0.5.0's items and tracks (DESIGN.md section 18). The tracks table (12 and 13 are 3 numbers, 15 is one no item uses)
+  ...fields("items", "tracks", (r) => [r, "tracks"], [["left out", undefined], ["empty", []], ["null", null], ["as a string", "1! "],
+    ["as an object", { 0: "1!" }], ["a list too long to look at", sparse(4294967295)]]),
+  ...fields("items", "a track", (r) => [r.tracks, 15], [["''", ""], ["of no numbers", "1"], ["as a number", 1], ["null", null], ["as a list", [1, 2]],
+    ["of way 6", "6!"], ["of way 9", "9!"], ["of way a", "a!"], ["with \"", "1!\""], ["with <", "1<"], ["with >", "1>!"], ["with \\", "1\\"],
+    ["with DEL", "1\u007f"], ["with a new line", "1!\n"], ["with a new line first", "\n1!"], ["with a tab", "1!\t"], ["with é", "1é"], ["with 😀", "1😀"],
+    ["with \u0000", "1\u0000"], ["cut short", "1~"], ["cut short after a number", "1!Q"], ["cut short after a space", "1! "],
+    ["cut short in its times", "1! Q"], ["with two spaces", "1!  #"], ["with a space first", "1 !"], ["with a space first and times", "1 $"],
+    ["with a space first and no times", "1 !#"],
+    ["of only a space", "1 "], ["up to 2^31", "0" + letters(4294967296)], ["down to -2^31 - 1", "0" + letters(4294967297)],
+    ["past 2^31 by its differences", "1" + letters(4294967294) + "$"], ["past 2^31 by differences of differences", "2!" + letters(2e9) + " %"],
+    ["past -2^31 by its times", "1" + letters(1999999999) + " $"], ["of a number of 1,000 letters", "1" + "~".repeat(1000) + "!"],
+    ["of 1,000 letters that add nothing", "1" + "Q".repeat(1000) + "!"], ["8,000,001 long", "1! " + letters(8000000)],
+    ["a billion long", "1! " + letters(1e9)], ["2^60 long", "1! " + letters(2 ** 60)], ["past counting long", "1! " + "~".repeat(1000) + "!"]]),
+  // [k], where a number may be one: of a track there is
+  ...[["of two", [0, 1]], ["of none", []], ["-1", [-1]], ["0.5", [0.5]], ["as a string", ["0"]], ["out of range", [16]], ["null", [null]], ["in a list", [[0]]],
+    ["as an object", { 0: 0 }], ["as an object with a length", { 0: 0, length: 1 }], ["as a string itself", "0"], ["1e20", [1e20]], ["true", [true]]]
+    .flatMap(([name, v]) => [[`a track ${name} in a move`, (r) => [r.frames[0].items[2][2], 1]], [`a track ${name} in a circle`, (r) => [r.shapes[2], 1]],
+      [`a track ${name} in a path`, (r) => [r.shapes[5][1], 1]], [`a track ${name} in a colour`, (r) => [r.colors[5], 0]],
+      [`a track ${name} in a matrix`, (r) => [node(r, "place", (n) => n[2][0] === "group")[1], 0]]]
+      .map(([what, get]) => [what, "items", (r) => { const [o, key] = get(r); o[key] = v; }])),
+  // where a track may not be
+  ...[["in the view", (r) => [r.view, 0]], ["in the background", (r) => [r.background, 3]], ["as grain", (r) => [r, "grain"]], ["as fps", (r) => [r, "fps"]],
+    ["in a strength", (r) => [r.screen = {}, "crt"]], ["in a volume", (r) => [r.song = { id: ID, src: "/song/" + ID }, "volume"]],
+    ["in a word's every", (r) => [wordOf(r, "spin"), "every"]], ["in a word's to", (r) => [wordOf(r, "pulse"), "to"]], ["as a word's colour", (r) => [wordOf(r, "shift_color"), "from"]],
+    ["in a word's room", (r) => [node(r, "word")[3], 0]], ["as a word's room", (r) => [node(r, "word"), 3]], ["in a react", (r) => [reactOf(r, "click"), "note"], "sound"],
+    ["in a later", (r) => [node(r, "later"), 1]], ["in a frames node's part", (r) => [framesOf(r), 1]], ["in a frames node's every", (r) => [framesOf(r), 2]],
+    ["in a frames node's delay", (r) => [framesOf(r), 3]], ["in a frames node's room", (r) => [framesOf(r)[4], 0]], ["as a shape", (r) => [r.frames[0].items[0][2], 1]],
+    ["as a look", (r) => [r.frames[0].items[0][2], 2]], ["as a shared part", (r) => [node(r, "use"), 1]], ["as a fill", (r) => [r.looks[0], "fill"]],
+    ["as a fill gradient", (r) => [r.looks[7], "fill_gradient"]], ["as a gradient's colour", (r) => [r.gradients[1][5], 1]], ["as a gradient's colours", (r) => [r.gradients[1], 5]],
+    ["as a glow's colour", (r) => [r.frames[0].items[6][2][1].effects[1], 2]], ["as a sheet's gradient", (r) => [r.frames[0].items[6][2][1].sheet, 0]],
+    ["as a sheet", (r) => [r.frames[0].items[6][2][1], "sheet"]], ["as a region", (r) => [r.frames[0].items[6][2][1], "region"]], ["as a font", (r) => [r.shapes[6], 3]],
+    ["as a text's words", (r) => [r.shapes[6], 1]], ["as a path command", (r) => [r.shapes[5][1], 0]], ["as an origin", (r) => [r.shapes[6], 4]], ["as a matrix", (r) => [node(r, "place"), 1]],
+    ["as a colour", (r) => [r.colors, 5]], ["as a node", (r) => [r.frames[0].items[0], 2]], ["as an item's first frame", (r) => [r.frames[0].items[0], 0]],
+    ["as an item's last frame", (r) => [r.frames[0].items[0], 1]], ["as n", (r) => [r.frames[0], "n"]], ["as an item", (r) => [r.frames[0].items, 0]],
+    ["in the scene", (r) => { const n = ["move", 0, 0, ["draw", 0, 0]]; push(r, n); return [n, 1]; }],
+    ["in a whole frame", (r) => { const n = ["move", 0, 0, ["draw", 0, 0]]; r.frames[1][0].push(n); return [n, 1]; }],
+    ["in a frames node's child in the scene", (r) => { const n = ["move", 0, 0, ["draw", 0, 0]]; push(r, ["frames", 3, 4, 0, ROOM, n]); return [n, 1]; }]]
+    .flatMap(([what, get, out]) => [0, 11, 15].map((k) => [`track ${k} ${what}`, "items", (r) => {
+      const [o, key] = get(r);
+      if (out) delete o[out];
+      o[key] = [k];
+    }])),
+  ...[["a shape", ["draw", 2, 0]], ["a look", ["draw", 0, 4]], ["a look of its width", ["draw", 0, 6]], ["a look of its gradient's colours", ["draw", 0, 8]], ["a shared part", ["use", 1]],
+    ["a shared part that uses one", ["use", 2]], ["a sheet's gradient", ["look", { sheet: [1, 0, 0, 1, 1], region: ROOM }, ["draw", 0, 0]]],
+    ["a glow's colour", ["look", { effects: [["glow", 1, 5]], region: ROOM }, ["draw", 0, 0]]], ["a window's shape", ["look", { effects: [["clip", ["draw", 2, 0]]], region: ROOM }, ["draw", 0, 0]]],
+    ["a colour of shift_color", ["word", { is: "shift_color", every: 1, from: 5, to: 0 }, ["draw", 0, 0], ROOM]],
+    ["one of shift_color's more", ["word", { is: "shift_color", every: 1, from: 0, to: 1, more: [5] }, ["draw", 0, 0], ROOM]]]
+    .flatMap(([what, n]) => [[`${what} with tracks in the scene`, "items", (r) => push(r, n)], [`${what} with tracks in a whole frame`, "items", (r) => { r.frames[1][1].push(n); }]]),
+  ["a colour of shift_color with tracks in an item", "items", (r) => { wordOf(r, "shift_color").to = 5; }],
+  // lengths: a track as long as the item it is in, all in one entry alike
+  ...[["a 3 long track in an item of 4", (r) => { r.frames[0].items[8][2][2][1] = [12]; }], ["a 4 long track in an item of 3", (r) => { r.frames[0].items[2][2][1] = [0]; }],
+    ["a 1 long track in an item of 4", (r) => { r.frames[0].items[8][2][2][1] = [15]; }], ["an item one frame shorter than its tracks", (r) => { r.frames[0].items[0][1] = 2; }],
+    ["an item one frame longer than its tracks", (r) => { r.frames[0].items[2][0] = 0; }], ["tracks of two lengths in a shape", (r) => { r.shapes[3][2] = [13]; }],
+    ["tracks of two lengths in a colour", (r) => { r.colors[5][3] = [12]; }], ["a gradient's colours of another length", (r) => { r.gradients[1][1] = [12]; r.gradients[1][2] = [12]; r.gradients[1][3] = [12]; }],
+    ["a look's width of another length than its colours", (r) => { r.looks[5].width = [13]; }], ["a shared part's two lengths", (r) => { r.shared[1][1] = [12]; }],
+    ["a shared part of another length", (r) => { r.shared[3][1] = 2; }], ["a shape of another length than its look", (r) => { r.frames[0].items[1][2] = ["draw", 7, 5]; }],
+    ["a window of another length", (r) => { r.frames[0].items[7][2][1].effects[1][1] = ["draw", 7, 0]; }], ["a region of another length", (r) => { r.frames[0].items[7][2][1].region[1] = [12]; }],
+    ["a frames node's child of another length", (r) => { r.frames[4].items[0][2][5][1] = [12]; }]]
+    .map(([name, make]) => [name, "items", make]),
+  // numbers out of range, by their least and their most
+  ...[["a radius of 0", (r) => [r.shapes[2], 1], [4]], ["a radius below 0", (r) => [r.shapes[2], 1], [1]], ["a width of 0", (r) => [r.shapes[4], 3], [11]], ["a height below 0", (r) => [r.shapes[4], 4], [8]],
+    ["a text 0 big", (r) => [r.shapes[6], 2], [11]], ["a line 0 wide", (r) => [r.looks[5], "width"], [4]], ["a line below 0", (r) => [r.looks[5], "width"], [8]],
+    ["an alpha of 2", (r) => [r.colors[5], 3], [7]], ["an alpha below 0", (r) => [r.colors[5], 3], [1]], ["red 256 and more", (r) => [r.colors[5], 0], [16]], ["red -1", (r) => [r.colors[5], 0], [17]],
+    ["red in thousandths", (r) => [r.colors[5], 0], [0]], ["a look node's alpha at 0", (r) => [r.frames[0].items[6][2][1], "alpha"], [4]],
+    ["a look node's alpha at 1", (r) => [r.frames[0].items[6][2][1], "alpha"], [5]], ["a glow below 0", (r) => [r.frames[0].items[6][2][1].effects[0], 1], [1]],
+    ["a blur below 0", (r) => [r.frames[0].items[7][2][1].effects[0], 1], [8]], ["a shadow's blur below 0", (r) => [r.frames[0].items[6][2][1].effects[2], 3], [1]],
+    ["a radial gradient's radius below 0", (r) => [r.gradients[2], 3], [1]], ["a sheet 0 wide", (r) => [r.frames[0].items[6][2][1].sheet, 3], [4]], ["a region 0 high", (r) => [r.frames[0].items[6][2][1].region, 3], [11]]]
+    .map(([name, get, k]) => [`${name} by its track`, "items", (r) => {
+      r.tracks.push(track([255, 256, 0, 1], 1), track([1, 0, -1, 3], 1)); // 16, 17
+      const [o, key] = get(r);
+      o[key] = k;
+    }]),
+  // a part of items
+  ...fields("items", "a frames part's n", (r) => [r.frames[2], "n"], [["0", 0], ["-1", -1], ["1.5", 1.5], ["3,601", 3601], ["as a string", "3"], ["null", null], ["left out", undefined],
+    ["Infinity", INF], ["2^32", 2 ** 32], ["as a list", [3]], ["true", true]]),
+  ...fields("items", "a frames part's items", (r) => [r.frames[0], "items"], [["left out", undefined], ["null", null], ["as an object", { 0: [0, 3, ["draw", 0, 0]] }], ["as a number", 1], ["as a string", "items"],
+    ["with a hole", sparse(3)], ["2^32 - 1 long", sparse(4294967295)], ["with null", [null]], ["with an object", [{ 0: 0, 1: 3, 2: ["draw", 0, 0], length: 3 }]], ["of nodes", [["draw", 0, 0]]]]),
+  ...fields("items", "between", (r) => [r.frames[5], "between"], [["false", false], ["1", 1], ["null", null], ["as a string", "true"], ["0", 0]]),
+  ["a frames part with an unknown field", "items", (r) => { r.frames[0].every = 1; }],
+  ["a frames part with __proto__", "items", (r) => text(JSON.stringify(r).replace('{"n":3,"items":[]}', '{"n":3,"items":[],"__proto__":{"between":true}}'))],
+  ["a frames part with items by inheritance", "items", (r) => { r.frames[2] = Object.assign(Object.create({ items: [] }), { n: 3 }); }],
+  ["a list with an n", "items", (r) => { r.frames[1] = Object.assign(Array(3601).fill([]), { n: 1 }); }],
+  ["an empty list with an n", "items", (r) => { r.frames[1] = Object.assign([], { n: 3 }); }],
+  ["between on a list", "items", (r) => { r.frames[1] = { ...r.frames[1], between: true }; }],
+  ...[["of 2", (i) => { i.pop(); }], ["of 4", (i) => { i.push(1); }], ["that starts at -1", (i) => { i[0] = -1; }], ["that starts at 0.5", (i) => { i[0] = 0.5; }], ["that starts at '0'", (i) => { i[0] = "0"; }],
+    ["that starts at null", (i) => { i[0] = null; }], ["that ends before it starts", (i) => { i[0] = 3, i[1] = 2; }], ["that ends at n", (i) => { i[1] = 4; }], ["that ends at 1.5", (i) => { i[1] = 1.5; }],
+    ["that ends at 2^32", (i) => { i[1] = 2 ** 32; }], ["that ends at '3'", (i) => { i[1] = "3"; }], ["of no node", (i) => { i[2] = null; }], ["of a list of nodes", (i) => { i[2] = [["draw", 0, 0]]; }],
+    ["of nothing", (i) => { i[2] = ["group", []]; }]].map(([name, make]) => [`an item ${name}`, "items", (r) => { make(r.frames[0].items[4]); }]),
+  // as in whole frames: a hole's child, itself in itself, a shift look
+  ["a frames node without a child for its items' holes", "items", (r) => { r.frames[4].items[0][2].pop(); }],
+  ["a frames node with a child and no holes in its items", "items", (r) => push(r, ["frames", 0, 2, 0, ROOM, ["draw", 0, 0]])],
+  ["items with their own part in them", "items", (r) => { r.frames[0].items.push([0, 0, ["frames", 0, 1, 0, ROOM]]); }],
+  ["items with a later part in them", "items", (r) => { r.frames[0].items.push([0, 0, ["frames", 2, 1, 0, ROOM]]); }],
+  ["a shift look in an item outside shift_color", "items", (r) => { r.frames[0].items.push([0, 0, ["draw", 0, 3]]); }],
+  ["a hole in a shared part of tracks", "items", (r) => { r.shared[1][3][1].push(["hole"]); }],
+  // bombs
+  ["7,201 frames in all, by items", "items", (r) => { r.frames.push({ n: 3600, items: [] }, { n: 3580, items: [] }); }],
+  ["200 items of 100,000 nodes in every frame", "items", (r) => {
+    r.shared.push(["group", Array(99999).fill(["draw", 0, 0])]);
+    r.frames.push({ n: 3600, items: Array(200).fill([0, 3599, ["use", 4]]) });
+  }],
+  ["frames parts of items in each other, doubling 20 times", "items", (r) => {
+    for (let k = 6; k < 26; k++) r.frames.push({ n: 1, items: [[0, 0, ["frames", k - 1, 1, 0, ROOM]], [0, 0, ["frames", k - 1, 1, 0, ROOM]]] });
+    push(r, ["frames", 25, 1, 0, ROOM]);
   }]
 ];
 result.moving = attack(MOVING_ATTACKS, moving);
@@ -986,6 +1106,59 @@ Object.assign(result.edges, {
   "65 bands": answer(banded(65))
 });
 
+// 0.5.0's: numbers in tracks, and each frame counted by the items alive in it.
+const long = (n) => "1! " + letters(n - 1); // n times 0
+const items = (list, n = 2, scene = ["frames", 0, 1, 0, ROOM]) => framed([{ n, items: list }], scene);
+const holed = (more) => items([...Array(100).fill([0, 2, ["hole"]]), ...Array(99).fill([1, 1, ["hole"]]), ...Array(800 + more).fill([1, 2, ["draw", 0, 0]])],
+  3, ["frames", 0, 1, 0, ROOM, ["group", dots(999)]]);
+const weighty = (more, times = 1000, scene) => { // a path of 10,000 numbers drawn so often in both frames, and as often again in the second
+  const r = items([...Array(times).fill([0, 1, ["draw", 1, 0]]), ...Array(times).fill([1, 1, ["draw", 1, 0]]), ...more], 2, scene);
+  r.shapes.push(["path", [0, 0, 0].concat(Array(9997).fill(4)), "nonzero"], ["text", "x", 1, 0, "center", 0, 0]);
+  r.fonts = [["serif"]];
+  return r;
+};
+const beside = ["group", [["frames", 0, 1, 0, ROOM], ...Array(1000).fill(["draw", 1, 0])]]; // the frames, and the path 1,000 times
+Object.assign(result.edges, {
+  "8,000,000 numbers in tracks": answer(Object.assign(tiny(["draw", 0, 0]), { tracks: [long(1), long(4999999), long(3000000)] })),
+  "8,000,001 numbers in tracks": answer(Object.assign(tiny(["draw", 0, 0]), { tracks: [long(1), long(4999999), long(3000001)] })),
+  "an empty table of tracks": answer(Object.assign(tiny(["draw", 0, 0]), { tracks: [] })),
+  "whole reds in thousandths": answer(Object.assign(items([[0, 1, ["draw", 0, 1]]]),
+    { tracks: [track([255, 0])], colors: [[0, 0, 0, 1], [[0], 0, 0, 1]], looks: [{ fill: 0 }, { fill: 1 }] })),
+  "x from -2^31 to 2^31 - 1": answer(Object.assign(items([[0, 1, ["move", [0], 0, ["draw", 0, 0]]]]), { tracks: ["0" + letters(4294967295) + letters(4294967294)] })),
+  "items for 3,600 frames": answer(items([], 3600)),
+  "items for 3,601 frames": answer(items([], 3601)),
+  "items for 7,200 frames in all": answer(framed([{ n: 3600, items: [] }, Array(3599).fill([]), { n: 1, items: [] }], ["draw", 0, 0])),
+  "items for 7,201 frames in all": answer(framed([{ n: 3600, items: [] }, Array(3599).fill([]), { n: 2, items: [] }], ["draw", 0, 0])),
+  "200,000 nodes alive together": answer(items([[0, 0, ["group", dots(99999)]], [0, 1, ["group", dots(99999)]]], 2, ["draw", 0, 0])),
+  "200,001 nodes alive together": answer(items([[0, 0, ["group", dots(99999)]], [0, 1, ["group", dots(100000)]]], 2, ["draw", 0, 0])),
+  "150,000 nodes twice, not together": answer(items([[0, 0, ["group", dots(149999)]], [1, 1, ["group", dots(149999)]]])),
+  "items 1,000 deep": answer(items([[0, 1, moves(999)]])),
+  "items 1,001 deep": answer(items([[0, 1, moves(1000)]])),
+  "items with 200,000 nodes in holes": answer(holed(0)),
+  "items with 200,001 nodes in holes": answer(holed(1)),
+  "20,000,000 to draw alive together": answer(weighty([])),
+  "20,000,001 to draw alive together": answer(weighty([[1, 1, ["draw", 2, 0]]])),
+  "20,000,000 to draw beside items": answer(weighty([], 500, beside)),
+  "20,000,001 to draw beside items": answer(weighty([[1, 1, ["draw", 2, 0]]], 500, beside))
+});
+
+// Tracks too long, or that say they are, get no array: asked is the longest one
+// check.js made for them (read: for a track that passes).
+{
+  const Real = Int32Array, tracked = (tracks) => run(Object.assign(tiny(["draw", 0, 0]), { tracks }));
+  let asked = 0;
+  globalThis.Int32Array = function (n) {
+    asked = Math.max(asked, n);
+    return new Real(n);
+  };
+  const runs = [long(8000001), long(1e9), long(2 ** 60), "1! " + "~".repeat(300) + "!", "0" + "! ~~~~~!".repeat(1000)].map((t) => tracked([t]));
+  result.tracked = { answers: runs.map((r) => (r.ok ? "passed" : r.name === "AsobiCheckError" ? "refused" : r.name)), asked,
+    slowest: Math.max(...runs.map((r) => r.ms)), read: tracked([long(1000)]).ok && asked };
+  globalThis.Int32Array = Real;
+}
+result.numbers = Check.reel(good("moving-items.json")).T["#"].map((t) => Array.from(t, (x) => x / t.u));
+result.whole = answer(JSON.parse(fs.readFileSync(path.join(dir, "whole.json"), "utf8")));
+
 // Stage 3's: sliders and toggles' keys, 16 each (one key in two reacts counted once).
 const declared = (turns, names) => Object.assign(tiny(turns.length > 1 ? ["group", turns] : turns[0]), { values: names });
 const knobs = (n) => Array.from({ length: n }, (_, i) => `s${i}`);
@@ -1079,9 +1252,14 @@ for (const [name, passes] of JSON.parse(fs.readFileSync(path.join(dir, "sliders.
 // sliders and toggles' keys declared exactly as the reacts (and the screen
 // effects, stage 4) use them, a value with one source, a strength from 0 to 1:
 // a second opinion, simpler than check.js (recursive: these are small; within
-// a budget).
+// a budget). Items (0.5.0) are looked at in whole frames, which pass by themselves.
 function wrong(r) {
   const problems = [];
+  if (r.tracks || (r.frames || []).some((p) => !Array.isArray(p))) {
+    r = whole(r, problems);
+    const again = run(JSON.parse(JSON.stringify(r)));
+    if (!again.ok) problems.push(`in whole frames: ${again.message}`);
+  }
   const values = r.values || {}, used = { sliders: new Set(), toggles: new Set(), osc: new Set() };
   const within = (i, size, what) => {
     if (!(Number.isInteger(i) && i >= 0 && i < size)) problems.push(`${what} ${i}`);
@@ -1188,6 +1366,96 @@ function wrong(r) {
   return problems;
 }
 
+// r with its items as whole frames, read by the page's rules again: a node with its tracks' numbers of each frame,
+// and a table's entry with tracks as a new one for each. Tracks not as long as their item go in problems.
+function whole(r, problems) {
+  const tables = { colors: r.colors.slice(), gradients: r.gradients.slice(), looks: r.looks.slice(), shapes: r.shapes.slice(), shared: r.shared.slice() };
+  const tracks = (r.tracks || []).map((text) => {
+    const out = [], way = +text[0] % 3;
+    let i = 1, a = 0, b = 0, d;
+    const number = () => {
+      let v = 0, m = 1, c;
+      for (; (c = LETTERS.indexOf(text[i++])) >= 45; m *= 45) v += (c - 45) * m;
+      return v + c * m;
+    };
+    while (i < text.length) {
+      let times = 1;
+      if (text[i] === " ") i++, times = number();
+      else d = number(), d = d % 2 ? -(d + 1) / 2 : d / 2;
+      for (; times > 0; times--) {
+        const x = [d, a + d, 2 * a - b + d][way];
+        out.push(text[0] < "3" ? x / 1000 : x), b = a, a = x;
+      }
+    }
+    return out;
+  });
+  // v with the numbers of frame t of an item n long (null: of any length); the lists and objects in it too
+  const plain = (v, t, n) => {
+    if (Array.isArray(v) && v.length === 1 && typeof v[0] === "number") {
+      const list = tracks[v[0]] || [];
+      if (n !== null && list.length !== n) problems.push(`track ${v[0]} in an item of ${n}`);
+      return list[t];
+    }
+    return Array.isArray(v) ? v.map((x) => plain(x, t, n)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x, t, n)])) : v;
+  };
+  const then = (table, i, t, n) => { // entry i of table with its numbers then
+    const old = r[table][i];
+    if (table === "shared") return node(old, t, n);
+    if (table === "gradients") return [...old.slice(0, -1).map((v) => plain(v, t, n)), old[old.length - 1].map((c) => entry("colors", c, t, n))];
+    const now = plain(old, t, n);
+    if (table === "looks") {
+      for (const k of ["fill", "stroke"]) {
+        if (k in now) now[k] = entry("colors", now[k], t, n);
+        if (`${k}_gradient` in now) now[`${k}_gradient`] = entry("gradients", now[`${k}_gradient`], t, n);
+      }
+    }
+    return now;
+  };
+  const made = {};
+  const entry = (table, i, t, n) => { // its place: i, or a new one
+    if (r[table][i] === undefined) return i;
+    const now = JSON.stringify(then(table, i, t, n));
+    return now === JSON.stringify(r[table][i]) ? i : (made[table + now] ??= tables[table].push(JSON.parse(now)) - 1);
+  };
+  const node = (x, t, n) => {
+    const go = (y) => node(y, t, n);
+    switch (x[0]) {
+      case "draw": return ["draw", entry("shapes", x[1], t, n), entry("looks", x[2], t, n)];
+      case "use": return ["use", entry("shared", x[1], t, n)];
+      case "group": case "tiles": return [x[0], x[1].map(go)];
+      case "move": return ["move", plain(x[1], t, n), plain(x[2], t, n), go(x[3])];
+      case "place": return ["place", plain(x[1], t, n), go(x[2])];
+      case "word": case "react": case "later": return [x[0], x[1], go(x[2]), ...x.slice(3)];
+      case "frames": return x.length > 5 ? [...x.slice(0, 5), go(x[5])] : x;
+      case "look": {
+        const { sheet, effects, ...rest } = x[1], o = plain(rest, t, n);
+        if (sheet) o.sheet = [entry("gradients", sheet[0], t, n), ...plain(sheet.slice(1), t, n)];
+        if (effects) o.effects = effects.map((e) => (e[0] === "clip" || e[0] === "tile" ? [e[0], go(e[1])]
+          : e[0] === "shadow" || (e[0] === "glow" && e.length === 3) ? [...plain(e.slice(0, -1), t, n), entry("colors", e[e.length - 1], t, n)] : plain(e, t, n)));
+        return ["look", o, go(x[2])];
+      }
+    }
+    return x;
+  };
+  const { tracks: _, ...out } = r;
+  if (r.frames) {
+    out.frames = r.frames.map((part) => {
+      if (Array.isArray(part)) return part;
+      const list = Array.from({ length: part.n }, () => []);
+      part.items.forEach(([a, z, x]) => { for (let t = a; t <= z; t++) list[t].push(node(x, t - a, z - a + 1)); });
+      return list;
+    });
+  }
+  // no frame names an entry with tracks now: its first numbers in its place (a shared part: any other, as those it uses may be after it)
+  for (const table of ["shared", "looks", "gradients", "shapes", "colors"]) {
+    r[table].forEach((old, i) => {
+      const now = then(table, i, 0, null);
+      if (JSON.stringify(now) !== JSON.stringify(old)) tables[table][i] = table === "shared" ? ["draw", 0, 0] : now;
+    });
+  }
+  return Object.assign(out, tables);
+}
+
 // A line of file: a reel, or [whether it passes, the reel] (differ: the
 // check answers otherwise).
 const fuzz = (file) => {
@@ -1216,6 +1484,7 @@ const fuzz = (file) => {
 result.fuzz = fuzz("cases.jsonl");
 result.movingFuzz = fuzz("moving.jsonl");
 result.valuesFuzz = fuzz("values.jsonl");
+result.itemsFuzz = fuzz("items.jsonl");
 
 // (g) how long the check takes
 const time = (value, times) => {

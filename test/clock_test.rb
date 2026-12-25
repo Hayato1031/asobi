@@ -106,11 +106,12 @@ class ClockTest < Minitest::Test
   def test_ten_minutes_of_the_clock_draw_without_a_jump
     node_path = node
     reel = Asobi::Reel.of(picture, renderer: :canvas)
-    assert_equal [420, 660, 420], reel["frames"].map(&:size), "60 frames a second"
+    assert_equal [420, 660, 420], frame_counts(reel), "60 frames a second"
     assert_equal({ "toggles" => ["1"] }, reel["values"])
     json = Asobi::Reel.json(reel)
     %w[word frames hole later use react].each { |kind| assert_includes json, %(["#{kind}"), "a #{kind} node" }
-    input = { reel:, width: 800, height: 600, clicks: { first: 1, every: 13 }, values: { mouse_x: 5, mouse_y: 3 },
+    assert_includes json, '"tracks":["', "frames parts as items, their numbers in tracks"
+    input = { reel:, whole: WholeReel.of(reel), width: 800, height: 600, clicks: { first: 1, every: 13 }, values: { mouse_x: 5, mouse_y: 3 },
               toggles: { first: 1.5, every: 3.3 } }
     out, err, status = capture3_utf8(node_path, CHECK, PAINT, REEL_CHECK, stdin_data: JSON.generate(input, max_nesting: false))
     assert status.success?, err

@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "json"
+require_relative "../tools/canvas/whole"
 
 # docs/canvas-reel-v1.md, the format written down for people who make Reels
 # without asobi's Ruby, says what the check does (lib/asobi/web/check.js):
@@ -94,6 +95,7 @@ class ReelSpecTest < Minitest::Test
     assert_equal fields("LOOK").keys, named("Looks", "Field")
     assert_equal fields("LAYER").keys, named("The `look` node", "Field")
     assert_equal fields("VALUES").keys, named("Values", "Field of `values`")
+    assert_equal fields("PART"), table("Frames", "Field of a part").to_h { [_1[0].delete("`"), _1[1] == "yes"] }
     assert_equal fields("SCREEN").keys, named("Screen effects", "Field")
     assert_equal fields("SONG").keys, ticked(TEXT[/^`\{ "id".*?`/]).first.scan(/"(\w+)":/).flatten
   end
@@ -123,7 +125,7 @@ class ReelSpecTest < Minitest::Test
 
   def test_the_nodes_shapes_gradients_and_effects_are_check_js_s
     first = ->(heading, column) { table(heading, column).map { _1[0][/\["(\w+)"/, 1] }.uniq.sort }
-    walked = SOURCE[/switch \(Array\.isArray\(x\) && x\[0\]\) \{(.*?)default:/m, 1].scan(/case "(\w+)"/).flatten
+    walked = SOURCE[/switch \(isArray\(x\) && x\[0\]\) \{(.*?)default:/m, 1].scan(/case "(\w+)"/).flatten
     assert_equal (walked + fields("NODES").keys).sort, first.("Nodes: the scene", "Node")
     assert_equal NODES.sort, first.("Nodes: the scene", "Node")
     assert_equal fields("SHAPES").keys.sort, first.("Shapes", "Shape")
@@ -142,10 +144,34 @@ class ReelSpecTest < Minitest::Test
     assert_equal %w[bottom bottom_left bottom_right center left right top top_left top_right], origins.sort
   end
 
-  # s, l and w never reach a message: a draw and a kind of word or react say their own.
+  # w never reaches a message: a kind of word or react says its own.
   def test_the_letters_are_check_js_s
     plain = SOURCE[/var PLAIN = \{(.*?)^  \};/m, 1].scan(/^    "?([^\s"])"?: /).flatten
-    assert_equal (plain - %w[s l w]).sort, named("When a Reel is refused", "Letter").sort
+    assert_equal (plain - %w[w]).sort, named("When a Reel is refused", "Letter").sort
+  end
+
+  # The page's way to read a track (its table of examples, and its JavaScript) reads what check.js reads.
+  def test_the_way_to_read_a_track_is_check_js_s
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) } || skip("node is not installed")
+    rows = TEXT[/^\| Track \| Numbers \|\n\|[-|]+\|\n((?:\|.*\n)+)/, 1].lines.map { |row| row.match(/\A\| `(.*?)` \| (.*) \|\n\z/).captures }
+    assert_operator rows.size, :>=, 4
+    random = Random.new(1)
+    tracks = rows.map(&:first) + Array.new(200) do |i|
+      all = Array.new(random.rand(1..30)) { random.rand(3).zero? ? 0 : random.rand(-1_000_000..1_000_000) }
+      WholeReel.text(i.zero? ? [(2**31) - 1, -(2**31)] : all, way: i.zero? ? 0 : random.rand(3), unit: [1, 1000].sample(random:))
+    end
+    script = <<~JS
+      #{TEXT[/^```js\n(function readTrack.*?)^```$/m, 1] || flunk("no readTrack on the page")}
+      const check = require(process.argv[1]), reel = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      const numbers = check.reel(reel).T["#"].map((t) => Array.from(t, (x) => x / t.u));
+      process.stdout.write(JSON.stringify([reel.tracks.map(readTrack), numbers]));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, CHECK, stdin_data: JSON.generate(SMALLEST.merge("tracks" => tracks)))
+    assert status.success?, err
+    page, check = JSON.parse(out)
+    assert_equal check, page
+    assert_equal rows.map { _2.split(", ").map(&:to_f) }, check.first(rows.size)
+    assert_equal tracks.map { WholeReel.numbers(_1) }, check
   end
 
   def test_the_limits_are_check_js_s
