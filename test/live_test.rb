@@ -670,7 +670,7 @@ class LiveTest < Minitest::Test
     assert_match(%r{\AHTTP/1.1 200}, get("/image/#{dog}"))
   end
 
-  # In headless Chrome (test/web/photos-check.mjs): the photo of a Canvas reel
+  # In headless Chrome (test/web/photos-pixels.mjs): the photo of a Canvas reel
   # in the live view, its side view and its stage window, turned the right way
   # up; nothing for a page of another address; and a saved page with the
   # network cut.
@@ -684,7 +684,7 @@ class LiveTest < Minitest::Test
     saved = File.join(@dir, "saved.html")
     Asobi.image(File.join(@dir, "cat.jpg"), 60).save(saved, on: "#102030", paper: [100, 100])
     refute_includes File.binread(saved), "cat.jpg"
-    out, err, status = capture3_utf8(node, File.expand_path("web/photos-check.mjs", __dir__), @server.url, photo, song, saved)
+    out, err, status = capture3_utf8(node, File.expand_path("web/photos-pixels.mjs", __dir__), @server.url, photo, song, saved)
     skip "node cannot run the tool: #{err.lines.first}" if status.exitstatus == 2
     assert status.success?, err
 

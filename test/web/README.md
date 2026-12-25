@@ -116,11 +116,11 @@ with the mouse and with a finger, and says what played there and in its stage wi
 
     node test/web/hovered-check.mjs http://127.0.0.1:4567/
 
-`photos-check.mjs` (run by `test/live_test.rb`) looks for the photo of a sketch in such a page, its side
+`photos-pixels.mjs` (run by `test/live_test.rb`) looks for the photo of a sketch in such a page, its side
 view and its stage window, in a page of another address, where it must not show, and in a saved page
 opened with the network cut:
 
-    node test/web/photos-check.mjs http://127.0.0.1:4567/ PHOTO_ID SONG_ID saved.html
+    node test/web/photos-pixels.mjs http://127.0.0.1:4567/ PHOTO_ID SONG_ID saved.html
 
 Headless example:
 

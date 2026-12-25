@@ -1,6 +1,6 @@
 // Photos in headless Chrome (DESIGN.md section 18, 写真とロゴ).
 //
-//   node test/web/photos-check.mjs LIVE_URL PHOTO_ID SONG_ID SAVED_HTML
+//   node test/web/photos-pixels.mjs LIVE_URL PHOTO_ID SONG_ID SAVED_HTML
 //
 // LIVE_URL is a live view (asobi live) of a Canvas reel with a photo and a
 // song, SAVED_HTML a page saved of such a picture. Prints a JSON object:
