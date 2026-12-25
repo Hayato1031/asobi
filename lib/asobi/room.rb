@@ -644,7 +644,8 @@ module Asobi
     #           count - 1 of the way to the peak, the last at the loop's end
     #           when the peak is the loop). Holes are Clock::Hole.
     #   child   what a Hole draws, or nil
-    #   value   true when the frames follow a value (61 of them)
+    #   value   true when the frames follow a value (61 of them), :between when
+    #           the browser shows also what is between two of them (ValuePart)
     #   key     the same object for frames parts that share one table
     #           (frame i the same for all), else nil
     Frames = Data.define(:every, :delay, :room, :child, :count, :frame, :value, :key) do

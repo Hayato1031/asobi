@@ -813,7 +813,8 @@ module Asobi
   # low is 0.5, circle(10 + low * 40) is exactly circle(30). It plays as a
   # reaction to a value always did (flower.pulse.by(low)): its pictures are
   # drawn ahead, at 61 places, and the browser shows the one where the value
-  # is now. No Ruby runs while it plays, and the browser never sees a sum.
+  # is now, its numbers between those of two places. No Ruby runs while it
+  # plays, and the browser never sees a sum.
   #
   # A word written after it does to the part what it would do to each of its
   # pictures. Moves, turns and sizes stay around the part, so its copies
@@ -1410,7 +1411,8 @@ module Asobi
       end
 
       def value_frames(part, frame, child = nil, key = nil)
-        Frames.new(every: 1.0, delay: 0.0, room: part.box(IDENTITY), child:, count: part.motion.places, frame:, value: true, key:)
+        Frames.new(every: 1.0, delay: 0.0, room: part.box(IDENTITY), child:, count: part.motion.places, frame:,
+                   value: :between, key:)
       end
 
       # The block's picture for every place of a value: number i of n is

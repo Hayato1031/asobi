@@ -26,6 +26,32 @@ class ValueWordsTest < Minitest::Test
     console.log(JSON.stringify(refused));
   JS
 
+  # Draws each picture of a value where that is at some places, and the one
+  # written with the number of the place, with the browser's painter on fake
+  # canvases: { name: [the farthest two numbers are apart, or both calls when
+  # they are not the same, for each place] }.
+  PAINTER = <<~'JS'
+    const { Canvas, load, record } = require(process.argv[1]), page = load(process.argv[2], process.argv[3]);
+    const parse = require("vm").runInContext("JSON.parse", page), out = {};
+    // What drawing it asks a canvas for, and the numbers in that (those of a colour as hundredths).
+    function asked(reel, v) {
+      const p = page.AsobiPaint.prepare(page.AsobiCheck.reel(parse(JSON.stringify(reel)))), c = Canvas().getContext("2d");
+      const draw = () => p.draw(c, 400, 300, { t: 0.3, drive: p.reacts.map(() => v) }), ids = new Map(), numbers = [];
+      draw();
+      return [JSON.stringify(record(draw))
+        .replace(/"canvas":(\d+)/g, (_, id) => (ids.has(id) || ids.set(id, "c".repeat(ids.size)), ids.get(id)))
+        .replace(/rgba\((.*?),(.*?),(.*?),/g, (_, ...rgb) => `rgba(${rgb.slice(0, 3).map((n) => n / 100)},`)
+        .replace(/-?\d+(\.\d+)?(e-?\d+)?/g, (n) => (numbers.push(+n), "#")), numbers];
+    }
+    for (const { name, reel, wants } of JSON.parse(require("fs").readFileSync(0, "utf8"))) {
+      out[name] = wants.map(([v, want]) => {
+        const [a, m] = asked(reel, v), [b, n] = asked(want, v);
+        return a === b ? Math.max(...m.map((x, i) => Math.abs(x - n[i]))) : [a, b];
+      });
+    }
+    console.log(JSON.stringify(out));
+  JS
+
   # What turns each react in Clock.at, by what it follows: "music",
   # "mouse_x" ..., or for a click its turn.
   Drives = Class.new(Hash) do
@@ -466,11 +492,145 @@ class ValueWordsTest < Minitest::Test
     { 90 => 61, 360 => 61, 361 => 121, 720 => 121, 3_600 => 961, -720 => 121, 100_000 => 1_921 }.each do |degrees, count|
       assert_equal [count], frame_counts(canvas(star.rotate(low * degrees))), "#{degrees} degrees"
     end
-    assert_equal [61], frame_counts(canvas(star.move(right: low * 9_000)))
+    assert_equal [2], frame_counts(canvas(star.move(right: low * 9_000)))
   end
 
-  # An effect your block puts on a moving picture, which is drawn in a hole of
-  # the frames (on Canvas it was lost until 0.5.0).
+  # --- between two frames ----------------------------------------------------------------
+
+  # A part whose numbers all go straight from the one end to the other has two
+  # frames, and the browser shows what is between them (DESIGN.md section 18,
+  # its example).
+  def test_what_goes_straight_has_two_frames
+    reel = canvas(circle(10 + low * 40))
+    assert_equal ["react", { "turn" => "value", "from" => "music", "what" => "low" }, ["frames", 0, 1, 0, [-50, -50, 100, 100]]], reel["scene"]
+    assert_equal [{ "n" => 2, "items" => [[0, 1, ["draw", 0, 0]]], "between" => true }], reel["frames"]
+    assert_equal [["circle", [0]]], reel["shapes"]
+    assert_equal [[10, 50]], reel["tracks"].map { WholeReel.numbers(_1) }
+
+    [star.move(right: low * 50), star.rotate(30).scale(1 + low), star.opacity(0.2 + low * 0.5), star.spin.move(right: low * 50),
+     rect(20, 10).colored(from: :red, to: :blue).glowing(1 + low * 8), text("ruby", size: 9 + low * 20), path([0, 0], [9, low * 40], [20, 0]),
+     circle(4).repeat(5).in_row(gap: low * 9), dots.in_ring(20).scale(1 + low)].each do |picture|
+      frames(canvas(picture)).each { |part| assert_equal [2, [[0, 1]], true], [part["n"], part["items"].map { _1.first(2) }.uniq, part["between"]] }
+    end
+  end
+
+  # Every other part has its 61: what turns or bends, what is not there all
+  # the way, and numbers no track holds.
+  def test_what_bends_or_vanishes_has_all_its_frames
+    {
+      "a turn" => [star.rotate(low * 360), [[0, 60]]],
+      "a sum that bends" => [circle(10 + low * low * 40), [[0, 60]]],
+      "there and back" => [star.move(right: (low - 0.5).abs * 40), [[0, 60]]],
+      "a colour that goes round" => [star.colored(hsl(low * 360, 90, 60)), [[0, 60]]],
+      "the same colour at both ends, on a motion" => [star.spin.colored(hsl(low * 360, 90, 60)), [[0, 60]]],
+      "nothing where it is 0" => [circle(low * 40), [[1, 60]]],
+      "past what a track holds" => [star.move(right: low * 3_000_000), Array.new(61) { [_1, _1] }]
+    }.each do |name, (picture, lives)|
+      part, = frames(canvas(picture))
+      assert_equal [61, lives, true], [part["n"], part["items"].map { _1.first(2) }, part["between"]], name
+    end
+  end
+
+  # The frames of a block of your own that follows a value (as since 0.3) are
+  # shown one after another: what is between them is for the block to say.
+  def test_a_block_that_follows_a_value_shows_its_own_frames
+    part, = frames(canvas(star.animate(1) { |s, t| s.move(right: t < 0.5 ? 0 : 50) }.by(low)))
+    assert_equal [61, false], [part["n"], part.key?("between")]
+  end
+
+  # The clock and a value in one number: the block's 240 frames, and two for
+  # each circle in them.
+  def test_a_value_in_an_animate_block_takes_few_frames
+    reel = canvas(star.animate(4) { |_, t| circle(2 + low * 10 + t * 5) })
+    assert_equal({ 240 => 1, 2 => 240 }, frame_counts(reel).tally)
+  end
+
+  # With too many frames in all, every part gets fewer, but one that follows a
+  # value never less than two: with one alone it would stand still.
+  def test_every_part_keeps_two_frames
+    turning = Array.new(200) { |i| star.rotate(low * (90 + i)) }.to_art
+    assert_equal({ 36 => 200 }, frame_counts(canvas(turning)).tally)
+    growing = Array.new(50) { |i| circle(1 + low * i) }.to_art
+    long = [59, 60].map { |every| square(3).animate(every) { |s, t| s.move(right: t * 9) } }.to_art
+    counts = frame_counts(canvas(growing + long))
+    assert_equal 50, counts.count(2)
+    assert_operator counts.sum, :<=, 7_200
+    assert_operator counts.sum, :>, 7_000
+  end
+
+  def test_what_straight_means
+    straight = lambda do |rows|
+      line = Asobi::Canvas::Straight.new(rows.size)
+      line.look(:bones, rows[line.next]) while line.next
+      line.straight?
+    end
+    up = Array.new(61) { |i| [(i / 60.0 * 7).round(3), 5, [220, 20, 60, 1], [0, i, 2 * i, 0], true] }
+    assert straight[up]
+    [[0, 0.0009, true], [0, 0.0016, false], [2, [220, 21, 60, 1], false], [3, [0, 37, 74.01, 0], false], [4, 0.5, false]].each do |place, other, still|
+      rows = up.map(&:dup)
+      rows[37][place] = place.zero? ? (37 / 60.0 * 7) + other : other
+      assert_equal still, straight[rows], "place #{place}: #{rows[37][place]}"
+    end
+    assert straight[Array.new(61) { |i| [i.zero? ? true : 1 + (i / 60.0)] }], "a turn that only moves at first is a size of 1"
+  end
+
+  # Written as items or whole, the frames are the same ones (of a straight
+  # part the two it has).
+  def test_the_items_are_the_whole_frames
+    WORDS.merge(CHAINS, MOVING).each do |name, make|
+      items, whole = [false, true].map do |all|
+        Asobi::Canvas::Build.whole = all
+        canvas(instance_exec(low, &make))
+      ensure
+        Asobi::Canvas::Build.whole = nil
+      end
+      book = {}
+      assert(WholeReel.pictures(whole, book, ends: WholeReel.straight(items)) == WholeReel.pictures(items, book), name)
+      assert_equal frame_counts(whole).size, frames(items).count { !_1.is_a?(Array) }, name
+    end
+  end
+
+  # Drawn on other layers, or in the larger room of a part that changes, than
+  # the picture with the number is: looked at in Ruby only (the tests above).
+  LAYERED = ["a shape outlined, then glowing", "clipped", "with other pictures", "opacity after a motion", "a fade after opacity",
+             "a flash after opacity", "a trail"].freeze
+
+  # Also where the value is between two of the places its pictures were made
+  # for, the browser draws what the number of that place would.
+  def test_the_browser_draws_the_places_between
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip("node is not installed") unless node
+
+    places = [0.0217, 0.3333, 0.5, 0.7071]
+    cases = WORDS.merge(CHAINS, MOVING).except(*LAYERED).flat_map do |name, make|
+      GIVEN.map do |sum, of|
+        { name: "#{name} with #{sum}", reel: seen_whole(instance_exec(of.call(low), &make)),
+          wants: places.map { |v| [v, seen_whole(instance_exec(of.call(v), &make))] } }
+      end
+    end
+    files = ["web/paint-check.js", "../lib/asobi/web/paint.js", "../lib/asobi/web/check.js"].map { File.expand_path(_1, __dir__) }
+    out, err, status = capture3_utf8(node, "-e", PAINTER, *files, stdin_data: JSON.generate(cases))
+    assert status.success?, err
+    JSON.parse(out).each do |name, apart|
+      apart.zip(places) do |far, v|
+        assert_kind_of Numeric, far, "#{name} at #{v} draws something else"
+        assert_operator far, :<, 0.02, "#{name} at #{v}"
+      end
+    end
+  end
+
+  # An effect on a moving picture, which is drawn in a hole of the frames.
+  def test_an_effect_on_a_moving_picture
+    { star.spin.glowing(2 + low * 8) => ["glow", [1, 5]], star.spin.blurred(1 + low) => ["blur", [1, 2]] }.each do |picture, (name, sizes)|
+      reel = canvas(picture)
+      (_, _, (kind, look, inside)), = frames(reel).first["items"]
+      assert_equal ["look", ["hole"]], [kind, inside]
+      assert_equal name, look["effects"][0][0]
+      assert_equal sizes, WholeReel.numbers(reel["tracks"][look["effects"][0][1][0]])
+    end
+  end
+
+  # One your block puts there (on Canvas it was lost until 0.5.0).
   def test_an_effect_of_your_own_block_on_a_moving_picture
     alone, both = [star.spin.animate(1) { |s, t| s.glowing(3 + t) }, star.spin.animate(1) { |s, t| (s + circle(2)).shadowed(3 + t) }].map do |picture|
       whole_frames(canvas(picture)).first.first.first
@@ -530,6 +690,7 @@ class ValueWordsTest < Minitest::Test
   private
 
   def canvas(picture) = Asobi::Reel.of(picture, renderer: :canvas)
+  def seen_whole(picture) = Asobi::Reel.of(picture, renderer: :canvas, paper: [400, 300])
   def frames(reel) = reel["frames"] || []
 
   # +picture+ with every part in it at +v+.
