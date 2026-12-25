@@ -190,7 +190,7 @@ class PlaygroundCanvasTest < Minitest::Test
       songs = r["songs"]
       assets = r["assets"]
       assert_equal({ "id" => "3ff79180f05b", "src" => "assets/beat.wav" }, songs["kept"], "the reel's src is never rewritten")
-      assert_equal %w[controls keys language song], songs["mountKeys"]
+      assert_equal %w[controls image keys language song], songs["mountKeys"]
       id = songs["id"]
       expected = Hash.new(nil).merge("assets/beat.wav" => "#{assets}beat.wav", "assets/my-song_2.ogg" => "#{assets}my-song_2.ogg",
                                      "user/#{id}" => "blob")

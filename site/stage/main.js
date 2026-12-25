@@ -30,14 +30,16 @@
 // Playground -> stage: setup { hidden }, code, error, picture (SVG Reels with
 // parts only), visibility { hidden }, bye (no id: the playground closed); its
 // player's clock, values, sound, react and bye { id } (that player leaving);
-// and reel { seq, json, frames, fps, parts, canvas } on a
+// and reel { seq, json, frames, fps, parts, canvas, photos } on a
 // channel of its own ("asobi-stage-reel"), which only this window's worker
 // hears (reel-worker.js): a big Reel's text (tens of MB) never comes to this
 // thread, where its copies and their garbage collection stopped the picture
 // for a moment. The worker checks the Reel and keeps it; here there is a
 // Canvas reel's checked copy, or an SVG Reel's description, frames as svg
 // Blobs on request (the 3D views), or the whole checked Reel when the flat
-// and side views' player needs it.
+// and side views' player needs it. photos: the photos chosen in the playground
+// that the Reel shows, as Blobs by id (the copies, as they show there), so
+// they stay here when the playground is gone.
 //
 // Trust: the code comes from a URL anyone can write. A Canvas reel goes
 // through AsobiCheck (check.js, the player's own check) in the worker, and
@@ -57,7 +59,7 @@ import { MirrorFlat } from "./mirror.js";
 import { Subtitles } from "./subtitles.js";
 import { SideCode } from "./side.js";
 import { stripGrain, withoutBackground, withViewBox, withBackgroundBox } from "./svgframe.js";
-import { ReelSource, localSource, unpack, CANVAS_JSON } from "./reel-tools.js";
+import { ReelSource, localSource, unpack, photosOf, CANVAS_JSON } from "./reel-tools.js";
 import { plainExtent } from "./extent.js";
 
 const MODES = ["flat", "uyuni", "fog", "side"];
@@ -127,8 +129,13 @@ const el = {
   bar: document.getElementById("bar"),
   black: document.getElementById("black"),
 };
+// Where a picture of a Canvas reel is (the players' image option): the site's
+// own as the Reel says (this page is at the site's root), one chosen in the
+// playground at an address made here.
+const photos = new Map(); // "user/ID" -> blob: URL
+const imageUrl = (src) => (src.startsWith("assets/") ? src : photos.get(src) || null);
 const flatTimes = [];
-const flat = new MirrorFlat(el.flat, () => { flatTimes.push(performance.now()); if (flatTimes.length > 4096) flatTimes.splice(0, 1024); });
+const flat = new MirrorFlat(el.flat, () => { flatTimes.push(performance.now()); if (flatTimes.length > 4096) flatTimes.splice(0, 1024); }, imageUrl);
 const subs = new Subtitles(el.subs);
 const beside = new SideCode(el.beside);
 flat.onBackground = () => paintSide();
@@ -402,6 +409,7 @@ function onChecked(m, here) {
   if (m.seq !== reel.seq) return;
   const r = reel;
   stats.reelParseMs = Number(m.ms) || 0;
+  for (const [src, photo] of Object.entries(m.photos || {})) if (!photos.has(src)) photos.set(src, URL.createObjectURL(photo));
   if (m.canvas && typeof m.canvas === "object") { r.canvas = r.full = r.source = m.canvas; wantScreen(m.canvas); }
   else if (here) { r.source = here ? localSource(r.seq, here) : null; r.full = here; }
   else r.source = m.about ? new ReelSource(r.seq, m.about, (q) => ask(q).then((a) => (a && a.blob) || null)) : null;
@@ -448,7 +456,7 @@ function reelText(m) {
   } catch { x = null; }
   if (x) delete x.song; // sound stays with the playground
   const ms = performance.now() - t0;
-  if (canvas) onChecked(x ? { seq, ms, canvas: x } : { seq, ms });
+  if (canvas) onChecked(x ? { seq, ms, canvas: x, photos: photosOf(x, m.photos) } : { seq, ms });
   else onChecked({ seq, ms }, x);
   if (!x) reel.source = null;
 }
@@ -562,6 +570,7 @@ async function get3d() {
       s.setBackgroundOn(withBackground);
       s.onExtent = () => showMirrored(); // the mirrored Reel's extent arrived: draw the picture over it
       s.setLanguage(lang);
+      s.art.imageUrl = imageUrl;
       s.onCanvas = (player) => shownCanvas(player, s.art.reel); // the 3D art's player shows a Canvas reel
       stage3d = s;
       return s;
