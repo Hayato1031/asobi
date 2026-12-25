@@ -587,6 +587,27 @@ module Asobi
       work(operator, within(x, v), within(y, v), within(z, v))
     end
 
+    # [+value+ without the numbers that are only added to it, those added up]:
+    # t * 90 + low * 60 is low * 60 and t * 90.
+    def apart(value)
+      part = value.sum
+      still = 0.0
+      while part.is_a?(Array) && %i[+ -].include?(part.first)
+        operator, x, y = part
+        if y.is_a?(Numeric)
+          still += operator == :+ ? y : -y
+          part = x
+        elsif x.is_a?(Numeric)
+          still += x
+          part = operator == :+ ? y : [:-@, y]
+        else break
+        end
+      end
+      return [value, still] if part.equal?(value.sum)
+
+      [Value.new(source: value.source, args: value.args, sum: (part unless part == :v)), still]
+    end
+
     # The numbers of +sum+ done with +value+, for a value made with its sum
     # written down (Value.new). Sums.made has them at once.
     def numbers(value, sum)
@@ -883,13 +904,14 @@ module Asobi
       end
 
       # Does it put the same around whatever picture it is given (a move, a
-      # turn around the origin)? Then parts of many pictures share their
-      # frames (Clock::Builder#held_frames).
+      # turn around the origin or another point)? Then parts of many pictures
+      # share their frames (Clock::Builder#held_frames).
       def wraps?
         case word
         when :move, :opacity, :glowing, :blurred, :shadowed then true
-        when :rotate then options.fetch(:around, :origin) == :origin
-        when :scale then options.fetch(:from, :origin) == :origin
+        when :rotate, :scale
+          point = options.fetch(word == :rotate ? :around : :from, :origin)
+          point == :origin || (point.is_a?(Array) && point.none?(Value))
         else false
         end
       end
@@ -932,6 +954,26 @@ module Asobi
       # makes them of? Yes when it only moves that, wraps it in an effect or
       # says how much shows through.
       def outside?(look) = wraps? && (word != :opacity || look.solid?)
+
+      # A turn or a move by a sum is two: rotate(t * 90 + low * 60) is
+      # rotate(low * 60) and rotate(t * 90), one after the other or the other
+      # way round. [the one that is the same at every place of the value (a
+      # matrix), the word without it], or nil when there is none. A turn around
+      # the :bottom needs to know of what: +art+, which the word was given.
+      def apart(art = nil)
+        if word == :move
+          ways = options.transform_values { _1.is_a?(Value) ? Sums.apart(_1) : [0, _1] }
+          rest = ways.transform_values(&:first).freeze
+          still = ways.transform_values(&:last)
+          return [Affine.translate(still[:right] - still[:left], still[:down] - still[:up]), with(options: rest)] if rest != options
+        elsif word == :rotate && (wraps? || (art && !options[:around].is_a?(Array)))
+          turning, still = Sums.apart(args.first)
+          return if turning.equal?(args.first)
+
+          around = Anchor.check(options.fetch(:around, :origin), word:, name: :around, example: nil)
+          [Anchor.apply(Affine.rotate(still), art, around), with(args: [turning].freeze)]
+        end
+      end
 
       # Does it leave the room of every picture as it is?
       def flat? = word == :opacity || (word == :colored && !(options[:all] && args.size > 1))
@@ -1376,9 +1418,11 @@ module Asobi
         end
       end
 
-      # Does +step+ only paint what it is put on, wherever that is?
+      # Does +step+ do the same to a picture wherever that is? (Most of these
+      # paint it.)
       def painting?(step)
         return step.look? if step.is_a?(Step)
+        return true if step.is_a?(Resolve)
 
         (step.is_a?(Edit) || step.is_a?(Paint) || step.is_a?(Clear)) && step.even?
       end
@@ -1611,7 +1655,7 @@ module Asobi
       def value_part(part)
         remembered(Clock.note(:value_parts), part) do
           turn, rest = unturned(part) if Clock.framing?
-          next Transformed.new(value_part(rest), turn) if turn
+          next (turn.identity? ? value_part(rest) : Transformed.new(value_part(rest), turn)) if turn
 
           root, steps = part.motion.chain
           shifted = root && shifting(part, root, steps)
@@ -1698,17 +1742,28 @@ module Asobi
         end
       end
 
-      # In a frame, a group that is turned (or moved, or stretched) as a whole
-      # is another group every time, as the turn is in the place of each of
-      # its pictures. A look on it that follows a value goes on the group
-      # without the turn, which is the same part in all the frames, and the
-      # turn goes around that: [the turn, +node+ without it], or nil.
+      # In a frame of your animate block, what has the time in it is another
+      # part every time, with frames of its own. Where that is a turn or a
+      # move, it goes around the part (or in, to what the first word was
+      # given), and the rest is the same part in all the frames, or plays from
+      # the same ones: [what goes around, the rest of +node+], or nil. Such are
+      #
+      # - a turn or a move by a sum: s.rotate(t * 90 + low * 60) (Step#apart),
+      # - a look on a group that is turned (or moved, or stretched) as a whole,
+      #   which has the turn in the place of each of its pictures.
       def unturned(node)
         case node
         when ValuePart
           root, steps = node.motion.chain
-          turn, rest = unturned(root) if steps.all? { ValuePart.painting?(_1) }
-          turn && [turn, steps.reduce(rest) { |art, step| step.is_a?(ValuePart::Step) ? ValuePart.of(step.value, art, step) : art.also(step) }]
+          last = steps.rindex { !ValuePart.painting?(_1) }
+          if last.nil? then turn, root = unturned(root)
+          elsif (found = apart(steps[last], (root if last.zero?))) then turn, steps[last] = found
+          elsif root && (found = apart(steps.first))
+            turn = IDENTITY
+            still, steps[0] = found
+            root = Asobi.transform(root, still) unless still.identity?
+          end
+          turn && [turn, steps.reduce(root) { |art, step| step.is_a?(ValuePart::Step) ? ValuePart.of(step.value, art, step) : art.also(step) }]
         when Many
           first = node
           first = first.items.first while first.is_a?(Many)
@@ -1716,6 +1771,8 @@ module Asobi
           back && [first.matrix, settled(Asobi.transform(node, back))]
         end
       end
+
+      def apart(step, art = nil) = (step.apart(art) if step.is_a?(ValuePart::Step))
 
       # The matrix that takes +matrix+ back; nil when that is flat.
       def undone(matrix)

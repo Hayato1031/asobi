@@ -454,6 +454,16 @@ class ValueWordsTest < Minitest::Test
     "your own frames, one by one" => ->(n) { circle(4).repeat(4).in_ring(20 + n * 40).animate(1) { |s, t| s.scale(1 + t) }.one_by_one },
     "a value in your own frames" => ->(n) { star.animate(1) { |s, t| s.move(right: t * 10).scale(1 + n) } },
     "the clock and a value in one number" => ->(n) { star.animate(1) { |s, t| s.move(right: t * 10 + n * 40) } },
+    "the clock and two values in a move" => ->(n) { star.animate(1) { |s, t| s.move(right: 9 - n * 40 + t * 10, up: t * 5 + other(n) * 20, left: 3) } },
+    "the clock and a value in a turn" => ->(n) { flower.animate(1) { |f, t| f.rotate(n * 90 - t * 60) } },
+    "... around a point, on a turn" => ->(n) { star.spin.animate(1) { |s, t| s.rotate(t * 60 + n * 90, around: [10, 0]) } },
+    "... around a side, after a move" => ->(n) { star.move(up: 9).animate(1) { |s, t| s.rotate(t * 60 + n * 90, around: "bottom") } },
+    "... and the size after it" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60 + n * 90).scale(1 + n) } },
+    "... around a side, and the size after it" => ->(n) { star.animate(1) { |s, t| s.rotate(t * 60 + n * 90, around: :top).scale(1 + n) } },
+    "... and a place after it" => ->(n) { star.animate(1) { |s, t| s.rotate(t * 60 + n * 90).move(up: t * 9 - n * 30) } },
+    "... after a size, on your own frames" => ->(n) { star.animate(1) { |s, t| s.rotate(t * 40) }.animate(1) { |s, t| s.scale(width: 1 + n).rotate(t * 60 + n * 90) } },
+    "... and a colour" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60 + n * 90).colored(hsl(n * 360, 90, 60)) } },
+    "... of a shape that grows" => ->(n) { star.animate(1) { |s, t| (s + circle(2 + n * 9).move(right: 30)).rotate(t * 60 + n * 90) } },
     "a value in frames of a moving picture" => ->(n) { star.spin.animate(1) { |s, t| s.move(right: t * 10).scale(1 + n) } },
     "a new picture in every frame" => ->(n) { star.animate(1) { |_, t| circle(1 + t * 9 + n * 5) } },
     "a colour in your own frames" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60).colored(hsl(n * 360, 90, 60)) } },
@@ -475,6 +485,9 @@ class ValueWordsTest < Minitest::Test
     "a line in place of a line" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60) }.outlined(:white, width: 1 + n * 4).stroke(:gold, width: 2 + n) },
     "a trail" => ->(n) { star.orbit(30).scale(1 + n).trail(count: 3, gap: 0.1) }
   }.freeze
+
+  # Another value that is where +n+ is (a number stands for both).
+  def other(n) = n.is_a?(Numeric) ? n : by(:mouse_x)
 
   def test_values_and_motions_together
     MOVING.each do |name, make|
@@ -607,6 +620,25 @@ class ValueWordsTest < Minitest::Test
       assert_operator frame_counts(reel).sum, :<, 250, name
       assert_operator JSON.generate(reel).bytesize, :<, 4_000, name
     end
+  end
+
+  # A turn or a move by the clock and a value in one number has the value's
+  # frames once, as when the two are written apart, and not again for every
+  # frame of the block.
+  def test_a_sum_with_the_clock_leaves_an_animate_block_its_frames
+    {
+      "a turn" => [[61, 240], flower.animate(4) { |f, t| f.rotate(t * 90 + low * 60) }],
+      "a move" => [[2, 240], star.animate(4) { |s, t| s.move(right: low * 20 - t * 50, up: t) }],
+      "a turn, then a line" => [[61, 240], flower.animate(4) { |f, t| f.rotate(t * 90 + low * 60) }.stroke(:white, width: 1 + low * 4)],
+      "a turn, then a size" => [[61, 240], star.animate(4) { |s, t| s.rotate(t * 90 + low * 60).scale(1 + low) }],
+      "around a side" => [[61, 240], star.animate(4) { |s, t| s.rotate(t * 90 + low * 60, around: :bottom) }],
+      "around a point, on a turn" => [[61, 240], star.spin.animate(4) { |s, t| s.rotate(low * 60 - t * 90, around: [10, 0]) }]
+    }.each do |name, (counts, picture)|
+      reel = canvas(picture)
+      assert_equal counts, frame_counts(reel).sort, name
+    end
+    apart = star.animate(4) { |s, t| s.rotate(low * 60).rotate(t * 90) }
+    assert_equal canvas(apart), canvas(star.animate(4) { |s, t| s.rotate(t * 90 + low * 60) })
   end
 
   # So does an effect, or an opacity, that takes the place of the block's.
@@ -763,11 +795,11 @@ class ValueWordsTest < Minitest::Test
   end
 
   # Drawn on other layers, in the larger room of a part that changes, or in 61
-  # colours and none between them, than the picture with the number is: looked
-  # at in Ruby only (the tests above).
+  # colours and none between them, than the picture with the number is, or by
+  # two values: looked at in Ruby only (the tests above).
   LAYERED = ["a shape outlined, then glowing", "clipped", "with other pictures", "opacity after a motion", "a fade after opacity",
              "a flash after opacity", "a trail", "a colour under a shift of colours", "the same effect again, after a line in the block",
-             "a fade after an opacity in the block", "an opacity in place of the block's"].freeze
+             "a fade after an opacity in the block", "an opacity in place of the block's", "the clock and two values in a move"].freeze
 
   # Also where the value is between two of the places its pictures were made
   # for, the browser draws what the number of that place would.
