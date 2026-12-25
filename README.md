@@ -642,7 +642,7 @@ p5.js and Processing draw imperatively inside `setup` and `draw` loops with muta
 
 **Q: Can asobi react to clicks, music, or a microphone, and can it make sound?**
 
-Yes. A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed("a")`, `on_beat`, and `by(:mouse_x)`, `by(:mic, :low)` or `by(:music)`. `play "song.mp3"` plays a song in a loop, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a drum sound or a note made in the browser, with no sound files. Editing the code does not restart the song, so it suits live coding and VJ sets, and a saved HTML page still reacts and carries its song.
+Yes. A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_pressed("a")`, `on_beat`, and `by(:mouse_x)`, `by(:mic, :low)` or `by(:music)`. `play "song.mp3"` plays a song in a loop, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a drum sound or a note made in the browser, with no sound files. Editing the code does not restart the song, so it suits live coding and VJ sets, and a saved HTML page still reacts and carries its song.
 
 **Q: How does asobi draw in the browser, and can I still get the 0.3 drawing?**
 
