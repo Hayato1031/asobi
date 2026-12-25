@@ -685,6 +685,14 @@ class ValueWordsTest < Minitest::Test
     end
   end
 
+  # Each frame of a block on a moving picture may have a part whose pictures
+  # are whole (a gradient's). It is made without waiting for the other frames.
+  def test_a_gradient_in_the_frames_of_a_moving_picture
+    picture = ->(n) { star.spin.animate(1) { |s, t| s.move(up: t * 9).colored(from: hsl(n * 360, 90, 60), to: :navy) } }
+    scene = Clock.of(picture.call(low))
+    [0.0, 0.5].each { |v| same_picture Clock.at(Clock.of(picture.call(v)), 0.3), Clock.at(scene, 0.3, v), "at #{v}" }
+  end
+
   # A clicked group one by one whose block does, after a while, what no rule
   # keeps: the build starts again, and makes the value's part anew too.
   def test_a_part_is_made_anew_when_a_build_starts_again

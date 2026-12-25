@@ -1872,7 +1872,7 @@ module Asobi
       def whole_frames(part, root)
         film = Along.new(part.motion.places) { |v| unholed(still(part.motion.picture(v))) }
         if Clock.moving?(root)
-          @unsure.each(&:run) if Clock.building? # (nobody looks for such frames in a frame: Clock.check)
+          @unsure.each(&:run) if Clock.building? && !Clock.framing? # (nobody looks for such frames in a frame: Clock.check)
           raise Guessed if Clock.guessed?(film.call(0, film.count))
 
           film.run
