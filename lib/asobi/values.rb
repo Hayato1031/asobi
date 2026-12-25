@@ -69,6 +69,8 @@ module Asobi
       keep(source:, args:, sum:)
     end
 
+    def with(**changes) = self.class.new(**to_h, **changes) # as Step's: Ruby 3.2's own keeps no numbers
+
     # +value+ with +sum+ done with it, when its numbers and steps are known
     # already (Sums.made).
     def self.made(value, sum, numbers, steps) = allocate.__send__(:made, value, sum, numbers, steps)
@@ -896,6 +898,10 @@ module Asobi
         @value = Value.followed(word, [args, options.values])
         super
       end
+
+      # A changed one is made as a new one is, so it knows its value, too
+      # (Ruby 3.2's own with leaves initialize out).
+      def with(**changes) = self.class.new(**to_h, **changes)
 
       # What the word makes of +picture+ (nil: the word is a shape's) where
       # the value is at +v+.
