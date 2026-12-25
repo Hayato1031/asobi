@@ -70,6 +70,13 @@ module Asobi
         en: "save can write %{kinds} files, like save(\"flower.svg\"). You gave %{got}.",
         ja: "save で書き出せるのは %{kinds} です（いまは %{got}）。例：save(\"flower.svg\")"
       },
+      # (The website's pages that run sketches have no files of yours: site/playground/runner.rb.)
+      image_in_playground: {
+        en: "%{file} is not here (a link carries only the code). Drop it here, or choose it with “Choose file”. " \
+            "Any other picture works too, like image(\"marbles.jpg\")",
+        ja: "%{file} はここにありません（リンクに入るのはコードだけです）。ここにドロップするか、「ファイルを選ぶ」で選んでください。" \
+            "別の写真でも動きます。例：image(\"marbles.jpg\")"
+      },
       need_block: {
         en: "%{word} needs a block that changes one picture, like %{example}",
         ja: "%{word} には1つの絵を変えるブロックを付けてください。例：%{example}"

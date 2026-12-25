@@ -43,6 +43,7 @@ const nothing = () => ({ asobi: "canvas", v: 1, view: [0, 0, 1, 1], background: 
 export class CanvasArt {
   constructor() {
     this.lang = "en";
+    this.imageUrl = null;      // the player's image option (main.js sets it)
     this.host = null;
     this.player = null;
     this.canvas = null;
@@ -62,7 +63,7 @@ export class CanvasArt {
     host.setAttribute("aria-hidden", "true");
     host.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;visibility:hidden;pointer-events:none";
     document.body.append(host);
-    this.player = AsobiPlayer.mount(host, { controls: false, keys: false, sound: false, grain: false, language: this.lang });
+    this.player = AsobiPlayer.mount(host, { controls: false, keys: false, sound: false, grain: false, language: this.lang, image: this.imageUrl });
     this.canvas = host.querySelector("canvas.asobi-canvas");
     this.show();
   }

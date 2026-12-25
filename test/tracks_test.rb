@@ -241,18 +241,17 @@ class TracksTest < Minitest::Test
       art = i < 1800 ? random_picture(random, random.rand(1..6)) : rare_picture(random)
       look = random.rand(2).zero? ? ["black", "none", 1.0] : [COLORS.sample(random:), COLORS.sample(random:), [0, 1, 3.3].sample(random:)]
       before = left
-      (bones, row, box, *much), (others, numbers, _, *whole) = [false, true].map do |by_nodes|
+      (bones, row, box, *much), (others, numbers, whole_box, *whole) = [false, true].map do |by_nodes|
         Asobi::Canvas::Build.by_nodes = by_nodes
-        reader.measure = !by_nodes
-        read = builder.send(:loosely) { reader.read(art, *look) }
+        read = builder.send(:loosely) { reader.read([art], nil, true, *look) }
         walked += 1 if !by_nodes && left == before
         [*read, reader.box, *%i[@nodes @work].map { reader.instance_variable_get(_1) }]
       end
       drawn += 1 unless bones.empty?
       assert(bones.size == others.size && bones.zip(others).all? { |a, b| a.equal?(b) }, "picture #{i}: #{art.inspect}")
       assert_equal [numbers, whole], [row, much], "picture #{i}: #{art.inspect}"
-      if (own = art.box(Asobi::IDENTITY)) then assert_equal own, box, "picture #{i}: #{art.inspect}"
-      else assert_nil box
+      if (own = art.box(Asobi::IDENTITY)) then assert_equal [own] * 2, [box, whole_box], "picture #{i}: #{art.inspect}"
+      else assert_nil(box || whole_box)
       end
     end
     assert_operator drawn, :>, 800

@@ -107,13 +107,16 @@ class CanvasCheckTest < Minitest::Test
     end)
   end
 
-  # Reels asobi makes, every kind of thing in them, and the songs as the
-  # live view, a saved .html, the site and the playground give them.
+  # Reels asobi makes, every kind of thing in them, and the songs and photos as
+  # the live view, a saved .html, the site and the playground give them.
   def good_reels(dir)
     wav = File.join(dir, "song.wav")
     File.binwrite(wav, "RIFF#{[40].pack("V")}WAVEfmt #{[16, 1, 1, 8000, 16_000, 2, 16].pack("VvvVVvv")}data#{[4].pack("V")}\0\0\0\0")
     song = Asobi::Song.new(path: wav, id: ID, volume: 0.5)
     live = reel(circle, song:)
+    photos = CanvasFuzz.with_photos { |lying, clear, logo| [lying.(20), logo.(9).colored(:gold).stroke(:navy, width: 1), clear.(5)] }
+    shown = reel(photos.to_art.in_row)
+    from = ->(&src) { shown.merge("images" => photos.map { |photo| photo.art.file.then { |file| file.with(src: src.(file)).entry } }) }
     pictures.transform_values { reel(_1) }.merge(
       "page" => reel(circle, grain: true, paper: [800, 600], controls: false, code: CODE),
       "song-live" => live,
@@ -122,6 +125,10 @@ class CanvasCheckTest < Minitest::Test
       "song-saved" => live.merge("song" => song.entry(song.data_uri)),
       "song-site" => live.merge("song" => song.entry("assets/beat.wav")),
       "song-playground" => live.merge("song" => song.entry("user/#{ID}")),
+      "photos-live" => shown,
+      "photos-saved" => from.call(&:data_uri),
+      "photos-site" => from.call { |file| "assets/a-1.b_c.#{file.kind}" },
+      "photos-playground" => from.call { |file| "user/#{file.id}" },
       "nodes-200000" => reel(circle.repeat(199_999)),
       "depth-1000" => reel(deepest),
       "speed-20000" => reel(twenty_thousand),
@@ -185,11 +192,12 @@ class CanvasCheckTest < Minitest::Test
   # A reel with every kind of thing in it, for test/web/canvas-check.js to break.
   def base_reel
     song = Asobi::Song.new(path: "song.wav", id: ID, volume: 0.5)
+    photos = CanvasFuzz.with_photos { |lying, clear, logo| [lying.(20), logo.(9).colored(:gold), clear.(9).stroke(:navy, width: 1)] }
     reel([circle(8), rect(16, 10).rotate(20), ring(12, 4), text("hi", font: "Menlo, monospace"), line(20).outlined(:navy, width: 2),
           circle(6).colored(from: :white, to: :navy, around: true),
           [circle(8), square(12).move(right: 10)].to_art.colored(from: :blue, to: :yellow).opacity(0.7).glowing(3)
                                                  .shadowed(2).blended(:multiply),
-          circle(6).glowing(6, color: :gold).blurred(1), star(5, 8).colored(:gold).move(right: 10).kaleidoscope(3)].to_art.in_row(gap: 4),
+          circle(6).glowing(6, color: :gold).blurred(1), star(5, 8).colored(:gold).move(right: 10).kaleidoscope(3), *photos].to_art.in_row(gap: 4),
          grain: 0.2, code: "show it\n", controls: false, song:)
   end
 
@@ -445,10 +453,12 @@ class CanvasCheckTest < Minitest::Test
     {"colors": [[220, 20, 60, 1], [255, 215, 0, 1], [0, 0, 128, 1], [0, 128, 128, 1], [0, 0, 0, 1], [[2], 0, [6], [4]], [1, 2, 3, [3]]],
      "gradients": [["linear", -10, 0, 10, 0, [0, 1]], ["linear", [1], [8], [9], 0, [0, 5, 1]], ["radial", [1], 0, [7], [0, 1]], ["linear", 0, 0, 9, 9, [6, 6]]],
      "looks": [{"fill": 0}, {"fill": 1}, {"stroke": 2, "width": 2}, {"fill_shift": true}, {"fill": 5}, {"fill": 5, "stroke": 6, "width": [7]},
-               {"stroke_gradient": 1, "width": [0]}, {"fill_gradient": 2, "stroke_shift": true, "width": [5]}, {"fill_gradient": 3}],
+               {"stroke_gradient": 1, "width": [0]}, {"fill_gradient": 2, "stroke_shift": true, "width": [5]}, {"fill_gradient": 3},
+               {"own": true, "stroke": 5, "width": [7]}],
+     "images": [{"id": "0123456789ab", "src": "/image/0123456789ab", "turn": 6}],
      "shapes": [["circle", 6], ["rect", -4, -4, 8, 8], ["circle", [0]], ["ellipse", [7], 3], ["rect", [1], [8], [9], [9]],
                 ["path", [0, [1], [8], 1, 10, [0], 2, [1], 1, 2, [1], 3, [7], 3, [1], [1], 0, [11], 4], "evenodd"],
-                ["text", "hi", [7], 0, "center", [1], [8]], ["circle", [13]]],
+                ["text", "hi", [7], 0, "center", [1], [8]], ["circle", [13]], ["image", 0, [9], [7]]],
      "fonts": [["serif"]],
      "shared": [["group", [["draw", 0, 0], ["draw", 1, 1]]], ["move", [1], 0, ["group", [["draw", 2, 4], ["draw", 0, 0]]]], ["use", 1], ["draw", 7, 0]],
      "frames": [
@@ -461,7 +471,8 @@ class CanvasCheckTest < Minitest::Test
          [0, 3, ["word", {"is": "spin", "every": 2}, ["move", [1], 0, ["draw", 2, 4]], [-20, -20, 40, 40]]],
          [0, 3, ["word", {"is": "shift_color", "every": 4, "from": 0, "to": 1}, ["draw", 2, 7], [-20, -20, 40, 40]]],
          [0, 3, ["react", {"turn": "click", "sound": "pop"}, ["word", {"is": "pulse", "every": 1, "to": 1.5}, ["draw", 2, 0], [-20, -20, 40, 40]]]],
-         [0, 3, ["later", 0.1, ["use", 2]]], [0, 3, ["use", 1]], [1, 3, ["use", 3]], [2, 3, ["use", 0]], [1, 2, ["move", [14], 0, ["draw", 0, 0]]]]},
+         [0, 3, ["later", 0.1, ["use", 2]]], [0, 3, ["use", 1]], [1, 3, ["use", 3]], [2, 3, ["use", 0]], [1, 2, ["move", [14], 0, ["draw", 0, 0]]],
+         [0, 3, ["draw", 8, 9]], [0, 3, ["look", {"effects": [["clip", ["draw", 8, 5]]], "region": [-40, -3, 80, 6]}, ["draw", 2, 0]]]]},
        [[["draw", 0, 0]], [], [["draw", 1, 1], ["draw", 0, 0]]],
        {"n": 3, "items": []},
        {"n": 4, "items": [
@@ -483,7 +494,7 @@ class CanvasCheckTest < Minitest::Test
       "values" => MOVING_VALUES, "screen" => MOVING_SCREEN, "osc" => MOVING_OSC, "sends" => MOVING_SENDS,
       "curves" => MOVING_CURVES, "items" => MOVING_ITEMS }.transform_values do |parts|
       reel = { "asobi" => "canvas", "v" => 1, "view" => [-40, -40, 80, 80], "background" => [255, 255, 255, 1], "fps" => 60 }
-      reel["tracks"] = parts["tracks"] if parts["tracks"]
+      %w[tracks images].each { reel[_1] = parts[_1] if parts[_1] }
       reel.merge!(MOVING_TABLES, parts.slice(*MOVING_TABLES.keys), "shared" => parts.fetch("shared", []))
       reel["frames"] = parts["frames"] if parts["frames"]
       reel["scene"] = parts["scene"]
@@ -587,6 +598,8 @@ class CanvasCheckTest < Minitest::Test
     assert_equal Asobi::Canvas::MAX_NAMES, limits["MAX_NAMES"]
     biggest_song = "data:audio/mpeg;base64,".size + ((Asobi::Song::EMBED_LIMIT + 2) / 3 * 4)
     assert_operator limits["MAX_SONG"], :>=, biggest_song, "a song as big as a saved page takes fits"
+    biggest_photo = "data:image/svg+xml;base64,".size + ((Asobi::ImageFile::LIMIT + 2) / 3 * 4)
+    assert_operator limits["MAX_IMAGE"], :>=, biggest_photo, "a photo as big as image takes fits"
     assert_equal Asobi::Canvas::MAX_FRAMES, limits["MAX_FRAMES"]
     assert_equal Asobi::Canvas::MAX_ALL_FRAMES, limits["MAX_ALL_FRAMES"]
     assert_equal Asobi::Canvas::MAX_TRACKED, limits["MAX_TRACKED"]
@@ -596,7 +609,7 @@ class CanvasCheckTest < Minitest::Test
 
   def test_every_reel_asobi_makes_passes_as_it_is
     good = answers["good"]
-    assert_equal pictures.size + 12 + built_moving_reels.size + moving_reels.size, good["count"]
+    assert_equal pictures.size + 16 + built_moving_reels.size + moving_reels.size, good["count"]
     assert_empty good["refused"]
     assert_empty good["changed"], "the copy is the same reel"
     assert_empty good["shared"], "the copy is made of fresh plain objects"
@@ -626,7 +639,7 @@ class CanvasCheckTest < Minitest::Test
               "1,000 deep", "a part 999 deep, used", "windows 1,000 deep", "20,000,000 to draw",
               "an unused part drawing 20,000,000", "a heavy path in 1,024 copies", "a text of 10,000", "a font name of 100",
               "32 names in a font",
-              "20,000,000 characters", "a song of 20 MB inside",
+              "20,000,000 characters", "a song of 20 MB inside", "4 photos of 10 MB inside", "a photo of 14,000,000 characters", "16 photos",
               "a frames part of 3,600", "7,200 frames in all", "200,000 nodes by the biggest frame", "200,000 nodes with holes",
               "199,999 nodes in frames used twice", "an unused frame of 200,000 nodes", "frames 1,000 deep",
               "a hole's child 1,000 deep", "words, reacts and laters 1,000 deep", "200,000 nodes with laters",

@@ -11,9 +11,16 @@
  *       again: true after such a crash: if that start fails too, stop there
  *       (no restart loop, no switching to the page).
  *       progress(part): how much of Ruby has come down so far, 0 to 1.
+ *   AsobiSketch.photos(cfg) -> a promise of what reads picture files (below)
+ *   AsobiSketch.load(cfg, name) -> a promise: this script of the site is here
  *   AsobiSketch.checked(value) -> the Reel as a page may use it, or null
  *   AsobiSketch.loadScreen(parts) -> a promise: screen.js has been asked for
  *       (window.AsobiScreen when it came)
+ *   AsobiSketch.picture(reel) -> what AsobiPaint makes of a Canvas reel, to look
+ *       into (what moves and reacts), not to draw
+ *   AsobiSketch.photoUrl(src) -> where a Reel's photo is, as the players' image
+ *       option says it: the site's own, until a page that takes files (files.js)
+ *       puts its own function here
  *   AsobiSketch.settings(player, reel, back) -> how the picture on screen is
  *       set by hand (what a link keeps: see code-url.js), or null: all at its
  *       start
@@ -31,11 +38,17 @@
   // AsobiCheck (check.js): a fresh copy with only the fields it knows, or it
   // throws. Any other through AsobiSafeReel: only the SVG asobi writes, and
   // an error Reel only as its text. Without the checker nothing gets through.
+  // An error Reel of a sketch that names a file nobody has given the page says
+  // which: missing: { kind: "photo" or "song", name } (Asobi::Web.missing).
   function checked(value) {
     if (value && value.asobi === "canvas") {
       try { return window.AsobiCheck ? AsobiCheck.reel(value) : null; } catch (e) { return null; }
     }
-    return window.AsobiSafeReel ? AsobiSafeReel.reel(value) : null;
+    var reel = window.AsobiSafeReel ? AsobiSafeReel.reel(value) : null, m = reel && reel.error && value.missing;
+    if (m && (m.kind === "photo" || m.kind === "song") && typeof m.name === "string" && m.name.length <= 255) {
+      reel.missing = { kind: m.kind, name: m.name };
+    }
+    return reel;
   }
 
   // ---- the Ruby engine ------------------------------------------------------
@@ -47,6 +60,9 @@
   // and  svg(code, lang)  for "Save SVG": a promise of the same code drawn
   //   again as an SVG Reel (a JSON string). Not an edit: it waits for a
   //   whole Reel being made and never makes one out of date.
+  // and  offer(file)  a file the person chose, for play "name" or image "name":
+  //   { type: "song", name, id } or { type: "photo", name, photo } (files.js
+  //   makes them). No answer: every run asked for after this can use it.
   // When Ruby itself breaks (a crash inside ruby.wasm), the engine cannot be
   // trusted again: the run it was working on fails with { crashed: true },
   // the other waiting runs with { restart: true }, and lost() is called once
@@ -103,11 +119,7 @@
             watch();
           });
         },
-        // A song chosen on this page, for play "name". No answer: the worker
-        // takes messages in order, so every run sent after this can play it.
-        offer: function (name, id) {
-          if (!dead) worker.postMessage({ type: "song", name: name, id: id });
-        },
+        offer: function (file) { if (!dead) worker.postMessage(file); }, // (it takes its messages in order)
         svg: function (code, lang) {
           return new Promise(function (res, rej) {
             if (dead) { rej({ restart: true }); return; }
@@ -116,10 +128,21 @@
             worker.postMessage({ type: "svg", id: id, code: code, lang: lang });
             watch();
           });
-        }
+        },
+        // (for photos, below)
+        read: function (name, bytes, lang) {
+          return new Promise(function (res, rej) {
+            if (dead) { rej({ restart: true }); return; }
+            var id = nextId++;
+            runs[id] = { res: res, rej: rej, onFirst: null, previewed: false };
+            worker.postMessage({ type: "read", id: id, name: name, bytes: bytes, lang: lang }, [bytes.buffer]);
+            watch();
+          });
+        },
+        stop: function () { if (!dead) stop(function () { return { restart: true }; }); }
       };
       try {
-        var where = JSON.stringify({ api: cfg.rubyWasm.api, wasm: cfg.rubyWasm.wasm, progress: !!progress });
+        var where = JSON.stringify({ api: cfg.rubyWasm.api, wasm: cfg.rubyWasm.wasm, patch: cfg.rubyWasm.patch, progress: !!progress });
         worker = new Worker(cfg.parts + "ruby-worker.js#" + b64(where));
       } catch (e) { reject(e); return; }
       worker.onmessage = function (e) {
@@ -137,7 +160,7 @@
           if (r.onFirst) r.onFirst(m.json);
         } else {
           delete runs[m.id];
-          r.res(m.skipped ? null : m.json);
+          r.res(m.skipped ? null : m.photo || m.json);
         }
         watch();
       };
@@ -191,7 +214,7 @@
     return addScript(cfg.rubyWasm.api)
       .then(function () { return addScript(cfg.parts + "asobi-ruby.js"); })
       .then(function () { return addScript(cfg.parts + "ruby-engine.js"); })
-      .then(function () { R = window.AsobiRubyEngine; return R.boot(cfg.rubyWasm.wasm); })
+      .then(function () { R = window.AsobiRubyEngine; return R.boot(cfg.rubyWasm.wasm, cfg.rubyWasm.patch); })
       .then(function () {
         return {
           run: function (code, lang, onFirst) {
@@ -222,9 +245,11 @@
               }, 0);
             });
           },
-          offer: function (name, id) {
+          offer: function (file) {
             if (dead) return;
-            try { R.offerSong(name, id); } catch (e) { /* not a run: if Ruby itself broke, the next run says so */ }
+            try {
+              if (file.type === "song") R.offerSong(file.name, file.id); else R.offerPhoto(file.name, file.photo);
+            } catch (e) { /* not a run: if Ruby itself broke, the next run says so */ }
           },
           // (It would forget the motion whose whole Reel is being made: after that.)
           svg: function (code, lang) {
@@ -265,6 +290,27 @@
     });
   }
 
+  // What reads the picture files a person chose, for image "name":
+  //   read(name, bytes, lang) -> a promise of what readPhoto says (ruby-engine.js)
+  //   stop()  when all are read
+  // What a page shows and saves is only ever the copy that comes back, without
+  // what the camera wrote down. So a Ruby of its own makes it, that never ran a
+  // sketch: a sketch can change how Ruby works, and the one here may be a
+  // stranger's, from a link. The Ruby that runs sketches never sees the file.
+  // (On file:// there is only the one on the page.)
+  function photos(cfg) {
+    if (!onPage) return workerEngine(cfg, function () {});
+    return Promise.resolve({
+      read: function (name, bytes, lang) {
+        return Promise.resolve().then(function () { return window.AsobiRubyEngine.readPhoto(name, bytes, lang); });
+      },
+      stop: function () {}
+    });
+  }
+
+  // A script of the site that a page needs only at times.
+  function load(cfg, name) { return patiently(function () { return addScript(cfg.parts + name); }); }
+
   // screen.js draws the screen effects (crt, glitch, ...). Only a Reel with
   // "screen" needs it, so the first one brings it in, once. The address is
   // whole: import() goes from this script's own.
@@ -282,6 +328,10 @@
     return screenJs;
   }
 
+  // The painter keeps the photos of the last picture it made and reads only
+  // others: one made to look into asks for them where the page's players do.
+  function picture(reel) { return AsobiPaint.prepare(reel, window.AsobiSketch.photoUrl); }
+
   // ---- how a sketch is set: sliders, switches, pads ---------------------------
   // Read and set through what the player has for a stage window (lead and
   // follow: DESIGN.md section 16, 窓どうしのメッセージ) and its sliders' own
@@ -294,7 +344,7 @@
     if (!list) {
       list = [];
       try {
-        AsobiPaint.prepare(reel).reacts.forEach(function (r, i) {
+        picture(reel).reacts.forEach(function (r, i) {
           if (r.toggle && (r.turn === "key" || r.turn === "click")) list.push([i, r.turn === "key" ? r.key : null]);
         });
       } catch (e) { list = []; } // (a Reel the player cannot draw either)
@@ -382,5 +432,7 @@
     if (now.clock.paused === null) other.follow({ type: "bye", id: "beside" });
   }
 
-  window.AsobiSketch = { start: start, checked: checked, loadScreen: loadScreen, settings: settings, setTo: setTo, keepTime: keepTime };
+  window.AsobiSketch = { start: start, photos: photos, load: load, checked: checked, loadScreen: loadScreen,
+                         picture: picture, photoUrl: function (src) { return AsobiSite.fileUrl(src); },
+                         settings: settings, setTo: setTo, keepTime: keepTime };
 })();

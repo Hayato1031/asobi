@@ -10,10 +10,10 @@ module Asobi
   # from its clock parts (Asobi::Clock: words, frames, reacts, trails),
   # which the browser turns on the page's clock.
   #
-  # The reel is plain data, ready for JSON.generate: tables of colours,
-  # gradients, looks, shapes, fonts, shared parts and frames parts, each
-  # written once and referred to by its number, and the scene, a tree of
-  # nodes:
+  # The reel is plain data, ready for JSON.generate: tables of photos,
+  # colours, gradients, looks, shapes, fonts, shared parts and frames parts,
+  # each written once and referred to by its number, and the scene, a tree
+  # of nodes:
   #
   #   ["draw", shape, look]          one shape (numbers in shapes and looks)
   #   ["group", [node, ...]]         in order, the last on top
@@ -245,8 +245,10 @@ module Asobi
     # One Canvas reel, made a piece at a time (Reel.steps makes a moving
     # reel this way): the scene, then each frame of each frames part, then
     # the reel. step does one piece; Canvas.reel does them all. A picture
-    # with no frames part is one piece. The pieces are always the same and
-    # in the same order, so the reel is the same however it is made.
+    # with no frames part is one piece. The rooms of the frames parts come
+    # out of the frames (Clock::Film); of the frames that are not made (at a
+    # lower rate) one more piece each. The pieces are always the same and in
+    # the same order, so the reel is the same however it is made.
     #
     #   Build.new(picture, view: [...])             a picture as it is
     #   Build.new(motion, clock: true, paper: nil)  its clock parts
@@ -294,6 +296,7 @@ module Asobi
         @sends = sends
         @whole = whole || preview
         @guesses = preview ? {}.compare_by_identity : nil # the frames parts whose rooms it guessed (see unguess)
+        @keeping = Clock::Keeping.new(preview ? Clock::Keeping::FEW : Clock::Keeping::ALL, staying: preview)
         @rates = RATES.dup
         @share = nil
         @replans = 0
@@ -319,18 +322,11 @@ module Asobi
       def step
         return @reel if @done
 
-        Memo.during(@notes) do
-          case @phase
-          when :scene
-            make_scene
-            finish if @phase == :tables && !@builder.tables? # nothing more to make: one piece
-          when :tables
-            @phase = :finish if @builder.tables_step
-            again(rates: @rates.drop(1)) if too_long? && @rates.size > 1
-          else finish
-          end
+        Clock.keeping(@keeping) { Memo.during(@notes) { piece } }
+        if @done
+          @keeping.finish
+          @keeping = @notes = nil
         end
-        @notes = nil if @done
         @reel
       rescue Clock::Guessed
         raise unless @guesses
@@ -340,6 +336,19 @@ module Asobi
       end
 
       private
+
+      def piece
+        case @phase
+        when :scene
+          make_scene
+          finish if @phase == :tables && !@builder.tables? # nothing more to make: one piece
+        when :tables
+          @phase = :rooms if @builder.tables_step
+          again(rates: @rates.drop(1)) if too_long? && @rates.size > 1
+        when :rooms then @phase = :finish if @builder.rooms_step
+        else finish
+        end
+      end
 
       # Will the reel be longer than MAX_CHARS, or have more numbers in its
       # tracks than MAX_TRACKED? The frames made so far are longer already
@@ -352,7 +361,6 @@ module Asobi
 
       def make_scene
         @tree ||= @clock ? Clock.of(@art, guesses: @guesses) : Asobi.art(@art)
-        @view ||= SVG.view(@tree.box(IDENTITY), paper: @paper)
         @builder = Builder.new(fps: @rates.first, share: @share, first_only: @preview, guesses: @guesses, whole: @whole)
         scene = catch(REACTS) { [@builder.scene(@tree)] }
         if scene
@@ -373,6 +381,7 @@ module Asobi
           return again(share:)
         end
 
+        @view ||= SVG.view(@tree.box(IDENTITY), paper: @paper) # (last: the frames have told their rooms by now)
         reel = { "asobi" => "canvas", "v" => VERSION, "view" => @view.map { Canvas.num(_1) },
                  "background" => Canvas.rgba(@background) || NOWHERE, "fps" => FPS }
         reel.merge!(@builder.tables)
@@ -545,6 +554,7 @@ module Asobi
         @fonts = []
         @font_index = {}
         @font_of = {}
+        @images = [] # the photos (ImageFile), in the order they were met
         @shared = []
         @shared_index = {} # shared part => its number (Items#shared_number), of the first @shared_known
         @shared_known = 0
@@ -574,6 +584,7 @@ module Asobi
         @parts = {}.compare_by_identity # a frames part's key => { context => [Part, hollow Part] }
         @inline_parts = {}.compare_by_identity # Clock::Frames => { context => inline Part }
         @framed = {}.compare_by_identity # frames node => Framed
+        @roomless = [] # [frames node, its Clock::Frames] for those whose room comes at the end
         @holes_made = 0
         @hole_contexts = nil # while a frame is made: the looks its holes are drawn in
         @hollow = false # while a frame is made whose holes draw nothing
@@ -640,6 +651,7 @@ module Asobi
       def tables
         out = {}
         out["tracks"] = @tracks unless @tracks.empty?
+        out["images"] = ImageFile.entries(@images) unless @images.empty?
         out.merge!("colors" => @colors, "gradients" => @gradients, "looks" => @looks, "shapes" => @shapes,
                    "fonts" => @fonts, "shared" => @shared)
         out["frames"] = @tables unless @tables.empty?
@@ -739,6 +751,21 @@ module Asobi
         ["text", string, size, font_number(font), origin.to_s, num(x), num(y)]
       end
 
+      # A photo: in its own colours (a look that says "own"), or painted, as
+      # much of it as you can see. Where that is the whole rectangle (a JPG),
+      # or only the line around it, a rectangle says it all, and the file
+      # need not go in.
+      def image(file, width, height)
+        fill = @context[0]
+        return rect(-width / 2.0, -height / 2.0, width, height) if fill == "none" || (file.kind == :jpg && fill != Style::OWN)
+
+        width = num(width)
+        height = num(height)
+        return nothing unless width.positive? && height.positive? && look_number(@context)
+
+        draw(["image", image_number(file), width, height])
+      end
+
       def nothing
         @nodes = 0
         @depth = 0
@@ -820,14 +847,17 @@ module Asobi
       # table (each node with its own delay and child). It counts as one
       # node until its frames are made (finish counts it whole).
       def frames(node)
-        return nothing unless node.room
+        return nothing unless node.drawn?
 
         @clock = true
         context = lasting_context
         child = node.child && lastingly { within_frame(context, false, nil) { build(node.child) } }
         part = part_for(node, context, node.child.nil?)
-        out = ["frames", part, Canvas.exact(node.every), Canvas.exact(Canvas.delay(node.delay, node.every)),
-               room_of(node.room)]
+        out = ["frames", part, Canvas.exact(node.every), Canvas.exact(Canvas.delay(node.delay, node.every)), nil]
+        # (a node in a frame is told from the others there by its room too: see Reader#read_frames)
+        if @making.nil? && node.measured.is_a?(Clock::Pending) then @roomless << [out, node]
+        else out[4] = room_of(node.room)
+        end
         out << child if child
         @framed[out] = Framed.new(node, context)
         grown(out, 0, 0, 0)
@@ -917,6 +947,19 @@ module Asobi
         false
       end
 
+      # One more picture for the rooms of the frames nodes, where the frames
+      # did not tell all of it; true when they are all known.
+      def rooms_step
+        until @roomless.empty?
+          out, node = @roomless.last
+          return false unless node.measured.step
+
+          out[4] = room_of(node.room)
+          @roomless.pop
+        end
+        true
+      end
+
       # The scene, finished: when it has clock parts, the shared parts and
       # the frames parts it uses are numbered in the order the check reads
       # them (each after what it uses), what it does not use is left out,
@@ -928,6 +971,7 @@ module Asobi
       def finish(scene)
         return scene unless @clock
 
+        rooms_step until @roomless.empty?
         @stats = {}.compare_by_identity
         @old_shared = @shared
         @shared = []
@@ -1221,14 +1265,15 @@ module Asobi
       # A shape seen through a fade, as one shape: a draw in one plain
       # colour, filled or lined (not both, and not words), faded, is that
       # shape in the colour with the fade in its alpha, pixel for pixel.
-      # nil when that does not hold.
+      # nil when that does not hold (or for a photo, which the browser
+      # paints once for each colour).
       def fade(node, alpha)
         case node[0]
         when "draw"
           look = @loose ? node[2] : @looks[node[2]]
           key = look.size == 1 ? "fill" : "stroke"
           return nil unless look.key?(key) && (look.size == 1 || look.size == 2 && look.key?("width"))
-          return nil if (@loose ? node[1] : @shapes[node[1]])[0] == "text"
+          return nil if %w[text image].include?((@loose ? node[1] : @shapes[node[1]])[0])
 
           r, g, b, a = @loose ? look[key] : @colors[look[key]]
           ["draw", node[1], look_entry(look.merge(key => color_number([r, g, b, num(a * alpha)].freeze)))]
@@ -1295,11 +1340,12 @@ module Asobi
       end
 
       # The frames of a frames part at the build's rate: every * fps of
-      # them (at most MAX_FRAMES, at least 1), or fps + 1 when a value turns
-      # it (61 at 60 a second, from 0 to 1 both ends in; more for a part
-      # that turns far with it: ValuePart::Step#places).
+      # them (at most MAX_FRAMES, at least 1); when a value turns it, those
+      # it has (61, from 0 to 1 both ends in: 60 steps; more for a part that
+      # turns far with it: ValuePart::Step#places), with fewer steps at a
+      # lower rate.
       def natural(node)
-        return ((node.count - 1) * @fps / 60) + 1 if node.value
+        return [(node.count - 1) * @fps / FPS, 1].max + 1 if node.value
 
         (node.every.to_f * @fps).round.clamp(1, MAX_FRAMES)
       end
@@ -1312,11 +1358,13 @@ module Asobi
         @line ||= Straight.new(part.natural)
         part.reader ||= reader
         part.contexts ||= []
+        film = part.node.frame
         left = AT_ONCE
         while left.positive? && (i = @line.next)
-          picture = part.node.frame.call(i, part.natural)
+          Memo.turn
+          pictures, = film.loose(i, part.natural)
           within_frame(part.context, part.hollow, part.contexts, part.inline) do
-            loosely { left -= @line.look(*part.reader.read(picture, *part.context)) }
+            loosely { left -= @line.look(*part.reader.read(pictures, film, false, *part.context)) }
           end
         end
         return if @line.next
@@ -1379,11 +1427,12 @@ module Asobi
         seen = counted?(part) && @foreseen[key_of(part)]
         seen.left -= 1 if seen
         holes = @holes_made
+        Memo.turn
         within_frame(part.context, part.hollow, part.contexts, part.inline) do
           if @whole
             part.frames << (list = nodes_of(picture_of(part, i)))
             measure(list, seen) if part.top && @holes_made == holes && !@first_only
-          else loosely { follow(part, picture_of(part, i), seen) }
+          else loosely { follow(part, i, seen) }
           end
         end
         return if part.made < (@first_only ? 1 : part.count)
@@ -1411,10 +1460,19 @@ module Asobi
         @context = outer
       end
 
-      # A frame of items: which of its pictures were there before, and how
-      # much it makes the reel longer (of a part the estimates count).
-      def follow(part, picture, seen)
-        part.follower.add(*part.reader.read(picture, *part.context))
+      # Frame +i+ of items: which of its pictures were there before, and how
+      # much it makes the reel longer (of a part the estimates count). A Film
+      # gives its pictures as they come, and has their box told.
+      def follow(part, i, seen)
+        film = part.node.frame
+        if @keeping || @pictures.key?(key_of(part)) || film.is_a?(Proc)
+          bones, row = part.reader.read([picture_of(part, i)], nil, false, *part.context)
+        else
+          pictures, k = film.loose(place_of(part, i), part.count)
+          bones, row = part.reader.read(pictures, film, !k.nil?, *part.context)
+          film.tell(k, part.reader.box) if k
+        end
+        part.follower.add(bones, row)
         frames, length, grown, numbers = part.follower.news if seen
         return unless frames
 
@@ -1436,7 +1494,7 @@ module Asobi
       # when no such part is left (see made). A part split by its holes'
       # looks asks again for its parts of their own.
       def picture_of(part, i)
-        i = (part.resting * (part.count - 1)).round if part.resting
+        i = place_of(part, i)
         key = key_of(part)
         at = [i, part.count]
         kept = @pictures[key]
@@ -1446,6 +1504,9 @@ module Asobi
         (@pictures[key] ||= {})[at] = picture if @keeping.equal?(key)
         picture
       end
+
+      # Which frame is number +i+: a preview shows where the value starts.
+      def place_of(part, i) = part.resting ? (part.resting * (part.count - 1)).round : i
 
       # A frame with no hole and no frames node in it, of a part the scene
       # points to, is in the reel as it is now, whatever happens to the
@@ -1801,7 +1862,7 @@ module Asobi
 
         fill, stroke, width = context
         look = {}
-        paint(look, "fill", fill)
+        fill == Style::OWN ? look["own"] = true : paint(look, "fill", fill)
         width = num(width)
         if width.positive?
           before = look.size
@@ -1859,6 +1920,15 @@ module Asobi
         @font_of.fetch(font) do
           names = Canvas.font(font)
           @font_of[font] = (@font_index[names] ||= (@fonts << names).size - 1)
+        end
+      end
+
+      # The number of a photo in the reel. One too many, or too big with the
+      # others, is a teaching error at once, not after all the frames.
+      def image_number(file)
+        @images.index(file) || begin
+          ImageFile.check_together(@images + [file])
+          @images.push(file).size - 1
         end
       end
 

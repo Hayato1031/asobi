@@ -332,19 +332,29 @@ module Asobi
       # playground uses it so that a newer edit can stop a long build.
       #   whole = Asobi::Sketch.finish_some(0.08) while Asobi::Sketch.waiting?
       # To give up halfway, forget: the half-made Reel goes with it.
-      def finish_some(seconds)
+      #
+      # One frame is never cut in two, but some pictures need their room
+      # first, and then every frame is made in one go, however little
+      # +seconds+ is. A block, if there is one, is asked before each of
+      # those: when it answers true, all is forgotten and the answer is nil.
+      # The live view asks whether the file was saved again.
+      #   Asobi::Sketch.finish_some(0.05) { saved_again? }
+      def finish_some(seconds, &stop)
         @mutex.synchronize do
           waiting = @waiting
           next nil unless waiting
 
           shown = waiting[:shown]
-          whole = Tempo.during(waiting[:bpm]) do
-            guarded(waiting[:path], waiting[:code]) do
-              waiting[:steps] ||= Reel.steps(shown.thing, **shown.options, **waiting.slice(:code, :song, :sends))
-              waiting[:steps].step(seconds)
+          made = Clock.unless_stopped(stop) do
+            Tempo.during(waiting[:bpm]) do
+              guarded(waiting[:path], waiting[:code]) do
+                waiting[:steps] ||= Reel.steps(shown.thing, **shown.options, **waiting.slice(:code, :song, :sends))
+                waiting[:steps].step(seconds)
+              end
             end
           end
-          @waiting = nil if whole
+          whole = made&.first
+          @waiting = nil if whole || made.nil?
           whole
         end
       end

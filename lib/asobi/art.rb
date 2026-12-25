@@ -285,9 +285,10 @@ module Asobi
     # The answer is a Many of the slices, clockwise from the top, so it can
     # be painted, turned or spun like any group. What you see is what lies
     # just right of straight up from the origin (around straight up with
-    # mirror: false): move the picture first to choose it. A picture with
-    # nothing there is seen by the slice facing it instead, so a picture
-    # placed anywhere still becomes a kaleidoscope.
+    # mirror: false): move the picture first to choose it. A picture away
+    # from the origin with nothing there, or only a corner, is seen by the
+    # slice facing it instead, so a picture placed anywhere still becomes a
+    # kaleidoscope.
     def kaleidoscope(slices_ = nil, slices: slices_ || 6, mirror: true)
       n = Check.whole(slices, word: :kaleidoscope, name: :slices, example: "kaleidoscope(6)", min: 2, max: Check::MOST_PARTS)
       raise Messages.error(ArgumentError, :bad_mirror, got: Check.shown(mirror)) unless [true, false].include?(mirror)
@@ -839,6 +840,11 @@ module Asobi
   # other by about a hundredth of a pixel, and now and then a pixel falls
   # in both windows or in neither.)
   module Kaleidoscope
+    # Of a picture away from the origin, the first slice has a few crumbs, or
+    # nothing, when it sees less than this much of what the slice facing it
+    # does (see facing).
+    CRUMBS = 0.08
+
     module_function
 
     # Cutting measures the picture, and a kaleidoscope inside measures its
@@ -875,24 +881,40 @@ module Asobi
     # [j, room, corners]: which slice looks at the picture, and its window
     # as the first slice holds it (nil when there is nothing to see).
     # Usually the first slice, just right of straight up. When the
-    # picture's box misses that wedge, the slice facing the middle of the
-    # box (or, failing that, the nearest one that catches some of it): the
-    # picture is turned back by that slice's place, cut as usual, and every
-    # slice is laid round from there, so the slice where the picture lies
-    # shows it just as it is.
+    # picture's box misses that wedge, or lies away from the origin with
+    # only a corner in it, the slice facing the middle of the box (or,
+    # failing that, the nearest one that catches some of it): the picture is
+    # turned back by that slice's place, cut as usual, and every slice is
+    # laid round from there, so the slice where the picture lies shows it
+    # just as it is.
     def facing(thing, slices, mirror, count, width, first)
       box = extent(thing, IDENTITY)
       return nil unless box
-      return seen(box, mirror, width, first, 0) if sees?(box, width, first)
 
       middle = ((Math.atan2(box.cx, -box.cy) * 180 / Math::PI) - first) % 360
       start = (middle / width).floor % count
+      first_sees = sees?(box, width, first)
+      return seen(box, mirror, width, first, 0) if first_sees && !crumbs?(box, start, width, first)
+
       nearest = (0...count).flat_map { [start + _1, start - _1] }.map { _1 % count }.uniq - [0]
       nearest.each do |j|
         turned = extent(thing, undo(j, slices, mirror))
         return seen(turned, mirror, width, first, j) if turned && sees?(turned, width, first)
       end
-      nil
+      first_sees ? seen(box, mirror, width, first, 0) : nil
+    end
+
+    # Is there next to nothing of this box, away from the origin, in the first
+    # slice's wedge, beside what slice +j+ sees, which faces the middle of it?
+    def crumbs?(box, j, width, first)
+      return false if box.x0 <= 0 && box.x1 >= 0 && box.y0 <= 0 && box.y1 >= 0
+
+      here, there = [0, j].map { |k| area(window(box, first + (k * width), first + ((k + 1) * width))) }
+      here < there * CRUMBS
+    end
+
+    def area(corners)
+      corners.each_with_index.sum { |(x, y), i| (corners[i - 1][0] * y) - (x * corners[i - 1][1]) }.abs / 2
     end
 
     # Does the first slice's wedge catch some of this box? Asked of the box

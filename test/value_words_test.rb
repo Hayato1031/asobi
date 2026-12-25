@@ -483,6 +483,9 @@ class ValueWordsTest < Minitest::Test
     "a glow in place of the block's" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60).glowing(1 + t) }.glowing(1 + n * 8) },
     "an opacity in place of the block's" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60).opacity(1 - t / 2) }.opacity(1 - n * 0.5) },
     "a line in place of a line" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60) }.outlined(:white, width: 1 + n * 4).stroke(:gold, width: 2 + n) },
+    "frames that no rule keeps after a while, in a ring" => lambda do |n|
+      dots.in_row.spin.animate(1) { |s, t| t > 0.5 ? s.change_each { |dot| dot.scale(2) } : s.move(up: t * 9) }.repeat(2).in_ring(40 + n * 20)
+    end,
     "a trail" => ->(n) { star.orbit(30).scale(1 + n).trail(count: 3, gap: 0.1) }
   }.freeze
 
@@ -649,6 +652,37 @@ class ValueWordsTest < Minitest::Test
     assert_equal [61, 240], frame_counts(canvas(fading.opacity(1 - low / 2))).sort
   end
 
+  # Your block runs once for each of its frames, whatever follows a value
+  # around it (or in it).
+  def test_your_block_runs_once_a_frame
+    {
+      "nothing" => ->(f) { f }, "a size" => ->(f) { f.scale(1 + low) }, "a turn" => ->(f) { f.rotate(low * 60) },
+      "an opacity" => ->(f) { f.opacity(1 - low / 2) }, "a glow" => ->(f) { f.glowing(1 + low * 9) },
+      "a size, then a glow" => ->(f) { f.scale(1 + low).glowing(3) }, "a colour" => ->(f) { f.colored(hsl(low * 360, 90, 60)) },
+      "a line" => ->(f) { f.stroke(:white, width: 1 + low * 4) }, "a word around a size" => ->(f) { f.scale(1 + low).spin }
+    }.each do |name, word|
+      { "around" => [->(f) { f }, word], "inside" => [word, ->(f) { f }] }.each do |where, (inside, around)|
+        next if where == "inside" && name.include?("around")
+
+        runs = 0
+        canvas(around.call(flower.animate(1) { |f, t| (runs += 1) && inside.call(f.rotate(t * 60)) }))
+        assert_equal 60, runs, "#{name}, #{where}"
+      end
+    end
+  end
+
+  # A clicked group one by one whose block does, after a while, what no rule
+  # keeps: the build starts again, and makes the value's part anew too.
+  def test_a_part_is_made_anew_when_a_build_starts_again
+    late = dots.in_row.animate(1) { |s, t| t > 0.5 ? s.rotate(30, around: :top) : s.move(right: t * 10) }.one_by_one
+    picture = (late.when_clicked + star).scale(1 + low)
+    scene = Clock.of(picture)
+    [0.3, 0.7].product([0.0, 1.0]) do |t, v|
+      same_picture (late.at(t) + star).scale(1 + v), Clock.at(scene, 9.0, Drives["music" => v, "click" => t]), "at #{t} s and #{v}"
+    end
+    assert_equal [2] + [60] * 6, frame_counts(canvas(picture)).sort
+  end
+
   # In every frame of an animate block a value's part is another part, but
   # one with the same words plays from the same frames.
   def test_the_frames_of_an_animate_block_share_theirs
@@ -795,11 +829,12 @@ class ValueWordsTest < Minitest::Test
   end
 
   # Drawn on other layers, in the larger room of a part that changes, or in 61
-  # colours and none between them, than the picture with the number is, or by
-  # two values: looked at in Ruby only (the tests above).
+  # colours (or whole pictures) and none between them, than the picture with
+  # the number is, or by two values: looked at in Ruby only (the tests above).
   LAYERED = ["a shape outlined, then glowing", "clipped", "with other pictures", "opacity after a motion", "a fade after opacity",
              "a flash after opacity", "a trail", "a colour under a shift of colours", "the same effect again, after a line in the block",
-             "a fade after an opacity in the block", "an opacity in place of the block's", "the clock and two values in a move"].freeze
+             "a fade after an opacity in the block", "an opacity in place of the block's", "the clock and two values in a move",
+             "frames that no rule keeps after a while, in a ring"].freeze
 
   # Also where the value is between two of the places its pictures were made
   # for, the browser draws what the number of that place would.

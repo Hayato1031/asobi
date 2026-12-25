@@ -1222,7 +1222,7 @@ module Asobi
         @step = step
         @chained = base.is_a?(ValuePart) && base.value.same_source?(value)
         setup(1.0, method(:picture), nil, PLAN, 0)
-        @room = measured { step.tried(nil, _1) } if base.nil?
+        @room = measure { step.tried(nil, _1) } if base.nil?
       end
 
       # The picture where the value is at +v+ (0 to 1).
@@ -1264,14 +1264,14 @@ module Asobi
 
       # Where any of its pictures is (Motion#room).
       def room(_range = nil) = defined?(@room) ? @room : (@room = room_of(step, base))
+      alias_method :measured, :room
 
       # Is the middle of every one of its pictures that of +box+?
       def steady?(box)
-        Memo.apart do
-          moments.all? do |v|
-            now = picture(v).box(IDENTITY)
-            now.nil? || ((now.cx - box.cx).abs < 1e-6 && (now.cy - box.cy).abs < 1e-6)
-          end
+        moments.all? do |v|
+          Memo.turn
+          now = picture(v).box(IDENTITY)
+          now.nil? || ((now.cx - box.cx).abs < 1e-6 && (now.cy - box.cy).abs < 1e-6)
         end
       end
 
@@ -1315,22 +1315,21 @@ module Asobi
         if step.is_a?(Edit) && (under = base.motion).step.respond_to?(:flat?) && under.step.flat? # (a line, on colours)
           return step.call(under.base, 0.0).box(IDENTITY)
         end
-        measured(chained || !step.is_a?(Step) ? moments : step.widest(moments)) { picture(_1) }
+        measure(chained || !step.is_a?(Step) ? moments : step.widest(moments)) { picture(_1) }
       end
 
       # Every picture is measured, and let go.
-      def measured(places = moments)
+      def measure(places = moments)
         Memo.during do
-          Memo.apart do
-            Box.union(places.map do |v|
-              made = yield(v)
-              if v.zero?
-                @bare = base.nil? && made.is_a?(Bare)
-                @sample ||= made if small?(made)
-              end
-              made.box(IDENTITY)
-            end)
-          end
+          Box.union(places.map do |v|
+            Memo.turn
+            made = yield(v)
+            if v.zero?
+              @bare = base.nil? && made.is_a?(Bare)
+              @sample ||= made if small?(made)
+            end
+            made.box(IDENTITY)
+          end)
         end
       end
 
@@ -1593,13 +1592,19 @@ module Asobi
     # The hole of what a word with a value was given. A word goes around it
     # also when there are frames in it (an animate block's) and it could go
     # around every one of them: else the reel had all of them again for each
-    # place of the value.
+    # place of the value. (Asked for each place, so it looks once.)
     class ValueHole < HoleArt
-      def dressed = children.flat_map { met(_1) }
-
-      def stripped(key) = children.all? { Clock.free?(_1, key) } ? self : raise(Unexpressible)
+      def dressed = once(:look) { pictures.uniq { Clock.target_style(_1) } }
+      def stripped(key) = once(key) { children.all? { Clock.free?(_1, key) } } ? self : raise(Unexpressible)
 
       private
+
+      def once(what)
+        known = (Clock.note(:known)[self] ||= {})
+        known.fetch(what) { known[what] = yield }
+      end
+
+      def pictures = children.flat_map { met(_1) }
 
       # What it is that gets another look in +node+: of frames, each picture.
       def met(node)
@@ -1615,6 +1620,21 @@ module Asobi
         else [node]
         end
       end
+    end
+
+    # The pictures of a value part, for each place of the value from 0 to 1.
+    # Its room is the part's own (Strip#room), so nobody measures them. Those
+    # that are kept stay to the end of the build, as they are not asked for
+    # in order (Canvas::Builder#look_along); a part made in a frame of your
+    # block is one of many, and keeps none.
+    class Along < Film
+      def initialize(places, &) = super(1.0, places, value: true, &)
+      def worth?(*) = super && Clock.building?
+
+      private
+
+      def draw(i, count) = [at(*moment(i, count)), nil]
+      def let_go(_k) = nil
     end
 
     class << self
@@ -1653,7 +1673,7 @@ module Asobi
       MOST_VALUE_PARTS = 3_600
 
       def value_part(part)
-        remembered(Clock.note(:value_parts), part) do
+        remembered(@values, part) do
           turn, rest = unturned(part) if Clock.framing?
           next (turn.identity? ? value_part(rest) : Transformed.new(value_part(rest), turn)) if turn
 
@@ -1814,10 +1834,10 @@ module Asobi
         dress(child) if steps.grep(ValuePart::Step).any?(&:look?)
         hole = ValueHole.new(children: [child])
         given = held(root, hole)
-        frame = place_frames { |v| steps.reduce(given) { |art, step| step.call(art, v) } }
-        node = value_frames(part, frame, child, key)
+        film = Along.new(part.motion.places) { |v| still(steps.reduce(given) { |art, step| step.call(art, v) }) }
+        film.run # all now: a step that cannot be kept fails here
+        node = value_frames(part, film, child, key)
         Clock.note(:holes)[node] = hole
-        node.count.times { frame.call(_1, node.count) } # all now: a step that cannot be kept fails here
         node
       rescue Unexpressible
         nil
@@ -1845,25 +1865,18 @@ module Asobi
 
       # Every picture whole.
       def whole_frames(part, root)
-        node = value_frames(part, place_frames { |v| unholed(still(part.motion.picture(v))) })
-        frame = node.frame
+        film = Along.new(part.motion.places) { |v| unholed(still(part.motion.picture(v))) }
         if Clock.moving?(root)
-          raise Guessed if Clock.guessed?(frame.call(0, node.count))
+          @unsure.each(&:run) if Clock.building? # (nobody looks for such frames in a frame: Clock.check)
+          raise Guessed if Clock.guessed?(film.call(0, film.count))
 
-          node.count.times { frame.call(_1, node.count) }
+          film.run
         end
-        node
+        value_frames(part, film)
       end
 
-      def value_frames(part, frame, child = nil, key = nil)
-        Frames.new(every: 1.0, delay: 0.0, room: part.box(IDENTITY), child:, count: part.motion.places, frame:,
-                   value: :between, key:)
-      end
-
-      # The block's picture for every place of a value: number i of n is
-      # where it is at i / (n - 1).
-      def place_frames
-        Clock.frame_lambda { |i, count| still(yield(count > 1 ? i / (count - 1.0) : 0.0)) }
+      def value_frames(part, film, child = nil, key = nil)
+        Frames.new(every: 1.0, delay: 0.0, room: part.box(IDENTITY), child:, count: film.count, frame: film, value: :between, key:)
       end
 
       # +node+ with the picture itself where the hole of the frames it is made

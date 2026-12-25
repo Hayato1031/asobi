@@ -91,7 +91,7 @@ class ImageReelTest < Minitest::Test
   end
 
   def test_a_page_without_photos_says_nothing_of_them
-    refute_includes Asobi::Reel.html(Asobi.circle(5), renderer: :canvas), '"images"'
+    assert_nil images_in(Asobi::Reel.html(Asobi.circle(5), renderer: :canvas))
   end
 
   # A reel made somewhere else (read from a file, say) names photos that are

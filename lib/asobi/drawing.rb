@@ -253,10 +253,7 @@ module Asobi
     # A photo, unless it is too small to see: a size of 0 draws nothing, like
     # any shape of that size.
     def image(node, painter)
-      return painter.nothing unless node.w.positive? && node.h.positive?
-      raise NotImplementedError, "asobi cannot draw a photo here yet. Use renderer: :svg" unless painter.respond_to?(:image)
-
-      painter.image(node.file, node.w, node.h)
+      node.w.positive? && node.h.positive? ? painter.image(node.file, node.w, node.h) : painter.nothing
     end
 
     # A picture's style as the drawing gives it. A plain style (colours,
