@@ -123,7 +123,7 @@ const DRAW = {
   // one (spec.kept: a reel passed to keep) at the page's clock o.t, its value
   // reacts at o.value and the others at rest.
   canvas: async (ctx, spec, W, H, o) => {
-    const picture = spec.kept ? KEPT.get(spec.kept) : AsobiPaint.prepare(spec.reel);
+    const picture = spec.kept ? KEPT.get(spec.kept) : await ready(spec.reel);
     if (!picture) throw new Error(spec.label + ": not kept");
     const drive = picture.reacts.map((r) => (r.turn === "value" ? +o.value || 0 : 0));
     picture.draw(ctx, W, H, { grain: o.grain !== "off", filter: o.filter !== "off", t: +o.t || 0, drive });
@@ -133,12 +133,22 @@ const DRAW = {
   },
 };
 
+// A Canvas reel made ready to draw, once its photos are there.
+async function ready(reel) {
+  const picture = AsobiPaint.prepare(reel);
+  for (const photo of picture.photos || []) {
+    if (photo.c.length) continue;
+    await new Promise((there, no) => { photo.addEventListener("load", there); photo.addEventListener("error", () => no(new Error("a photo cannot be read"))); });
+  }
+  return picture;
+}
+
 // A Canvas reel kept prepared under a name (one at a time), as the player
 // keeps it: through AsobiCheck.reel first. Answers null, or why it was refused.
 const KEPT = new Map();
-window.keep = (name, reel) => {
+window.keep = async (name, reel) => {
   KEPT.clear();
-  try { KEPT.set(name, AsobiPaint.prepare(AsobiCheck.reel(reel))); return null; } catch (e) { return String((e && e.message) || e); }
+  try { KEPT.set(name, await ready(AsobiCheck.reel(reel))); return null; } catch (e) { return String((e && e.message) || e); }
 };
 
 async function drawSvgText(ctx, svgText, W, H) {
