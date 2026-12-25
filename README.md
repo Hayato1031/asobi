@@ -473,7 +473,7 @@ end
 
 asobi can send OSC too. Write `.sending("/step")` after a motion, and `/step` goes out each time the loop starts. With `one_by_one`, every copy sends when its own turn starts, with its number, counting from 0. After a reaction such as `when_clicked` or `when_hovered`, it sends at that moment: `.when_clicked.sending("/note", 60)`. `send_osc "/cutoff", by(:slider, :cutoff) * 70 + 60` sends a value each time it changes.
 
-Messages go to Sonic Pi on the same computer (127.0.0.1, port 4560). To send them elsewhere, run `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another device. Only the command can choose this, not the sketch, so a sketch someone gave you cannot quietly send messages around your network. The playground and a saved HTML page send nothing, and the picture still moves. Press **L** to see where the messages go and the numbers sent.
+Messages go to Sonic Pi on the same computer (127.0.0.1, port 4560). To send them elsewhere, run `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another device. Only the command can choose this, not the sketch, so a sketch someone gave you cannot quietly send messages around your network. The playground and a saved HTML page send nothing, and the picture still moves. Press **L** to see where the messages go, and to which addresses.
 
 Both ways at once: each step of the ring plays a note in Sonic Pi, and Sonic Pi's kick swells the outer ring. Run the sketch with `asobi`, then paste the second code into Sonic Pi and press Run.
 
@@ -579,7 +579,7 @@ Look up arguments and defaults in the [method reference](https://asobi.myura.me/
 | **Sums with values** | `+ - * / **`, `abs` and `clamp` on `by(...)`, `on_beat`, `on_osc` and `when_pressed` values, written where a number goes |
 | **Play by hand** | `by(:slider, :size)` for a knob (`start:` for where it begins), `toggle: true` on `when_pressed` and `when_clicked` for a switch, and `by(...)`, `on_beat` or `when_pressed("1")` on their own for a value to share; **P** to pause and **L** for a sound meter |
 | **Listen to OSC** | `by(:osc, "/bass")` and `by(:osc, "/note", in: 0..127)` for a value, `on_osc("/kick")` for a jump (or after a motion, to play it once); `asobi --osc N` and `--osc-lan`; **L** to see what arrives |
-| **Send OSC** | `sending("/step")` after a motion or a reaction, `send_osc` for a value; `asobi --osc-to N`; **L** to see what goes out |
+| **Send OSC** | `sending("/step")` after a motion or a reaction, `send_osc` for a value; `asobi --osc-to N`; **L** to see where it goes |
 | **Make sound** | `play` for a song, `sounding` for effect sounds and notes |
 | **Turn values into pictures** | `to_art` on numbers, arrays, ranges, hashes, strings and symbols, and the `to_art` you define in your own class |
 | **Effects on the screen** | `crt:` `chromatic:` `glitch:` `pixelated:` `feedback:` in `show`, each `true`, a strength from 0 to 1, or a value |
