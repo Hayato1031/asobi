@@ -265,7 +265,7 @@ module Asobi
         case node
         when Circle then ellipse_reach(node.r, node.r, m)
         when Ellipse then ellipse_reach(node.rx, node.ry, m)
-        when Rect, Space then box_reach(Box.of_rect(node.w, node.h, IDENTITY), m)
+        when Rect, Space, Image then box_reach(Box.of_rect(node.w, node.h, IDENTITY), m)
         when Text then node.string.empty? ? nil : box_reach(Box.of_rect(node.estimated_width, node.size * 1.2, IDENTITY), m)
         when Path then path_reach(node, m)
         when Transformed then reach(node.art, m * node.matrix)

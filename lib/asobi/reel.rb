@@ -217,7 +217,8 @@ module Asobi
         elsif @boxes.size < @pictures.size
           @boxes << @pictures[@boxes.size].box(IDENTITY)
         elsif @svgs.size < @pictures.size
-          @svgs << @pictures[@svgs.size].svg
+          picture = @pictures[@svgs.size]
+          @svgs << (@motion ? Reel.svg_frame(picture) : picture.svg)
         elsif @built.size < @parts.size
           work_on_part(@parts.list[@built.size])
         else
@@ -240,7 +241,7 @@ module Asobi
         if pictures.size < @part[:seconds].size
           pictures << reaction.picture_at(@part[:seconds][pictures.size])
         elsif svgs.size < pictures.size
-          svgs << pictures[svgs.size].svg
+          svgs << Reel.svg_frame(pictures[svgs.size])
         else
           @built["p#{@built.size + 1}"] = part_reel(reaction, svgs, @part[:fps])
           @part = nil
@@ -350,7 +351,7 @@ module Asobi
       end
 
       view = SVG.view(box, paper:).map { _1.to_f.round(3) }
-      svg = first.svg
+      svg = svg_frame(first)
       svg += SVG.grain(view, strength) if strength
       reel = { "frames" => [svg], "fps" => rate, "view" => view, "background" => background, "code" => code,
                "error" => nil, "pending" => true }
@@ -381,6 +382,17 @@ module Asobi
       return if found.empty?
 
       raise Messages.error(ArgumentError, found.any? { svg_values?(_1) } ? :svg_values : :svg_reaction_clock)
+    end
+
+    # The SVG of +picture+ for a list of frames, of a motion or of a reacting
+    # part. Each frame is whole by itself, so each would carry the photos in
+    # it along: a teaching error instead (DESIGN.md section 18). The one
+    # frame of a still picture may have them.
+    def svg_frame(picture)
+      svg = picture.svg
+      raise Messages.error(ArgumentError, :svg_image) if svg.include?("<image ")
+
+      svg
     end
 
     # The Plan::React of +motion+ and of the motions it is made of, into
@@ -481,16 +493,32 @@ module Asobi
     # A complete page that plays the reel by itself, full window. With a
     # song (song: an Asobi::Song), the whole file goes inside the page, so
     # the page plays it anywhere; a song over Song::EMBED_LIMIT is a
-    # teaching error. A Canvas reel brings its check and painter (PAINTER)
-    # into the page too, and is drawn with its grain, and with screen.js
-    # when it has "screen" (the screen effects); the page of an SVG reel is
-    # as it always was.
+    # teaching error. The photos of the reel ("images") go inside as well,
+    # each once, as the copies asobi makes. A Canvas reel brings its check
+    # and painter (PAINTER) into the page too, and is drawn with its grain,
+    # and with screen.js when it has "screen" (the screen effects); the page
+    # of an SVG reel is as it always was.
     def html(thing, title: "asobi", song: nil, **options)
       Reel.renderer(options[:renderer])
       src = Reel.song(song) && song.data_uri # the song is checked before the work of the reel
       reel = reel?(thing) ? thing : of(thing, song:, **options)
       reel = reel.merge("song" => song.entry(src)) if song
+      reel = reel.merge("images" => reel["images"].map { embedded(_1) }) if reel["images"]
       page(reel, title)
+    end
+
+    # One of the "images" of a reel with the photo itself in it: a saved page
+    # has no live view to ask. A reel that was made somewhere else may name a
+    # photo asobi doesn't have. That is a teaching error, not a page with a
+    # hole in it, unless the photo can stand next to the page ("assets/...").
+    def embedded(image)
+      return image if image["src"].start_with?("data:")
+
+      file = ImageFile.find(image["id"])
+      return image.merge("src" => file.data_uri) if file
+      return image if image["src"].start_with?("assets/")
+
+      raise Messages.error(ArgumentError, :reel_image_missing, id: image["id"])
     end
 
     # Write the page of Reel.html to +path+. Unless song: says otherwise, a
@@ -590,6 +618,18 @@ module Asobi
                    "b.pulse(every: 3)).when_clicked。部品ごとに自分の周期で1回動く）は描けません。renderer: :svg を" \
                    "外せば（Canvas で描けば。renderer: :canvas）、書いたとおりに描けます。renderer: :svg のままなら、" \
                    "部品の every をそろえてください（値で動かすときは動きの言葉も）。")
+
+  Messages.add(:svg_image,
+               en: "renderer: :svg cannot draw a photo in a picture that moves or reacts: every frame would carry the whole " \
+                   "file. Leave out renderer: :svg, like show image(\"cat.jpg\").spin",
+               ja: "renderer: :svg では、動く絵や反応する絵に写真を入れられません（コマごとに写真が丸ごと入り、" \
+                   "大きくなりすぎるため）。renderer: :svg を消せば動きます。例：show image(\"cat.jpg\").spin")
+
+  Messages.add(:reel_image_missing,
+               en: "A photo of this reel is not here (%{id}), and a saved page needs the photo itself. Save the picture " \
+                   "instead of its reel, like flower.save(\"flower.html\")",
+               ja: "このリールの写真（%{id}）が、いま手元にありません。保存するページには、写真そのものが要ります。" \
+                   "リールではなく、絵のほうを保存してください。例：flower.save(\"flower.html\")")
 
   Messages.add(:bad_controls,
                en: "controls can be true or false, like show flower, controls: false. You gave %{got}.",
