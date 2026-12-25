@@ -858,8 +858,9 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
   display: grid; grid-template-columns: minmax(340px, 5fr) minmax(0, 7fr); grid-template-rows: auto minmax(0, 1fr);
   height: calc(100svh - 58px); min-height: 520px; border-bottom: 1px solid var(--rule);
 }
-/* A song file dragged over the playground: a quiet frame says it can be dropped. */
-.play.dropping::after {
+/* A file dragged over the playground (or the page a shared link opens, when
+   its sketch names one that is not here): a quiet frame says it can be dropped. */
+.play.dropping::after, .view.dropping::after {
   content: ""; position: absolute; inset: 0; z-index: 5; pointer-events: none;
   border: 2px dashed var(--signal); background: rgba(255, 84, 112, .06);
 }
@@ -870,7 +871,8 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
 }
 .play-bar .file { color: var(--ink); display: inline-flex; align-items: center; gap: 8px; }
 .play-bar .file::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); }
-.status { color: var(--ink-3); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (The padding is room for the tails of g and y, which overflow would cut; the margin takes it back.) */
+.status { color: var(--ink-3); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 3px 0; margin: -3px 0; }
 .play-bar .fc { font-variant-numeric: tabular-nums; color: var(--ink-3); }
 /* Share: one button in the bar, and a small menu that hangs under it, over the
    code and the picture (playground.js places it inside the window). */
@@ -964,6 +966,7 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
   .play { grid-template-columns: 1fr; grid-template-rows: auto auto auto; height: auto; min-height: 0; }
   .play-view { order: -1; grid-row: 2; height: min(100vw, 58svh); }
   .play-bar { grid-row: 1; }
+  .play-bar .small { padding: 8px 9px; } /* in as few rows as can be */
   .play-edit { grid-row: 3; border-right: 0; }
   .editor { flex: none; height: 19rem; }
   #code, #code-tint { font-size: 14px; padding-left: var(--s4); }
@@ -978,7 +981,8 @@ button.small:hover, .small:hover { color: var(--ink); border-color: var(--ink-2)
   position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--s5);
   padding: 76px clamp(20px, 7vw, 110px) 84px; animation: view-in .3s .15s both; /* (a picture that comes at once: no flash of code) */
 }
-.view-wait[hidden] { display: none; }
+.view-wait[hidden], .view-wait .btn[hidden] { display: none; }
+.view-wait .btn { flex: none; align-self: flex-start; }
 .view-wait pre {
   margin: 0; min-height: 0; overflow: hidden; font: clamp(13px, 1.5vw, 20px)/1.8 var(--mono); tab-size: 2;
   white-space: pre-wrap; overflow-wrap: anywhere;

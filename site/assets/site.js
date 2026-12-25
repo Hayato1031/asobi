@@ -17,12 +17,13 @@
   var reels = {}, waiting = {}, requested = {};
   var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // Where a reel's song plays from (the player's song option, asked for every
-  // reel with a song, SVG ones too). The reel keeps its src as Ruby wrote it,
-  // "assets/beat.wav" for the song the site ships: only assets/<name> becomes
-  // a URL from this page's root, so it plays from /ja/ too. Anything else: no song.
-  var SONG = /^assets\/[\w-][\w.-]{0,254}$/;
-  function songUrl(src) { return typeof src === "string" && SONG.test(src) ? root + src : null; }
+  // Where a reel's song and its pictures are (the player's song and image
+  // options, asked for every reel that has some). The reel keeps the src as
+  // Ruby wrote it, "assets/beat.wav" for the song the site ships: only
+  // assets/<name> becomes a URL from this page's root, so it is found from
+  // /ja/ too. Anything else: no song, no picture.
+  var SHIPPED = /^assets\/[\w-][\w.-]{0,254}$/;
+  function fileUrl(src) { return typeof src === "string" && SHIPPED.test(src) ? root + src : null; }
 
   // The page's clock starts when it mounts its first player: player.js draws
   // every Canvas reel on that clock (from its T0, the same moment), and the
@@ -32,7 +33,7 @@
   var knobs = html.hasAttribute("data-knobs");
   function mount(host) {
     if (t0 === null) t0 = performance.now();
-    var options = { controls: false, keys: false, language: lang, song: songUrl };
+    var options = { controls: false, keys: false, language: lang, song: fileUrl, image: fileUrl };
     if (knobs) options.knobs = true;
     return AsobiPlayer.mount(host, options);
   }
@@ -105,7 +106,7 @@
 
   window.AsobiSite = {
     loadReel: loadReel, language: lang, root: root, still: still,
-    mount: mount, clock: clock, inLoop: inLoop, songUrl: songUrl,
+    mount: mount, clock: clock, inLoop: inLoop, fileUrl: fileUrl,
     frameAt: frameAt, pad: pad, addCounter: addCounter, removeCounter: removeCounter,
     setLanguageHash: setLanguageHash
   };
