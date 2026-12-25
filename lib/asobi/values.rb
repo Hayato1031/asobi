@@ -761,7 +761,7 @@ module Asobi
         return ValuePart.of(step.value, nil, step) if receiver.nil?
 
         Values.tried(step)
-        Asobi.change(receiver) { |art| ValuePart.of(step.value, art, step) }
+        Asobi.change(receiver) { |art| ValuePart.on(art, step) }
       end
 
       # move, which may follow a value each way: a move for each value, the
@@ -852,7 +852,10 @@ module Asobi
   # (repeat, in_ring ...) are one part; so do the looks of a part that is a
   # shape. Every other word goes in, as one more step of its pictures. A word
   # that follows the same value goes in too; one that follows another value
-  # is a part around this part.
+  # is a part around this part. Only a colour or a line goes in deeper, past
+  # the words that move a picture, put an effect around it or let it show
+  # through, to what those were given (looked, on): it is in the reel once so,
+  # and not again for every place of their value.
   class ValuePart < Reaction
     include Clock::Ticking # (the words of art.rb ask it as they ask a clock part, and Clock.of makes it one last)
 
@@ -898,6 +901,48 @@ module Asobi
       rescue ArgumentError, TypeError => e
         raise explained(e, v)
       end
+
+      # Is it a look that a picture is painted with? (Not a gradient: that is
+      # a sheet as big as what it is put on.)
+      def look?
+        return word == :outlined || word == :stroke unless word == :colored
+
+        options.keys == [:all] && args.none?(Gradient)
+      end
+      alias_method :even?, :look?
+      def solid? = true
+
+      # Is one colour all in it that follows the value?
+      def hue? = look? && args.grep(Value).size == 1 && !options[:width].is_a?(Value)
+
+      # Those colours at +moments+ (CSS).
+      def hues(moments) = moments.map { Color.css(args.grep(Value).first.at(_1)) }
+
+      # What the word makes of +picture+ with the colour of a shift_color
+      # around it for the one that follows the value.
+      def shifted(picture)
+        colors = args.map { _1.is_a?(Value) ? Clock::SHIFT : Color.css(_1) }
+        return Clock.paint(picture, colors, options[:all], nil) if word == :colored
+
+        line = { stroke: colors.first, stroke_width: options[:width].to_f }
+        Asobi.put_style(picture, (word == :outlined ? { fill: "none", **line } : line).freeze)
+      end
+
+      # Is the +look+ (a step) the same on the pictures it makes as on what it
+      # makes them of? Yes when it only moves that, wraps it in an effect or
+      # says how much shows through.
+      def outside?(look) = wraps? && (word != :opacity || look.solid?)
+
+      # Does it leave the room of every picture as it is?
+      def flat? = word == :opacity || (word == :colored && !(options[:all] && args.size > 1))
+
+      # The places, of +moments+, where the pictures of a base take all the
+      # room they ever take: for a line, where it is widest.
+      def widest(moments) = line? ? [moments.max_by { Value.now(options[:width], _1) }] : moments
+      def line? = word == :outlined || word == :stroke
+
+      # How wide its line gets.
+      def width = line? ? Array.new(Reaction::VALUES) { Value.now(options[:width], _1 / (Reaction::VALUES - 1.0)) }.max : 0.0
 
       # How many pictures show it well: 61, or for a turn as many as it takes
       # that it is never more than 6 degrees from one to the next.
@@ -992,6 +1037,10 @@ module Asobi
       end
 
       def call(picture, _v) = Asobi.restyle(picture, &@edit)
+      def flat? = LOOKS.zip(does).all? { |was, is| line(was) == line(is) } # (as Step#flat?: the line stays as wide)
+      def line(style) = Style.stroked?(style) ? Style.stroke_width(style) : 0.0
+      def even? = true
+      def solid? = LOOKS.zip(does).all? { |was, is| was[:opacity] == is[:opacity] }
       def ==(other) = other.is_a?(Edit) && does == other.does
       alias eql? ==
       def hash = does.hash
@@ -999,18 +1048,34 @@ module Asobi
 
     Paint = Data.define(:colors, :all) do
       def call(picture, _v) = all ? Asobi.paint_all(picture, colors) : Asobi.paint(picture, colors)
+      def flat? = !(all && colors.size > 1)
+      def even? = colors.none?(Gradient)
+      def solid? = true
     end
     Clear = Data.define(:color) do
       def call(picture, _v) = Asobi.clear_paint(picture, color)
+      def flat? = true
+      def even? = true
+      def solid? = true
     end
     Affect = Data.define(:key, :value) do
-      def call(picture, _v) = Asobi.affect(picture, key, value)
+      # (the same effect in a clock part is taken off, as Clock::Live does)
+      def call(picture, _v) = Asobi.affect(Clock.strip(picture, key), key, value)
+      def flat? = key == :blend
+      def outside?(_look) = true
+
+      # The room of pictures that have +room+ without it.
+      def spread(room) = Effects.grow(room, { key => value }, IDENTITY)
+
+      # Does it only come on top of what +picture+ has?
+      def on_top?(picture) = key != :clip && Clock.free?(picture, key)
     end
     Without = Data.define(:key) do # an effect, or :opacity
       def call(picture, _v) = key == :opacity ? Clock.strip_opacity(picture) : Clock.strip(picture, key)
     end
     Placed = Data.define(:matrix) do
       def call(picture, _v) = Asobi.transform(picture, matrix)
+      def outside?(_look) = true
     end
 
     # A look that was put around a part (on a shape, or effects), as it is
@@ -1019,7 +1084,7 @@ module Asobi
       def call(picture, _v)
         return Styled.made(picture, style) unless picture.is_a?(Many) && Style.effects_only?(style)
 
-        style[:effects].reduce(picture) { |art, (key, value)| Asobi.affect(art, key, value) }
+        style[:effects].reduce(picture) { |art, (key, value)| Affect.new(key:, value:).call(art, 0.0) }
       end
     end
 
@@ -1060,6 +1125,7 @@ module Asobi
     # (Room.resolve), for the picture of one moment.
     Resolve = Data.define do
       def call(picture, _v) = Room.resolve(picture)
+      def flat? = Clock.building? # (a clock part has the room of the motion it is of)
     end
 
     # The middle of each picture's own box at the origin, and a picture put
@@ -1078,6 +1144,7 @@ module Asobi
     end
 
     SAME = [Placed, Resolve].freeze # as Step#wraps?
+    STILL = [Edit, Paint, Clear, Affect, Without, Placed, Looked, Resolve].freeze # the same at every place of the value
 
     # The pictures of a part, as a motion of one second: at 0 the picture
     # where the value is 0, at the end the one where it is 1.
@@ -1128,6 +1195,10 @@ module Asobi
       # Is each of its pictures a shape and nothing more?
       def bare? = defined?(@bare) ? @bare : (@bare = base.nil? && sample.is_a?(Bare))
 
+      # Are its pictures groups, or parts whose pictures are (dots.scale(1 +
+      # low).rotate(x * 90))?
+      def group? = defined?(@group) ? @group : (@group = group(sample))
+
       # How many pictures the reel has of it.
       def places = @places ||= [chained ? base.motion.places : Reaction::VALUES, step.is_a?(Step) ? step.places : 0].max
 
@@ -1139,9 +1210,8 @@ module Asobi
         [root, steps << step]
       end
 
-      # Where any of its pictures is (Motion#room). Every one is measured,
-      # and let go.
-      def room(_range = nil) = defined?(@room) ? @room : (@room = measured { picture(_1) })
+      # Where any of its pictures is (Motion#room).
+      def room(_range = nil) = defined?(@room) ? @room : (@room = room_of(step, base))
 
       # Is the middle of every one of its pictures that of +box+?
       def steady?(box)
@@ -1169,12 +1239,38 @@ module Asobi
 
       private
 
+      def group(art)
+        case art
+        when Many then true
+        when Transformed, Styled then group(art.art)
+        when ValuePart then art.group?
+        when Room then art.art.is_a?(Many) || Clock.many?(art.art)
+        else false
+        end
+      end
+
       def make(v) = step.call(chained ? base.motion.picture(v) : base, v)
 
-      def measured
+      # The room +step+ gives +base+. A look goes into the parts in a picture,
+      # and makes others of them at every place: measured picture by picture,
+      # the parts of three values around one another would be 61 x 61 x 61. So
+      # it is worked out from the room of the base where a step does the same
+      # to every picture there.
+      def room_of(step, base)
+        return base.box(IDENTITY) if step.respond_to?(:flat?) && step.flat?
+        return step.spread(base.box(IDENTITY)) if step.is_a?(Affect) && step.on_top?(base)
+
+        if step.is_a?(Edit) && (under = base.motion).step.respond_to?(:flat?) && under.step.flat? # (a line, on colours)
+          return step.call(under.base, 0.0).box(IDENTITY)
+        end
+        measured(chained || !step.is_a?(Step) ? moments : step.widest(moments)) { picture(_1) }
+      end
+
+      # Every picture is measured, and let go.
+      def measured(places = moments)
         Memo.during do
           Memo.apart do
-            Box.union(moments.map do |v|
+            Box.union(places.map do |v|
               made = yield(v)
               if v.zero?
                 @bare = base.nil? && made.is_a?(Bare)
@@ -1212,6 +1308,36 @@ module Asobi
         Values.part(base, step) { new(motion: Strip.new(value, base, step)) }
       end
 
+      # What +step+ (a word with a value) makes of +art+, which may be a part
+      # already. The reel says each shape's look in full: a part around all of
+      # a picture would have everything in it again for each of 61 colours. So
+      # a look goes in as far as it can, to what is painted.
+      def on(art, step) = (step.look? && into(art, step)) || of(step.value, art, step)
+
+      # +art+ with the look +step+ in it; nil for a clock part, which takes no
+      # words (the Room it is in does).
+      def into(art, step)
+        case art
+        when Transformed
+          inside = into(art.art, step)
+          inside && Transformed.new(inside, art.matrix)
+        when Room
+          inside = into(art.art, step)
+          inside ? art.valued(inside, step) : of(step.value, art, step)
+        when ValuePart
+          mine = art.motion.step
+          past = mine.respond_to?(:outside?) && mine.outside?(step) && !art.value.same_source?(step.value)
+          inside = past ? into(art.motion.base, step) : nil
+          inside ? of(art.value, inside, mine) : of(step.value, art, step)
+        when Clock::Ticking then nil
+        else
+          return of(step.value, art, step) unless art.is_a?(Styled) && Style.effects_only?(art.style)
+
+          inside = into(art.art, step)
+          inside && Styled.made(inside, art.style)
+        end
+      end
+
       # A table with a gap that follows a value: [bars, lines].to_art(gap:
       # low * 40) (Convert.lay_out). What is laid out is one picture, as the
       # rows and their cells have to move together.
@@ -1239,10 +1365,7 @@ module Asobi
     def bare? = motion.bare?
 
     # Are its pictures groups?
-    def group?
-      art = motion.sample
-      art.is_a?(Many) || (art.is_a?(Room) && (art.art.is_a?(Many) || Clock.many?(art.art)))
-    end
+    def group? = motion.group?
 
     # The part with the moving parts in its pictures as they are now, for
     # the picture of one moment (Room.resolve).
@@ -1250,16 +1373,27 @@ module Asobi
 
     # --- the building blocks of art.rb --------------------------------------
 
-    def restyled(&edit) = bare? ? Styled.made(self, Style.clean(edit.call(Style::NONE))) : also(Edit.new(edit))
+    def restyled(&edit) = bare? ? Styled.made(self, Style.clean(edit.call(Style::NONE))) : looked(Edit.new(edit))
 
     def painted(colors, all, _seen = nil)
       return Styled.made(self, { fill: colors.first }.freeze) if bare? && !colors.first.is_a?(Gradient)
 
-      also(Paint.new(colors:, all:))
+      looked(Paint.new(colors:, all:))
     end
 
     def cleared(color, _seen = nil)
-      Asobi.clear_paint(motion.sample, color).equal?(motion.sample) ? self : also(Clear.new(color:))
+      Asobi.clear_paint(motion.sample, color).equal?(motion.sample) ? self : looked(Clear.new(color:))
+    end
+
+    # The part with another +look+ (an Edit, Paint or Clear). Its pictures
+    # are the same whether they get it or what the word was given does, when
+    # the word only moves that, or puts an effect around it: then that gets
+    # it, once, and not each of the pictures.
+    def looked(look)
+      step = motion.step
+      return also(look) unless look.even? && step.respond_to?(:outside?) && step.outside?(look)
+
+      ValuePart.of(value, look.call(motion.base, 0.0), step)
     end
 
     def affected(key, value)
@@ -1356,6 +1490,55 @@ module Asobi
       end
     end
 
+    # The hole of what a word with a value was given. A word goes around it
+    # also when there are frames in it (an animate block's) and it could go
+    # around every one of them: else the reel had all of them again for each
+    # place of the value.
+    class ValueHole < HoleArt
+      def dressed = children.flat_map { met(_1) }
+
+      def stripped(key) = children.all? { Clock.free?(_1, key) } ? self : raise(Unexpressible)
+
+      private
+
+      # What it is that gets another look in +node+: of frames, each picture.
+      def met(node)
+        case node
+        when Transformed then met(node.art)
+        when Styled then Style.effects_only?(node.style) ? met(node.art) : [node]
+        when Frames then Clock.drawn(node).flat_map { met(_1) }
+        when HoleArt then node.children.flat_map { met(_1) }
+        when Word then SEE_THROUGH.include?(node.is) ? [node] : met(node.child)
+        when Later then met(node.child)
+        when React then Clock.d1?(node) ? met(node.child) : [node]
+        when ValuePart then node.bare? ? [node] : met(node.motion.sample)
+        else [node]
+        end
+      end
+    end
+
+    class << self
+      # Every picture of the +frames+ part (in a preview the first: it shows
+      # no other).
+      def drawn(frames) = Array.new(Thread.current[GUESSING] ? 1 : frames.count) { frames.frame.call(_1, frames.count) }
+
+      # Has +node+ no effect +key+ yet, which another would take the place of?
+      def free?(node, key)
+        case node
+        when Many then !node.style[:effects]&.key?(key)
+        when Styled then !node.style[:effects]&.key?(key) && free?(node.art, key)
+        when Transformed then free?(node.art, key)
+        when Frames then drawn(node).all? { free?(_1, key) }
+        when HoleArt then node.children.all? { free?(_1, key) }
+        when Word, Later then free?(node.child, key)
+        when React then !d1?(node) || free?(node.child, key)
+        when Room then free?(node.art, key)
+        when ValuePart then free?(node.motion.sample, key)
+        else true
+        end
+      end
+    end
+
     # The parts that follow a value (ValuePart) as Clock.of has them: a react
     # to the value around the part's pictures, as frames.
     class Builder
@@ -1367,6 +1550,9 @@ module Asobi
       def value_part(part)
         remembered(Clock.note(:value_parts), part) do
           root, steps = part.motion.chain
+          shifted = root && shifting(part, root, steps)
+          next shifted if shifted
+
           key = shared_key(part.value, steps) if root && Clock.framing?
           one_more(part) unless key
           frames = held_frames(part, root, steps, key) if key || held?(root)
@@ -1400,6 +1586,54 @@ module Asobi
         (Clock.note(:value_keys)[:all] ||= {})[[value, steps]] ||= Object.new
       end
 
+      # A colour that follows a value on a picture that moves, in a frame, or
+      # under a look that follows another value (dress): as the colour of a
+      # shift_color that the value turns. What it is on is in the reel once
+      # then, where frames would have it again for each of 61 colours. nil
+      # when it is on none of these, when more than the colour follows the
+      # value, or when a shift_color of the sketch paints it too.
+      def shifting(part, root, steps)
+        hue, *others = steps.grep(ValuePart::Step)
+        return unless others.empty? && hue&.hue? && steps.all? { ValuePart::STILL.include?(_1.class) || _1.equal?(hue) }
+
+        art = still(root)
+        return unless Clock.framing? || Clock.moving?(art) || Clock.note(:dressed).key?(part)
+        return if Clock.shift?(part.motion.sample)
+
+        child = steps.reduce(held(root, art)) { |made, step| step.equal?(hue) ? step.shifted(made) : step.call(made, 0.0) }
+        child = unholed(still(child))
+        return child unless Clock.shift?(child) # (it is covered: colored(hsl(x * 360, 90, 60)).colored(:red))
+
+        from, to, *more = hue.hues(moments = part.motion.moments)
+        room = child.box(IDENTITY)
+        word = Word.new(is: "shift_color", every: 1.0, delay: 0.0, peak: (moments.size - 1.0) / moments.size,
+                        params: { from:, to:, more: more.freeze, ease: :linear }.freeze, child:,
+                        room: room && Clock.framing? ? roomy(room) : room)
+        React.new(turn: "value", fields: fields_of(part), child: word)
+      rescue Unexpressible
+        nil
+      end
+
+      # +room+ out to a grid of about a 16th of its size. A picture that is a
+      # little different in every frame has the same one in many of them so,
+      # and with it the reel has the word around it once for all of those.
+      def roomy(room)
+        step = 2.0**Math.log2([room.width, room.height, 1e-3].max / 16).ceil
+        Box.new(*[room.x0, room.y0].map { ((_1 / step) + 1e-6).floor * step }, *[room.x1, room.y1].map { ((_1 / step) - 1e-6).ceil * step })
+      end
+
+      # The parts in +node+ are under a look that is another one at every
+      # place of a value. (What has frames is in the reel once for each look
+      # it is drawn in: see Canvas::Build#frames.)
+      def dress(node)
+        case node
+        when ValuePart then Clock.note(:dressed)[node] = true
+        when Word, Later, React then dress(node.child)
+        when Many then node.items.each { dress(_1) }
+        when Transformed, Styled, Shared, Tiling then dress(node.art)
+        end
+      end
+
       # Is it worth a hole: does it move, or are there many shapes in it that
       # would be written again for every place?
       def held?(root)
@@ -1416,10 +1650,9 @@ module Asobi
       # wrap it. Else nil.
       def held_frames(part, root, steps, key = nil)
         child = unholed(still(root))
-        hole = HoleArt.new(children: [child])
-        given = if root.is_a?(Room) then Held.new(part: root.part, art: hole, place: root.place, widen: root.widen, ops: root.ops)
-                else Held.new(part: root, art: hole)
-                end
+        dress(child) if steps.grep(ValuePart::Step).any?(&:look?)
+        hole = ValueHole.new(children: [child])
+        given = held(root, hole)
         frame = place_frames { |v| steps.reduce(given) { |art, step| step.call(art, v) } }
         node = value_frames(part, frame, child, key)
         Clock.note(:holes)[node] = hole
@@ -1427,6 +1660,13 @@ module Asobi
         node
       rescue Unexpressible
         nil
+      end
+
+      # +art+ (what is drawn for +root+) as the words get it.
+      def held(root, art)
+        return Held.new(part: root, art:) unless root.is_a?(Room)
+
+        Held.new(part: root.part, art:, place: root.place, widen: root.widen, ops: root.ops)
       end
 
       # Every picture whole.

@@ -54,9 +54,9 @@ class ValueWordsTest < Minitest::Test
   JS
 
   # What turns each react in Clock.at, by what it follows: "music",
-  # "mouse_x" ..., or for a click its turn.
+  # "mouse_x", a slider's name ..., or for a click its turn.
   Drives = Class.new(Hash) do
-    def fetch(react, _other = nil) = super(react.fields[:from] || react.turn)
+    def fetch(react, _other = nil) = super(react.fields[:from] || react.fields[:slider] || react.turn)
   end
 
   def low = by(:music, :low)
@@ -455,6 +455,14 @@ class ValueWordsTest < Minitest::Test
     "the clock and a value in one number" => ->(n) { star.animate(1) { |s, t| s.move(right: t * 10 + n * 40) } },
     "a value in frames of a moving picture" => ->(n) { star.spin.animate(1) { |s, t| s.move(right: t * 10).scale(1 + n) } },
     "a new picture in every frame" => ->(n) { star.animate(1) { |_, t| circle(1 + t * 9 + n * 5) } },
+    "a colour in your own frames" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60).colored(hsl(n * 360, 90, 60)) } },
+    "a colour on your own frames" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60) }.colored(hsl(n * 360, 90, 60)) },
+    "the clock and a value in one colour" => ->(n) { star.animate(1) { |s, t| s.colored(hsl(t * 90 + n * 180, 90, 60)) } },
+    "the colour of a line on your own frames" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60) }.stroke(hsl(n * 360, 90, 60), width: 2) },
+    "a colour, then another for the line" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60).colored(hsl(n * 360, 90, 60)).stroke(:white, width: 2) } },
+    "a colour that another covers" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60) }.colored(hsl(n * 360, 90, 60)).colored(:red) },
+    "a colour under a shift of colours" => ->(n) { flower.animate(1) { |f, t| f.rotate(t * 60) }.stroke(hsl(n * 360), width: 2).shift_color(:red, :blue) },
+    "the same effect again" => ->(n) { flower.animate(1) { |f, t| f.glowing(1 + t) }.colored(hsl(n * 360, 90, 60)).glowing(3) },
     "a trail" => ->(n) { star.orbit(30).scale(1 + n).trail(count: 3, gap: 0.1) }
   }.freeze
 
@@ -479,6 +487,98 @@ class ValueWordsTest < Minitest::Test
       turned = kind == :moving ? star.spin.at(0.5) : star
       same_picture turned.scale(2).move(right: 15), Clock.at(scene, 0.5, Drives["music" => 1.0, "mouse_x" => 0.5]), kind.to_s
     end
+  end
+
+  # What a picture is given with values of its own: a, b, c ...
+  TOGETHER = {
+    "size, turn, place, colour, opacity" => lambda do |art, a, b, c, d, e|
+      art.scale(1 + a).rotate(b * 90).move(up: c * 9).colored(hsl(d * 360, 90, 60)).opacity(1 - (e * 0.5))
+    end,
+    "colour, line, size, glow" => ->(art, a, b, c, d, _) { art.colored(hsl(a * 360, 90, 60)).stroke(:white, width: 1 + (b * 3)).scale(1 + c).glowing(d * 9) },
+    "opacity, colour, blur, shadow" => ->(art, a, b, c, d, _) { art.opacity(1 - (a * 0.5)).colored(hsl(b * 360, 90, 60)).blurred(c).shadowed(d * 4) },
+    "a line's colour, a turn, its width" => ->(art, a, b, c, _, _) { art.stroke(hsl(a * 360, 60, 80), width: 2).rotate(b * 90).outlined(:white, width: 1 + (c * 3)) }
+  }.freeze
+
+  def others = [by(:music, :low), by(:mouse_x), by(:mouse_y), by(:mic), by(:slider, :size)]
+
+  def bases_of_several
+    ring = circle(4).repeat(12).in_ring(60)
+    { "a star" => star, "a ring" => ring, "a ring that turns" => ring.spin,
+      "your own frames" => flower.animate(1) { |f, t| f.rotate(t * 60).scale(1 + t) } }
+  end
+
+  # Several values on one picture: as with the numbers, and never one value's
+  # places times another's (61 x 61 x 61 ... pictures). The frames of a block
+  # of your own are there once for each width of a line around them.
+  def test_words_of_several_values
+    bases_of_several.each do |kind, art|
+      TOGETHER.each do |name, make|
+        picture = make.call(art, *others)
+        scene = Timeout.timeout(20) { Clock.of(picture) }
+        [[0.0, 0.0, 0.0, 0.0, 0.0], [0.4, 0.7, 0.2, 0.9, 0.5], [1.0, 1.0, 1.0, 1.0, 1.0]].each do |at|
+          at = at.map { (_1 * 60).round / 60.0 }
+          shown = make.call(art, *at)
+          shown = shown.at(0.3) if shown.is_a?(Asobi::Motion)
+          drives = Drives[%w[music mouse_x mouse_y mic size].zip(at)]
+          same_picture shown, Clock.at(scene, 0.3, drives), "#{name} on #{kind} at #{at}"
+        end
+        frames = frame_counts(canvas(picture)).sum
+        assert_operator frames, :<=, 61 * (kind == "your own frames" ? 60 + 2 : others.size), "#{name} on #{kind}"
+      end
+    end
+  end
+
+  # Words that go to each picture of a group find them behind two values too.
+  def test_words_of_a_group_after_two_values
+    x = by(:mouse_x)
+    {
+      "arranged again" => ->(a, b) { dots.scale(1 + a).rotate(b * 90).in_ring(40) },
+      "a colour each" => ->(a, b) { dots.scale(1 + a).stroke(:white, width: b * 3).colored(:red, :blue) },
+      "some of them" => ->(a, b) { dots.scale(1 + a).colored(hsl(b * 360, 90, 60)).first(2) },
+      "how many" => ->(a, b) { circle(dots.scale(1 + a).rotate(b * 90).size) }
+    }.each do |name, make|
+      [[0.0, 0.0], [0.5, 0.75], [1.0, 1.0]].each do |a, b|
+        same_picture make.call(a, b), Clock.at(Clock.of(make.call(low, x)), 0.0, Drives["music" => a, "mouse_x" => b]), "#{name} at #{a} and #{b}"
+      end
+    end
+  end
+
+  # The room of a part is where any of its pictures is, worked out without
+  # drawing them all when a word leaves it as it is.
+  def test_the_room_of_several_values
+    x = by(:mouse_x)
+    y = by(:mouse_y)
+    places = [0.0, 0.25, 0.5, 0.75, 1.0]
+    {
+      "a colour" => ->(a, b, _) { star.scale(1 + a).colored(hsl(b * 360, 90, 60)) },
+      "a line" => ->(a, b, _) { star.colored(hsl(a * 360, 90, 60)).stroke(:white, width: 1 + (b * 8)) },
+      "a line, thinner and wider" => ->(a, b, _) { flower.opacity(a).outlined(:white, width: 9 - (b * 8)) },
+      "a line, then a size" => ->(a, b, c) { star.outlined(:white, width: 1 + (a * 4)).scale(1 + b).move(right: c * 9) },
+      "a glow on a glow" => ->(a, b, _) { star.glowing(1 + (a * 9)).blurred(b * 3).glowing(2) },
+      "a plain glow" => ->(a, b, _) { flower.scale(1 + a).colored(hsl(b * 360, 90, 60)).glowing(4) }
+    }.each do |name, make|
+      room = make.call(low, x, y).box(Asobi::IDENTITY)
+      seen = Asobi::Box.union(places.product(places, places).map { make.call(*_1).box(Asobi::IDENTITY) })
+      assert_box room, seen.x0, seen.y0, seen.x1, seen.y1, 1e-6
+    rescue Minitest::Assertion => e
+      raise e.class, "#{name}: #{e.message}"
+    end
+  end
+
+  # A colour that follows a value on what moves is one more word around that
+  # (a shift_color that the value turns), not each frame again for 61
+  # colours: an animate block keeps its 60 frames a second.
+  def test_a_colour_leaves_an_animate_block_its_frames
+    color = hsl(low * 360, 90, 60)
+    turning = flower.animate(4) { |f, t| f.rotate(t * 90) }
+    { "around" => turning.colored(color), "inside" => flower.animate(4) { |f, t| f.rotate(t * 90).colored(color) },
+      "a line" => turning.stroke(color, width: 2) }.each do |name, picture|
+      reel = canvas(picture)
+      assert_equal [240], frame_counts(reel), name
+      assert_operator JSON.generate(reel).bytesize, :<, 9_000, name
+    end
+    assert_empty frames(canvas(star.spin.colored(color).stroke(:white, width: 1)))
+    assert_empty reacts(Clock.of(turning.colored(color).colored(:red))), "nothing is left that follows the value"
   end
 
   # In every frame of an animate block a value's part is another part, but
@@ -559,7 +659,6 @@ class ValueWordsTest < Minitest::Test
       "a sum that bends" => [circle(10 + low * low * 40), [[0, 60]]],
       "there and back" => [star.move(right: (low - 0.5).abs * 40), [[0, 60]]],
       "a colour that goes round" => [star.colored(hsl(low * 360, 90, 60)), [[0, 60]]],
-      "the same colour at both ends, on a motion" => [star.spin.colored(hsl(low * 360, 90, 60)), [[0, 60]]],
       "nothing where it is 0" => [circle(low * 40), [[1, 60]]],
       "past what a track holds" => [star.move(right: low * 3_000_000), Array.new(61) { [_1, _1] }]
     }.each do |name, (picture, lives)|
@@ -623,14 +722,15 @@ class ValueWordsTest < Minitest::Test
       end
       book = {}
       assert(WholeReel.pictures(whole, book, ends: WholeReel.straight(items)) == WholeReel.pictures(items, book), name)
-      assert_equal frame_counts(whole).size, frames(items).count { !_1.is_a?(Array) }, name
+      assert_equal frames(whole).size, frames(items).count { !_1.is_a?(Array) }, name
     end
   end
 
-  # Drawn on other layers, or in the larger room of a part that changes, than
-  # the picture with the number is: looked at in Ruby only (the tests above).
+  # Drawn on other layers, in the larger room of a part that changes, or in 61
+  # colours and none between them, than the picture with the number is: looked
+  # at in Ruby only (the tests above).
   LAYERED = ["a shape outlined, then glowing", "clipped", "with other pictures", "opacity after a motion", "a fade after opacity",
-             "a flash after opacity", "a trail"].freeze
+             "a flash after opacity", "a trail", "a colour under a shift of colours"].freeze
 
   # Also where the value is between two of the places its pictures were made
   # for, the browser draws what the number of that place would.
@@ -687,6 +787,7 @@ class ValueWordsTest < Minitest::Test
     pictures = WORDS.merge(CHAINS, MOVING).transform_values { |make| instance_exec(low, &make) }
     pictures["a click"] = star.pulse.move(right: low * 50).when_clicked
     pictures["two values"] = star.spin.move(right: by(:mouse_x) * 50, down: by(:slider, :size) * 40).scale(1 + by(:music, bands: 4)[1])
+    bases_of_several.each { |kind, art| TOGETHER.each { |name, make| pictures["#{name} on #{kind}"] = make.call(art, *others) } }
     Dir.mktmpdir("asobi-values") do |dir|
       file = File.join(dir, "reels.jsonl")
       File.write(file, pictures.map { |name, picture| JSON.generate([name, canvas(picture)]) }.join("\n"))
@@ -791,14 +892,15 @@ class ValueWordsTest < Minitest::Test
   end
 
   # The looks around a shape, the inner over the outer: opacities multiplied,
-  # a gradient with the box it spreads over, effects one by one.
+  # a gradient with the box it spreads over, effects in the order they are
+  # drawn (the first one first, and what is inside before what is around it).
   def look(looks)
     known = { opacity: 1.0 }
     effects = []
     looks.each do |style, art, m|
       style.each do |key, value|
         case key
-        when :effects then effects << value.to_h { |k, v| [k, v.is_a?(Asobi::Node) ? shapes(v, m) : rounded(v)] }
+        when :effects then effects.unshift(*value.map { |k, v| [k, v.is_a?(Asobi::Node) ? shapes(v, m) : rounded(v)] })
         when :opacity then known[:opacity] = (known[:opacity] * value).round(5)
         when :spread then next
         else known[key] = value.is_a?(Asobi::Gradient) ? [value, rounded(style[:spread] || art.box(Asobi::IDENTITY)), rounded(m)] : rounded(value)
@@ -815,6 +917,9 @@ class ValueWordsTest < Minitest::Test
     when Hash then thing.transform_values { rounded(_1) }
     when Asobi::Affine, Asobi::Box then thing.to_h.transform_values { rounded(_1) }
     when Asobi::Node then [thing.class, thing.to_h.transform_values { rounded(_1) }]
+    when String
+      *rgb, alpha = Asobi::Color.rgba(thing)
+      alpha ? [*rgb.map { _1.round(1).round }, alpha.round(3)] : thing
     else thing
     end
   end

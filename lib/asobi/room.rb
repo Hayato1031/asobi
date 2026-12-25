@@ -97,6 +97,10 @@ module Asobi
       grown(Asobi.restyle(art, &edit), [:restyle, edit], widen:)
     end
 
+    # The word +step+ with a value (values.rb) went into the picture of this
+    # moment, which is now +art+.
+    def valued(art, step) = grown(art, [:value, step], widen: step.width / 2.0 * Asobi::Room.scale_of(part))
+
     # A gradient is one sheet spread over the room (DESIGN: "ほかに場所を
     # 使う決まり"): the group of this moment (or the picture as a group of
     # one) takes the gradient, and +spread+ says the room it covers, so it
@@ -592,6 +596,7 @@ module Asobi
       # The building blocks of art.rb, as on the picture it shows at every
       # moment: inside the word wherever that draws the same picture.
       def restyled(&edit)
+        raise Unexpressible if is == "shift_color" && Clock.shifty?(edit.call({})) # (the colour of another around it)
         return Clock.reroom(with(child: Asobi.restyle(child, &edit))) unless SEE_THROUGH.include?(is)
 
         kind = Clock.opacity_kind(edit)
@@ -876,6 +881,9 @@ module Asobi
 
       # Does a preview's Clock.of take guesses here (outside every frame)?
       def guessing? = Thread.current[GUESSING] == true && !framing?
+
+      # Is a Clock.of at work?
+      def building? = Thread.current[BUILDING] == true
 
       # Is a frame being made (see frame_lambda)?
       def framing? = (Thread.current[FRAMING] || 0).positive?
