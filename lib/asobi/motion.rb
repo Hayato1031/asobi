@@ -1436,12 +1436,161 @@ module Asobi
       period = Motion.period(:animate, every.nil? ? seconds : every, beats, 4,
                              "animate(4) { |picture, t| picture.rotate(t * 360) }",
                              "animate(beats: 8) { |picture, t| picture.rotate(t * 360) }")
-      Motion.word(self, period) { |art, t| block.call(art, t) }
+      watched = false
+      Motion.word(self, period) do |art, t|
+        next block.call(art, t) if watched
+
+        watched = true
+        Outside.watching(block, self, t) { block.call(art, t) }
+      end
     end
 
     # Only a picture in motion can be staggered: see Motion#one_by_one.
     def one_by_one(*, **)
       raise Messages.error(ArgumentError, :no_motion_word)
+    end
+  end
+
+  # An animate block that moves its picture with something of its own
+  # outside (n += 1; c.move(right: n)): the first look at a picture makes a
+  # few of its frames, the whole reel all of them, another way of drawing
+  # them again, so n is never the number of the frame. The error says to use
+  # t. A block may change what it likes outside when its picture stays the
+  # same for the same t (a count of its calls, something kept for later).
+  module Outside
+    MOST = 200 # things looked at, on either side of a call
+    SKIPPED = [Node, Motion, Module, Proc, Method, UnboundMethod, Binding, IO, Thread].freeze
+
+    class << self
+      # The block's answer (yield: its first call), and the error when it
+      # has changed something outside +block+ and its picture of +thing+ at
+      # +t+ goes with that. A block that changes nothing is called this once
+      # only; after the others, everything outside is put back as it was.
+      def watching(block, thing, t)
+        before = seen_from(block)&.transform_values { |things| things.map { mark(_1) } }
+        answer = yield
+        return answer unless before
+
+        seen = seen_from(block)
+        names = seen.keys.reject { |name| before[name] == seen[name].map { mark(_1) } }
+        return answer if names.empty? || steady?(block, seen, thing, t)
+
+        error = Messages.error(ArgumentError, :moved_from_outside, names: names.join(", "))
+        error.instance_variable_set(:@asobi_at, block.source_location)
+        raise error
+      end
+
+      private
+
+      # Is the block's picture the same with what its last call left
+      # outside? (Where it is another one every time, whatever is outside,
+      # as with rand, that is not why.)
+      def steady?(block, seen, thing, t)
+        source = Motion.reach(thing)
+        source = source.at(0.0) if source.is_a?(Motion)
+        picture = -> { Motion.quietly(0) { Motion.node_at(block.call(source, t), 0.0) } }
+        back = way_back(block, seen)
+        one = picture.call
+        return true if same?(one, picture.call)
+
+        back.call
+        !same?(one, picture.call)
+      ensure
+        back&.call
+      end
+
+      # What +block+ can change, by name: the local variables around it and
+      # the instance variables of its self, each with what is in it (nil:
+      # a method made into a block has none to see).
+      def seen_from(block)
+        around = block.binding
+        me = around.receiver
+        found = around.local_variables.to_h { |name| [name, around.local_variable_get(name)] }
+        me.instance_variables.each { |name| found[name] = me.instance_variable_get(name) } if Object === me && !skipped?(me)
+        @left = MOST
+        found.transform_values { |value| [value, *inside(value, 3)] }
+      rescue ArgumentError
+        nil
+      end
+
+      # Puts what is +seen+ from +block+ back as it is now.
+      def way_back(block, seen)
+        around = block.binding
+        held = seen.values.flatten(1).uniq(&:__id__).filter_map { |thing| [thing, contents(thing)] unless thing.frozen? }
+        lambda do
+          held.each { |thing, contents| fill(thing, contents) if contents }
+          seen.each do |name, (value, *)|
+            name.start_with?("@") ? around.receiver.instance_variable_set(name, value) : around.local_variable_set(name, value)
+          end
+        end
+      end
+
+      def contents(thing)
+        case thing
+        when Array, Hash, String then thing.dup
+        when Struct then thing.to_a
+        else thing.instance_variables.to_h { |name| [name, thing.instance_variable_get(name)] } if parts_of(thing)
+        end
+      end
+
+      def fill(thing, contents)
+        case thing
+        when Array, Hash, String then thing.replace(contents)
+        when Struct then contents.each_with_index { |value, i| thing[i] = value }
+        else contents.each { |name, value| thing.instance_variable_set(name, value) }
+        end
+      end
+
+      # What is in +thing+, +deep+ levels down: lists, and your own objects.
+      def inside(thing, deep)
+        parts = parts_of(thing)
+        return [] if parts.nil? || deep.zero?
+
+        parts = parts.first(@left)
+        @left -= parts.size
+        parts + parts.flat_map { inside(_1, deep - 1) }
+      end
+
+      def parts_of(thing)
+        case thing
+        when Array then thing
+        when Hash then thing.first(@left).flatten(1)
+        when Struct then thing.to_a
+        when Numeric, String, Symbol, nil, true, false then nil
+        else thing.instance_variables.map { |name| thing.instance_variable_get(name) } if Object === thing && !skipped?(thing)
+        end
+      end
+
+      # +thing+ as it is now: a number or a text itself, a list which one it
+      # is and how long, another thing which one.
+      def mark(thing)
+        case thing
+        when Numeric, Symbol, nil, true, false then thing
+        when String then thing.dup
+        when Array, Hash then [thing.__id__, thing.size]
+        else thing.__id__
+        end
+      end
+
+      def skipped?(thing) = SKIPPED.any? { _1 === thing }
+
+      # Are two pictures the same? What cannot be told apart from outside
+      # (a block in one) counts as the same.
+      def same?(a, b, met = {}.compare_by_identity)
+        return true if a.equal?(b)
+        return a == b || (a != a && b != b) if a.is_a?(Numeric) && b.is_a?(Numeric)
+        return false unless a.instance_of?(b.class)
+        return true if a.is_a?(Proc) || a.is_a?(Method) || met[a].equal?(b)
+        return a == b if a.is_a?(String) || a.is_a?(Symbol) || a.is_a?(Numeric)
+
+        met[a] = b
+        case a
+        when Array then a.size == b.size && a.zip(b).all? { |x, y| same?(x, y, met) }
+        when Hash then same?(a.to_a, b.to_a, met)
+        when Data, Struct then a.class.members.all? { |name| same?(a.public_send(name), b.public_send(name), met) }
+        else a.instance_variables.all? { |name| same?(a.instance_variable_get(name), b.instance_variable_get(name), met) }
+        end
+      end
     end
   end
 
@@ -1489,6 +1638,11 @@ module Asobi
     end
   end
 
+  Messages.add(:moved_from_outside,
+               en: "The block of animate moves its picture with %{names}, from outside the block. The frames are not always made in the " \
+                   "order you see them, so it would jump. Use t, which goes from 0 to 1, like c.move(right: t * 120)",
+               ja: "animate のブロックが、外の変数 %{names} を変えながら絵を動かしています。コマは見せる順に作られるとは限らないので、" \
+                   "絵が飛びます。0 から 1 へ進む t を使って動かしてください。例：c.move(right: t * 120)")
   Messages.add(:motion_not_picture,
                en: "%{thing} is a picture in motion, not one still picture. Take the picture at one moment with at, like motion.at(0)",
                ja: "%{thing} は動いている絵で、止まった1枚の絵ではありません。ある時刻の絵は at で取り出せます。例：motion.at(0)")

@@ -1737,10 +1737,11 @@ class CanvasTest < Minitest::Test
 
   # A block that does not answer the same for the same moment, so that a
   # frame which could be kept once cannot be kept the next time: there is
-  # no right picture then, but a reel all the same.
+  # no right picture then, but a reel all the same. (One that does so
+  # from its first calls on is told to use t: test/motion_test.rb.)
   def test_a_block_that_changes_its_mind_still_makes_a_reel
     pair = [circle(1).move(right: 10), circle(1)].to_art.spin(every: 3)
-    [1, 2, 8, 9, 10, 40, 130].each do |last|
+    [1, 8, 9, 10, 40, 130].each do |last|
       calls = 0
       picture = pair.animate(2) { |c, t| (calls += 1) <= last ? c.scale(1 + t) : c.items.first.move(right: t) }
       Asobi::Reel.preview(picture, renderer: :canvas)

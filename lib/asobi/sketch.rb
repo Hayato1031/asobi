@@ -454,6 +454,9 @@ module Asobi
       end
 
       def line_in(error, path)
+        file, line = error.instance_variable_get(:@asobi_at) # (raised where the frames are made: Outside)
+        return line if file && File.expand_path(file) == File.expand_path(path)
+
         spot = (error.backtrace_locations || []).find { _1.absolute_path == path || _1.path == path }
         spot&.lineno
       end

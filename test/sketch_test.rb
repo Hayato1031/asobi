@@ -60,6 +60,16 @@ class SketchTest < Minitest::Test
 
   # A list, a Hash or your own object with something in motion in it is the
   # motion that its to_art answers. (It was an error: only to_art took it.)
+  # (The frames are made after the sketch has run, so no line of it is in
+  # the way there: the block says where it is.)
+  def test_a_block_moved_from_outside_is_told_at_its_line
+    code = "n = 0\nball = circle(3).animate(2) do |c, t|\n  n += 1\n  c.move(right: n)\nend\n\nshow ball.beside(square(4))\n"
+    [true, false].each do |preview|
+      error = Asobi::Sketch.run(code, name: "ball.rb", preview:)["error"]
+      assert error.start_with?("ball.rb:2  The block of animate moves its picture with n,"), error
+    end
+  end
+
   def test_show_takes_a_list_with_pictures_in_motion
     lists = ["[circle(2), circle(5).pulse]", "[[circle(2)], [circle(5).pulse]]", "{ a: circle(2).pulse }", "[circle(2).pulse, circle(5).spin]",
              "[circle(2), circle(5)]", "[1, 2]"]
