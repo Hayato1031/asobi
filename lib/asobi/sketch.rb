@@ -196,14 +196,15 @@ module Asobi
 
       def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
         # Fail on the line of the show, with a teaching message.
-        Reel.motion?(picture) || Asobi.art(picture)
+        seen = Reel.seen(picture)
         Color.background(on)
         SVG.paper_size(paper) if paper
         SVG.grain_strength(grain)
         Reel.controls(controls)
         effects = Screen.read(screen)
         Screen.no_svg!(effects) if Reel.renderer(renderer) == :svg
-        @shown = Shown.new(picture, on, paper, grain, controls, renderer, screen.select { effects.key?(_1) })
+        thing = Reel.motion?(seen) ? seen : picture # (one motion for the first look and the whole reel)
+        @shown = Shown.new(thing, on, paper, grain, controls, renderer, screen.select { effects.key?(_1) })
 
         if ENV["ASOBI_LIVE"] == "0" || @evaluating
           # only remember

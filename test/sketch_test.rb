@@ -58,6 +58,42 @@ class SketchTest < Minitest::Test
     assert_raises(ArgumentError) { show Asobi.circle, paper: 5 }
   end
 
+  # A list, a Hash or your own object with something in motion in it is the
+  # motion that its to_art answers. (It was an error: only to_art took it.)
+  def test_show_takes_a_list_with_pictures_in_motion
+    lists = ["[circle(2), circle(5).pulse]", "[[circle(2)], [circle(5).pulse]]", "{ a: circle(2).pulse }", "[circle(2).pulse, circle(5).spin]",
+             "[circle(2), circle(5)]", "[1, 2]"]
+    lists.product(["", ", renderer: :svg"]) do |list, more|
+      reel = Asobi::Sketch.run("show(#{list}#{more})")
+      assert_nil reel["error"], list + more
+      assert_equal more.empty?, reel["asobi"] == "canvas"
+      assert_equal Asobi::Sketch.run("show(#{list}.to_art#{more})").except("code"), reel.except("code"), list + more
+    end
+    own = Asobi::Sketch.run("class Planet\n  def to_art = circle(5).pulse\nend\nshow Planet.new")
+    assert_equal Asobi::Reel.of(Asobi.circle(5).pulse).except("code"), own.except("code")
+  end
+
+  def test_show_answers_the_list_it_was_given
+    list = [Asobi.circle(2), Asobi.circle(5).pulse]
+    assert_same list, show(list)
+    assert_kind_of Asobi::Motion, Asobi::Sketch.shown.thing
+    still = [Asobi.circle(2)]
+    show still
+    assert_same still, Asobi::Sketch.shown.thing, "what is put in it later still shows"
+  end
+
+  # The first look and the whole reel are of one motion: its block is not run twice.
+  def test_a_list_with_a_block_in_it_is_previewed_then_finished
+    source = "show [circle(2), circle(3).animate(1) { |c, t| $asobi_calls += 1; c.move(up: t * 9) }]"
+    $asobi_calls = 0
+    first = Asobi::Sketch.run(source, preview: true)
+    assert_equal true, first["pending"]
+    whole = Asobi::Sketch.finish
+    refute whole.key?("pending")
+    assert_equal 60, $asobi_calls
+    assert_equal Asobi::Sketch.run(source).except("code"), whole.except("code")
+  end
+
   def test_evaluate_a_good_sketch
     path = sketch(<<~RUBY)
       require "asobi"
