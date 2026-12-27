@@ -1,13 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
+Six fixes and no new words. **Some sketches that ran before stop with an error now:** the ones where a block of `animate` moves its picture with a variable from outside the block.
+
+- **Changed, please check your sketches:** a block of `animate` that moves its picture by changing a variable outside the block is an error now, in the live view, in the playground and when you save. If you only ever saved such a sketch as `.html`, it looked as you meant, and it has to be changed all the same. In the live view the same sketch could jump, because frames are not always made in the order you see them, and nothing said so. Use `t`, which goes from 0 to 1 over the motion:
+
+  ```ruby
+  # an error now
+  x = 0
+  show circle(9).animate { |c| x += 1; c.move(right: x) }
+
+  # write this
+  show circle(9).animate { |c, t| c.move(right: t * 120) }
+  ```
+
+  A block that only counts, keeps something for later, or uses `rand` works as before. asobi does not notice every such block: not one that changes a global variable (`$x += 1`), for example. There too, use `t`.
 - Fixed: a moving picture painted again in an `animate` block keeps moving. In `star.spin.animate { |s| s.colored(:red) }.when_clicked` the star stood still until the click; now it spins, and the click plays the block alone. Colours, lines and opacity written after `animate` are the same.
 - Fixed: a block may react to something else in another frame. With `c.pulse.when_pressed(t < 0.5 ? "a" : "b")` in `animate`, "b" did nothing in the browser.
 - Fixed: after a save, what was switched on stays on in the part it was on in, also when you add, remove or move other parts. It went by number, so a new part behind it took its place.
 - Fixed: `start:` of a slider in one sketch no longer moves the slider of a picture made by another sketch before.
 - Fixed: `show [circle(2), circle(5).pulse]`, a list with something in motion, was an error. It is now the moving picture `to_art` makes.
-- New error: a block of `animate` that moves its picture with a variable outside the block (`x += 1; c.move(right: x)`) is told to use `t`. It looked different in the live view and in a saved file, because frames are not always made in the order you see them. A block that only counts, or keeps something for later, works as before.
+- The browser files stay under their size limit, now 99,000 bytes (it was 98,000). Still no dependencies. The Reel format does not change.
 
 ## 0.5.0
 
