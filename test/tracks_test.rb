@@ -291,7 +291,7 @@ class TracksTest < Minitest::Test
     assert(items["frames"].all?(Hash), "#{name}: items")
     assert(whole["frames"].all?(Array), "#{name}: whole frames")
     book = {}
-    a, b = [whole, items].map { WholeReel.pictures(_1, book) }
+    a, b = [whole, WholeReel.unheld(items)].map { WholeReel.pictures(_1, book) }
     assert_equal a["scene"], b["scene"], "#{name}: the scene"
     a["frames"].zip(b["frames"]).each_with_index do |(x, y), part|
       differ = x.zip(y).each_with_index.filter_map { |(one, other), i| i if one != other }
