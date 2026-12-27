@@ -2102,7 +2102,7 @@ class CanvasTest < Minitest::Test
       const { reels, times, drive } = JSON.parse(require("fs").readFileSync(0, "utf8"));
       for (const name in reels) {
         const p = page.AsobiPaint.prepare(page.AsobiCheck.reel(reels[name])), canvas = Recorder(200, 200), ctx = canvas.getContext("2d");
-        const says = (i) => { const { length, everys, ...head } = p.reacts[i]; return head; };
+        const says = (i) => { const { length, everys, is, ...head } = p.reacts[i]; return head; };
         const draw = (t, i) => {
           p.draw(ctx, 200, 200, { t, drive: p.reacts.map((_, k) => (k === i ? drive : 0)) });
           return JSON.stringify(canvas.shapes);

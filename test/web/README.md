@@ -71,9 +71,12 @@ frame, a one-time play, the beat detector on made-up
 onset series (120 BPM kicks give 20 beats in 10 s, hats and wobbles give none, never closer than
 0.2 s), and the sound levels (silence and a quiet room are exactly 0, fast attack and slower
 release, pitch of a sweep rises from near 0 to near 1). With a second argument (the same
-`nested.json` as `safe-reel-check.js`), every copy of those Reels must be drawn.
+`nested.json` as `safe-reel-check.js`), every copy of those Reels must be drawn. With a third
+(`{ name: { reels, on } }`), it shows Canvas reels one after another, as saves do in the live view,
+and says how far each reaction is in each: one switched on goes on in the next Reel wherever it is
+there.
 
-    node test/web/player-check.js lib/asobi/web/player.js [nested.json]
+    node test/web/player-check.js lib/asobi/web/player.js [nested.json] [kept.json]
 
 It also checks the plain parts of asobi's own sound: which parts sound (the six names and notes;
 never a value part, never an unknown name) and which song a Reel plays (volume absent means 1).

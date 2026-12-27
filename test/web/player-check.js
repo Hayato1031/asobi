@@ -2,10 +2,14 @@
 // Node, without a browser: markers and copy numbers, where copies stop,
 // value -> frame, the sound levels and the beat detector on made-up series.
 //
-//   node test/web/player-check.js lib/asobi/web/player.js [nested.json]
+//   node test/web/player-check.js lib/asobi/web/player.js [nested.json] [kept.json]
 //
 // nested.json ([{ name, reel }]): Reels with reacting parts inside reacting
 // parts, made by asobi; every copy in them must be drawn.
+// kept.json ({ name: { reels, on } }): Canvas reels shown one after another
+// (as saves are in the live view), the reacts +on+ of the first switched on:
+// out.kept says how far each react is in the next ones (paint.js, beside
+// player.js, says which reacts they are).
 // Prints a JSON object; test/site_test.rb runs it and checks the answers.
 //
 // Stage 3 (手元, DESIGN.md section 16) runs players on pretend pages (out.hand):
@@ -1467,6 +1471,30 @@ const sends = {};
     events.onmessage({ data: '{"asobi":"canvas"}', lastEventId: "3" });
     return { events: sources.map((x) => x.url), tells: !!flat.options.send, played: played.length };
   });
+}
+
+// ---- saves: which reacts of the next Reel go on ------------------------------
+if (process.argv[4]) {
+  out.kept = {};
+  const { reels: all, web } = { reels: JSON.parse(fs.readFileSync(process.argv[4], "utf8")), web: path.dirname(process.argv[2]) };
+  for (const name in all) {
+    const pg = page(1e12), real = { console, Path2D: class {}, document: pg.document };
+    real.window = real; vm.createContext(real);
+    for (const file of ["check.js", "paint.js"]) vm.runInContext(fs.readFileSync(path.join(web, file), "utf8"), real);
+    pg.sb.AsobiCheck = real.AsobiCheck;
+    let hits = [];
+    pg.sb.AsobiPaint = { prepare(reel) {
+      const p = real.AsobiPaint.prepare(reel); // its reacts; what it draws is not looked at here
+      return { moving: p.moving, reacts: p.reacts, hit: () => hits, draw(ctx, w, h, o) { pg.draws.push({ drive: Array.from(o.drive || []) }); } };
+    } };
+    const h = pg.mount(), [first, ...next] = all[name].reels;
+    h.player.update(first); pg.frame(0);
+    for (const i of all[name].on) { hits = [i]; pg.now = 100; h.click(10); }
+    hits = [];
+    pg.frame(600);
+    out.kept[name] = [pg.last().drive, ...next.map((reel, i) => { h.player.update(reel); pg.frame(700 + 100 * i); return pg.last().drive; })]
+      .map((drive) => drive.map((x) => Math.round(x * 1e6) / 1e6));
+  }
 }
 
 out.sends = sends;
