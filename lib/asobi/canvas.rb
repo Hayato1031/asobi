@@ -151,7 +151,7 @@ module Asobi
         value = fields.fetch(name) { fields[name.to_s] }
         next if value.nil? || value == false
 
-        as_is = value.is_a?(Integer) || value.is_a?(Float) || value == true || value.is_a?(Array)
+        as_is = value.is_a?(Integer) || value.is_a?(Float) || value == true || value.is_a?(Array) || value.is_a?(Values::Slider)
         out[name.to_s] = as_is ? value : value.to_s
       end
       out

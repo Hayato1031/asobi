@@ -297,7 +297,7 @@ module Asobi
       #   whole = Asobi::Sketch.finish if first["pending"]
       def run(source, name: "sketch.rb", preview: false)
         code = source.to_s.dup.force_encoding(Encoding::UTF_8)
-        @mutex.synchronize { run_now(code, name.to_s, preview:) }
+        at_work { run_now(code, name.to_s, preview:) }
       end
 
       # Is a motion waiting for finish?
@@ -312,7 +312,7 @@ module Asobi
       # at the tempo the sketch ended with, whatever it is now, and the
       # tempo is put back afterwards. So is finish_some.
       def finish
-        @mutex.synchronize do
+        at_work do
           waiting = @waiting
           @waiting = nil
           next nil unless waiting
@@ -341,7 +341,7 @@ module Asobi
       # The live view asks whether the file was saved again.
       #   Asobi::Sketch.finish_some(0.05) { saved_again? }
       def finish_some(seconds, &stop)
-        @mutex.synchronize do
+        at_work do
           waiting = @waiting
           next nil unless waiting
 
@@ -368,6 +368,9 @@ module Asobi
       end
 
       private
+
+      # One run, or the making of its reel, at a time (Values.running).
+      def at_work(&) = @mutex.synchronize { Values.running(&) }
 
       # Every run starts afresh: the random call counter at 0, the tempo at
       # 120, no sliders, nothing shown, played or sent. (The tempo the sketch sets

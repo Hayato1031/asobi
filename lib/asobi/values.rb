@@ -337,8 +337,7 @@ module Asobi
         raise Messages.error(ArgumentError, :bad_slider_name, got: Check.shown(name)) unless text
 
         no_start!(:slider, name, start) unless Check.number?(start) && start.between?(0, 1)
-        Values.add_slider(text, start&.to_f)
-        new(source: "slider", args: [text])
+        new(source: "slider", args: [Values.add_slider(text, start&.to_f)])
       end
 
       # The value of on_beat(+from+).
@@ -1916,7 +1915,8 @@ module Asobi
   # the order it makes them (the code read from the top): the order the
   # sliders are shown in. With each name goes where that slider starts (its
   # start:). Like the tempo, every run starts afresh (Sketch.run and
-  # Sketch.forget call reset!).
+  # Sketch.forget call reset!); a slider of the run before keeps the starts
+  # of that run (Slider), so no other sketch changes a picture you have.
   module Values
     # A value that follows +source+: a slider and its name, the pointer
     # (:mouse_x, :mouse_y), or a sound (:mic, :music) and its part (:low,
@@ -1973,6 +1973,20 @@ module Asobi
     @parts = {} # [what a word was given, the word] => its ValuePart, of this run
     @tried = {} # the words with values that were tried in this run, as keys
 
+    RUNNING = :asobi_values_running
+
+    # A slider's name as a value has it: a String like any other (== and in a
+    # Hash too), that knows the +starts+ of the run that made it.
+    class Slider < String
+      attr_reader :starts
+
+      def initialize(name, starts)
+        super(name)
+        @starts = starts
+        freeze
+      end
+    end
+
     # The most parts, and words, that a run remembers: one more and it starts
     # afresh.
     KEPT = 4_096
@@ -1997,11 +2011,15 @@ module Asobi
       # +names+ (the sliders a picture uses) in the order they were made.
       # A name made before this run began (kept in a variable in irb) comes
       # after them, in the order given.
-      def in_order(names) = (sliders & names) | names
+      def in_order(names)
+        order = sliders
+        names.uniq.sort_by.with_index { |name, i| [order.index(name) || order.size, i] }
+      end
 
       # Remember +name+ (a slider's name), and its +start+ (a Float) when one
       # was written. One slider has one start: :start_differs. (But in irb no
       # run starts afresh: there a line typed again says the new one.)
+      # Answers the name as the value keeps it.
       def add_slider(name, start = nil)
         said = @sliders[name]
         if start && said && start != said && !(defined?(::IRB) || defined?(::Pry))
@@ -2010,11 +2028,26 @@ module Asobi
         end
 
         @sliders[name] = start || said
-        nil
+        Slider.new(name, @sliders)
       end
 
       # Where the slider +name+ starts: 0 when nothing was said (or no name).
-      def start(name) = @sliders[name] || 0.0
+      # That is what was said in the run that made it. But while a sketch runs
+      # and its reel is made (running), what this run said comes first: a
+      # slider made once, in a file the sketch requires, is the one here.
+      def start(name)
+        own = name.is_a?(Slider) ? name.starts : @sliders
+        (Thread.current[RUNNING] && @sliders[name]) || own[name] || 0.0
+      end
+
+      # Run the block as the work of the sketch that runs now (see start).
+      def running
+        outer = Thread.current[RUNNING]
+        Thread.current[RUNNING] = true
+        yield
+      ensure
+        Thread.current[RUNNING] = outer
+      end
 
       # What the values of a reel say of the sliders +names+: also where they
       # start, unless that is 0 for all of them.
