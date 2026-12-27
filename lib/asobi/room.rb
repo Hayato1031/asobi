@@ -1262,7 +1262,8 @@ module Asobi
     # Where a frames part's child goes while Clock.of makes its frames (a
     # Hole at the end): +children+ are the pictures it stands for. A word
     # on it is kept only when wrapping the hole in it draws what 0.3 drew
-    # by changing the picture inside (see Clock.wraps?). +worn+: the look
+    # by changing the picture inside (see Clock.wraps?); else the picture
+    # goes there itself, where it can (Builder#fill). +worn+: the look
     # that a word before put around it (f.stroke(:white).colored(:red)).
     HoleArt = Data.define(:children) do
       include Node
@@ -1275,21 +1276,30 @@ module Asobi
 
       def restyled(worn = Style::NONE, &edit)
         probe = Style.clean(edit.call(worn))
-        raise Unexpressible unless dressed.all? { Clock.wraps?(_1, probe, edit, worn) }
+        refuse unless dressed.all? { Clock.wraps?(_1, probe, edit, worn) }
 
         Styled.new(self, probe)
       end
 
       def painted(colors, all, _seen = nil, worn: Style::NONE)
         color = colors.first
-        raise Unexpressible if all || colors.size > 1 || color.is_a?(Gradient)
+        refuse if all || colors.size > 1 || color.is_a?(Gradient)
 
         restyled(worn) { Style.paint(_1, color) }
       end
 
-      def cleared(color, _seen) = children.all? { Asobi.clear_paint(_1, color).equal?(_1) } ? self : raise(Unexpressible)
-      def flushed(x:, y:) = children.all? { Text.flush(_1, x:, y:).equal?(_1) } ? self : raise(Unexpressible)
-      def stripped(key) = children.all? { Clock.strip(_1, key).equal?(_1) } ? self : raise(Unexpressible)
+      def cleared(color, _seen) = children.all? { Asobi.clear_paint(_1, color).equal?(_1) } ? self : refuse
+      def flushed(x:, y:) = children.all? { Text.flush(_1, x:, y:).equal?(_1) } ? self : refuse
+      def stripped(key) = children.all? { Clock.strip(_1, key).equal?(_1) } ? self : refuse
+      def unfaded = children.all? { (style = Clock.target_style(_1)) && !style.key?(:opacity) } ? self : refuse
+
+      private
+
+      # The picture itself is to be changed, which a hole cannot do.
+      def refuse
+        Clock.note(:builder)[:now]&.fill(self)
+        raise Unexpressible
+      end
     end
 
     # A moving part handed to a block while Clock.of runs it (Motion.combine's
@@ -1662,6 +1672,18 @@ module Asobi
         end
       end
 
+      # Does +node+ hold frames, or a part that becomes frames (a value's)?
+      def frames?(node)
+        case node
+        when Frames, ValuePart then true
+        when Word, Later, React then frames?(node.child)
+        when HoleArt then node.children.any? { frames?(_1) }
+        when Many then node.layers.any? { frames?(_1) }
+        when Room, Transformed, Styled, Shared, Tiling then frames?(node.art)
+        else false
+        end
+      end
+
       # guessed?, with the frames parts whose rooms were guessed, and what
       # was looked at already (a shared picture may be met many times).
       def holds_guess?(node, guessed, seen)
@@ -1738,10 +1760,7 @@ module Asobi
         when React then d1?(node) ? node.with(child: strip_opacity(node.child)) : node
         when Frames then each_frame(node, same: [:strip_opacity]) { strip_opacity(_1) }
         when ValuePart, Room then node.stripped(:opacity)
-        when HoleArt
-          raise Unexpressible unless node.children.all? { (style = target_style(_1)) && !style.key?(:opacity) }
-
-          node
+        when HoleArt then node.unfaded
         else node
         end
       end
@@ -1816,8 +1835,9 @@ module Asobi
       end
 
       # +node+ with every frame changed by the block (and +changes+). Of
-      # frames with a hole the first is made now, so a step that cannot be
-      # kept fails here (see Builder#tried); +measure+: the frames may have
+      # frames that may fail (of a moving picture: Builder#live_frames) the
+      # first is made now, so a step that cannot be kept fails here (see
+      # Builder#tried); +measure+: the frames may have
       # grown, so the room is measured again. Parts that shared a table (a
       # key) share a new one only when they are changed the same way
       # (+same+, a value that says how; nil: the part gets a table of its
@@ -1836,7 +1856,7 @@ module Asobi
         key = node.key && same && same_key(node.key, same)
         film = film_of(key) { Changed.new(node, measure, &change) }
         made = node.with(frame: film, key:, **changes)
-        note(:builder)[:now].tried(film) if made.child && film.fails.nil?
+        note(:builder)[:now].tried(film) if (made.child || node.frame.fails) && film.fails.nil?
         return made unless measure
 
         film.run if film.looks? && Room.watched? # (see Builder#told)
@@ -2199,6 +2219,8 @@ module Asobi
         @values = {}.compare_by_identity # a ValuePart => its react (value_part)
         @baked = {}.compare_by_identity # the motions a frame of which could not be kept (see tried)
         @apart = {}.compare_by_identity # and the one_by_ones that share no table for that
+        @holes = {}.compare_by_identity # a hole that can be filled => its motion
+        @filled = {}.compare_by_identity # the motions whose frames have the picture itself, not a hole (see live_frames)
         @known = {}.compare_by_identity # was the room of a motion known when this build met it?
         @otherwise = nil # what to do when a frame made now cannot be kept
         @unsure = [] # the films a later frame of which may be one
@@ -2213,13 +2235,23 @@ module Asobi
       rescue Unkept
         raise unless again?
 
-        [@trees, @stills, @values, Clock.note(:holed), @unsure].each(&:clear)
+        [@trees, @stills, @values, @holes, Clock.note(:holed), @unsure].each(&:clear)
         @known.each { |motion, known| motion.forget_room unless known }
         retry
       end
 
       # Is there more that cannot be kept than when the tree was begun?
       def again? = given_up > @given_up
+
+      # A step cannot go around +hole+: the tree is made again with the
+      # picture itself there (Unkept), when it can be (see live_frames).
+      def fill(hole)
+        return unless (motion = @holes[hole])
+
+        motion.measured_by(nil)
+        @filled[motion] = true
+        raise Unkept
+      end
 
       # +motion+ as clock parts, or, where that cannot be kept, as frames.
       def motion(motion)
@@ -2262,7 +2294,7 @@ module Asobi
 
       private
 
-      def given_up = @baked.size + @apart.size
+      def given_up = @baked.size + @apart.size + @filled.size
 
       # (When it cannot be, that may be for a part of it that cannot be kept
       # itself, as a later frame of that part says: Unkept then. A preview
@@ -2477,14 +2509,21 @@ module Asobi
 
       # Your block on a moving picture: frames on the block's own loop, with
       # the picture it got drawn by a hole on its own clock, when the block
-      # only moves, turns, resizes or wraps it (else Unexpressible: frames
-      # of 0.3's pictures).
+      # (and what is put around these frames) only moves, turns, resizes or
+      # wraps it. When a step changes what is in it (another colour on a
+      # gold star), the hole says so (see fill), and every frame has the
+      # moving picture itself, changed as a block of Motion.combine changes
+      # it, still on its own clock: so a react around these frames moves
+      # them and nothing below (D1). Not when that picture has frames of its
+      # own, which each frame here would then have again. Else
+      # Unexpressible: frames of 0.3's pictures.
       def live_frames(motion, plan)
         motion.measured_by(nil) # (a build before, a preview, may have left its film there)
         child, looked = Room.watching_bakes { motion(plan.source) }
         Room.baked! if looked
-        hole = HoleArt.new(children: [child])
-        given = Live.new(part: plan.source, art: hole)
+        hole = HoleArt.new(children: [child]) unless @filled.key?(motion)
+        @holes[hole] = motion if hole && !Clock.frames?(child)
+        given = Live.new(part: plan.source, art: hole || child)
         film = LiveFilm.new(motion, self, plan.every) { |t, at_end| block_at(motion, plan, given, t, at_end) }
         bake = @otherwise
         tried(film, lambda do
@@ -2494,8 +2533,8 @@ module Asobi
         # (over a picture that looks inside a moving part, the room is that
         # of at(t)'s own pictures: MotionFilm)
         motion.measured_by(film) unless Clock.guessed?(child, Clock.note(:looked))
-        node = part(motion, film, plan.every, child:)
-        Clock.note(:holes)[node] = hole
+        node = part(motion, film, plan.every, child: hole && child)
+        Clock.note(:holes)[node] = hole if hole
         node
       end
 

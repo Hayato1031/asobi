@@ -1520,8 +1520,9 @@ class CanvasTest < Minitest::Test
       "a moving picture, clicked" => [-> { counted.(turning.()) { |c, t| c.scale(1 + t) }.when_clicked }, [120, nil, nil]],
       "a moving picture twice" => [-> { counted.(turning.(), &twice) }, [120, 8, 120]],
       "a moving picture twice, by a value" => [-> { counted.(turning.(), &twice).by(:mouse_x) }, [61, 68, 61]],
-      "a moving picture, faded by what a later frame shows" => # (the block, and a fade that cannot go into it: frames of both)
-        [-> { counted.(square(3).opacity(0.5).spin(every: 3)) { |c, t| t > 0.5 ? c.scale(2) : circle(1 + t) }.fade(from: 0.2) }, [600, 8, 600]],
+      # (a hole cannot give up its picture's 0.5 for the fade: the block runs again with the picture itself)
+      "a moving picture, faded by what a later frame shows" =>
+        [-> { counted.(square(3).opacity(0.5).spin(every: 3)) { |c, t| t > 0.5 ? c.scale(2) : circle(1 + t) }.fade(from: 0.2) }, [240, 8, 240]],
       "a moving picture, painted over" =>
         [-> { (counted.(green.()) { |c, t| c.scale(1 + t) }.opacity(0.4) + circle(2)).colored(:gold, all: true) }, [120, nil, 120]],
       # (the first frame says that the block looks inside: the pictures of the whole loop then)

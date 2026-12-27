@@ -246,6 +246,49 @@ class RoomTest < Minitest::Test
     assert_equal Asobi::Transformed.new(Asobi::Clock::Hole.new, Asobi::Affine.scale(1.25)), tree.frame.call(60, 240)
   end
 
+  # A look that changes what is in the picture (its own colour, one for each
+  # picture, one for all) cannot go round a hole: each frame has the moving
+  # picture itself, so changed, still on the page clock. (0.5.0 made frames
+  # of the pictures at each moment: a click on the block then turned the
+  # star, too, which stood still until it.)
+  def test_a_block_that_paints_a_moving_picture_again_leaves_it_on_its_own_clock
+    {
+      "a colour of its own" => [star.colored(:gold), ->(s, _) { s.colored(:red) }],
+      "all of them" => [star, ->(s, t) { s.move(up: 10 * t).colored(:red, all: true) }],
+      "one for each" => [row, ->(s, _) { s.colored(:red, :blue) }],
+      "in the middle of it" => [[star.colored(:gold), circle(3)].to_art, ->(s, t) { t < 0.5 ? s : s.colored(:red, all: true) }],
+      "after the block" => [star.colored(:gold), ->(s, t) { s.move(up: 10 * t) }, ->(m) { m.colored(:red) }],
+      "all, after it" => [star, ->(s, t) { s.move(up: 10 * t) }, ->(m) { m.colored(:red, all: true) }],
+      "one each, after it" => [row, ->(s, t) { s.move(up: 10 * t) }, ->(m) { m.colored(:red, :blue) }]
+    }.each do |name, (picture, look, after)|
+      motion = picture.spin(every: 7).animate(2, &look)
+      motion = after.call(motion) if after
+      tree = Asobi::Clock.of(motion.when_clicked)
+      frames = tree.child
+      assert_equal [Asobi::Clock::React, Asobi::Clock::Frames, 2.0, 120], [tree.class, frames.class, frames.every, frames.count], name
+      assert_nil frames.child, name
+      plan = motion.when_clicked.plan
+      [[0.0, 0.0], [1.3, 0.0], [3.1, 0.6], [6.0, 0.95]].each do |t, d|
+        expected = Asobi::Room.resolve(plan.source.moment(t, Asobi::Motion.resting(plan), d))
+        assert_same_drawing expected, Asobi::Clock.at(tree, t, d), "#{name} at #{t}, clicked #{d}"
+        assert_same_drawing motion.at(t), Asobi::Clock.at(Asobi::Clock.of(motion), t), "#{name} at #{t}"
+      end
+    end
+  end
+
+  # ... also when only a later frame says so, and it runs once a frame.
+  def test_a_block_that_paints_a_moving_picture_later_is_made_again_once
+    runs = 0
+    motion = star.colored(:gold).spin(every: 7).animate(1) do |s, t|
+      runs += 1
+      t > 0.5 ? s.colored(:red) : s.move(up: t)
+    end
+    reel = Asobi::Reel.of(motion.when_clicked, renderer: :canvas)
+    assert_operator runs, :<=, 2 * 60 + 2, "the hole, then the picture itself"
+    assert_equal %w[react frames], [reel["scene"][0], reel["scene"][2][0]]
+    assert_includes Asobi::Reel.json(reel["frames"]), '["word",{"is":"spin","every":7'
+  end
+
   # A look on a look: the second one is for the picture in the hole too, not
   # only for the look the first one put around it. (Until 0.5.0 Canvas drew
   # the first of these in gold, not in red.)
@@ -280,9 +323,11 @@ class RoomTest < Minitest::Test
   # (Until 0.5.0 Canvas drew both glows.)
   def test_the_same_effect_again_takes_the_place_of_the_one_a_moving_group_has
     flower = petal(20, 9).repeat(6).in_fan
+    # (a glow around a blurred picture is a look of its own there, around the moving part)
+    apart = ->(node) { drawing(node).map { |*place, look| [place, look[:effects].flat_map(&:to_a).sort_by(&:first)] } }
     [flower.glowing(5).spin.glowing(3), flower.glowing(5).blurred(1).spin.animate(1) { |f, t| f.glowing(3 + t) }].each do |motion|
       tree = Asobi::Clock.of(motion)
-      [0.0, 0.5].each { |t| assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "at #{t}" }
+      [0.0, 0.5].each { |t| assert close?(apart.(motion.at(t)), apart.(Asobi::Clock.at(tree, t))), "at #{t}" }
     end
   end
 
@@ -752,6 +797,11 @@ class RoomTest < Minitest::Test
       "one_by_one moving" => row.spin(every: 3).pulse(to: 2).one_by_one, "trail" => dot.orbit(radius: 20).trail,
       "trail of flash" => dot.flash.trail(count: 3), "animate" => star.animate(2) { |pic, t| pic.rotate(t * 360).scale(1 + t) },
       "animate moving" => star.spin(every: 7).animate(4) { |s, t| s.colored(:red).rotate(t * 90) },
+      "animate repaints" => star.colored(:gold).spin(every: 7).animate(4) { |s, t| s.colored(:red).rotate(t * 90) },
+      "animate paints a gradient" => star.colored(:gold).spin(every: 7).animate(4) { |s, t| s.colored(from: :red, to: :blue).scale(1 + t) },
+      "animate faded" => dot.opacity(0.5).spin(every: 7).animate(4) { |s, t| s.scale(1 + t) }.fade(from: 0.2),
+      "animate paints each" => row.spin(every: 7).animate(4) { |s, t| s.colored(:red, :blue).rotate(t * 90) },
+      "animate paints all" => [star.colored(:gold), dot].to_art.sway.animate(4) { |s, t| s.colored(t < 2 ? :red : :blue, all: true) },
       "animate looks inside" => row.spin(every: 3).animate(2) { |s, _| Asobi::Many.of(s).items.first },
       "animate random" => star.spin(every: 7).animate(4) { |s, t| [s.rotate(t * 90), circle(1).repeat(3).scattered(9)].to_art },
       "animate one_by_one" => row.animate(2) { |pic, t| pic.colored(:red).scale(1 + t) }.one_by_one,
