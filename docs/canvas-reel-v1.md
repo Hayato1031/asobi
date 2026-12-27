@@ -486,7 +486,7 @@ A `["hole"]` in a frame draws the node given at the end of the `frames` node. Th
 
 A frame can use frames parts before its own. When a shared part uses frames part `k`, frames parts up to `k` can use only the shared parts before that one. Writing each part after the parts it uses is enough.
 
-Reactions in a part are told apart by their order. In each frame the `react` nodes count from 0 as they are written, an outer one before those inside it and those in a `look` before those in its `effects`, and the same number in another frame is the same reaction: a click on it goes on from frame to frame. In an item, a `react` keeps the number it has in the item's first frame for as long as the item is there.
+Reactions in a part are told apart by their order. In each frame the `react` nodes count from 0 as they are written, an outer one before those inside it and those in a `look` before those in its `effects`, and the same number in another frame is the same reaction: a click on it goes on from frame to frame. What it reacts to is read once, where the number is met first, so a reaction to something else needs another number: a `react` around a `draw` that nobody sees can keep a number that a frame has nothing for. In an item, a `react` keeps the number it has in the item's first frame for as long as the item is there.
 
 ### Tracks
 

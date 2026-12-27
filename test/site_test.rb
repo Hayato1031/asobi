@@ -2216,6 +2216,59 @@ class SiteTest < Minitest::Test
                   { "id" => "a", "src" => "x.mp3", "volume" => 1 }, nil, nil], sound["songOf"]
   end
 
+  # Each save in the live view is a new Reel. What was switched on by a click
+  # stays on in the part it was on in, wherever that is in the new Reel: until
+  # 0.5.0 it went by number, so a part added behind took it over.
+  def test_a_save_keeps_what_is_on_in_the_part_it_was_on_in
+    pad = ->(color, x, art = square(10)) { art.colored(color).pulse(every: 1).when_clicked(toggle: true).move(right: x) }
+    row = ->(*colors) { colors.each_with_index.map { |c, i| pad[c, i * 20] }.reduce(:+) }
+    spin = square(10).colored(:red).spin(every: 1).when_clicked(toggle: true)
+    hovered = ->(color, x, art = square(10)) { pad[color, x, art].spin(every: 2).when_hovered }
+    saves = {
+      # one more part, in front and behind; one less; the other way round
+      more: [row[:red], [row[:red, :blue], row[:blue, :red], row[:gold, :blue, :red]], [0]],
+      less: [row[:blue, :gold, :red], [row[:gold, :red], row[:red]], [2]],
+      turned: [row[:red, :blue], [row[:blue, :red]], [0]],
+      gone: [row[:red, :blue], [row[:blue]], [0]],
+      # told apart by colour, shape and motion alike
+      black: [row[:black], [row[:red, :black]], [0]],
+      shapes: [pad[:red, 0], [pad[:red, 0, circle(10)] + pad[:red, 20]], [0]],
+      motions: [spin, [pad[:red, 0] + spin.move(right: 20)], [0]],
+      inner: [hovered[:red, 0], [hovered[:red, 0, circle(10)] + hovered[:red, 20]], [1]],
+      # of parts alike, the same one from the first; moved is still the same
+      alike: [row[:red, :red, :red], [row[:blue, :red, :red, :red]], [1]],
+      behind: [row[:red, :red], [row[:red, :red, :red]], [1]],
+      among: [row[:red, :red, :red, :blue], [row[:red, :gold, :red]], [2]],
+      moved: [pad[:red, 0], [pad[:red, 50]], [0]],
+      # changed where it is: the one in its place goes on, unless that was another's
+      recolored: [row[:red, :blue], [row[:green, :blue]], [0]],
+      both: [row[:red, :blue], [row[:blue, :green]], [0]],
+      # nothing to react, and back
+      still: [row[:red], [square(10), row[:red]], [0]]
+    }
+    json = saves.transform_values do |first, rest, on|
+      { reels: [first, *rest].map { JSON.parse(Asobi::Reel.json(Asobi::Reel.of(_1, paper: [200, 100]))) }, on: }
+    end
+    kept = Dir.mktmpdir do |dir|
+      File.write(file = File.join(dir, "kept.json"), JSON.generate(json))
+      node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__), "", file)["kept"]
+    end
+
+    assert_equal [[0.5], [0.6, 0], [0, 0.7], [0, 0, 0.8]], kept["more"]
+    assert_equal [[0, 0, 0.5], [0, 0.6], [0.7]], kept["less"]
+    assert_equal [[0.5, 0], [0, 0.6]], kept["turned"]
+    assert_equal [[0.5, 0], [0]], kept["gone"], "its part is gone, and the one now first was off"
+    %w[black shapes motions].each { assert_equal [[0.5], [0, 0.6]], kept[_1], _1 }
+    assert_equal [[0, 0.5], [0, 0, 0, 0.6]], kept["inner"], "a click inside a hover"
+    assert_equal [[0, 0.5, 0], [0, 0, 0.6, 0]], kept["alike"]
+    assert_equal [[0, 0.5], [0, 0.6, 0]], kept["behind"]
+    assert_equal [[0, 0, 0.5, 0], [0, 0, 0.6]], kept["among"], "one of those alike changed: the others keep their numbers"
+    assert_equal [[0.5], [0.6]], kept["moved"]
+    assert_equal [[0.5, 0], [0.6, 0]], kept["recolored"]
+    assert_equal [[0.5, 0], [0, 0]], kept["both"]
+    assert_equal [[0.5], [], [0]], kept["still"]
+  end
+
   # Stage 3 (手元, DESIGN.md section 16) on pretend pages, without a browser:
   # values, switches, P, sliders, the meter, takes, and lead -> follow
   # (test/web/player-check.js; its painter is a stub, so paint.js is not needed).

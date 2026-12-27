@@ -196,14 +196,15 @@ module Asobi
 
       def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
         # Fail on the line of the show, with a teaching message.
-        Reel.motion?(picture) || Asobi.art(picture)
+        seen = Reel.seen(picture)
         Color.background(on)
         SVG.paper_size(paper) if paper
         SVG.grain_strength(grain)
         Reel.controls(controls)
         effects = Screen.read(screen)
         Screen.no_svg!(effects) if Reel.renderer(renderer) == :svg
-        @shown = Shown.new(picture, on, paper, grain, controls, renderer, screen.select { effects.key?(_1) })
+        thing = Reel.motion?(seen) ? seen : picture # (one motion for the first look and the whole reel)
+        @shown = Shown.new(thing, on, paper, grain, controls, renderer, screen.select { effects.key?(_1) })
 
         if ENV["ASOBI_LIVE"] == "0" || @evaluating
           # only remember
@@ -296,7 +297,7 @@ module Asobi
       #   whole = Asobi::Sketch.finish if first["pending"]
       def run(source, name: "sketch.rb", preview: false)
         code = source.to_s.dup.force_encoding(Encoding::UTF_8)
-        @mutex.synchronize { run_now(code, name.to_s, preview:) }
+        at_work { run_now(code, name.to_s, preview:) }
       end
 
       # Is a motion waiting for finish?
@@ -311,7 +312,7 @@ module Asobi
       # at the tempo the sketch ended with, whatever it is now, and the
       # tempo is put back afterwards. So is finish_some.
       def finish
-        @mutex.synchronize do
+        at_work do
           waiting = @waiting
           @waiting = nil
           next nil unless waiting
@@ -340,7 +341,7 @@ module Asobi
       # The live view asks whether the file was saved again.
       #   Asobi::Sketch.finish_some(0.05) { saved_again? }
       def finish_some(seconds, &stop)
-        @mutex.synchronize do
+        at_work do
           waiting = @waiting
           next nil unless waiting
 
@@ -367,6 +368,9 @@ module Asobi
       end
 
       private
+
+      # One run, or the making of its reel, at a time (Values.running).
+      def at_work(&) = @mutex.synchronize { Values.running(&) }
 
       # Every run starts afresh: the random call counter at 0, the tempo at
       # 120, no sliders, nothing shown, played or sent. (The tempo the sketch sets
@@ -450,6 +454,9 @@ module Asobi
       end
 
       def line_in(error, path)
+        file, line = error.instance_variable_get(:@asobi_at) # (raised where the frames are made: Outside)
+        return line if file && File.expand_path(file) == File.expand_path(path)
+
         spot = (error.backtrace_locations || []).find { _1.absolute_path == path || _1.path == path }
         spot&.lineno
       end

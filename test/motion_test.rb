@@ -1074,4 +1074,81 @@ class MotionTest < Minitest::Test
     assert status.success?, err
     assert_equal "ok", out
   end
+  # --- a block that moves its picture with something outside it ------------
+
+  class Ball
+    attr_reader :x
+
+    def initialize = @x = 0
+    def step = @x += 1
+  end
+
+  MOVED = "moves its picture with %s, from outside the block"
+
+  # The first look at a picture makes frames here and there, the whole reel
+  # all of them after those: n was never the number of the frame, and the
+  # picture in the live view was not the saved one. (0.5.0 drew both.)
+  def test_a_block_that_moves_its_picture_from_outside_is_told_to_use_t
+    {
+      "n" => -> { n = 0; circle(3).animate(1) { |c, _| n += 1; c.move(right: n) } },
+      "x, y" => -> { x = y = 0; circle(3).animate(1) { |c, _| c.move(right: x += 2, up: y += 1) } },
+      "seen" => -> { seen = []; circle(3).animate(1) { |c, t| seen << t; seen.map { c.move(right: _1) }.to_art } },
+      "ball" => -> { ball = Ball.new; circle(3).animate(1) { |c, _| c.move(right: ball.step) } },
+      "balls" => -> { balls = [Ball.new, Ball.new]; circle(3).animate(1) { |c, _| balls.each(&:step); c.move(right: balls[1].x) } },
+      "@far" => -> { @far = 0; circle(3).animate(1) { |c, _| @far += 1; c.move(right: @far) } },
+      "at" => -> { at = 0; star(3).spin.animate(1) { |s, _| s.move(up: at += 1) } },
+      "k" => -> { k = 0; circle(3).repeat(3).in_row.animate(1) { |c, _| c.scale(k += 1) }.one_by_one }
+    }.each do |names, make|
+      looks = [->(m) { Asobi::Reel.preview(m) }, ->(m) { Asobi::Reel.of(m) }, ->(m) { Asobi::Reel.of(m, renderer: :svg) }, ->(m) { m.at(0.3) }]
+      looks.each do |look|
+        e = assert_raises(ArgumentError, names) { look.call(make.call) }
+        assert_includes e.message, format(MOVED, names)
+        assert_includes e.message, "Use t, which goes from 0 to 1, like c.move(right: t * 120)"
+      end
+    end
+    in_language(:ja) do
+      n = 0
+      e = assert_raises(ArgumentError) { circle(3).animate(1) { |c, _| c.move(right: n += 1) }.at(0) }
+      assert_includes e.message, "外の変数 n を変えながら絵を動かしています"
+      assert_includes e.message, "例：c.move(right: t * 120)"
+    end
+  end
+
+  # Whatever a block changes outside is its own business as long as its
+  # picture goes by t; the look at that leaves no trace.
+  def test_a_block_may_change_what_does_not_move_its_picture
+    calls = 0
+    kept = {}
+    said = +""
+    list = []
+    ball = Ball.new
+    x = nil
+    {
+      "a count" => ->(c, t) { calls += 1; c.move(right: t) },
+      "kept for later" => ->(c, t) { c.move(right: kept[t] ||= t * 9) },
+      "a text and a list" => ->(c, t) { said << "."; list << t; c.move(right: t) },
+      "an object" => ->(c, t) { ball.step; c.move(right: t) },
+      "from the start again" => ->(c, t) { x = 0 if t.zero?; x += 1; c.move(right: x) },
+      "numbers from outside" => ->(c, _) { calls += 1; c.move(right: ::Random.rand) },
+      "seeded numbers" => ->(c, _) { calls += 1; [c, circle(1).repeat(3).scattered(20)].to_art },
+      "a motion" => ->(c, _) { calls += 1; c.spin.beside(square(3)).colored(:red) },
+      "a value" => ->(_, t) { calls += 1; circle(3 + (Asobi.by(:mouse_x) * t)) }
+    }.each do |name, block|
+      calls = 0
+      said.clear
+      list.clear
+      ball = Ball.new
+      reel = Asobi::Reel.of(circle(3).animate(0.5) { |c, t| block.call(c, t) })
+      assert_equal 30, reel["frames"].last["n"], name
+      assert_equal 30, calls, name if name == "a count"
+      assert_equal [30, 30], [said.size, list.uniq.size], name if name == "a text and a list"
+      assert_equal 30, ball.x, name if name == "an object"
+    end
+  end
+
+  def test_a_method_as_the_block_of_animate_has_nothing_outside
+    grown = Module.new { def self.call(picture, t) = picture.scale(1 + t) }
+    assert_equal circle(3).scale(1.5), circle(3).animate(1, &grown.method(:call)).at(0.5)
+  end
+
 end

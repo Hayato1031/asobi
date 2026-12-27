@@ -130,6 +130,7 @@ module Asobi
         @song = Reel.song(song)
         @sends = sends
         @part_fps = fps
+        thing = Reel.seen(thing)
         if Reel.motion?(thing)
           @motion = thing
           @moments, @fps = Reel.moments(thing, fps)
@@ -138,7 +139,7 @@ module Asobi
           @motion = nil
           @moments = []
           @fps = 1
-          @pictures = [Asobi.art(thing)]
+          @pictures = [thing]
         end
         @canvas = canvas && (!@motion || (@moves && Reel.planned?(@motion))) # a Canvas reel is tried first (see work_once)
         @build = nil # the Canvas reel being made (Canvas::Build)
@@ -304,6 +305,7 @@ module Asobi
     # Like Reel.of, it reuses what it has already worked out while it runs
     # (see Asobi::Memo).
     def preview(thing, **options)
+      thing = seen(thing)
       renderer = options[:renderer]
       moves = Reel.renderer(renderer) == :canvas && canvas_moves?(renderer) && planned?(thing)
       return nil unless motion?(thing)
@@ -556,6 +558,11 @@ module Asobi
     def script_json(data) = json(data).gsub("<", "\\u003c")
 
     def motion?(thing) = thing.respond_to?(:at) && thing.respond_to?(:every)
+
+    # +thing+ as a reel sees it: a motion as it is, and of anything else the
+    # picture it becomes, or the motion, when something in it moves
+    # ([circle(2), circle(5).pulse], as with to_art).
+    def seen(thing) = motion?(thing) ? thing : Motion.reach(thing)
 
     # The moments of one loop of a motion: [seconds of each frame, fps].
     # They are spread evenly over exactly one loop (frame i is at

@@ -72,7 +72,7 @@ def difference(whole, items)
 
   book = {}
   a = WholeReel.pictures(whole, book, ends: WholeReel.straight(items))
-  b = WholeReel.pictures(items, book)
+  b = WholeReel.pictures(WholeReel.unheld(items), book)
   return "the scene" if a["scene"] != b["scene"]
   return "#{a["frames"].size} frames parts / #{b["frames"].size}" if a["frames"].size != b["frames"].size
 

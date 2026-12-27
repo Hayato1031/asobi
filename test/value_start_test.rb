@@ -146,6 +146,50 @@ class ValueStartTest < Minitest::Test
     assert_match(/\Aa\.rb:2  The slider :size starts at 0\.2 in one place and at 1 in another/, run[0.2, ".scale(by(:slider, :size, start: 1))"]["error"])
   end
 
+  # A picture keeps the starts of the run that made it, whatever sketch runs
+  # after it. (It was drawn with the start another sketch gave that name.)
+  def test_another_sketch_does_not_change_a_picture
+    plain = circle(10 + size * 40)
+    assert_equal svg(circle(10)), svg(plain)
+    Asobi::Sketch.run("show circle(by(:slider, :size, start: 0.5) * 10 + 1)")
+    assert_equal svg(circle(10)), svg(plain)
+    assert_equal({ "sliders" => ["size"] }, canvas(plain)["values"])
+    Asobi::Sketch.forget
+    half = circle(10 + size(start: 0.5) * 40)
+    knob = size
+    spun = star.spin(every: 4).by(knob)
+    2.times do
+      assert_equal svg(circle(30)), svg(half)
+      assert_equal svg(star.rotate(180)), svg(spun)
+      assert_equal({ "sliders" => ["size"], "starts" => [0.5] }, canvas(half)["values"])
+      assert_equal({ "sliders" => ["size"], "starts" => [0.5] }, canvas(star, crt: knob)["values"])
+      with_effect = canvas(half, crt: by(:slider, :light))
+      assert_equal({ "sliders" => %w[light size], "starts" => [0, 0.5] }, with_effect["values"].transform_values(&:sort))
+      assert_equal with_effect["values"], JSON.parse(Asobi::Reel.json(with_effect))["values"]
+      Asobi::Sketch.run("show circle(by(:slider, :size, start: 1) * 10 + 1)")
+    end
+  end
+
+  # One name is one slider in a run: a start said later counts for the
+  # pictures made before it, also for what was made in an earlier run (in a
+  # file that is required once) and is used again in this one.
+  def test_in_one_run_a_name_has_one_start
+    before = circle(10 + size * 40)
+    size(start: 0.5)
+    assert_equal svg(circle(30)), svg(before)
+    Asobi::Values.reset!
+    $asobi_knob = by(:slider, :size, start: 0.25)
+    run = ->(more) { Asobi::Sketch.run("$asobi_knob ||= 0\n#{more}\nshow circle(10 + $asobi_knob * 40)")["values"] }
+    assert_equal({ "sliders" => ["size"], "starts" => [0.25] }, run["1"], "as it was made")
+    assert_equal({ "sliders" => ["size"], "starts" => [0.75] }, run["by(:slider, :size, start: 0.75)"], "as this run says")
+    assert_equal({ "sliders" => ["size"], "starts" => [0.25] }, run["1"])
+    first = Asobi::Sketch.run("by(:slider, :size, start: 1)\nshow star.animate(1) { |s, t| s.rotate(t * 72) } + circle(10 + $asobi_knob * 40)", preview: true)
+    assert_equal [true, [1]], [first["pending"], first["values"]["starts"]]
+    assert_equal [1], Asobi::Sketch.finish["values"]["starts"]
+  ensure
+    $asobi_knob = nil
+  end
+
   # In irb a line is typed again, and nothing starts afresh.
   def test_in_irb_the_last_start_counts
     Object.const_set(:IRB, Module.new)

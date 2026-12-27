@@ -63,7 +63,7 @@ if (require.main === module) {
     try {
       const pictures = [a, b].map(prepare), canvases = [Canvas(), Canvas()];
       pictures.forEach((p, i) => draw(p, canvases[i], moments[0])); // what a first draw finds out once (does a filter blur?)
-      const [r, s] = pictures.map((p) => ({ moving: p.moving, ...(reacts ? { reacts: p.reacts } : {}) })), other = differ(r, s);
+      const [r, s] = pictures.map((p) => ({ moving: p.moving, ...(reacts ? { reacts: p.reacts.map(({ is, ...react }) => react) } : {}) })), other = differ(r, s);
       if (other) result.differ.push(other);
       for (const moment of moments) {
         const [x, y] = pictures.map((p, i) => draw(p, canvases[i], moment)), found = differ(x, y);

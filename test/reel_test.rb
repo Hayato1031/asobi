@@ -25,6 +25,14 @@ class ReelTest < Minitest::Test
     assert_nil reel["error"]
   end
 
+  def test_a_list_with_a_picture_in_motion_is_a_motion
+    list = [Asobi.circle(2), Asobi.circle(5).pulse]
+    %i[canvas svg].each { |renderer| assert_equal Asobi::Reel.of(list.to_art, renderer:), Asobi::Reel.of(list, renderer:) }
+    assert_equal Asobi::Reel.preview(list.to_art), Asobi::Reel.preview(list)
+    assert_equal Asobi::Reel.html(list.to_art), Asobi::Reel.html(list)
+    assert_nil Asobi::Reel.preview([Asobi.circle(2)]), "nothing to wait for"
+  end
+
   def test_view_has_the_automatic_margin
     reel = Asobi::Reel.of(Asobi.circle(radius: 10))
     assert_equal Asobi::SVG.view(Asobi.circle(radius: 10)).map { _1.to_f.round(3) }, reel["view"]

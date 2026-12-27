@@ -1520,8 +1520,9 @@ class CanvasTest < Minitest::Test
       "a moving picture, clicked" => [-> { counted.(turning.()) { |c, t| c.scale(1 + t) }.when_clicked }, [120, nil, nil]],
       "a moving picture twice" => [-> { counted.(turning.(), &twice) }, [120, 8, 120]],
       "a moving picture twice, by a value" => [-> { counted.(turning.(), &twice).by(:mouse_x) }, [61, 68, 61]],
-      "a moving picture, faded by what a later frame shows" => # (the block, and a fade that cannot go into it: frames of both)
-        [-> { counted.(square(3).opacity(0.5).spin(every: 3)) { |c, t| t > 0.5 ? c.scale(2) : circle(1 + t) }.fade(from: 0.2) }, [600, 8, 600]],
+      # (a hole cannot give up its picture's 0.5 for the fade: the block runs again with the picture itself)
+      "a moving picture, faded by what a later frame shows" =>
+        [-> { counted.(square(3).opacity(0.5).spin(every: 3)) { |c, t| t > 0.5 ? c.scale(2) : circle(1 + t) }.fade(from: 0.2) }, [240, 8, 240]],
       "a moving picture, painted over" =>
         [-> { (counted.(green.()) { |c, t| c.scale(1 + t) }.opacity(0.4) + circle(2)).colored(:gold, all: true) }, [120, nil, 120]],
       # (the first frame says that the block looks inside: the pictures of the whole loop then)
@@ -1736,10 +1737,11 @@ class CanvasTest < Minitest::Test
 
   # A block that does not answer the same for the same moment, so that a
   # frame which could be kept once cannot be kept the next time: there is
-  # no right picture then, but a reel all the same.
+  # no right picture then, but a reel all the same. (One that does so
+  # from its first calls on is told to use t: test/motion_test.rb.)
   def test_a_block_that_changes_its_mind_still_makes_a_reel
     pair = [circle(1).move(right: 10), circle(1)].to_art.spin(every: 3)
-    [1, 2, 8, 9, 10, 40, 130].each do |last|
+    [1, 8, 9, 10, 40, 130].each do |last|
       calls = 0
       picture = pair.animate(2) { |c, t| (calls += 1) <= last ? c.scale(1 + t) : c.items.first.move(right: t) }
       Asobi::Reel.preview(picture, renderer: :canvas)
@@ -2087,6 +2089,87 @@ class CanvasTest < Minitest::Test
     pulse = clock_word("pulse", 1, circle(2), to: 2)
     r = clock_reel(CLOCK::React.new(turn: "value", fields: { turn: "value", from: "music", band: 4 }, child: pulse))
     assert_equal({ "bands" => 5 }, r["values"])
+  end
+
+  # What moves the picture of each reel at each of +times+, drawn by the
+  # page's own painter: what the reacts say that change it when they are at
+  # +drive+ (seconds, or a value), and those around what is in the middle.
+  def turning(reels, times:, drive: 0.03)
+    node_path = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node_path
+    script = <<~JS
+      const [tools, paint, check] = process.argv.slice(1), { Recorder, load } = require(tools), page = load(paint, check, Recorder), out = {};
+      const { reels, times, drive } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      for (const name in reels) {
+        const p = page.AsobiPaint.prepare(page.AsobiCheck.reel(reels[name])), canvas = Recorder(200, 200), ctx = canvas.getContext("2d");
+        const says = (i) => { const { length, everys, is, ...head } = p.reacts[i]; return head; };
+        const draw = (t, i) => {
+          p.draw(ctx, 200, 200, { t, drive: p.reacts.map((_, k) => (k === i ? drive : 0)) });
+          return JSON.stringify(canvas.shapes);
+        };
+        draw(0, -1);
+        out[name] = times.map((t) => {
+          const still = draw(t, -1), hit = Array.from(p.hit(100, 100), says);
+          return { moves: p.reacts.map((_, i) => i).filter((i) => draw(t, i) !== still).map(says), hit };
+        });
+      }
+      process.stdout.write(JSON.stringify(out));
+    JS
+    web = File.expand_path("../lib/asobi/web", __dir__)
+    out, err, status = capture3_utf8(node_path, "-e", script, File.expand_path("web/paint-check.js", __dir__), "#{web}/paint.js", "#{web}/check.js",
+                                     stdin_data: JSON.generate({ reels:, times:, drive: }, max_nesting: false))
+    assert status.success?, err
+    JSON.parse(out)
+  end
+
+  # A browser tells the reacts of a frames part apart by their place in a
+  # frame, and takes what they react to from the first there. (Until 0.5.0
+  # every frame then had the first frame's: "b" did nothing, "a" did all.)
+  def test_a_block_may_react_to_something_else_in_another_frame
+    ball = ->(c) { c.pulse(every: 0.1) }
+    key = ->(k) { { "turn" => "key", "key" => k } }
+    click = { "turn" => "click" }
+    pictures = {
+      "a key each half" => [->(c, t) { ball.(c).when_pressed(t < 0.5 ? "a" : "b") }, [key["a"]], [key["b"]]],
+      "a click, then a key" => [->(c, t) { t < 0.5 ? ball.(c).when_clicked : ball.(c).when_pressed("b") }, [click], [key["b"]]],
+      "a sound each half" =>
+        [->(c, t) { ball.(c).when_clicked.sounding(t < 0.5 ? :pop : :bell) }, [click.merge("sound" => "pop")], [click.merge("sound" => "bell")]],
+      "one goes" => [lambda do |c, t|
+        a, b = ball.(c.move(right: 9)).when_pressed("a"), ball.(c).when_pressed("b")
+        t < 0.5 ? a + b : b
+      end, [key["a"], key["b"]], [key["b"]]],
+      "one comes before" => [lambda do |c, t|
+        a, b = ball.(c.move(right: 9)).when_pressed("a"), ball.(c).when_pressed("b")
+        t < 0.5 ? b : a + b
+      end, [key["b"]], [key["a"], key["b"]]],
+      "one in the other, in a glow" =>
+        [->(c, t) { [circle(1), ball.(ball.(c).when_pressed(t < 0.5 ? "a" : "b")).when_clicked].to_art.glowing(1) }, [click, key["a"]], [click, key["b"]]],
+      "two in one glow" => [lambda do |c, t|
+        [ball.(c.move(right: 9)).when_pressed("x"), ball.(c).when_pressed(t < 0.5 ? "a" : "b")].to_art.glowing(1)
+      end, [key["x"], key["a"]], [key["x"], key["b"]]]
+    }
+    reels = pictures.transform_values { |(block, *)| reel(circle(5).animate(1, &block)) }
+    found = turning(reels, times: [0.0, 0.3, 0.5, 0.9])
+    pictures.each do |name, (_, first, second)|
+      told = found[name].map { |at| at["moves"].sort_by(&:to_s) }
+      assert_equal [first, first, second, second].map { |heads| heads.sort_by(&:to_s) }, told, name
+    end
+    hits = found["a click, then a key"].map { _1["hit"] }
+    assert_equal [[click], [click], [key["b"]], [key["b"]]], hits, "nobody clicks what keeps a place"
+  end
+
+  # The other half of the loop is the same reaction again: what keeps its
+  # place there is one item, however many frames it is for.
+  def test_a_reaction_that_changes_every_frame_keeps_one_place_each
+    moving = circle(5).animate(2) { |c, t| c.pulse(every: 1).by(Asobi.by(:mouse_x) * t) }
+    r = reel(moving)
+    items = r["frames"].last["items"]
+    assert_equal 120, r["frames"].last["n"]
+    assert_equal 120 + 119, items.size
+    assert_operator json(r).bytesize, :<, 60_000
+    ends = turning({ "sum" => r }, times: [0.01, 1.0, 1.99], drive: 0.5)["sum"].map { |at| at["moves"].map { _1["curve"] } }
+    assert_equal 3, ends.uniq.size
+    assert_equal [0, 0.5], ends[1][0]
   end
 
   def test_one_picture_has_one_number_of_bands

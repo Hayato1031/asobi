@@ -11,6 +11,9 @@ require "json"
 #   WholeReel.of(reel)            the same reel with every frame written out, no tracks (a move
 #                                 whose tracks are at 0, 0 is left out, as canvas.rb does)
 #   WholeReel.pictures(reel)      what each frame draws, for == whatever the tables' order
+#   WholeReel.unheld(reel)        without the reacts in its items that only keep a place: a circle nobody
+#                                 sees in each (whole frames have none, and are not drawn with what
+#                                 reacts to one thing in a frame and to another in the next)
 #   WholeReel.numbers("1fy+[8")   a track's numbers
 module WholeReel
   LETTERS = ((33..126).map(&:chr) - ["\"", "<", ">", "\\"]).freeze
@@ -114,6 +117,22 @@ module WholeReel
   # frames, and the browser shows what is between those.
   def straight(reel)
     reel.fetch("frames", []).each_index.select { |i| reel["frames"][i].then { _1.is_a?(Hash) && _1["between"] && _1["n"] == 2 } }
+  end
+
+  def unheld(reel)
+    unseen = reel["shapes"].index(["circle", 0.001]) or return reel
+    held = ->(node) { node[0] == "react" && node[2][0, 2] == ["draw", unseen] }
+    left = lambda do |node|
+      next node unless node.is_a?(Array)
+      next node.map(&left) unless node[0] == "group"
+
+      nodes = node[1].reject(&held).map(&left)
+      nodes.size == 1 && node[1].size > 1 ? nodes[0] : ["group", nodes]
+    end
+    frames = reel["frames"].map do |part|
+      part.is_a?(Hash) ? part.merge("items" => part["items"].reject { held[_1[2]] }.map { |a, z, node| [a, z, left[node]] }) : part
+    end
+    reel.merge("frames" => frames)
   end
 
   class Reader

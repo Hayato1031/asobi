@@ -529,7 +529,7 @@ if (require.main === module && process.argv[2] === "--toggles") {
       try {
         result.hits = c.hits.map(([x, y]) => Array.from(picture.hit(x, y)));
         result.moving = picture.moving;
-        result.reacts = JSON.parse(JSON.stringify(picture.reacts));
+        result.reacts = JSON.parse(JSON.stringify(picture.reacts.map(({ is, ...react }) => react))); // is: what each moves, for the player (site_test.rb)
       } catch (e) {
         result.error = String(e && e.stack || e);
       }

@@ -613,11 +613,9 @@ module Asobi
       include Walk
 
       A_HOLE = Token.new(:hole)
+      # A circle nobody sees or hits, in a react that keeps a place (see hold).
+      UNSEEN = ["draw", ["circle", 0.001], { "fill" => [0, 0, 0, 0] }].freeze
       PATH_NUMBERS = { 0 => 2, 1 => 2, 2 => 6, 3 => 4, 4 => 0 }.freeze # after each of Canvas::PATH's commands
-
-      # What the first react at each place says: [its fields, its bands]
-      # (see read_react).
-      attr_reader :heads
 
       # +framed+ is the builder's: what its frames nodes were made of. It is
       # asked for the +nodes+ of a picture in a look (Builder#nodes_in), and
@@ -631,7 +629,9 @@ module Asobi
         @colors = {}
         @outlines = {}.compare_by_identity # a Path or a Text => what outline says of it, of this frame
         @frames = {}.compare_by_identity # a frames part => the tokens of the nodes that point to it
-        @heads = []
+        @heads = [] # what the react at each place says: [its fields, its bands] (see read_react)
+        @places = {} # and the places that say each, in order
+        @held = [] # and what keeps it where there is none (see unseen)
         @known = {}.compare_by_identity # node => [bones, numbers, whether it has shared parts], of this frame
       end
 
@@ -657,7 +657,7 @@ module Asobi
           @met = nil
           Build.by_nodes ? read_settled(picture, fill, stroke, width, 0.0) : walk_all([picture], fill, stroke, width, 0.0)
         end
-        raise Messages.error(ArgumentError, :canvas_too_many) if @nodes == MAX_NODES && @list.size > 1 # (and the group of them)
+        raise Messages.error(ArgumentError, :canvas_too_many) if @nodes + (@list.size > 1 ? 1 : 0) > MAX_NODES # (and the group of them)
 
         [@list, @row]
       end
@@ -679,7 +679,17 @@ module Asobi
 
       def read_nodes(art, fill, stroke, width)
         list, nodes, work = @nodes_of.call(art, fill, stroke, width)
-        list.each { @list << read_picture(_1) }
+        list.each do |node|
+          @reacts_before = @reacts
+          @unseen = []
+          numbers = @row.size
+          bones = read_picture(node)
+          unless @unseen.empty?
+            @row[numbers, 0] = @unseen.flat_map { _1[1] }
+            @unseen.each { @list << _1[0] }
+          end
+          @list << bones
+        end
         @nodes += nodes
         @work += work
       end
@@ -877,16 +887,69 @@ module Asobi
       end
 
       # A react is told from the others by its place among those of its
-      # frame, and what a react of a place reacts to is what the first one
-      # there does: that of the first frame that has one (see write_react).
+      # frame, and a browser takes what the reacts of a place react to from
+      # the first of them. So one that says something else than the reacts
+      # there so far ("a" in one frame, "b" in the next) goes to the next
+      # place that says the same, or to one of its own after all others.
       def read_react(node)
-        place = @reacts
-        @reacts += 1
         head = [node[1], node[3]]
-        @heads[place] ||= head
+        place = place_for([head])
+        return hold(place, node) if place > @reacts
+
+        @reacts += 1
         step(token(:react, [*head, place]))
         read_node(node[2])
       end
+
+      # The first place from here on where reacts that say +heads+ can go,
+      # one after another; it is theirs from now on.
+      def place_for(heads)
+        from = @reacts
+        unless heads.each_with_index.all? { |head, i| @heads[from + i] == head }
+          from = (@places[heads[0]] || []).find do |place|
+            place >= from && heads.each_with_index.all? { |head, i| place + i >= @heads.size || @heads[place + i] == head }
+          end || @heads.size
+        end
+        heads.each_with_index do |head, i|
+          next if from + i < @heads.size
+
+          @heads << head
+          (@places[head] ||= []) << (from + i)
+        end
+        from
+      end
+
+      # +node+, with a react at each place before +place+ that this frame
+      # has nothing for, so that the node's first is counted as that one.
+      # They are pictures of the frame, before the one the node is in (each
+      # then stays from frame to frame), or, where that one has a react
+      # already, in it.
+      def hold(place, node)
+        @nodes += (place - @reacts) * 2
+        if @reacts == @reacts_before
+          @unseen.concat((@reacts...place).map { unseen(_1) })
+          @reacts = @reacts_before = place
+          return read_inside(node)
+        end
+
+        @nodes += 1
+        read_inside(["group", [*@heads[@reacts...place].map { unseen_node(_1) }, node]])
+      end
+
+      # The bones and numbers of the react that keeps +place+.
+      def unseen(place)
+        @held[place] ||= begin
+          kept = [@row, @reacts]
+          @row = []
+          @reacts = place
+          bones = read_picture(unseen_node(@heads[place]))
+          numbers = @row
+          @row, @reacts = kept
+          [bones, numbers]
+        end
+      end
+
+      def unseen_node((fields, bands)) = ["react", fields, UNSEEN, *bands && [bands]]
 
       # A shared part: its bones where the picture first has it, then which
       # one of the picture's it is. One with reacts in it is in the reel's
@@ -908,36 +971,36 @@ module Asobi
       # among those of the frame.)
       def read_frames(node)
         framed = @framed[node]
-        reacts = node[5] ? reacts_in(node[5]) : 0
+        reacts = node[5] ? reacts_in(node[5]) : []
+        place = reacts.empty? ? @reacts : place_for(reacts)
+        return hold(place, node) if place > @reacts
+
         tokens = (@frames[node[1]] ||= [])
         found = tokens.find do |token|
-          other, place = token.data
+          other, at = token.data
           with = @framed[other]
           other[2, 3] == node[2, 3] && with.context.equal?(framed.context) &&
-            with.clock.child.equal?(framed.clock.child) && (reacts.zero? || place == @reacts)
+            with.clock.child.equal?(framed.clock.child) && (reacts.empty? || at == place)
         end
-        step(found || Token.new(:frames, [], [node, @reacts]).tap { tokens << _1 })
-        @reacts += reacts
+        step(found || Token.new(:frames, [], [node, place]).tap { tokens << _1 })
+        @reacts += reacts.size
       end
 
-      def reacts_in(node)
-        count = 0
-        left = [node]
-        while (node = left.pop)
-          case node[0]
-          when "move" then left << node[3]
-          when "place", "word", "later" then left << node[2]
-          when "group", "tiles" then left.concat(node[1])
-          when "frames" then left << node[5] if node[5]
-          when "react"
-            count += 1
-            left << node[2]
-          when "look"
-            left << node[2]
-            node[1]["effects"]&.each { |kind, window| left << window if kind == "clip" || kind == "tile" }
-          end
+      # What each react in +node+ says, in the order a browser counts them.
+      def reacts_in(node, found = [])
+        case node[0]
+        when "move" then reacts_in(node[3], found)
+        when "place", "word", "later" then reacts_in(node[2], found)
+        when "group", "tiles" then node[1].each { reacts_in(_1, found) }
+        when "frames" then reacts_in(node[5], found) if node[5]
+        when "react"
+          found << [node[1], node[3]]
+          reacts_in(node[2], found)
+        when "look"
+          reacts_in(node[2], found)
+          node[1]["effects"]&.each { |kind, window| reacts_in(window, found) if kind == "clip" || kind == "tile" }
         end
-        count
+        found
       end
     end
 
@@ -1354,12 +1417,12 @@ module Asobi
       # What is left to write of a part: the next life, spans, and numbers
       # to make tracks of before the spans they are in; and what is written.
       # +reacts+: the places of the reacts written so far.
-      Writing = Struct.new(:part, :life, :spans, :numbers, :items, :reacts)
+      Writing = Struct.new(:part, :life, :spans, :numbers, :items)
 
       private
 
       def start_writing(part)
-        @writing = Writing.new(part, part.follower.finish, [], [], [], {})
+        @writing = Writing.new(part, part.follower.finish, [], [], [])
       end
 
       # A piece of the writing: the items when all are written, nil before.
@@ -1628,12 +1691,8 @@ module Asobi
         end
       end
 
-      # A browser takes what a react reacts to from the first one of its
-      # place in the reel. In whole frames that is the first frame's; so it
-      # is here too, when another had to be written before that one.
-      def write_react(fields, bands, place)
-        fields, bands = @writing.part.reader.heads[place] unless @writing.reacts[place]
-        @writing.reacts[place] = true
+      # (All reacts of a place say the same: Reader#read_react.)
+      def write_react(fields, bands, _place)
         out = ["react", fields.dup, write_node] # (each its own: Builder#numbered writes in it)
         @declared[out] = bands if bands
         out
