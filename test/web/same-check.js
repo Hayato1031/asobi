@@ -18,9 +18,9 @@
 "use strict";
 const fs = require("fs");
 const vm = require("vm");
-const { Canvas, load, record } = require("./paint-check.js");
+const { Canvas, load, leaning, record } = require("./paint-check.js");
 
-const page = load(process.argv[2], process.argv[3]);
+const page = load(process.argv[2], process.argv[3], undefined, undefined, leaning); // (which words move is not the same in a and b)
 const parse = vm.runInContext("JSON.parse", page);
 const prepare = (reel) => page.AsobiPaint.prepare(page.AsobiCheck.reel(parse(JSON.stringify(reel))));
 
@@ -47,7 +47,7 @@ function leaned(x, y) {
 }
 
 // Calls with the canvases numbered as they come, a layer anew each time it is
-// cut to its size and cleared: which of the free ones it is says nothing. A
+// cleared and cut to its size: which of the free ones it is says nothing. A
 // painted photo's (the photo goes onto it, then the paint) is what it is
 // painted with, whichever draw did that.
 const painted = new Map();
@@ -55,7 +55,7 @@ function numbered(calls) {
   const names = new Map();
   let count = 0;
   return calls.flatMap(([c, name, args, ...rest], i) => {
-    const next = calls[i + 1], taken = name === "clip" && next && next[1] === "clearRect" && next[0].canvas === c.canvas;
+    const next = calls[i + 1], taken = name === "clearRect" && next && next[1] === "clip" && next[0].canvas === c.canvas;
     if (name === "drawImage" && args.length === 3) painted.set(c.canvas, JSON.stringify(next.slice(1)));
     if (painted.has(c.canvas)) return [];
     if (taken || !names.has(c.canvas)) names.set(c.canvas, count++);

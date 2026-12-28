@@ -32,7 +32,7 @@ class ValueWordsTest < Minitest::Test
   # canvases: { name: [the farthest two numbers are apart, or both calls when
   # they are not the same, for each place] }.
   PAINTER = <<~'JS'
-    const { Canvas, load, record } = require(process.argv[1]), page = load(process.argv[2], process.argv[3]);
+    const { Canvas, load, leaning, record } = require(process.argv[1]), page = load(process.argv[2], process.argv[3], undefined, undefined, leaning);
     const parse = require("vm").runInContext("JSON.parse", page), out = {};
     // What drawing it asks a canvas for, and the numbers in that (those of a colour as hundredths).
     function asked(reel, v) {

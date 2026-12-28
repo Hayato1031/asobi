@@ -62,7 +62,7 @@ function Canvas() {
       // (a photo goes to its shape's rectangle, in its own units)
       if (m === "drawImage" && !args[0].photo || m === "putImageData") { if (args.some((a) => typeof a === "number" && Math.abs(a) > 1e7)) bad(`${m} ${args}`); }
       if (m === "drawImage" && args[0].photo && self.layer && !self.clears.length) self.photo = true; // a photo kept, or painted (a layer is cleared first)
-      if (m === "clearRect" && !args[0] && !args[1]) self.clears.push([args[2], args[3]]);
+      if (m === "clearRect" && !args[0] && !args[1]) self.clears.push([args[2] - 1, args[3] - 1]); // (a layer is cleared a pixel past its size)
       if (m === "fillText" || m === "strokeText") { num(args[1], m); num(args[2], m); }
     };
   }

@@ -291,9 +291,10 @@ class PaintTest < Minitest::Test
   end
 
   # Chrome puts the baseline of level words on a whole pixel, so words that
-  # move would hop against the shapes that move with them. They lean by less
-  # than shows, and their middle is not rounded at each size. Words that stay
-  # are drawn as ever, as SVG has them.
+  # move would hop against the shapes that move with them. They are drawn on a
+  # whole pixel of a layer, and it goes the rest of the way; past 8, they lean
+  # by less than shows. Their middle is not rounded at each size. Words that
+  # stay are drawn as ever, as SVG has them.
   def test_words_that_move_do_not_stand_on_whole_pixels
     word = text("a", size: 10)
     # Some 7 pixels a unit: the fake font's lines are 63.2 (63) pixels up and 17.5 (18) down, 22.5 to the middle.
@@ -304,15 +305,31 @@ class PaintTest < Minitest::Test
                   "beside" => [reel([word, circle(2).drift(down: 3)].to_art, paper: [57, 42]), { t: 0.3 }], "turned" => [reel(word.spin, paper: [57, 42]), { t: 0.3 }],
                   "whole frames" => [WholeReel.of(reel(word.animate(2) { |w, t| w.move(right: 9 * t) }, paper: [57, 42])), { t: 0.3 }] }, check: true)
     got.each { |name, result| assert_nil result["error"], name }
-    level = ->(name) { got[name]["words"].map { |_, m, _| m[1].zero? } }
+    level = ->(name) { got[name]["words"].map { |_, m, _, _, layer| m[1].zero? && !layer } }
     assert_in_delta still, got["still"]["words"].dig(0, 2), 1e-9, "words that stay: the font's lines in whole pixels"
     %w[still fading beside].each { |name| assert_equal [true], level[name], "#{name}: these words stay" }
     ["drift", "pulse", "at rest", "animate", "whole frames"].each do |name|
-      text, m, y = got[name]["words"].fetch(0)
-      assert_equal ["a", 0.0005], [text, m[1]], "#{name}: a lean Chrome's 1/1024 steps still see"
+      text, m, y, down, layer = got[name]["words"].fetch(0)
+      assert_equal ["a", 0], [text, m[1]], "#{name}: level, on a layer"
       assert_in_delta (0.9 - 0.25) / 2 * 10, y, 0.01, "#{name}: the font's middle, whatever the size"
+      assert_in_delta down.round, down, 1e-6, "#{name}: on a whole pixel of the layer"
+      assert_operator layer[1].abs % 1, :>, 1e-3, "#{name}: the layer is not on one"
     end
+    # Where they are, layer and all: 3 / 2 (1 - cos(2 pi 0.3 / 4)) units down, from the middle of 300 pixels.
+    down, layer = got["drift"]["words"].dig(0, 3), got["drift"]["words"].dig(0, 4, 1)
+    assert_in_delta 150 + (3.25 + 1.5 * (1 - Math.cos(0.15 * Math::PI))) * 400 / 57, down + layer, 0.1, "drift: just where the shapes beside them go"
     assert_operator got["turned"]["words"].dig(0, 1, 1).abs, :>, 0.1, "turned words are not level: left as they are"
+    assert_nil got["turned"]["words"].dig(0, 4)
+  end
+
+  # A layer for each of them takes 0.1 ms a frame: past 8 all of them lean, from the
+  # second frame on (paint draws two), so none of them changes from one to the other.
+  def test_many_words_that_move_lean
+    crowd = ->(n) { reel((0...n).map { |i| text("a", size: 4).move(right: 5 * i - 25) }.to_art.drift(down: 3), paper: [57, 42]) }
+    got = paint({ "8" => [crowd[8], { t: 0.3 }], "9" => [crowd[9], { t: 0.3 }] }, check: true)
+    got.each { |name, result| assert_nil result["error"], name }
+    assert_equal [[0, true]] * 8, got["8"]["words"].map { |_, m, _, _, layer| [m[1], !layer.nil?] }
+    assert_equal [[0.0005, false]] * 9, got["9"]["words"].map { |_, m, _, _, layer| [m[1], !layer.nil?] }, "a lean Chrome's 1/1024 steps still see"
   end
 
   # A canvas blurs as far every way. Under a matrix that stretches one way
@@ -1029,7 +1046,7 @@ class PaintTest < Minitest::Test
     r = moving(["frames", 0, 1, 0, [0, 0, 400, 300]], tracks:, shapes:, frames: [items(10)])
     out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(r))
     assert status.success?, err
-    assert_equal [[1, 0], [20, 0], [0, 1], [0, 20]], JSON.parse(out), "[words measured, paths made] in 20 frames"
+    assert_equal [[1, 20], [20, 20], [0, 1], [0, 20]], JSON.parse(out), "[words measured, paths made] in 20 frames (words that move: a path cuts their layer)"
   end
 
   SAFE = File.expand_path("web/paint-safe.js", __dir__)

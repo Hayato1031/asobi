@@ -2,15 +2,16 @@
 
 ## 0.5.2
 
-Six fixes and no new words. Most of them began with [Rostrum](https://github.com/motive-rb/Rostrum), which makes slides with asobi and had worked around these on its own. They were asobi's to fix, for everyone. Thank you!
+Seven fixes and no new words. Most of them began with [Rostrum](https://github.com/motive-rb/Rostrum), which makes slides with asobi and had worked around these on its own. They were asobi's to fix, for everyone. Thank you!
 
 - Fixed: a window shows what it draws. `photo.clipped_by(circle(15).outlined(:navy, width: 6))` showed the whole disc, and now it shows the ring. A line, a see-through shape and a colour that fades out work as windows too, and a click inside the ring no longer counts.
-- Fixed: words that move slowly no longer hop from pixel to pixel against the shapes that move with them. Words that stand still are drawn as before.
+- Fixed: words that move slowly no longer hop from pixel to pixel against the shapes that move with them. With up to eight such words in a picture they move just as smoothly as the shapes; with more, by quarters of a pixel. Words that stand still are drawn as before.
 - Fixed: `glowing`, `blurred` and `shadowed` are stretched with the picture. `card.shadowed(6).scale(width: 0.25, height: 1)` had a shadow too wide and too short.
 - Fixed: words with `glowing`, `shadowed` or `blurred` keep their ends, in the browser and in a saved SVG. Words with many wide letters, such as "SUMMER", were cut off at both sides. A `kaleidoscope` of words can still be cut.
 - Fixed: words that grow or shrink stay in the middle as they do, and no longer move up and down by half a pixel.
+- Fixed: a song that you stop with P while it is still loading plays when you press P again. It stayed silent until you loaded the page again.
 - New: when the browser cannot read a photo or play the song, a small note says so, once. Before, the photo's place stayed empty and nothing was said. A page that embeds the player finds their ids in `player.lost`.
-- The browser files stay under their size limit, now 102,000 bytes (it was 99,000). Still no dependencies. The Reel format does not change.
+- The browser files stay under their size limit, now 103,000 bytes (it was 99,000). Still no dependencies. The Reel format does not change.
 
 ## 0.5.1
 

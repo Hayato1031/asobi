@@ -19,6 +19,8 @@ const fs = require("fs");
 const vm = require("vm");
 
 let canvases = 0, log = [], drawn = null;
+// The box of the ink of words s around their middle.
+const ink = (s, size) => ({ actualBoundingBoxLeft: s.length * size / 4, actualBoundingBoxRight: s.length * size / 4, actualBoundingBoxAscent: 0.7 * size, actualBoundingBoxDescent: 0.2 * size });
 const plain = (v) => (v && v.kind ? v.kind : v && v.id !== undefined ? `canvas${v.id}` : v); // (a photo has an id, too)
 
 // Every call that draws or cuts, in order, with what it is drawn with: a path
@@ -120,7 +122,7 @@ function Canvas() {
   let m = [1, 0, 0, 1, 0, 0];
   const ctx = {
     getContextAttributes: () => ({ willReadFrequently: false }),
-    measureText: (s) => { const size = parseFloat(state.font); return { width: s.length * size / 2, fontBoundingBoxAscent: 0.9 * size, fontBoundingBoxDescent: 0.25 * size }; },
+    measureText: (s) => { const size = parseFloat(state.font); return { width: s.length * size / 2, fontBoundingBoxAscent: 0.9 * size, fontBoundingBoxDescent: 0.25 * size, ...ink(s, size) }; },
     // A dot drawn blurred shows next to itself only where filters blur.
     getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(/blur/.test(state.filter) ? 255 : 0), width: w, height: h }),
     createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
@@ -185,7 +187,7 @@ function Recorder(width = 300, height = 150) {
       }
     },
     clip() {}, putImageData() {}, createPattern: () => ({}), createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }),
-    measureText: (s) => { const size = parseFloat(ctx.font); return { width: s.length * size / 2, fontBoundingBoxAscent: 0.9 * size, fontBoundingBoxDescent: 0.25 * size }; },
+    measureText: (s) => { const size = parseFloat(ctx.font); return { width: s.length * size / 2, fontBoundingBoxAscent: 0.9 * size, fontBoundingBoxDescent: 0.25 * size, ...ink(s, size) }; },
     getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(/blur/.test(ctx.filter) ? 255 : 0), width: w, height: h }),
     createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
     isPointInPath: (path, x, y, rule) => inside(path, ...back(m, x, y), rule),
@@ -202,17 +204,23 @@ class Image {
   set src(url) { this.onload(); }
 }
 
-// A page with paint.js (and check.js) in it, its canvases made by make, its fonts (document.fonts) if any.
-function load(paint, check, make = Canvas, fonts = undefined) {
+// A page with paint.js (as edit has it, and check.js) in it, its canvases made by make, its fonts (document.fonts) if any.
+function load(paint, check, make = Canvas, fonts = undefined, edit = (code) => code) {
   const sandbox = { Path2D, Image, document: { createElement: () => make(), fonts } };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(paint, "utf8"), sandbox);
+  vm.runInContext(edit(fs.readFileSync(paint, "utf8")), sandbox);
   if (check) vm.runInContext(fs.readFileSync(check, "utf8"), sandbox);
   return sandbox;
 }
 
-module.exports = { Canvas, Recorder, Path2D, load, record, inside, onLine };
+// paint.js with no words on layers of their own: all that move lean, however few they are.
+function leaning(code) {
+  if (!code.includes("var FEW = 8;")) throw new Error("no FEW in paint.js");
+  return code.replace("var FEW = 8;", "var FEW = 0;");
+}
+
+module.exports = { Canvas, Recorder, Path2D, load, leaning, record, inside, onLine };
 
 // --- toggles (DESIGN.md section 16, "トグル"): a toggle's parts go round
 // while it is on; switched off (halt: its seconds then), each finishes its
@@ -417,7 +425,7 @@ function letters(paintJs, checkJs, file) {
     list.push(c);
     ctx.measureText = (text) => measure(text, ctx.font, ctx.textAlign);
     const clear = ctx.clearRect;
-    ctx.clearRect = (x, y, w, h) => { clear(x, y, w, h); if (w === SIDE && h === SIDE) now.sheets++; };
+    ctx.clearRect = (x, y, w, h) => { clear(x, y, w, h); if (w === SIDE + 1 && h === SIDE + 1) now.sheets++; }; // (a layer is cleared a pixel past its size)
     for (const name of ["fillText", "strokeText"]) {
       const draw = ctx[name];
       ctx[name] = (text, x, y) => {
@@ -515,9 +523,15 @@ if (require.main === module && process.argv[2] === "--toggles") {
     result.fonts = calls("=font").map((e) => e[2]);
     result.styles = calls("=fillStyle").map((e) => e[2]);
     result.texts = calls("fillText").concat(calls("strokeText")).map((e) => e[2]);
-    // Each words' transform and the y they were put at.
+    // Each words' transform, the y they were put at, how far their baseline is down the canvas they
+    // are drawn on, and how far that canvas goes to the main one (null: drawn there).
     const at = {};
-    result.words = log.flatMap((e) => (e[1] === "setTransform" ? ((at[e[0]] = e.slice(2)), []) : e[1] === "fillText" ? [[e[2], at[e[0]], e[4]]] : []));
+    result.words = log.flatMap((e, i) => {
+      if (e[1] === "setTransform") at[e[0]] = e.slice(2);
+      if (e[1] !== "fillText") return [];
+      const m = at[e[0]], copy = e[0] !== main.id && log.slice(i).find((x) => x[1] === "drawImage" && x[2] === `canvas${e[0]}`);
+      return [[e[2], m, e[4], m[1] * e[3] + m[3] * e[4] + m[5], copy ? copy.slice(7, 9) : null]];
+    });
     result.ops = [...new Set(calls("=globalCompositeOperation").map((e) => e[2]))];
     result.layers = new Set(log.map((e) => e[0])).size - 1;
     result.clips = calls("clip").length;
@@ -527,7 +541,7 @@ if (require.main === module && process.argv[2] === "--toggles") {
     result.arcs = calls("arc").filter((e) => e[0] === main.id).map((e) => e.slice(2, 5));
     result.alphas = calls("=globalAlpha").map((e) => e[2]);
     // The largest layer cleared for use (from its corner): [width, height].
-    result.biggest = calls("clearRect").filter((e) => e[0] !== main.id && !e[2] && !e[3]).reduce((m, e) => [Math.max(m[0], e[4]), Math.max(m[1], e[5])], [0, 0]);
+    result.biggest = calls("clearRect").filter((e) => e[0] !== main.id && !e[2] && !e[3]).reduce((m, e) => [Math.max(m[0], e[4] - 1), Math.max(m[1], e[5] - 1)], [0, 0]); // (cleared a pixel past its size)
     if (c.hits && picture && !result.error) {
       try {
         result.hits = c.hits.map(([x, y]) => Array.from(picture.hit(x, y)));

@@ -83,6 +83,15 @@ class NoticeTest < Minitest::Test
     assert_equal [[]], lost["gone"], "a song that no longer plays"
   end
 
+  # Until 0.5.2 a song stopped with P before it had come was taken for one that
+  # cannot be played, and stayed silent.
+  def test_a_song_stopped_as_it_comes_plays_when_it_goes_on
+    stopped = check("player-check.js", "lostSong")["stopped"]
+    assert_equal [1, 1, 2], stopped["plays"], "clicked, P, P: asked to play, stopped, and asked again"
+    assert_equal({ "said" => [[]], "lost" => [[]], "warned" => [] }, stopped["still"], "nothing is wrong with it")
+    assert_equal [2, [[SONG]]], stopped["after"], "one that cannot be played: said, and not asked again"
+  end
+
   # A PNG as Ruby reads it (its size and its parts are right), with 5 bits a
   # colour, which no PNG has: Chrome does not take it. +n+ makes it another file.
   def no_png(n)

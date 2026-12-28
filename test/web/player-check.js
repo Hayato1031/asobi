@@ -1138,11 +1138,14 @@ AudioStub.prototype.createMediaElementSource = function () { return new NodeStub
     pg.sb.AudioContext = AudioStub; pg.sb.console = { warn: (w) => pg.warned.push(w) }; pg.warned = [];
     pg.document.createElement = (tag) => {
       const e = create(tag);
-      if (tag === "audio") audio.push(Object.assign(e, { paused: true, play: () => ((e.paused = false), Promise.resolve()), pause: () => { e.paused = true; }, load() {} }));
+      // (on its way until it fails: stopped before it came, a browser says AbortError)
+      if (tag === "audio") audio.push(Object.assign(e, { paused: true, plays: 0, play: () => { e.paused = false; e.plays++; return { then(came, not) { e.not = not; } }; },
+        pause: () => { if (!e.paused) e.not({ name: "AbortError" }); e.paused = true; }, load() {} }));
       return e;
     };
     pg.fails = () => audio[audio.length - 1].fire("error", { type: "error" });
     pg.asked = () => audio.length;
+    pg.plays = () => audio[audio.length - 1].plays;
     pg.players = options.map((o) => {
       const h = pg.mount(o), note = h.controls.children[0];
       h.said = [];
@@ -1174,6 +1177,14 @@ AudioStub.prototype.createMediaElementSource = function () { return new NodeStub
     const pg = start({}), [h] = pg.players, fails = pg.fails;
     h.player.update({ frames: ["<g/>"] }); fails();
     lost.gone = pg.answer().said;
+  }
+  { // P while it is on its way, and again; then it cannot be played, and P does nothing more to it
+    const pg = start({}), plays = [pg.plays()];
+    for (const ms of [100, 200]) { pg.now = ms; pg.key("p"); pg.frame(ms); plays.push(pg.plays()); }
+    const still = pg.answer();
+    pg.fails();
+    for (const ms of [300, 400]) { pg.now = ms; pg.key("p"); pg.frame(ms); }
+    lost.stopped = { plays, still, after: [pg.plays(), pg.answer().said] };
   }
   out.lostSong = lost;
 }
