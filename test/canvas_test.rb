@@ -319,6 +319,27 @@ class CanvasTest < Minitest::Test
     assert_equal ["draw", 0, 0], reel(Asobi::Many.new([circle(1)]))["scene"], "a group of one is that one"
   end
 
+  # Unless what fades it tells the two apart: a picture is faded before its
+  # glow or shadow and keeps its blend, a group is faded finished.
+  def test_a_group_of_one_is_a_group_where_it_matters
+    dot = circle(3)
+    alone = ->(art) { reel(art)["scene"] }
+    [dot.glowing(2), dot.shadowed(2), dot.blended(:multiply), dot.glowing(2).move(right: 3), dot.glowing(2).spin].each do |art|
+      assert_equal ["group", [alone[art]]], alone[art.repeat(1)], art.inspect
+      assert_equal alone[art.repeat(1)], alone[art.repeat(1).repeat(1)], "a group of a group"
+      assert_equal alone[art + dot], alone[art.repeat(1) + dot], "among others"
+    end
+    [dot, dot.opacity(0.5), dot.blurred(2), dot.clipped_by(circle(2)), dot.spin, dot.fade, text("hi"), dot.repeat(2).in_row].each do |art|
+      assert_equal alone[art], alone[art.repeat(1)], art.inspect
+    end
+    # frames: known once they are made
+    plain = dot.animate(1) { |c, t| c.move(right: t) }
+    glowing = dot.animate(1) { |c, t| c.glowing(1 + t) }
+    assert_equal "frames", alone[plain.repeat(1)][0]
+    assert_equal "group", alone[glowing.repeat(1)][0]
+    assert_equal alone[plain], alone[plain.repeat(1)]
+  end
+
   # --- see-through, gradients and effects ------------------------------------------
 
   def test_one_faded_shape_is_drawn_in_a_faded_colour

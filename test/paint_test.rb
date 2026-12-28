@@ -361,7 +361,14 @@ class PaintTest < Minitest::Test
     dot = circle(20).colored(:teal).blended(:multiply)
     ways = { "fade" => dot.fade(every: 4, to: 0.2), "moved" => dot.move(right: 5).spin(every: 4).fade(every: 4, to: 0.2),
              "blurred" => dot.blurred(2).fade(every: 4, to: 0.2), "see-through" => dot.opacity(0.5).fade(every: 4, to: 0.2),
-             "group" => (dot + square(4)).fade(every: 4, to: 0.2) }
+             "group" => (dot + square(4)).fade(every: 4, to: 0.2), "a group of one" => dot.repeat(1).fade(every: 4, to: 0.2),
+             # frames: one picture as itself, two as a group; the blend of the frame that shows, and of no other
+             "frames" => dot.animate(4) { |c, t| c.move(right: t) }.fade(every: 4, to: 0.2),
+             "frames of two" => dot.animate(4) { |c, t| c + square(4).move(right: t) }.fade(every: 4, to: 0.2),
+             "frames of a group of one" => dot.animate(4) { |c, t| c.repeat(1).move(right: t) }.fade(every: 4, to: 0.2),
+             "a group of frames" => dot.animate(4) { |c, t| c.move(right: t) }.repeat(1).fade(every: 4, to: 0.2),
+             "blended only now" => circle(20).animate(4) { |c, t| t < 0.4 ? c : c.blended(:screen) }.fade(every: 4, to: 0.2),
+             "blended only before" => circle(20).colored(:teal).animate(4) { |c, t| t < 0.4 ? c.blended(:screen).glowing(2) : c.glowing(2) }.fade(every: 4, to: 0.2) }
     script = <<~JS
       const { Canvas, load, record } = require(process.argv[1]), reels = JSON.parse(require("fs").readFileSync(0, "utf8")), out = {};
       for (const name in reels) {
@@ -375,8 +382,52 @@ class PaintTest < Minitest::Test
     reels = ways.transform_values { reel(_1, paper: [80, 60]) }
     out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(reels))
     assert status.success?, err
-    assert_equal({ "fade" => [["multiply", 0.2]], "moved" => [["multiply", 0.2]], "blurred" => [["multiply", 0.2]], "see-through" => [["multiply", 0.1]],
-                   "group" => [["source-over", 0.2]] }, JSON.parse(out))
+    # (blurred, glowing: faded before the effect, so copied as they are)
+    assert_equal({ "fade" => [["multiply", 0.2]], "moved" => [["multiply", 0.2]], "blurred" => [["multiply", 1]], "see-through" => [["multiply", 0.1]],
+                   "group" => [["source-over", 0.2]], "a group of one" => [["source-over", 0.2]], "frames" => [["multiply", 0.2]],
+                   "frames of two" => [["source-over", 0.2]], "frames of a group of one" => [["source-over", 0.2]],
+                   "a group of frames" => [["source-over", 0.2]], "blended only now" => [["screen", 0.2]], "blended only before" => [["source-over", 1]] }, JSON.parse(out))
+  end
+
+  # The order of Asobi::Drawing, and of SVG: a picture, then how far you see
+  # through it, then its glow or shadow, then its blend. What fades a group
+  # fades it finished, and nothing is faded twice: each fade is in one place.
+  def test_a_picture_is_faded_before_its_effects_and_a_group_after
+    dot = circle(20).colored(:teal)
+    halves = { "opacity" => ->(a) { a.opacity(0.2) }, "fade" => ->(a) { a.fade(every: 4, to: 0.2) }, "flash" => ->(a) { a.flash(from: 0.2, to: 0.2, every: 4) },
+               "spin, opacity" => ->(a) { a.spin(every: 4).opacity(0.2) }, "frames" => ->(a) { a.animate(4) { |c, t| c.rotate(t) }.fade(every: 4, to: 0.2) } }
+    kinds = { "glow" => ->(a) { a.glowing(4) }, "gold" => ->(a) { a.glowing(4, color: :gold) }, "shadow" => ->(a) { a.shadowed(6) },
+              "all" => ->(a) { a.glowing(4).shadowed(3).blended(:multiply) } }
+    cases = halves.flat_map do |way, see|
+      kinds.flat_map do |kind, effect|
+        [[[way, kind, "one"], see[effect[dot]]], [[way, kind, "group"], see[effect[dot].repeat(1)]], [[way, kind, "two"], see[effect[dot] + square(4)]]]
+      end
+    end.to_h
+    script = <<~JS
+      const { Canvas, load, record } = require(process.argv[1]), reels = JSON.parse(require("fs").readFileSync(0, "utf8")), out = {};
+      for (const name in reels) {
+        const page = load(process.argv[2], process.argv[3]), main = Canvas(), p = page.AsobiPaint.prepare(page.AsobiCheck.reel(reels[name]));
+        const calls = record(() => p.draw(main.getContext("2d"), 400, 300, { t: 2, drive: [] })), seen = [];
+        for (const [c, what, ...rest] of calls) {
+          const s = rest.at(-1);
+          if (what === "fillRect" && s.globalCompositeOperation === "destination-in") seen.push(["before", s.fillStyle]);
+          if (what === "drawImage" && s.globalAlpha < 1) seen.push([c.canvas === main.id ? "onto the canvas" : "inside", +s.globalAlpha.toFixed(3)]);
+        }
+        out[name] = seen;
+      }
+      console.log(JSON.stringify(out));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK,
+                                     stdin_data: JSON.generate(cases.to_h { |name, art| [name.join(" "), reel(art, paper: [80, 60])] }))
+    assert status.success?, err
+    got = JSON.parse(out)
+    cases.each_key do |way, kind, what|
+      expected = what == "one" ? [["before", "rgba(0,0,0,0.2)"]] : [["onto the canvas", 0.2]]
+      assert_equal expected, got["#{way} #{kind} #{what}"], "#{way}, #{kind}, #{what}"
+    end
+    # as SVG has them: opacity inside the filter for one, around it for a group
+    order = ->(art) { (svg = art.at(2).svg).index("opacity=") <=> svg.index("filter=") }
+    assert_equal [1, -1, -1], %w[one group two].map { order[cases[["fade", "glow", _1]]] }
   end
 
   # A canvas blurs as far every way. Under a matrix that stretches one way

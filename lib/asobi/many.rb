@@ -198,7 +198,7 @@ module Asobi
 
     def box(m)
       inner = Asobi::Box.union(layers.map { _1.box(m) })
-      inner = inner.grow(Asobi::Style.stroke_width(style) / 2.0 * m.stretch) if inner && Asobi::Style.stroked?(style)
+      inner = inner.grow_under(m, Asobi::Style.stroke_width(style) / 2.0) if inner && Asobi::Style.stroked?(style)
       Asobi::Effects.grow(inner, style[:effects], m)
     end
 

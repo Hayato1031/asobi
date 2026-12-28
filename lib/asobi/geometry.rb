@@ -110,16 +110,37 @@ module Asobi
     # Only the turning and stretching part (no moving): for directions.
     def linear = Affine.new(a, b, c, d, 0.0, 0.0)
 
+    # Does it press everything onto a line or a point, or nearly?
+    def flat? = (@a * @d - @b * @c).abs < 1e-12
+
     # The linear part undone (the identity when it can't be undone).
     def inverse_linear
-      det = a * d - b * c
-      return IDENTITY if det.abs < 1e-12
+      return IDENTITY if flat?
 
+      det = a * d - b * c
       Affine.new(d / det, -b / det, -c / det, a / det, 0.0, 0.0)
     end
 
     # How much this transform stretches lengths, on average (for strokes).
     def stretch = Math.sqrt((a * d - b * c).abs)
+
+    # Does it stretch every way alike (moved, turned, sized and mirrored,
+    # but not wider than it is taller)?
+    def even? = Affine.even?(@a, @b, @c, @d)
+
+    def self.even?(a, b, c, d)
+      least = 1e-9 * (a.abs + b.abs + c.abs + d.abs)
+      ((a - d).abs <= least && (b + c).abs <= least) || ((a + d).abs <= least && (b - c).abs <= least)
+    end
+
+    # How far a circle of radius 1 reaches under it, sideways and up and
+    # down: what a line with round ends, or a blur, takes around a picture.
+    def reaches
+      return [Math.hypot(@a, @c), Math.hypot(@b, @d)] unless even?
+
+      k = stretch
+      [k, k]
+    end
 
     def identity? = @a == 1.0 && @b == 0.0 && @c == 0.0 && @d == 1.0 && @e == 0.0 && @f == 0.0
     def translation? = a == 1.0 && b.zero? && c.zero? && d == 1.0
@@ -202,6 +223,15 @@ module Asobi
       return Box.new(x0 - n, y0 - n, x1 + n, y1 + n) unless @words
 
       Box.noted(x0 - n, y0 - n, x1 + n, y1 + n, @words.grow(n))
+    end
+
+    # Grown by what is +n+ around the picture (half a line, a blur) before
+    # it is put under +m+, which may stretch it one way more.
+    def grow_under(m, n)
+      x, y = m.reaches
+      return grow(n * x) if x == y
+
+      alike { Box.new(_1.x0 - n * x, _1.y0 - n * y, _1.x1 + n * x, _1.y1 + n * y) }
     end
 
     def moved(dx, dy) = alike { Box.new(_1.x0 + dx, _1.y0 + dy, _1.x1 + dx, _1.y1 + dy) }

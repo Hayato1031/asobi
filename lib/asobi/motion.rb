@@ -299,6 +299,8 @@ module Asobi
 
     %i[in_row in_column in_grid in_ring in_fan in_spiral scattered change_each].each do |word|
       define_method(word) do |*args, **options, &block|
+        args = args.map { Motion.own(_1) } # (asked again at every moment)
+        options = options.transform_values { Motion.own(_1) }
         changed = Motion.combine([self]) { |(node)| Many.of(node).public_send(word, *args, **options, &block) }
         changed.at(0) # say what is wrong now, not when playing
         changed
@@ -364,9 +366,37 @@ module Asobi
         return by_numbers(picked_numbers(now, word, &block)) if block
         return nil if now.public_send(word, *args).nil? # (a wrong count says so here, now)
 
-        Motion.combine([self]) { |(node)| Many.of(node).public_send(word, *args) }
+        kept = moved_look
+        Motion.combine([self]) do |(node)|
+          group = Many.of(node)
+          picked = group.public_send(word, *args)
+          look = group.style.slice(*kept)
+          # (some pictures are a group with its look already)
+          next picked if look.empty? || group.items.none? { _1.equal?(picked) }
+
+          Many.made([picked].freeze, look.freeze)
+        end
       end
     end
+
+    # The parts of a group's look that the motion words on it move: the
+    # colour of shift_color (a line's with its width), how solid fade and
+    # flash make it. They are on the group, and one picture picked from it
+    # leaves the group and its still look behind, as a Many's does
+    # (dots.colored(:red).first), but not what moves:
+    # dots.shift_color(:red, :blue).first changes colour as the dots do.
+    # Internal.
+    def moved_look
+      case (plan = @plan)
+      when Plan::Word
+        inside = plan.source.is_a?(Motion) ? plan.source.moved_look : []
+        plan.stagger ? inside : inside | MOVED_LOOK.fetch(plan.is, [])
+      when Plan::Frames then plan.source.is_a?(Motion) ? plan.source.moved_look : []
+      when Plan::Combine then plan.parts.one? ? plan.parts.first.moved_look : [] # (one part: a Motion)
+      else []
+      end
+    end
+    MOVED_LOOK = { shift_color: %i[fill stroke stroke_width], fade: %i[opacity], flash: %i[opacity] }.freeze
 
     # The numbers of the pictures of +group+ that the block of select or
     # filter keeps, or that the block of reject does not (asked once each,
@@ -476,6 +506,17 @@ module Asobi
 
       # How solid the copy +k+ moments back is, of +n+ (0.3's formula).
       def trail_fade(n, k) = (TRAIL_FIRST - (TRAIL_FIRST - TRAIL_FAINTEST) * (k - 1) / [n - 1, 1].max).round(6)
+
+      # What a word was given, for the motion to keep: a String or an Array
+      # (over: [300, 100]) as it is now, whatever is done to it later. The
+      # one that was given is not frozen.
+      def own(given)
+        case given
+        when String then given.dup.freeze
+        when Array then given.map { own(_1) }.freeze
+        else given
+        end
+      end
 
       # Like Asobi.art, but a Motion (or anything that becomes one) is
       # answered as it is instead of being refused.
@@ -1416,7 +1457,7 @@ module Asobi
       params = Motion.eased(params, eased).merge(all:)
       # farthest: the last colour (with two, the second)
       farthest = (css.size - 1.0) / css.size
-      colors = css if css.size > 2 # (two as given, as 0.3 mixed them)
+      colors = css.size > 2 ? css : colors.map { Motion.own(_1) } # (two as given, as 0.3 mixed them)
       Motion.word(source, period, farthest:, is: :shift_color, params:) do |art, p|
         Asobi.paint(art, [Motion.shift_mix(colors, p, eased)], all:)
       end

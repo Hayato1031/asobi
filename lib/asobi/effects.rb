@@ -16,6 +16,13 @@ module Asobi
   # The order of the Hash is the order they were written in: the first one
   # is applied first (innermost), except blend, which is always outermost.
   module Effects
+    # A glow, blur or shadow of a group whose pictures were then moved by
+    # +matrix+ (only its turning and stretching), which stretches one way
+    # more: +value+ is as it was written, and is stretched with the group,
+    # as that of one picture is (which stays inside its Transformed). See
+    # Drawing.unstretched. No number says how far such a blur goes.
+    Stretched = Data.define(:value, :matrix)
+
     BLENDS = %w[normal screen multiply overlay lighten darken difference].freeze
 
     module_function
@@ -52,20 +59,30 @@ module Asobi
 
     # The effects of a Many after its pictures are moved by +matrix+.
     def transform(effects, matrix)
-      k = matrix.stretch
       effects.to_h do |key, value|
         changed =
           case key
-          when :glow then value.merge(size: value[:size] * k)
-          when :blur then value * k
-          when :shadow
-            right, down = matrix.linear.apply(value[:right], value[:down])
-            value.merge(right: right, down: down, blur: value[:blur] * k)
+          when :glow, :blur, :shadow then resize(key, value, matrix.linear)
           when :clip then Asobi.transform(value, matrix)
           else value
           end
         [key, changed.frozen? ? changed : changed.freeze]
       end.freeze
+    end
+
+    # A glow, blur or shadow under +matrix+: other numbers, or Stretched.
+    def resize(key, value, matrix)
+      value, matrix = value.value, matrix * value.matrix if value.is_a?(Stretched)
+      return Stretched.new(value:, matrix:) unless matrix.even? || matrix.flat?
+
+      k = matrix.stretch
+      case key
+      when :glow then value.merge(size: value[:size] * k)
+      when :blur then value * k
+      else
+        right, down = matrix.apply(value[:right], value[:down])
+        value.merge(right: right, down: down, blur: value[:blur] * k)
+      end
     end
 
     # How far each effect reaches outside the picture.
@@ -85,12 +102,13 @@ module Asobi
       effects.each do |key, value|
         break if box.nil?
 
+        value, n = value.is_a?(Stretched) ? [value.value, m * value.matrix] : [value, m]
         box =
           case key
-          when :glow, :blur then box.grow(spill(key, value) * m.stretch)
+          when :glow, :blur then box.grow_under(n, spill(key, value))
           when :shadow
-            dx, dy = m.linear.apply(value[:right], value[:down])
-            Box.union([box, box.moved(dx, dy).grow(spill(key, value) * m.stretch)])
+            dx, dy = n.linear.apply(value[:right], value[:down])
+            Box.union([box, box.moved(dx, dy).grow_under(n, spill(key, value))])
           when :clip then intersect(box, value.box(m))
           else box
           end

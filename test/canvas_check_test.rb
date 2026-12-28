@@ -625,6 +625,19 @@ class CanvasCheckTest < Minitest::Test
     refute answers["polluted"], "Object.prototype and Array.prototype as they were"
   end
 
+  # A group with one node is a group (0.5.3); tiles and an empty group are not.
+  def test_a_group_of_one_passes
+    script = <<~JS
+      const AsobiCheck = require(process.argv[1]), reel = JSON.parse(require("fs").readFileSync(0, "utf8")), out = [];
+      for (const scene of [["group", [["draw", 0, 0]]], ["group", [["group", [["draw", 0, 0]]]]], ["tiles", [["draw", 0, 0]]], ["move", 1, 1, ["group", []]]])
+        try { out.push(JSON.stringify(AsobiCheck.reel({ ...reel, scene }).scene) === JSON.stringify(scene)); } catch (e) { out.push(e.message); }
+      console.log(JSON.stringify(out));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, CHECK, stdin_data: JSON.generate(Asobi::Reel.of(circle, renderer: :canvas)))
+    assert status.success?, err
+    assert_equal [true, true, "Canvas reel: bad tiles", "Canvas reel: bad group"], JSON.parse(out)
+  end
+
   def test_broken_moving_reels_are_refused
     moving = answers["moving"]
     assert_operator moving["count"], :>=, 250

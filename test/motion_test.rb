@@ -836,6 +836,58 @@ class MotionTest < Minitest::Test
     end
   end
 
+  # The colour of shift_color (and how solid fade and flash make it) is on
+  # the group: one picture picked from it moves as a group of one does.
+  def test_one_picture_picked_keeps_the_look_that_moves
+    dots = circle(5).repeat(3).in_row
+    moving = { "shift_color" => dots.shift_color(:red, :blue, every: 4), "three colours" => dots.shift_color(:red, :gold, :blue, every: 4),
+               "a line" => dots.outlined(:red, width: 3).shift_color(:red, :blue, every: 4), "below a word" => dots.shift_color(:red, :blue, every: 4).spin.in_row,
+               "all" => (circle.colored(:gold) + circle).in_row.shift_color(:red, :blue, every: 4, all: true),
+               "its own colour" => (circle.colored(:gold) + circle).in_row.shift_color(:red, :blue, every: 4),
+               "fade" => dots.fade(every: 4), "flash" => dots.flash(every: 4) }
+    bare = ->(svg) { svg.sub(%r{\A<g>(.*)</g>\z}m, '\1') } # (without a group that says nothing)
+    moving.each do |name, group|
+      picked = { group.first => group.first(1), group.last => group.last(1), group[0] => group.first(1) }
+      picked.each do |one, some|
+        [0, 1, 2, 3.5].each { |t| assert_equal bare[some.at(t).svg], bare[one.at(t).svg], "#{name} at #{t} s" }
+        assert_equal Asobi::Reel.of(some, renderer: :canvas), Asobi::Reel.of(one, renderer: :canvas), name
+      end
+      assert_nil group[3], name
+    end
+    assert_equal %w[#ff0000 #0000ff], [0, 2].map { |t| moving["shift_color"].first.at(t).svg[/fill="([^"]+)"/, 1] }
+    assert_equal %w[gold], [0, 2].map { |t| moving["its own colour"].first.at(t).svg[/<g fill="([^"]+)"><circle/, 1] }.uniq
+  end
+
+  # A motion is what it was told when it was made: a list or a text given
+  # to a word may be used again for something else.
+  def test_what_a_word_was_given_may_change_later
+    red = +"red"
+    colours = %w[red gold blue].map { +_1 }
+    area = [100, 60]
+    side = +"top"
+    pair = circle(4) + square(9)
+    motions = { "shift_color of two" => pair.shift_color(red, :blue, every: 4), "of three" => pair.shift_color(*colours, every: 4),
+                "scattered" => circle(2).repeat(5).spin.scattered(over: area, seed: 42), "in_row" => pair.spin.in_row(align: side),
+                "in_column" => pair.spin.in_column(align: side = +"left") }
+    before = motions.transform_values { |motion| [0.5, 3].map { motion.at(_1).svg } }
+    [red, *colours, side].each { _1.replace("green") }
+    area.map! { 5 }
+    motions.each { |name, motion| assert_equal before[name], [0.5, 3].map { |t| motion.at(t).svg }, name }
+    refute [red, area, side].any?(&:frozen?), "what was given is not frozen"
+  end
+
+  # Turning, or growing, is not moving at all at some moments. What is put
+  # around it afterwards is around it at those moments too.
+  def test_an_effect_around_a_moving_blend_is_around_it_at_every_moment
+    %i[spin pulse sway bounce drift orbit].each do |word|
+      motion = circle(12).blended(:screen).public_send(word, every: 1).blurred(2)
+      outside = (0...60).select { |i| (svg = motion.at(i / 60.0).svg).index("mix-blend-mode") < svg.index("filter=") }
+      assert_empty outside, "#{word}: frames whose blend is outermost"
+    end
+    assert_equal circle.svg, circle.rotate(0).svg, "a picture that is not moved has no transform"
+    refute_includes circle.blended(:screen).rotate(0).svg, "matrix"
+  end
+
   def test_one_by_one_keeps_its_delays_when_picked
     dots = star(radius: 6).repeat(12).in_ring
     wave = dots.pulse(every: 1, to: 2).one_by_one

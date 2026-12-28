@@ -387,6 +387,28 @@ class EffectsTest < Minitest::Test
     Asobi::Sketch.forget
   end
 
+  # An effect stretches with its picture, and with a group of it the same.
+  def test_an_effect_on_a_group_is_stretched_as_on_a_picture
+    kinds = { "blur" => ->(a) { a.blurred(2) }, "glow" => ->(a) { a.glowing(4) }, "gold" => ->(a) { a.glowing(4, color: :gold) }, "shadow" => ->(a) { a.shadowed(3, blur: 4) } }
+    ways = { "one way" => ->(a) { a.scale(width: 4) }, "turned" => ->(a) { a.rotate(30).scale(width: 0.5, height: 2).rotate(10) }, "twice" => ->(a) { a.scale(width: 2).move(right: 5).scale(height: 3) } }
+    # the numbers of the effect, how far the matrix around it stretches (whichever way it was turned before), where its shadow goes, the box
+    drawn = lambda do |a|
+      m = a.svg[/transform="matrix\(([^)]*)/, 1].split.map(&:to_f)
+      stretch = [m[0]**2 + m[2]**2, m[0] * m[1] + m[2] * m[3], m[1]**2 + m[3]**2].map { _1.round(1) }
+      dx, dy = %w[dx dy].map { a.svg[/ #{_1}="([^"]+)"/, 1].to_f }
+      [a.svg.scan(/(?:stdDeviation|flood-color)="[^"]*"/), stretch, [m[0] * dx + m[2] * dy, m[1] * dx + m[3] * dy].map { _1.round(1) + 0.0 }, a.bounds.to_a.map { _1.round(6) }]
+    end
+    kinds.each do |kind, effect|
+      ways.each do |way, turn|
+        one = turn[effect[circle(10)]]
+        group = turn[effect[circle(10).repeat(1)]]
+        assert_equal drawn[one], drawn[group], "#{kind}, #{way}"
+      end
+      back = effect[circle(10).repeat(3).in_row].scale(width: 4).scale(width: 0.5, height: 2)
+      assert_equal effect[circle(10).repeat(3).in_row].scale(2).svg.scan(/stdDeviation="[^"]*"/), back.svg.scan(/stdDeviation="[^"]*"/), "#{kind}: even again"
+    end
+  end
+
   # --- pure mode ---------------------------------------------------------------------
 
   def test_pure_mode_has_the_effects_and_leaves_ruby_alone

@@ -256,7 +256,7 @@ module Asobi
 
       def transformed(matrix, part)
         inner = SVG.fragment(part)
-        return "" if inner.empty?
+        return inner if inner.empty? || matrix.identity? # (nothing, or a blended picture that did not move: Asobi.transform)
 
         t =
           if matrix.translation?

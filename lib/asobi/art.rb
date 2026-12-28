@@ -399,17 +399,25 @@ module Asobi
     # Apply an affine transform. A Many passes it on to each of its
     # pictures, so it stays a Many you can still arrange; its own effects
     # and gradient are moved, turned and resized to match.
+    #
+    # A move of nothing (a turn at the start of its loop) leaves a picture
+    # as it is, but a blended one stays a picture inside a picture: an
+    # effect put around what moves goes around the blend, and would else
+    # take it in at that one moment (a blend is outermost in its style).
     def transform(node, matrix)
       case node
       when Room then node.transformed(matrix)
       when Many then Many.made(node.change_items { transform(_1, matrix) }.freeze, Style.transform(node.style, matrix))
       when Transformed
         combined = matrix * node.matrix
-        combined.identity? ? node.art : Transformed.new(node.art, combined)
+        combined.identity? && !blended?(node.art) ? node.art : Transformed.new(node.art, combined)
       else
-        matrix.identity? ? node : Transformed.new(node, matrix)
+        matrix.identity? && !blended?(node) ? node : Transformed.new(node, matrix)
       end
     end
+
+    # Is +node+ a picture with a blend of its own?
+    def blended?(node) = node.is_a?(Styled) && Style.has?(node.style, :blend)
 
     # Change the style of a picture. The block gets the current style Hash
     # and answers the new one. Styling the same picture again replaces what
