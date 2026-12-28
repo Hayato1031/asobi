@@ -2565,6 +2565,12 @@ class SiteTest < Minitest::Test
     assert_equal [[7, 1, 1], 1.14, true], [pl["paused"]["rows"].last, *pl["paused"].values_at("c", "still")], "but a slider moves; the clock stands"
     assert_equal [1.16, false], pl["again"].values_at("c", "still"), "and goes on from there"
     assert_equal [0, true, 0], pl["quiet"], "a picture that sends nothing, one that does, an SVG reel"
+    # Until 0.5.3 a part before the one that shows the key's value sent the value as it was before the key.
+    order = s["order"]
+    %w[alone after before].each { assert_equal [[[0, 1]]] * 2, order[_1]["twice"], "when_pressed's value sent as the key plays: 1 (#{_1})" }
+    assert_equal [[[1, 1, 0], [0, 1]], [[0, 1]]], order["all"]["twice"], "each address once, a switch's only as it goes on"
+    assert_equal [0.25, 0, 1, 0, 0.25], order["all"]["drive"], "the switch off ends its round, the rest start"
+    order.each { |name, o| assert_equal [[], []], o.values_at("held", "paused"), "#{name}: held down, or paused: nothing" }
     assert_equal [0.04, 0.02, 0.04, 0.04, 0.04], s["nowhere"].first(5).map { _1.round(9) }, "no option send (the playground, a saved page): it only plays"
     assert_equal({ "hits" => 0, "told" => true }, s["follows"], "a stage that follows: how it stands, no reaction of its own")
 

@@ -1473,6 +1473,18 @@ const sends = {};
   h.player.update({ frames: ["<g/>"], fps: 1, view: [0, 0, 10, 10], background: "#000" }); pg.frame(1380); quiet.push(told.splice(0).length);
   sends.player = { before, first: first.length, state: first[0], frames, click, hover, key, on, off, pad, beat, heard, changed, pausedHits, paused, again, quiet };
 }
+// ---- a key's own value sent with it: as the key has set it, in whatever order the parts are ----
+{
+  const hit = { turn: "key", key: "a", send: 0 }, by = { turn: "value", key: "a" }, pad = { turn: "key", key: "a", toggle: true, everys: [1], send: 1 };
+  const go = (...reacts) => {
+    const pg = page(1e12), told = [], h = pg.mount({ send: (i, rows) => i !== undefined && told.push(rows[i]) });
+    h.player.update(canvasReel(reacts, { toggles: ["a"] }, { sends: [["/hit", by], ["/pad", by, Object.assign({ toggle: true }, by)]] }));
+    const press = (ms, extra, key = "a") => { pg.frame(ms - 5); pg.now = ms; pg.key(key, extra); return round(pg.last().drive) && told.splice(0).map(round); };
+    const twice = [press(100), press(350)], drive = (pg.frame(350), round(pg.last().drive));
+    return { twice, drive, held: press(360, { repeat: true }), paused: (press(370, {}, "p"), press(380)) };
+  };
+  sends.order = { alone: go(hit), after: go(hit, by), before: go(by, hit), all: go(pad, hit, by, hit, pad) };
+}
 // ---- no options.send (the playground, a saved .html): the picture plays, nothing else ----
 {
   const pg = page(1e12), h = pg.mount();
