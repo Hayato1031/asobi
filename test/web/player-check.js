@@ -1146,14 +1146,17 @@ AudioStub.prototype.createMediaElementSource = function () { return new NodeStub
     pg.fails = () => audio[audio.length - 1].fire("error", { type: "error" });
     pg.asked = () => audio.length;
     pg.plays = () => audio[audio.length - 1].plays;
-    pg.players = options.map((o) => {
+    pg.players = [];
+    pg.join = (o, id = "aaaa") => {
       const h = pg.mount(o), note = h.controls.children[0];
       h.said = [];
       Object.defineProperty(note, "textContent", { set: (words) => h.said.push(words) });
-      h.player.update(song("aaaa"));
-      h.click(1);
+      pg.players.push(h);
+      if (o.follows) h.player.follow({ type: "clock", id: "lead", origin: 1e12, paused: null, hidden: false });
+      h.player.update(song(id));
       return h;
-    });
+    };
+    options.forEach((o) => pg.join(o).click(1));
     pg.answer = () => ({ said: pg.players.map((h) => h.said.slice()), lost: pg.players.map((h) => [...h.player.lost]), warned: pg.warned.slice() });
     return pg;
   };
@@ -1168,10 +1171,21 @@ AudioStub.prototype.createMediaElementSource = function () { return new NodeStub
     lost.once = { waiting, first, asked, back, other: pg.answer() };
   }
   { // two players of one song, one with no buttons, one in Japanese; and one that follows another window
-    const pg = start({}, { controls: false }, { language: "ja" }, {});
-    pg.players[3].player.follow({ type: "clock", id: "lead", origin: 1e12, paused: null, hidden: false });
+    const pg = start({}, { controls: false }, { language: "ja" }, { follows: true });
     pg.fails();
     lost.each = pg.answer();
+  }
+  { // the same players, but they come when it has failed: told as they come, not again by a click or a save; another song's is not
+    const pg = start({});
+    pg.fails();
+    const late = [{}, { controls: false }, { language: "ja" }, { follows: true }].map((o) => pg.join(o));
+    pg.join({}, "bbbb");
+    const first = pg.answer();
+    for (const h of late) { h.click(1); h.player.update(song("aaaa")); }
+    pg.run(0, 500);
+    const again = pg.answer(), asked = pg.asked();
+    late[0].player.destroy(); late[0].player.update(song("aaaa"));
+    lost.late = { first, again, asked, destroyed: pg.answer().said[1] };
   }
   { // it is another song's turn: what is heard of the last one is no matter
     const pg = start({}), [h] = pg.players, fails = pg.fails;
