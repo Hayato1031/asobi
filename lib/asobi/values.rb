@@ -1163,6 +1163,9 @@ module Asobi
     # changes with the value too (else it stays around the split group).
     Pick = Data.define(:index, :style) do
       def call(picture, _v)
+        inside = picture
+        inside = inside.art while inside.is_a?(Styled)
+        inside.many if inside.is_a?(Clock::Held) # (none to pick from a group held in a look: Unexpressible)
         group = Many.of(picture)
         item = group.items[index]
         style && !group.style.empty? ? Styled.new(item, group.style) : item

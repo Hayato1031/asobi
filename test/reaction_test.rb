@@ -235,6 +235,20 @@ class ReactionTest < Minitest::Test
     assert_includes e.message, ":bass"
   end
 
+  # Pictures never change, whatever becomes of a String they were given,
+  # and it is not frozen for you.
+  def test_a_string_given_may_change_afterwards
+    { "a" => -> { circle.pulse.when_pressed(_1) }, "b" => -> { circle.pulse.when_pressed(_1, toggle: true) }, "music" => -> { circle.pulse.on_beat(_1) },
+      "/kick" => -> { circle.pulse.on_osc(_1) }, "serif" => -> { text("A", font: _1) } }.each do |string, make|
+      given = +string.dup
+      art = make[given]
+      reel = Asobi::Reel.of(art, renderer: :canvas)
+      before = Asobi::Reel.json(reel)
+      given.replace("zz")
+      assert_equal [before, before], [Asobi::Reel.json(reel), Asobi::Reel.json(Asobi::Reel.of(art, renderer: :canvas))], string
+    end
+  end
+
   def test_a_bad_key_teaches
     ["", "a b", 3, ["a"], "--"].each do |key|
       e = assert_raises(ArgumentError) { dot.pulse.when_pressed(key) }

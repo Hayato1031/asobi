@@ -62,18 +62,19 @@ module Asobi
         raise ArgumentError, "a Text's align is one of #{Asobi::Text::ALIGNS.map(&:inspect).join(", ")} (got #{align.inspect})"
       end
 
-      super(string: string.to_s.dup.freeze, size: size.to_f, font: font&.to_s&.freeze, align:)
+      string = string.to_s.dup.freeze
+      size = size.to_f
+      @estimated_width = string.each_char.sum { |ch| ch.ascii_only? ? 0.6 : 1.0 } * size
+      @reach = Asobi::Text.reach(string, size, align, @estimated_width)
+      super(string:, size:, font: font&.to_s&.dup&.freeze, align:)
     end
 
-    def estimated_width
-      string.each_char.sum { |ch| ch.ascii_only? ? 0.6 : 1.0 } * size
-    end
+    attr_reader :estimated_width
 
     def box(m)
       return nil if string.empty?
 
-      width = estimated_width
-      Asobi::Box.of_rect(width, size * 1.2, m, reach(width, m))
+      Asobi::Box.of_rect(estimated_width, size * 1.2, m, reached(m))
     end
 
     # The side the words keep to across (:left, :right or nil) and along
@@ -133,37 +134,34 @@ module Asobi
     BELOW = 0.3
     LEAN = 0.1
 
-    private
-
-    # Where the letters may be, under +m+, when their box is +width+ wide:
-    # half of what they may be wider goes to each side, or all of it to the
-    # far one when they keep to a side.
-    def reach(width, m)
+    # Where the letters may be when their box is +width+ wide, as the middle
+    # of that and half of its size (x, y, w, h): half of what they may be
+    # wider goes to each side, or all of it to the far one when they keep to
+    # a side. Worked out once for a Text: a page of letters that move asks
+    # for thousands of boxes a frame.
+    def self.reach(string, size, align, width)
       ascii = string.ascii_only? ? string.length : string.each_char.count(&:ascii_only?)
       most = (ascii * WIDEST + (string.length - ascii) * WIDEST_OTHER) * size
       up = down = size * (0.6 + ABOVE)
       left = right = most / 2
       unless align == :center
-        case across
-        when :left
+        if align.end_with?("left")
           left = width / 2 + size * LEAN
           right = most - width / 2
-        when :right
+        elsif align.end_with?("right")
           left = most - width / 2
           right = width / 2 + size * LEAN
         end
-        down = size * (0.6 + BELOW) if along
+        down = size * (0.6 + BELOW) if align.start_with?("top", "bottom")
       end
-      around(-left, -up, right, down, m)
+      [(right - left) / 2, (down - up) / 2, (left + right) / 2, (up + down) / 2].freeze
     end
 
-    # The box around these edges, under +m+. (Box.of_rect in short: a page of
-    # letters that move asks for thousands a frame.)
-    def around(left, top, right, bottom, m)
-      x = (left + right) / 2
-      y = (top + bottom) / 2
-      w = right - x
-      h = bottom - y
+    private
+
+    # The box around that, under +m+ (Box.of_rect in short).
+    def reached(m)
+      x, y, w, h = @reach
       middle_x = m.a * x + m.c * y + m.e
       middle_y = m.b * x + m.d * y + m.f
       wide = (m.a * w).abs + (m.c * h).abs
@@ -373,6 +371,10 @@ module Asobi
       self
     end
     private :made
+
+    # (a Hash is equal in any order, but which effect comes first shows)
+    def ==(other) = super && Asobi::Effects.same_order?(style[:effects], other.style[:effects])
+    def eql?(other) = super && Asobi::Effects.same_order?(style[:effects], other.style[:effects])
 
     def box(m)
       inner = art.box(m)

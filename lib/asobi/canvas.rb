@@ -1255,10 +1255,12 @@ module Asobi
 
       # A part's room as the reel writes it: [x, y, width, height], rounded
       # like SVG, width and height 0 or more; [0, 0, 0, 0] when it draws
-      # nothing.
+      # nothing. With all that its letters may reach (Box#whole): what is
+      # see-through is drawn on a layer cut to it, and a click looks there.
       def room_of(box)
         return [0, 0, 0, 0] unless box
 
+        box = box.whole
         [num(box.x0), num(box.y0), num([box.width, 0.0].max), num([box.height, 0.0].max)]
       end
 

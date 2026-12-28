@@ -28,6 +28,10 @@ module Asobi
       effects.reject { |k, _| k == key }.merge(key => value).freeze
     end
 
+    # Are two equal +effects+ (or nils) applied in the same order? Where the
+    # blend stands does not matter: it is outermost.
+    def same_order?(a, b) = a.nil? || a.size < 2 || a.equal?(b) || a.keys - [:blend] == b.keys - [:blend]
+
     # +node+ without the effect +key+ wherever it sits directly on it (not
     # inside a Many): so the same effect given again replaces the old one.
     def strip(node, key)
@@ -94,7 +98,9 @@ module Asobi
       box
     end
 
-    # Where two boxes overlap (nil when they do not, or either is nil).
+    # Where two boxes overlap (nil when they do not, or either is nil). Where
+    # only a letter may be, out of its box, that is a point: the one of +a+
+    # nearest to it, so nothing else makes room for it.
     def intersect(a, b)
       return nil unless a && b
 
@@ -102,10 +108,14 @@ module Asobi
       y0 = [a.y0, b.y0].max
       x1 = [a.x1, b.x1].min
       y1 = [a.y1, b.y1].min
-      return nil if x0 > x1 || y0 > y1
+      words = intersect(a.whole, b.whole) if a.words || b.words
+      if x0 > x1 || y0 > y1
+        return nil unless words
 
-      box = Box.new(x0, y0, x1, y1)
-      a.words || b.words ? box.with_words(intersect(a.whole, b.whole)) : box
+        x0 = x1 = words.cx.clamp(a.x0, a.x1)
+        y0 = y1 = words.cy.clamp(a.y0, a.y1)
+      end
+      Box.new(x0, y0, x1, y1).with_words(words)
     end
   end
 end

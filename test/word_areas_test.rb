@@ -166,6 +166,39 @@ class WordAreasTest < Minitest::Test
 
   # A picture without words has nothing to say about them, nor have words
   # that a window cuts: its area is the window's.
+  # Only a letter is there, out of the box of its words: a window all the
+  # same, and a shadow. It takes a point of that box (words that a window
+  # wipes over take the place they always took).
+  def test_words_cut_to_a_letter_out_of_their_box
+    letter = text("WWWW", size: 50).clipped_by(rect(30, 80).move(right: 80))
+    assert_equal B.new(60.0, 0.0, 60.0, 0.0), letter.bounds
+    assert_includes square(300).clipped_by(letter).to_svg, "<mask"
+    assert_includes letter.shadowed(right: 40, blur: 0).to_svg, "<filter"
+    assert_nil text("WWWW", size: 50).clipped_by(rect(30, 80).move(right: 300)).box(Asobi::IDENTITY)
+    wiped = text("asobi", size: 40).animate(2) { |s, t| s.clipped_by(rect(20, 60).move(right: -120 + (240 * t))) }
+    assert_equal text("asobi", size: 40).bounds, wiped.bounds
+  end
+
+  # A part that moves says where its letters may reach: what is see-through
+  # is drawn on a layer cut to it, and a click looks there.
+  def test_the_room_of_words_that_move_has_their_ends
+    wide = words("WWWWW")
+    { fade: wide.bounce.fade, click: wide.bounce.when_clicked, beside: wide.pulse.on(circle(2)).opacity(0.5),
+      animate: wide.animate(1) { |s, t| s.move(right: t) }.opacity(0.5) }.each do |name, art|
+      rooms = JSON.generate(Asobi::Reel.of(art, renderer: :canvas)["scene"]).scan(/\[(-?[\d.]+),(-?[\d.]+),([\d.]+),([\d.]+)\]/).map { |x, _, w, _| [x.to_f, x.to_f + w.to_f] }
+      refute_empty rooms, name
+      rooms.each { |from, to| assert_operator from, :<=, -2.5 * WIDE + 1e-6, name; assert_operator to, :>=, 2.5 * WIDE - 1e-6, name }
+    end
+  end
+
+  # What letters reached in another frame is no part of a picture.
+  def test_equal_pictures_equal_areas
+    wide = text("WWWW", size: 50)
+    one, other = [rect(120, 60), wide].map { |last| circle(5).animate(1) { |c, t| t < 0.5 ? c : last }.colored(**GREEN).at(0).change_each { wide } }
+    assert_equal one, other
+    assert_equal one.to_svg, other.to_svg
+  end
+
   def test_other_pictures_are_cut_as_ever
     [circle, rect(20, 5).glowing(3), star.repeat(5).in_ring.pulse.at(0.3), circle(9).clipped_by(square(5))].each { assert_nil _1.bounds.words }
     assert_equal areas(rect(300, 300).clipped_by(circle(20)).glowing(2)), areas(words.repeat(4).in_column.clipped_by(circle(20)).glowing(2))

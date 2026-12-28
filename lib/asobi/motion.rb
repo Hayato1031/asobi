@@ -1440,8 +1440,9 @@ module Asobi
       Motion.word(self, period) do |art, t|
         next block.call(art, t) if watched
 
-        watched = true
-        Outside.watching(block, self, t) { block.call(art, t) }
+        answer = Outside.watching(block, self, t) { block.call(art, t) }
+        watched = true # (not after an error: it is one the next time, too)
+        answer
       end
     end
 

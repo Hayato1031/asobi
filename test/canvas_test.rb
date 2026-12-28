@@ -2160,6 +2160,23 @@ class CanvasTest < Minitest::Test
 
   # The other half of the loop is the same reaction again: what keeps its
   # place there is one item, however many frames it is for.
+  # A group with a window that reacts is changed as one picture with one is,
+  # in a frame too.
+  def test_a_window_that_reacts_on_a_group_in_a_frame
+    [circle.pulse.on_beat, circle.pulse.when_clicked, circle.scale(0.5 + by(:music, :low))].each do |window|
+      made = reel(square(40).repeat(2).animate(1) { |s, _| s.clipped_by(window) })
+      assert_nil made["error"]
+      assert_includes json(made), '"react"'
+    end
+  end
+
+  # What is picked from a group that a value moves, when an effect is on it.
+  def test_pictures_picked_from_a_glowing_group_that_follows_a_value
+    group = square(30).repeat(2).move(right: by(:slider, :size) * 9).rotate(30).glowing(3)
+    [group.change_each { _1 }, group.select { true }].each { |art| assert_equal 2, json(reel(art)["scene"]).scan('"frames"').size }
+    assert_equal 1, json(reel(group.first)).scan('["rect"').size
+  end
+
   def test_a_reaction_that_changes_every_frame_keeps_one_place_each
     moving = circle(5).animate(2) { |c, t| c.pulse(every: 1).by(Asobi.by(:mouse_x) * t) }
     r = reel(moving)

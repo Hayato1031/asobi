@@ -38,6 +38,10 @@ module Asobi
     end
     private :made
 
+    # As Styled's: which effect comes first shows.
+    def ==(other) = super && Asobi::Effects.same_order?(style[:effects], other.style[:effects])
+    def eql?(other) = super && Asobi::Effects.same_order?(style[:effects], other.style[:effects])
+
     # --- groups in groups --------------------------------------------------
     # a + b + c is a group in a group, ((a, b), c), so dots.reduce(:+) is
     # nested as deep as there are dots. A walk that calls itself for each

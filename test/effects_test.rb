@@ -79,6 +79,19 @@ class EffectsTest < Minitest::Test
     assert_equal make.call.to_svg, make.call.to_svg
   end
 
+  # A Hash is equal in any order; two pictures with the same effects in
+  # another order are not: cut and then glowing, the glow goes outside. So
+  # nothing remembered for the one is used for the other.
+  def test_the_order_of_effects_is_part_of_the_picture
+    cut = square(40).clipped_by(circle).glowing(4)
+    lit = square(40).glowing(4).clipped_by(circle)
+    [cut, lit].combination(2) { |a, b| refute_equal a, b; refute a.eql?(b) }
+    refute_equal cut.repeat(2).clipped_by(circle).glowing(1), cut.repeat(2).glowing(1).clipped_by(circle), "a group's, too"
+    assert_equal cut, square(40).clipped_by(circle).glowing(4)
+    assert_equal square.glowing(4).blended(:screen), square.blended(:screen).glowing(4), "a blend is outermost wherever it is written"
+    [[cut, lit], [lit, cut]].each { |pictures| assert_equal pictures.map(&:width), pictures.map { _1.move(up: by(:music)).width } }
+  end
+
   def test_ids_come_from_content
     a = ids(circle.glowing(4).svg)
     assert_equal a, ids(circle.glowing(4).svg)
