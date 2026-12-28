@@ -100,7 +100,9 @@ module Asobi
 
     # Where two boxes overlap (nil when they do not, or either is nil). Where
     # only a letter may be, out of its box, that is a point: the one of +a+
-    # nearest to it, so nothing else makes room for it.
+    # nearest to it, so nothing else makes room for it. (Nearest to the letters
+    # in the box +b+ itself, when some may be there: what +b+ has room for
+    # beside its box moves no picture.)
     def intersect(a, b)
       return nil unless a && b
 
@@ -112,8 +114,9 @@ module Asobi
       if x0 > x1 || y0 > y1
         return nil unless words
 
-        x0 = x1 = words.cx.clamp(a.x0, a.x1)
-        y0 = y1 = words.cy.clamp(a.y0, a.y1)
+        near = intersect(a.whole, Box.new(b.x0, b.y0, b.x1, b.y1)) || words
+        x0 = x1 = near.cx.clamp(a.x0, a.x1)
+        y0 = y1 = near.cy.clamp(a.y0, a.y1)
       end
       Box.new(x0, y0, x1, y1).with_words(words)
     end

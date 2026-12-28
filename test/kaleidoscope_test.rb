@@ -293,6 +293,35 @@ class KaleidoscopeTest < Minitest::Test
     assert_operator reach.height, :<, 2 * 48
   end
 
+  # The wider window of words is room for their letters, no more: turned
+  # round, a kaleidoscope of words is as big as one of a plain shape with
+  # the same box.
+  def test_a_turning_kaleidoscope_of_words_is_as_big_as_its_box_says
+    wow = text("WOW", size: 36)
+    plain = rect(wow.bounds.width, wow.bounds.height)
+    moves = [->(k) { k.spin }, ->(k) { k.glowing(3).spin }, ->(k) { k.sway(by: 40) }, ->(k) { k.rotate(20).pulse.spin }]
+    places = [->(art) { art }, ->(art) { art.move(up: 40) }, ->(art) { art.rotate(50).move(right: 60) }, ->(art) { art.pulse }]
+    [[2, true], [4, true], [6, true], [5, false]].product(places, moves) do |(n, mirror), place, move|
+      expected, found = [plain, wow].map { move.(place.(_1).kaleidoscope(n, mirror:)) }
+      assert_equal expected.bounds, found.bounds, "#{n} #{mirror}"
+      views = [expected, found].map { Asobi::Reel.of(_1, renderer: :canvas)["view"] }
+      assert_equal(*views, "#{n} #{mirror}")
+    end
+  end
+
+  # Away from the wedge, only letters may show in it, and the slice takes a
+  # point of the word's box: the same one as with the narrower window of
+  # asobi 0.5.2 (whose numbers these are).
+  def test_a_word_beside_the_wedge_takes_the_place_it_always_took
+    [["MOMO", 30, -30, 30, 6, true, [-9.31, -10.31, 9.31, 10.31]], ["MOMO", 60, -30, 0, 3, true, [-25.31, -48.21, 25.31, 27.02]],
+     ["MOMO", 120, 30, 30, 3, true, [-41.63, -24.03, 41.63, 24.03]], ["WOW", 60, 30, 30, 3, true, [-23.81, -13.75, 23.81, 13.75]],
+     ["WOW", 120, 30, 0, 6, false, [-25.26, -43.75, 25.26, 43.75]], ["WOW", 330, -30, 30, 6, false, [-5.65, -8.58, 5.65, 8.58]],
+     ["asobi", 150, 0, 30, 6, true, [-25.94, -15.71, 25.94, 15.71]]].each do |string, degrees, right, down, n, mirror, box|
+      k = text(string, size: 36).rotate(degrees).move(right:, down:).kaleidoscope(n, mirror:)
+      assert_box k.bounds, *box, 0.005
+    end
+  end
+
   def test_a_motion_in_is_a_motion_out_with_one_window_for_the_whole_loop
     orbiting = star.orbit(30)
     k = orbiting.kaleidoscope(8)

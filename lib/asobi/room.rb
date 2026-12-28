@@ -287,7 +287,8 @@ module Asobi
         when Transformed then reach(node.art, m * node.matrix)
         when Styled then styled_reach(reach(node.art, m), node.style, m)
         when Many then styled_reach(node.layers.filter_map { reach(_1, m) }.max, node.style, m)
-        when Shared, Tiling then reach(node.art, m)
+        when Shared then reach(node.art, m)
+        when Tiling then reach(node.plan || node.art, m) # (as big as its box says)
         when Room then stand_in_reach(node, m)
         when Reaction
           range = node.room_range
