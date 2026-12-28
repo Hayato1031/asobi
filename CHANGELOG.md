@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.2
+
+Pictures in the browser look as they do in a saved SVG in more places. No new words.
+
+- Fixed: a window shows what it draws. `photo.clipped_by(circle(15).outlined(:navy, width: 6))` showed the whole disc, and now it shows the ring. A line, a see-through shape and a colour that fades out work as windows too, and a click inside the ring no longer counts.
+- Fixed: words that move slowly no longer hop from pixel to pixel against the shapes that move with them. Words that stand still are drawn as before.
+- Fixed: `glowing`, `blurred` and `shadowed` are stretched with the picture. `card.shadowed(6).scale(width: 0.25, height: 1)` had a shadow too wide and too short.
+
 ## 0.5.1
 
 Six fixes and no new words. **Some sketches that ran before stop with an error now:** the ones where a block of `animate` moves its picture with a variable from outside the block.

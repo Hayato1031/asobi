@@ -12,7 +12,9 @@
 // Prints { name: { calls, hits, layers: [...], differ: [...] } }: how many calls
 // were compared, how many reacts hit, the layers each moment drew on, and the
 // first that differ (numbers to the last bit: a track's are the ones JSON has,
-// multiplied in the same order).
+// multiplied in the same order). Words that stay where they are through all
+// frames are level in a and lean in b, where each frame is on its own and may
+// have them elsewhere: those are the same when they are less than a pixel apart.
 "use strict";
 const fs = require("fs");
 const vm = require("vm");
@@ -32,6 +34,16 @@ function differ(a, b, at = "") {
     if (d) return d;
   }
   return null;
+}
+
+// Level words of a that b leans, as b has them.
+function leaned(x, y) {
+  return x.map((call, i) => {
+    const [c, name, args, m, fields] = call, other = y[i];
+    if (!/^(fill|stroke)Text$/.test(name) || !other || other[1] !== name || m[1] !== 0 || other[3][1] !== 5e-4) return call;
+    if (Math.abs(args[2] - other[2][2]) * Math.abs(m[3]) >= 1) return call;
+    return [c, name, [args[0], args[1], other[2][2], ...args.slice(3)], [m[0], 5e-4, ...m.slice(2)], fields];
+  });
 }
 
 // Calls with the canvases numbered as they come, a layer anew each time it is
@@ -66,7 +78,7 @@ if (require.main === module) {
       const [r, s] = pictures.map((p) => ({ moving: p.moving, ...(reacts ? { reacts: p.reacts.map(({ is, ...react }) => react) } : {}) })), other = differ(r, s);
       if (other) result.differ.push(other);
       for (const moment of moments) {
-        const [x, y] = pictures.map((p, i) => draw(p, canvases[i], moment)), found = differ(x, y);
+        const [x, y] = pictures.map((p, i) => draw(p, canvases[i], moment)), found = differ(leaned(x, y), y);
         result.calls += x.length;
         result.layers.push(new Set(x.map((call) => call[0])).size - 1);
         if (found) result.differ.push(`at ${JSON.stringify(moment)}: ${found}`);

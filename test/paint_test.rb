@@ -301,12 +301,13 @@ class PaintTest < Minitest::Test
     got = paint({ "still" => [reel(word, paper: [57, 42])], "fading" => [reel(word.fade, paper: [57, 42]), { t: 0.3 }],
                   "drift" => [reel(word.drift(down: 3), paper: [57, 42]), { t: 0.3 }], "pulse" => [reel(word.pulse(2), paper: [57, 42]), { t: 0.3 }],
                   "at rest" => [reel(word.pulse(2).when_clicked, paper: [57, 42])], "animate" => [reel(word.animate(2) { |w, t| w.move(right: 9 * t) }, paper: [57, 42]), { t: 0.3 }],
-                  "beside" => [reel([word, circle(2).drift(down: 3)].to_art, paper: [57, 42]), { t: 0.3 }], "turned" => [reel(word.spin, paper: [57, 42]), { t: 0.3 }] }, check: true)
+                  "beside" => [reel([word, circle(2).drift(down: 3)].to_art, paper: [57, 42]), { t: 0.3 }], "turned" => [reel(word.spin, paper: [57, 42]), { t: 0.3 }],
+                  "whole frames" => [WholeReel.of(reel(word.animate(2) { |w, t| w.move(right: 9 * t) }, paper: [57, 42])), { t: 0.3 }] }, check: true)
     got.each { |name, result| assert_nil result["error"], name }
     level = ->(name) { got[name]["words"].map { |_, m, _| m[1].zero? } }
     assert_in_delta still, got["still"]["words"].dig(0, 2), 1e-9, "words that stay: the font's lines in whole pixels"
     %w[still fading beside].each { |name| assert_equal [true], level[name], "#{name}: these words stay" }
-    ["drift", "pulse", "at rest", "animate"].each do |name|
+    ["drift", "pulse", "at rest", "animate", "whole frames"].each do |name|
       text, m, y = got[name]["words"].fetch(0)
       assert_equal ["a", 0.0005], [text, m[1]], "#{name}: a lean Chrome's 1/1024 steps still see"
       assert_in_delta (0.9 - 0.25) / 2 * 10, y, 0.01, "#{name}: the font's middle, whatever the size"
