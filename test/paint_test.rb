@@ -355,6 +355,30 @@ class PaintTest < Minitest::Test
     assert_equal [[4, 0], [304, 0]], JSON.parse(out).uniq, "[copies onto the canvas, onto the sheet]: four layers with words, then all from the sheet, where no layer went"
   end
 
+  # What fades keeps its blend: one layer, put on the canvas with both. A
+  # layer around it for the fade would have nothing below to blend with.
+  def test_a_fading_picture_keeps_its_blend
+    dot = circle(20).colored(:teal).blended(:multiply)
+    ways = { "fade" => dot.fade(every: 4, to: 0.2), "moved" => dot.move(right: 5).spin(every: 4).fade(every: 4, to: 0.2),
+             "blurred" => dot.blurred(2).fade(every: 4, to: 0.2), "see-through" => dot.opacity(0.5).fade(every: 4, to: 0.2),
+             "group" => (dot + square(4)).fade(every: 4, to: 0.2) }
+    script = <<~JS
+      const { Canvas, load, record } = require(process.argv[1]), reels = JSON.parse(require("fs").readFileSync(0, "utf8")), out = {};
+      for (const name in reels) {
+        const page = load(process.argv[2], process.argv[3]), main = Canvas(), p = page.AsobiPaint.prepare(page.AsobiCheck.reel(reels[name]));
+        const puts = record(() => p.draw(main.getContext("2d"), 400, 300, { t: 2, drive: [] })).filter((c) => c[0].canvas === main.id && c[1] === "drawImage")
+          .map((c) => [c.at(-1).globalCompositeOperation, +c.at(-1).globalAlpha.toFixed(3)]);
+        out[name] = puts;
+      }
+      console.log(JSON.stringify(out));
+    JS
+    reels = ways.transform_values { reel(_1, paper: [80, 60]) }
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(reels))
+    assert status.success?, err
+    assert_equal({ "fade" => [["multiply", 0.2]], "moved" => [["multiply", 0.2]], "blurred" => [["multiply", 0.2]], "see-through" => [["multiply", 0.1]],
+                   "group" => [["source-over", 0.2]] }, JSON.parse(out))
+  end
+
   # A canvas blurs as far every way. Under a matrix that stretches one way
   # more, an effect is drawn with that undone, then stretched (two layers
   # more); an even one, turned or mirrored too, is drawn as ever.

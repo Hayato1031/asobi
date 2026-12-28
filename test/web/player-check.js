@@ -1186,6 +1186,13 @@ AudioStub.prototype.createMediaElementSource = function () { return new NodeStub
     for (const ms of [300, 400]) { pg.now = ms; pg.key("p"); pg.frame(ms); }
     lost.stopped = { plays, still, after: [pg.plays(), pg.answer().said] };
   }
+  { // stopped with P, another song saved: it waits, then plays when the picture goes on. A key held down is one press
+    const pg = start({}), [h] = pg.players, at = (ms, extra) => { pg.now = ms; pg.key("p", extra); pg.frame(ms); return [pg.asked(), pg.plays()]; };
+    const stopped = at(100);
+    h.player.update(song("bbbb"));
+    const saved = [pg.asked(), pg.plays()], on = at(200), held = [300, 330, 360].map((ms, i) => at(ms, { repeat: i > 0 }) && !h.root.children.find((e) => /asobi-paused/.test(e.className)).hidden);
+    lost.changed = { stopped, saved, on, held };
+  }
   out.lostSong = lost;
 }
 const OSC = ["/bass", "/note", "/fader", "/kick", "/snare"];

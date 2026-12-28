@@ -83,6 +83,14 @@ class NoticeTest < Minitest::Test
     assert_equal [[]], lost["gone"], "a song that no longer plays"
   end
 
+  # Until 0.5.2 a song saved into a picture stopped with P stayed silent when it
+  # went on, and P or R held down was pressed again and again (R saved a video each time).
+  def test_a_song_changed_while_paused_plays_when_it_goes_on
+    changed = check("player-check.js", "lostSong")["changed"]
+    assert_equal [[1, 1], [1, 1], [2, 1]], changed.values_at("stopped", "saved", "on"), "[songs asked for, times the last was played]"
+    assert_equal [true, true, true], changed["held"], "P held down: paused once"
+  end
+
   # Until 0.5.2 a song stopped with P before it had come was taken for one that
   # cannot be played, and stayed silent.
   def test_a_song_stopped_as_it_comes_plays_when_it_goes_on
