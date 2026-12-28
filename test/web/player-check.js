@@ -1258,6 +1258,23 @@ const osc = {};
   osc.values.newReel = { kept, renamed: drive(5300) };
 }
 
+// ---- an address that goes away and comes back starts from 0, as in a window opened now; a mistake, a first
+// look held back and a save that still uses it keep its number and its hit ---------------
+{
+  const x = (extra) => canvasReel([{ turn: "value", osc: "/x" }, { turn: "value", osc: "/x", hit: true }], { osc: ["/x"] }, Object.assign({ moving: true }, extra));
+  const without = (extra) => canvasReel([{ turn: "value", osc: "/y" }], { osc: ["/y"] }, Object.assign({ moving: true }, extra));
+  const run = (...saves) => {
+    const pg = page(1e12), h = pg.mount(), at = (ms) => (pg.frame(ms), round(pg.last().drive));
+    h.player.update(x()); pg.key("l"); pg.frame(0);
+    pg.now = 100; h.player.osc({ a: "/x", v: 0.87 });
+    const shown = saves.map((reel) => (h.player.update(reel), at(150)));
+    return { shown, row: h.meter.children[1].textContent, next: (pg.now = 200, h.player.osc({ a: "/x", v: 0.5 }), at(200)) };
+  };
+  const svg = { frames: ["<g/>"], fps: 1, view: [0, 0, 10, 10] };
+  osc.gone = { used: run(x()), mistake: run({ error: "broken" }, x()), held: run(without({ pending: true }), x()), first: run(x({ pending: true }), x()),
+               back: run(without(), x()), svg: run(svg, x()).shown[1] };
+}
+
 // ---- P: by(:osc) moves the picture (drawn again at that moment), on_osc starts nothing ---
 {
   const pg = page(1e12), h = pg.mount(), I = pg.sb.AsobiPlayer._internals;
