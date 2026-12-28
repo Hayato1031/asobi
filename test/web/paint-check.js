@@ -19,7 +19,7 @@ const fs = require("fs");
 const vm = require("vm");
 
 let canvases = 0, log = [], drawn = null;
-const plain = (v) => (v && v.id !== undefined ? `canvas${v.id}` : v && v.kind ? v.kind : v);
+const plain = (v) => (v && v.kind ? v.kind : v && v.id !== undefined ? `canvas${v.id}` : v); // (a photo has an id, too)
 
 // Every call that draws or cuts, in order, with what it is drawn with: a path
 // as its commands, a gradient with its stops, the transform and its fields.
@@ -30,7 +30,7 @@ function record(f) {
   drawn = null;
   return calls;
 }
-const whole = (v) => (v && v.id !== undefined ? { canvas: v.id } : v && v.kind ? [v.kind, ...(v.ops || v.stops || [])] : v);
+const whole = (v) => (v && v.kind ? [v.kind, ...(v.ops || v.stops || [])] : v && v.id !== undefined ? { canvas: v.id } : v);
 const FIELDS = [[/^fill/, ["fillStyle", "globalAlpha", "globalCompositeOperation"]], [/^stroke/, ["strokeStyle", "lineWidth", "globalAlpha", "globalCompositeOperation"]],
   [/Text$/, ["font", "textAlign"]], [/^drawImage$/, ["globalAlpha", "globalCompositeOperation", "filter"]]];
 const SHADOW = ["shadowColor", "shadowBlur", "shadowOffsetX", "shadowOffsetY"]; // (what is left of the last one says nothing)

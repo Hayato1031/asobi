@@ -91,7 +91,9 @@ song, no microphone, no audio context, no hint), `code: false` (`c` does nothing
 `hold(markup)`, and that a click a moment after the frame's clock still plays its part. Its last part
 (`test/hovered_test.rb`) is `when_hovered`, frame by frame: strokes, thin lines, fingers, a pause, a
 new Reel, another window; and the copies of an SVG Reel, which the same code hovers. After that come
-photos: read where the page's `image:` says, and drawn when they come, also paused or being recorded.
+photos: read where the page's `image:` says, and drawn when they come, also paused or being recorded;
+and one that cannot be read, which the player says once in its small note, never without buttons or on a
+stage (`test/notice_test.rb`; `player-check.js` does the same with songs that cannot be played).
 
     node test/web/pending-check.js lib/asobi/web/player.js
 
@@ -110,7 +112,8 @@ its track) drives the part it turns; the area in the given colour shows how far 
 
 `send-check.mjs` (run by `test/live_send_test.rb`) opens the page of a live view that is running, in
 headless Chrome, and does there what the test tells it on standard input (a click, a key, some
-JavaScript, leaving), while the test hears the OSC that the live view then sends:
+JavaScript, leaving), while the test hears the OSC that the live view then sends. `test/notice_test.rb`
+opens a photo and a song there that Chrome cannot read:
 
     node test/web/send-check.mjs http://127.0.0.1:4567/
 

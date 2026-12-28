@@ -1127,6 +1127,56 @@ class AudioStub {
 for (const k of ["Gain", "DynamicsCompressor", "WaveShaper", "Analyser", "Oscillator", "BufferSource", "BiquadFilter"]) {
   AudioStub.prototype["create" + k] = function () { return new NodeStub(this); };
 }
+AudioStub.prototype.createMediaElementSource = function () { return new NodeStub(this); };
+
+// ---- a song that cannot be played: each player that wants it says so, once ------------
+// (a photo's: pending-check.js; in Chrome: test/notice_test.rb, which reads all of them)
+{
+  const lost = {}, song = (id) => ({ frames: ["<g/>"], fps: 1, view: [0, 0, 9, 9], song: { id, src: "/song/" + id } });
+  const start = (...options) => {
+    const pg = page(1e12), create = pg.document.createElement, audio = [];
+    pg.sb.AudioContext = AudioStub; pg.sb.console = { warn: (w) => pg.warned.push(w) }; pg.warned = [];
+    pg.document.createElement = (tag) => {
+      const e = create(tag);
+      if (tag === "audio") audio.push(Object.assign(e, { paused: true, play: () => ((e.paused = false), Promise.resolve()), pause: () => { e.paused = true; }, load() {} }));
+      return e;
+    };
+    pg.fails = () => audio[audio.length - 1].fire("error", { type: "error" });
+    pg.asked = () => audio.length;
+    pg.players = options.map((o) => {
+      const h = pg.mount(o), note = h.controls.children[0];
+      h.said = [];
+      Object.defineProperty(note, "textContent", { set: (words) => h.said.push(words) });
+      h.player.update(song("aaaa"));
+      h.click(1);
+      return h;
+    });
+    pg.answer = () => ({ said: pg.players.map((h) => h.said.slice()), lost: pg.players.map((h) => [...h.player.lost]), warned: pg.warned.slice() });
+    return pg;
+  };
+  { // while it loads, nothing; once, saved again or clicked again; not again when it comes back; another file, again
+    const pg = start({}), [h] = pg.players, waiting = pg.answer();
+    pg.fails();
+    h.player.update(song("aaaa")); h.click(2); pg.run(0, 500);
+    const first = pg.answer(), asked = pg.asked();
+    h.player.update({ frames: ["<g/>"] }); h.player.update(song("aaaa")); pg.fails();
+    const back = pg.answer();
+    h.player.update(song("bbbb")); pg.fails();
+    lost.once = { waiting, first, asked, back, other: pg.answer() };
+  }
+  { // two players of one song, one with no buttons, one in Japanese; and one that follows another window
+    const pg = start({}, { controls: false }, { language: "ja" }, {});
+    pg.players[3].player.follow({ type: "clock", id: "lead", origin: 1e12, paused: null, hidden: false });
+    pg.fails();
+    lost.each = pg.answer();
+  }
+  { // it is another song's turn: what is heard of the last one is no matter
+    const pg = start({}), [h] = pg.players, fails = pg.fails;
+    h.player.update({ frames: ["<g/>"] }); fails();
+    lost.gone = pg.answer().said;
+  }
+  out.lostSong = lost;
+}
 const OSC = ["/bass", "/note", "/fader", "/kick", "/snare"];
 // 0 by(:osc, "/bass"), 1 in: 0..127, 2 in: 1..0.5, 3 on_osc("/kick"), 4 and 5 two turn "osc" reacts of /kick (one
 // sound), 6 a turn "osc" react of /snare (a note, 0.5 s)
