@@ -2175,6 +2175,12 @@ class CanvasTest < Minitest::Test
     group = square(30).repeat(2).move(right: by(:slider, :size) * 9).rotate(30).glowing(3)
     [group.change_each { _1 }, group.select { true }].each { |art| assert_equal 2, json(reel(art)["scene"]).scan('"frames"').size }
     assert_equal 1, json(reel(group.first)).scan('["rect"').size
+
+    window = circle(12).pulse(every: 1)
+    cut = [square(30), circle(15)].to_art.scale(by(:slider, :size)).glowing(3).animate(1) { |g| g.clipped_by(window) }
+    refute_includes json(reel(cut[1])), '["rect"' # (all of the group was drawn)
+    all = json(reel(cut.in_column))
+    ['["rect"', '["circle"'].each { |shape| assert_includes all, shape }
   end
 
   def test_a_reaction_that_changes_every_frame_keeps_one_place_each

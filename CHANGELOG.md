@@ -2,14 +2,21 @@
 
 ## 0.5.2
 
-Seven fixes and no new words. Most of them began with [Rostrum](https://github.com/motive-rb/Rostrum), which makes slides with asobi and had worked around these on its own. They were asobi's to fix, for everyone. Thank you!
+Fixes and no new words. The first of them began with [Rostrum](https://github.com/motive-rb/Rostrum), which makes slides with asobi and had worked around these on its own. They were asobi's to fix, for everyone. Thank you!
 
 - Fixed: a window shows what it draws. `photo.clipped_by(circle(15).outlined(:navy, width: 6))` showed the whole disc, and now it shows the ring. A line, a see-through shape and a colour that fades out work as windows too, and a click inside the ring no longer counts.
 - Fixed: words that move slowly no longer hop from pixel to pixel against the shapes that move with them. With up to eight such words in a picture they move just as smoothly as the shapes; with more, by quarters of a pixel. Words that stand still are drawn as before.
 - Fixed: `glowing`, `blurred` and `shadowed` are stretched with the picture. `card.shadowed(6).scale(width: 0.25, height: 1)` had a shadow too wide and too short.
 - Fixed: words with `glowing`, `shadowed` or `blurred` keep their ends, in the browser and in a saved SVG. Words with many wide letters, such as "SUMMER", were cut off at both sides. A `kaleidoscope` of words can still be cut.
 - Fixed: words that grow or shrink stay in the middle as they do, and no longer move up and down by half a pixel.
-- Fixed: a song that you stop with P while it is still loading plays when you press P again. It stayed silent until you loaded the page again.
+- Fixed: a song that you stop with P while it is still loading plays when you press P again. It stayed silent until you loaded the page again. So does one that you change and save while it is stopped.
+- Fixed: `opacity`, `fade` and `flash` after `blended` keep the blend. It went away as soon as the picture became see-through.
+- Fixed: words that move and fade, such as `text("WOW").bounce.fade`, keep their ends in the browser, and a click finds the ends too.
+- Fixed: a picture is its effects in the order you write them. `square.glowing(4).clipped_by(circle)` could be drawn as `square.clipped_by(circle).glowing(4)` when a sketch had both.
+- Fixed: a group cut by a window that reacts (`dots.clipped_by(circle.pulse.on_beat)`) in a block of `animate`, and pictures picked from a glowing group that follows a value, stopped with an error from inside asobi.
+- Fixed: a block of `animate` that moves its picture with a variable from outside is an error every time you ask for a frame, not only the first.
+- Fixed: a String that you gave to `when_pressed`, `on_beat` or `text(font:)` is yours again. Changing it later changed the picture, or was an error.
+- Fixed: holding R down no longer records one video after another.
 - New: when the browser cannot read a photo or play the song, a small note says so, once. Before, the photo's place stayed empty and nothing was said. A page that embeds the player finds their ids in `player.lost`.
 - The browser files stay under their size limit, now 103,000 bytes (it was 99,000). Still no dependencies. The Reel format does not change.
 

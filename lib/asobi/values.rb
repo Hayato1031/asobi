@@ -1164,8 +1164,10 @@ module Asobi
     Pick = Data.define(:index, :style) do
       def call(picture, _v)
         inside = picture
-        inside = inside.art while inside.is_a?(Styled)
+        inside = inside.art while inside.is_a?(Styled) || inside.is_a?(Transformed)
         inside.many if inside.is_a?(Clock::Held) # (none to pick from a group held in a look: Unexpressible)
+        raise Clock::Unexpressible if inside.is_a?(Clock::HoleArt) && Clock.many?(inside)
+
         group = Many.of(picture)
         item = group.items[index]
         style && !group.style.empty? ? Styled.new(item, group.style) : item
