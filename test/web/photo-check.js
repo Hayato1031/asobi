@@ -28,7 +28,7 @@ function page() {
   window.console = { warn: (...words) => said.push(words.join(" ")) };
   const read = vm.runInContext("JSON.parse", window), asked = (src) => images.filter((i) => i.src === src);
   return {
-    images, said, main: Canvas(),
+    window, images, said, main: Canvas(),
     came(src, width, height) {
       for (const i of asked(src)) { Object.assign(i, { width, height }); i.tell("load"); }
     },
@@ -152,7 +152,14 @@ out.sizes = Object.fromEntries([[4000, 3000], [2048, 1536], [300, 200], [1, 1], 
   it.picture(tables, undefined, came);
   const picture = it.picture(tables, undefined, came);
   it.failed(url(A)); it.came(url(B), 80, 40);
-  out.failed = { said: it.said, heard, drawn: names(it.draw(picture)) };
+  // A player opened later hears of it too, and one that does not ask does not mind.
+  const later = [];
+  it.window.setTimeout = (f, ms, ...more) => later.push([f, more]);
+  let next = null;
+  const told = [], nextCame = (e) => told.push([e.type === "load", e.target.id, next.photos.indexOf(e.target)]);
+  next = it.picture(tables, undefined, nextCame); it.picture(tables);
+  later.forEach(([f, more]) => f(...more));
+  out.failed = { said: it.said, heard, drawn: names(it.draw(picture)), told };
 }
 
 // Clicks: its rectangle, there yet or not, and whatever is clear in it.

@@ -398,6 +398,62 @@ class PaintTest < Minitest::Test
     end
   end
 
+  # What a stretched blur costs and keeps: turning does not make its layers
+  # grow (each as wide as the widest and as tall as the tallest it was), a
+  # line is not squeezed out of its copy, and no canvas is longer than one can be.
+  def test_a_stretched_blur_stays_in_its_room
+    cases = { "turning" => rect(100, 2500).blurred(1).scale(width: 1, height: 0.04).spin(every: 4), "thin" => rect(1, 400).blurred(2).scale(width: 1, height: 0.04),
+              "long" => rect(180, 1000).blurred(3).scale(width: 1, height: 0.08).spin(every: 4) }.transform_values { reel(_1, paper: [100, 100]) }
+    script = <<~JS
+      const { Recorder, load } = require(process.argv[1]), reels = JSON.parse(require("fs").readFileSync(0, "utf8")), out = {};
+      for (const name in reels) {
+        const made = [], copies = [], side = name === "long" ? 1900 : 256, make = () => { const c = Recorder(), x = c.getContext("2d"), put = x.drawImage; made.push(c);
+          x.drawImage = (...a) => { const m = x.matrix(), least = Math.min(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])); if (Math.abs(least - 1) > 1e-6) copies.push(least); put(...a); }; return c; };
+        const page = load(process.argv[2], process.argv[3], make), main = Recorder(side, side), p = page.AsobiPaint.prepare(page.AsobiCheck.reel(reels[name]));
+        for (let i = 0; i <= 60; i++) p.draw(main.getContext("2d"), side, side, { t: i / 15, drive: [] });
+        out[name] = { sheets: made.reduce((a, c) => a + c.width * c.height, 0) / side / side, longest: Math.max(...made.flatMap((c) => [c.width, c.height])), least: copies[0] };
+      }
+      console.log(JSON.stringify(out));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(cases))
+    assert status.success?, err
+    got = JSON.parse(out)
+    got.each { |name, result| assert_operator result["sheets"], :<, 20, "#{name}: canvases' worth of layers"; assert_operator result["longest"], :<=, 16_384, name }
+    assert_operator got["thin"]["least"], :>=, 0.499, "thin: at least half a pixel is left of each"
+  end
+
+  # Words moving level are on a layer as wide as they are drawn: a font for
+  # screens (system-ui) is wider at its own size than at the 999 pixels they
+  # are measured at. A click finds them in one box, whatever was drawn last
+  # (a small copy of them has the hinted lines of its size). Words drawn far
+  # smaller than their size do not lean: it would be seen.
+  def test_moving_words_are_as_wide_as_they_are_drawn
+    script = <<~JS
+      const { Canvas, Recorder, load, leaning, record } = require(process.argv[1]), reels = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      const make = () => { const c = Canvas(), x = c.getContext(), wide = (m, by) => { for (const k of ["width", "actualBoundingBoxLeft", "actualBoundingBoxRight"]) m[k] *= by; return m; };
+        const measure = (s) => wide(x.measureText(s), parseFloat(x.font) < 100 ? 1.2 : 1), mine = new Proxy(x, { get: (t, k) => k === "measureText" ? measure : t[k], set: (t, k, v) => { t[k] = v; return true; } });
+        c.getContext = () => mine; return c; };
+      const page = load(process.argv[2], process.argv[3], make), of = (name, on = page) => on.AsobiPaint.prepare(on.AsobiCheck.reel(reels[name]));
+      const main = make(), draw = (p, t) => record(() => p.draw(main.getContext("2d"), 400, 300, { t, drive: p.reacts.map(() => 0) }));
+      const layers = draw(of("wide"), 0.3).filter((c) => c[0].canvas === main.id && c[1] === "drawImage").map((c) => c[2][3]);
+      const hits = ["small first", "small last"].map((name) => { const p = of(name); draw(p, 0); return [142, 150, 158].map((y) => p.hit(193, y).length); });
+      const other = load(process.argv[2], process.argv[3], make, undefined, leaning), lean = ["plain", "tiny"].map((name) => draw(of(name, other), 0.3).filter((c) => c[1] === "fillText").map((c) => c[3][1] / c[3][0]));
+      console.log(JSON.stringify({ layers, hits, lean }));
+    JS
+    t = text("Hi", size: 20)
+    reels = { "wide" => text("abcdefghij", size: 10).bounce, "small first" => [t.scale(0.01).move(right: 40), t.fade.when_clicked].to_art, "small last" => [t.fade.when_clicked, t.scale(0.01).move(right: 40)].to_art,
+              "plain" => text("Hi", size: 20).bounce, "tiny" => text("Hi", size: 5000).scale(0.002).bounce }.transform_values { reel(_1, paper: [400, 300]) }
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(reels))
+    assert status.success?, err
+    got = JSON.parse(out)
+    assert_equal 1, got["layers"].size
+    assert_operator got["layers"][0], :>=, 10 * 10 / 2 * 1.2, "a layer for all of the words"
+    assert_equal got["hits"][0], got["hits"][1], "the same clicks, whichever was drawn last"
+    assert_equal [1, 1, 1], got["hits"][0]
+    assert_in_delta 5e-4, got["lean"][0][0], 1e-9, "words lean, not to hop"
+    assert_equal [0], got["lean"][1], "tiny: level"
+  end
+
   # The topmost shape answers with all the reacts around it, innermost first
   # (a key's too); a shape under no react in front of them blocks them, as in
   # 0.3's SVG. A picture with no click or hover react answers nothing.
@@ -1093,7 +1149,7 @@ class PaintTest < Minitest::Test
     r = moving(["frames", 0, 1, 0, [0, 0, 400, 300]], tracks:, shapes:, frames: [items(10)])
     out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(r))
     assert status.success?, err
-    assert_equal [[1, 20], [20, 20], [0, 1], [0, 20]], JSON.parse(out), "[words measured, paths made] in 20 frames (words that move: a path cuts their layer)"
+    assert_equal [[2, 20], [40, 20], [0, 1], [0, 20]], JSON.parse(out), "[words measured, paths made] in 20 frames (words that move: a path cuts their layer)"
   end
 
   SAFE = File.expand_path("web/paint-safe.js", __dir__)
