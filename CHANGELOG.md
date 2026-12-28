@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.3
+
+Fixes and no new words. **A picture with a glow or a shadow looks different in the browser while it fades:** it looks as the saved SVG always did.
+
+- **Changed, please check your sketches:** `fade` and `flash` after `glowing` or `shadowed`. A picture is made see-through first, then it gets its glow or shadow, and then it is blended. The browser faded the finished picture with its glow instead. Now a glowing picture stays brighter as it fades, and a shadow shows through the faded picture. To have a picture darker, let it fade further: `fade(to: 0.05)`. A group (`a + b`, `repeat`) still fades as a whole, finished, with the glows and blends inside it, and now a group of one does too (`dot.blended(:multiply).repeat(1).opacity(0.5)`). `opacity` on a picture was right before.
+- Fixed: `fade` and `flash` around a block of `animate` keep the blend of the pictures in it, as in `dot.animate { |c| c.blended(:multiply) }.fade`. Each frame has its own blend.
+- Fixed: words in a `kaleidoscope` keep their ends. Letters were cut off where asobi had guessed a word to be narrower than it is. How big such a picture is, and where it stands, does not change.
+- Fixed: one picture picked from a group (`first`, `last`, `[0]`) keeps the look that moves. `dots.shift_color(:red, :blue).first` lost its colour in a saved SVG, and `dots.fade.first` stood still.
+- Fixed: a motion keeps what you gave it. Changing a list or a String after `shift_color(from, to)`, `scattered(over:)` or `in_row(align:)` changed the picture, or was an error.
+- Fixed: `bounds` hold the whole line of a picture stretched one way. `circle(10).outlined(:red, width: 10).scale(width: 4)` was said to be 100 wide and 40 high, and is 120 and 30. In a row such a picture takes the room it needs now, and its line is no longer cut off at the edge of the view.
+- Fixed: `glowing`, `blurred` and `shadowed` on a group are stretched with it, as they are on one picture since 0.5.2. `dots.blurred(2).scale(width: 4)` was blurred by the same amount both ways.
+- Fixed: in a saved SVG, a blended picture with a motion and an effect after it (`dot.blended(:screen).spin.blurred(2)`) no longer changes its look for the one moment when the motion is back at its start.
+- Fixed: a key that turns a value and sends it as OSC sends the value after the press, wherever the two parts stand in the picture. It could send the one before.
+- Fixed: an OSC address that you take out of a sketch and put back starts from 0 in every window. The windows that were open kept its old number, and a new one did not.
+- Fixed: a player that joins a page where the song could not be played says so too, in `player.lost`.
+- The Reel format gets one addition: a `group` may have one node. asobi writes it only for a group of one picture with a glow, a shadow or a blend. If you copied the files of the player into a page of your own, take the new ones before you show such a Reel there: older ones refuse it.
+- The browser files stay under their size limit of 103,000 bytes, and are a little smaller than in 0.5.2. Still no dependencies.
+
 ## 0.5.2
 
 Fixes and no new words. The first of them began with [Rostrum](https://github.com/motive-rb/Rostrum), which makes slides with asobi and had worked around these on its own. They were asobi's to fix, for everyone. Thank you!
