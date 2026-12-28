@@ -515,6 +515,9 @@ if (require.main === module && process.argv[2] === "--toggles") {
     result.fonts = calls("=font").map((e) => e[2]);
     result.styles = calls("=fillStyle").map((e) => e[2]);
     result.texts = calls("fillText").concat(calls("strokeText")).map((e) => e[2]);
+    // Each words' transform and the y they were put at.
+    const at = {};
+    result.words = log.flatMap((e) => (e[1] === "setTransform" ? ((at[e[0]] = e.slice(2)), []) : e[1] === "fillText" ? [[e[2], at[e[0]], e[4]]] : []));
     result.ops = [...new Set(calls("=globalCompositeOperation").map((e) => e[2]))];
     result.layers = new Set(log.map((e) => e[0])).size - 1;
     result.clips = calls("clip").length;

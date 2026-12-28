@@ -105,6 +105,16 @@ KINDS = {
     show [circle(4).colored(:gold).glowing(2).scale(3), square(6).colored(:teal).blurred(1).rotate(30).scale(2),
           square(8).colored(:white).shadowed(3, right: 2, blur: 1, opacity: 0.8).rotate(120).scale(1.5)].to_art.in_row(gap: 12), on: :navy
   RUBY
+  "uneven" => <<~RUBY,
+    card = square(16).colored(:gold)
+    show [card.shadowed(3, right: 2, blur: 5), card.glowing(5), card.glowing(5, color: :deeppink), card.blurred(2)]
+      .flat_map { |c| [c.scale(width: 0.3, height: 1), c.scale(width: 1.2, height: 0.4), c.rotate(20).scale(width: 0.5, height: 1.2).rotate(35)] }.to_art.in_grid(columns: 6, gap: 10)
+  RUBY
+  "clip_lines" => <<~RUBY,
+    paper = square(30).colored(:crimson)
+    show [circle(11).outlined(:navy, width: 4), line(24).stroke(:navy, width: 5), circle(12).opacity(0.5), square(18).colored(:gold).stroke(:navy, width: 5),
+          circle(12).colored(from: :black, to: "#00000000"), circle(12)].map { |window| paper.clipped_by(window) }.to_art.in_grid(columns: 3, gap: 8)
+  RUBY
   "clip" => <<~RUBY,
     show circle(3).repeat(36).in_grid(6, gap: 2).colored(:crimson).clipped_by(heart(40))
   RUBY

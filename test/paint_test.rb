@@ -271,6 +271,68 @@ class PaintTest < Minitest::Test
     refute got["moving"], "parts that move only when a react drives them"
   end
 
+  # A window shows what it draws, as in SVG: a line at its width, a see-through
+  # colour by its share. Only a shape filled in full cuts with its outline.
+  # What shows can be hit: not what is inside a ring.
+  def test_a_window_shows_what_it_draws
+    paper = square(40).colored(:crimson)
+    windows = { "full" => circle(15), "line" => line(30).stroke(:navy, width: 6), "ring" => circle(15).outlined(:navy, width: 6),
+                "half" => circle(15).opacity(0.5), "lined" => circle(12).colored(:gold).stroke(:navy, width: 6), "fading" => circle(15).colored(from: :black, to: "#00000000") }
+    # At 400 x 300 on a paper of 40 x 30: 10 pixels a unit, the middle at 200, 150.
+    points = { "middle" => [200, 150], "edge" => [340, 150], "above" => [200, 90], "outside" => [380, 20] }
+    shows = { "full" => %w[middle edge above], "line" => %w[middle edge], "ring" => %w[edge], "half" => %w[middle edge above],
+              "lined" => %w[middle edge above], "fading" => %w[middle edge above] }
+    got = paint(windows.to_h { |name, window| [name, [reel(paper.clipped_by(window).pulse(1).when_clicked, paper: [40, 30]), {}, points.values]] }, check: true)
+    got.each do |name, result|
+      assert_nil result["error"], name
+      assert_equal name != "full", result["ops"].include?("source-in"), "#{name}: cut with the outline only when that is all it draws"
+      assert_equal shows[name], points.keys.zip(result["hits"]).filter_map { |point, hit| point unless hit.empty? }, name
+    end
+  end
+
+  # Chrome puts the baseline of level words on a whole pixel, so words that
+  # move would hop against the shapes that move with them. They lean by less
+  # than shows, and their middle is not rounded at each size. Words that stay
+  # are drawn as ever, as SVG has them.
+  def test_words_that_move_do_not_stand_on_whole_pixels
+    word = text("a", size: 10)
+    # Some 7 pixels a unit: the fake font's lines are 63.2 (63) pixels up and 17.5 (18) down, 22.5 to the middle.
+    still = 22.5 / (400 / 57.0)
+    got = paint({ "still" => [reel(word, paper: [57, 42])], "fading" => [reel(word.fade, paper: [57, 42]), { t: 0.3 }],
+                  "drift" => [reel(word.drift(down: 3), paper: [57, 42]), { t: 0.3 }], "pulse" => [reel(word.pulse(2), paper: [57, 42]), { t: 0.3 }],
+                  "at rest" => [reel(word.pulse(2).when_clicked, paper: [57, 42])], "animate" => [reel(word.animate(2) { |w, t| w.move(right: 9 * t) }, paper: [57, 42]), { t: 0.3 }],
+                  "beside" => [reel([word, circle(2).drift(down: 3)].to_art, paper: [57, 42]), { t: 0.3 }], "turned" => [reel(word.spin, paper: [57, 42]), { t: 0.3 }] }, check: true)
+    got.each { |name, result| assert_nil result["error"], name }
+    level = ->(name) { got[name]["words"].map { |_, m, _| m[1].zero? } }
+    assert_in_delta still, got["still"]["words"].dig(0, 2), 1e-9, "words that stay: the font's lines in whole pixels"
+    %w[still fading beside].each { |name| assert_equal [true], level[name], "#{name}: these words stay" }
+    ["drift", "pulse", "at rest", "animate"].each do |name|
+      text, m, y = got[name]["words"].fetch(0)
+      assert_equal ["a", 0.0005], [text, m[1]], "#{name}: a lean Chrome's 1/1024 steps still see"
+      assert_in_delta (0.9 - 0.25) / 2 * 10, y, 0.01, "#{name}: the font's middle, whatever the size"
+    end
+    assert_operator got["turned"]["words"].dig(0, 1, 1).abs, :>, 0.1, "turned words are not level: left as they are"
+  end
+
+  # A canvas blurs as far every way. Under a matrix that stretches one way
+  # more, an effect is drawn with that undone, then stretched (two layers
+  # more); an even one, turned or mirrored too, is drawn as ever.
+  def test_an_effect_is_stretched_with_its_picture
+    ways = { "even" => ->(a) { a.scale(2).rotate(30) }, "mirrored" => ->(a) { a.scale(width: -1, height: 1) }, "thin" => ->(a) { a.scale(width: 0.25, height: 1) },
+             "edge on" => ->(a) { a.scale(width: 0.0001, height: 1) } }
+    kinds = { "glow" => ->(a) { a.glowing(4) }, "gold" => ->(a) { a.glowing(4, color: :gold) }, "blur" => ->(a) { a.blurred(2) }, "shadow" => ->(a) { a.shadowed(3, blur: 4) } }
+    cases = kinds.flat_map { |kind, effect| ways.flat_map { |way, turn| [true, false].map { |filter| [[kind, way, filter], [reel(turn[effect[square(20)]], paper: [80, 60]), { filter: }]] } } }.to_h
+    got = paint(cases.transform_keys { _1.join(" ") })
+    got.each do |name, result|
+      assert_nil result["error"], name
+      assert_equal 0, result["newCanvases"], "#{name}: every layer goes back to the pool"
+    end
+    kinds.each_key do |kind|
+      assert_equal got["#{kind} even true"]["layers"], got["#{kind} mirrored true"]["layers"], kind
+      assert_equal got["#{kind} even true"]["layers"] + 2, got["#{kind} thin true"]["layers"], kind
+    end
+  end
+
   # The topmost shape answers with all the reacts around it, innermost first
   # (a key's too); a shape under no react in front of them blocks them, as in
   # 0.3's SVG. A picture with no click or hover react answers nothing.
