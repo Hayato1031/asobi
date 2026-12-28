@@ -332,6 +332,27 @@ class PaintTest < Minitest::Test
     assert_equal [[0.0005, false]] * 9, got["9"]["words"].map { |_, m, _, _, layer| [m[1], !layer.nil?] }, "a lean Chrome's 1/1024 steps still see"
   end
 
+  # Words that wait for a click among many turned ones go on the sheet of still
+  # letters. It is larger than the canvas, where a layer ends: they lean there,
+  # and are not counted with those that move.
+  def test_waiting_words_are_whole_on_the_sheet
+    turned = (0...300).map { |i| text("a", size: 2).rotate(i + 3).move(right: i % 20 - 10, down: i / 20 - 7) }
+    waiting = (0...4).map { |i| text("waiting", size: 6).pulse(2).when_clicked.move(down: 5 * i - 8) }
+    script = <<~JS
+      const { Canvas, load, record } = require(process.argv[1]), reel = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      const page = load(process.argv[2], process.argv[3]), main = Canvas(), p = page.AsobiPaint.prepare(page.AsobiCheck.reel(reel)), out = [];
+      for (let i = 0; i < 9; i++) {
+        const calls = record(() => p.draw(main.getContext("2d"), 400, 300, { t: i / 60, drive: p.reacts.map(() => 0) }));
+        const onto = (canvas) => calls.filter((c) => c[1] === "drawImage" && canvas && c[0].canvas === canvas.id).length;
+        out.push([onto(main), onto(p.L && p.L.canvas)]);
+      }
+      console.log(JSON.stringify(out));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(reel((turned + waiting).reduce(:+), paper: [57, 42])))
+    assert status.success?, err
+    assert_equal [[4, 0], [304, 0]], JSON.parse(out).uniq, "[copies onto the canvas, onto the sheet]: four layers with words, then all from the sheet, where no layer went"
+  end
+
   # A canvas blurs as far every way. Under a matrix that stretches one way
   # more, an effect is drawn with that undone, then stretched (two layers
   # more); an even one, turned or mirrored too, is drawn as ever.
