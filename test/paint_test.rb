@@ -315,6 +315,8 @@ class PaintTest < Minitest::Test
       assert_in_delta down.round, down, 1e-6, "#{name}: on a whole pixel of the layer"
       assert_operator layer[1].abs % 1, :>, 1e-3, "#{name}: the layer is not on one"
     end
+    # Only up and down: a layer between two pixels blurs what is upright, and along their line Chrome puts words well.
+    ["drift", "pulse", "at rest", "animate"].each { |name| assert_equal 0, got[name]["words"].dig(0, 4, 0) % 1, "#{name}: on whole pixels sideways" }
     # Where they are, layer and all: 3 / 2 (1 - cos(2 pi 0.3 / 4)) units down, from the middle of 300 pixels.
     down, layer = got["drift"]["words"].dig(0, 3), got["drift"]["words"].dig(0, 4, 1)
     assert_in_delta 150 + (3.25 + 1.5 * (1 - Math.cos(0.15 * Math::PI))) * 400 / 57, down + layer, 0.1, "drift: just where the shapes beside them go"
