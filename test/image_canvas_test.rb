@@ -311,7 +311,9 @@ class ImageCanvasTest < Minitest::Test
 
   def test_a_photo_that_cannot_be_read
     assert_equal ["asobi cannot read photo a1b2c3d4e5f6"], painted["failed"]["said"]
+    assert_equal [["error", "a1b2c3d4e5f6", 1], ["load", "0123456789ab", 0]], painted["failed"]["heard"], "the player is told, too"
     assert_equal %w[beginPath arc fill], painted["failed"]["drawn"], "the rest is drawn"
+    assert_equal [[false, "a1b2c3d4e5f6", 1]], painted["failed"]["told"], "a player opened later, too"
   end
 
   def test_a_click_is_on_its_rectangle

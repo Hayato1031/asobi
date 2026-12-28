@@ -51,7 +51,7 @@ All 14 fields are required, even when a table is empty.
 
 ## Play it
 
-Take these files from [`lib/asobi/web/`](../lib/asobi/web) of one asobi release (a tag, such as `v0.5.1`). They are plain scripts with no dependencies, under the [MIT licence](../LICENSE): keep its notice with them.
+Take these files from [`lib/asobi/web/`](../lib/asobi/web) of one asobi release (a tag, such as `v0.5.2`). They are plain scripts with no dependencies, under the [MIT licence](../LICENSE): keep its notice with them.
 
 | File | What it does | Needed |
 |---|---|---|
@@ -282,7 +282,7 @@ With `"own": true` the photo keeps its colours. With a `fill…` instead, all th
   - a `data:image/…;base64,…` URI (`png`, `jpeg` or `svg+xml`)
 - `turn` can be left out. It is one of EXIF's numbers for how the camera was held, from 2 to 8, and the player turns the photo by it. Browsers already turn a photo whose EXIF says so. So write `turn` only for a file without EXIF: asobi's Ruby takes it out of the file, with the place and the date in it. The width and height of the shape are those after the turn.
 
-Until the file is there, nothing is drawn in its place. When a file cannot be read, its place stays empty and the console says so. A click hits the whole rectangle.
+Until the file is there, nothing is drawn in its place. When a file cannot be read, its place stays empty, and the player says so once, in a small note and in the console. A click hits the whole rectangle.
 
 To read a photo from anywhere else, write one of the first three and let your page choose the URL: `mount(element, { image: (src) => "/pictures/cat.jpg" })`. Take one on your own site, or a `blob:` or `data:` URL: browsers do not let a page record or change pictures of another site.
 

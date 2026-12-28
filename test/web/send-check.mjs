@@ -1,6 +1,6 @@
 // The live view's page in headless Chrome, for test/live_send_test.rb, which runs the live view
-// itself (Ruby) and hears the OSC that then arrives. The page is opened, and does what each line
-// on the standard input says: a JSON list, answered with one line of JSON.
+// itself (Ruby) and hears the OSC that then arrives, and for test/notice_test.rb. The page is opened,
+// and does what each line on the standard input says: a JSON list, answered with one line of JSON.
 //
 //   node test/web/send-check.mjs http://127.0.0.1:PORT/
 //

@@ -271,6 +271,189 @@ class PaintTest < Minitest::Test
     refute got["moving"], "parts that move only when a react drives them"
   end
 
+  # A window shows what it draws, as in SVG: a line at its width, a see-through
+  # colour by its share. Only a shape filled in full cuts with its outline.
+  # What shows can be hit: not what is inside a ring.
+  def test_a_window_shows_what_it_draws
+    paper = square(40).colored(:crimson)
+    windows = { "full" => circle(15), "line" => line(30).stroke(:navy, width: 6), "ring" => circle(15).outlined(:navy, width: 6),
+                "half" => circle(15).opacity(0.5), "lined" => circle(12).colored(:gold).stroke(:navy, width: 6), "fading" => circle(15).colored(from: :black, to: "#00000000") }
+    # At 400 x 300 on a paper of 40 x 30: 10 pixels a unit, the middle at 200, 150.
+    points = { "middle" => [200, 150], "edge" => [340, 150], "above" => [200, 90], "outside" => [380, 20] }
+    shows = { "full" => %w[middle edge above], "line" => %w[middle edge], "ring" => %w[edge], "half" => %w[middle edge above],
+              "lined" => %w[middle edge above], "fading" => %w[middle edge above] }
+    got = paint(windows.to_h { |name, window| [name, [reel(paper.clipped_by(window).pulse(1).when_clicked, paper: [40, 30]), {}, points.values]] }, check: true)
+    got.each do |name, result|
+      assert_nil result["error"], name
+      assert_equal name != "full", result["ops"].include?("source-in"), "#{name}: cut with the outline only when that is all it draws"
+      assert_equal shows[name], points.keys.zip(result["hits"]).filter_map { |point, hit| point unless hit.empty? }, name
+    end
+  end
+
+  # Chrome puts the baseline of level words on a whole pixel, so words that
+  # move would hop against the shapes that move with them. They are drawn on a
+  # whole pixel of a layer, and it goes the rest of the way; past 8, they lean
+  # by less than shows. Their middle is not rounded at each size. Words that
+  # stay are drawn as ever, as SVG has them.
+  def test_words_that_move_do_not_stand_on_whole_pixels
+    word = text("a", size: 10)
+    # Some 7 pixels a unit: the fake font's lines are 63.2 (63) pixels up and 17.5 (18) down, 22.5 to the middle.
+    still = 22.5 / (400 / 57.0)
+    got = paint({ "still" => [reel(word, paper: [57, 42])], "fading" => [reel(word.fade, paper: [57, 42]), { t: 0.3 }],
+                  "drift" => [reel(word.drift(down: 3), paper: [57, 42]), { t: 0.3 }], "pulse" => [reel(word.pulse(2), paper: [57, 42]), { t: 0.3 }],
+                  "at rest" => [reel(word.pulse(2).when_clicked, paper: [57, 42])], "animate" => [reel(word.animate(2) { |w, t| w.move(right: 9 * t) }, paper: [57, 42]), { t: 0.3 }],
+                  "beside" => [reel([word, circle(2).drift(down: 3)].to_art, paper: [57, 42]), { t: 0.3 }], "turned" => [reel(word.spin, paper: [57, 42]), { t: 0.3 }],
+                  "whole frames" => [WholeReel.of(reel(word.animate(2) { |w, t| w.move(right: 9 * t) }, paper: [57, 42])), { t: 0.3 }] }, check: true)
+    got.each { |name, result| assert_nil result["error"], name }
+    level = ->(name) { got[name]["words"].map { |_, m, _, _, layer| m[1].zero? && !layer } }
+    assert_in_delta still, got["still"]["words"].dig(0, 2), 1e-9, "words that stay: the font's lines in whole pixels"
+    %w[still fading beside].each { |name| assert_equal [true], level[name], "#{name}: these words stay" }
+    ["drift", "pulse", "at rest", "animate", "whole frames"].each do |name|
+      text, m, y, down, layer = got[name]["words"].fetch(0)
+      assert_equal ["a", 0], [text, m[1]], "#{name}: level, on a layer"
+      assert_in_delta (0.9 - 0.25) / 2 * 10, y, 0.01, "#{name}: the font's middle, whatever the size"
+      assert_in_delta down.round, down, 1e-6, "#{name}: on a whole pixel of the layer"
+      assert_operator layer[1].abs % 1, :>, 1e-3, "#{name}: the layer is not on one"
+    end
+    # Only up and down: a layer between two pixels blurs what is upright, and along their line Chrome puts words well.
+    ["drift", "pulse", "at rest", "animate"].each { |name| assert_equal 0, got[name]["words"].dig(0, 4, 0) % 1, "#{name}: on whole pixels sideways" }
+    # Where they are, layer and all: 3 / 2 (1 - cos(2 pi 0.3 / 4)) units down, from the middle of 300 pixels.
+    down, layer = got["drift"]["words"].dig(0, 3), got["drift"]["words"].dig(0, 4, 1)
+    assert_in_delta 150 + (3.25 + 1.5 * (1 - Math.cos(0.15 * Math::PI))) * 400 / 57, down + layer, 0.1, "drift: just where the shapes beside them go"
+    assert_operator got["turned"]["words"].dig(0, 1, 1).abs, :>, 0.1, "turned words are not level: left as they are"
+    assert_nil got["turned"]["words"].dig(0, 4)
+  end
+
+  # A layer for each of them takes 0.1 ms a frame: past 8 all of them lean, from the
+  # second frame on (paint draws two), so none of them changes from one to the other.
+  def test_many_words_that_move_lean
+    crowd = ->(n) { reel((0...n).map { |i| text("a", size: 4).move(right: 5 * i - 25) }.to_art.drift(down: 3), paper: [57, 42]) }
+    got = paint({ "8" => [crowd[8], { t: 0.3 }], "9" => [crowd[9], { t: 0.3 }] }, check: true)
+    got.each { |name, result| assert_nil result["error"], name }
+    assert_equal [[0, true]] * 8, got["8"]["words"].map { |_, m, _, _, layer| [m[1], !layer.nil?] }
+    assert_equal [[0.0005, false]] * 9, got["9"]["words"].map { |_, m, _, _, layer| [m[1], !layer.nil?] }, "a lean Chrome's 1/1024 steps still see"
+  end
+
+  # Words that wait for a click among many turned ones go on the sheet of still
+  # letters. It is larger than the canvas, where a layer ends: they lean there,
+  # and are not counted with those that move.
+  def test_waiting_words_are_whole_on_the_sheet
+    turned = (0...300).map { |i| text("a", size: 2).rotate(i + 3).move(right: i % 20 - 10, down: i / 20 - 7) }
+    waiting = (0...4).map { |i| text("waiting", size: 6).pulse(2).when_clicked.move(down: 5 * i - 8) }
+    script = <<~JS
+      const { Canvas, load, record } = require(process.argv[1]), reel = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      const page = load(process.argv[2], process.argv[3]), main = Canvas(), p = page.AsobiPaint.prepare(page.AsobiCheck.reel(reel)), out = [];
+      for (let i = 0; i < 9; i++) {
+        const calls = record(() => p.draw(main.getContext("2d"), 400, 300, { t: i / 60, drive: p.reacts.map(() => 0) }));
+        const onto = (canvas) => calls.filter((c) => c[1] === "drawImage" && canvas && c[0].canvas === canvas.id).length;
+        out.push([onto(main), onto(p.L && p.L.canvas)]);
+      }
+      console.log(JSON.stringify(out));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(reel((turned + waiting).reduce(:+), paper: [57, 42])))
+    assert status.success?, err
+    assert_equal [[4, 0], [304, 0]], JSON.parse(out).uniq, "[copies onto the canvas, onto the sheet]: four layers with words, then all from the sheet, where no layer went"
+  end
+
+  # What fades keeps its blend: one layer, put on the canvas with both. A
+  # layer around it for the fade would have nothing below to blend with.
+  def test_a_fading_picture_keeps_its_blend
+    dot = circle(20).colored(:teal).blended(:multiply)
+    ways = { "fade" => dot.fade(every: 4, to: 0.2), "moved" => dot.move(right: 5).spin(every: 4).fade(every: 4, to: 0.2),
+             "blurred" => dot.blurred(2).fade(every: 4, to: 0.2), "see-through" => dot.opacity(0.5).fade(every: 4, to: 0.2),
+             "group" => (dot + square(4)).fade(every: 4, to: 0.2) }
+    script = <<~JS
+      const { Canvas, load, record } = require(process.argv[1]), reels = JSON.parse(require("fs").readFileSync(0, "utf8")), out = {};
+      for (const name in reels) {
+        const page = load(process.argv[2], process.argv[3]), main = Canvas(), p = page.AsobiPaint.prepare(page.AsobiCheck.reel(reels[name]));
+        const puts = record(() => p.draw(main.getContext("2d"), 400, 300, { t: 2, drive: [] })).filter((c) => c[0].canvas === main.id && c[1] === "drawImage")
+          .map((c) => [c.at(-1).globalCompositeOperation, +c.at(-1).globalAlpha.toFixed(3)]);
+        out[name] = puts;
+      }
+      console.log(JSON.stringify(out));
+    JS
+    reels = ways.transform_values { reel(_1, paper: [80, 60]) }
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(reels))
+    assert status.success?, err
+    assert_equal({ "fade" => [["multiply", 0.2]], "moved" => [["multiply", 0.2]], "blurred" => [["multiply", 0.2]], "see-through" => [["multiply", 0.1]],
+                   "group" => [["source-over", 0.2]] }, JSON.parse(out))
+  end
+
+  # A canvas blurs as far every way. Under a matrix that stretches one way
+  # more, an effect is drawn with that undone, then stretched (two layers
+  # more); an even one, turned or mirrored too, is drawn as ever.
+  def test_an_effect_is_stretched_with_its_picture
+    ways = { "even" => ->(a) { a.scale(2).rotate(30) }, "mirrored" => ->(a) { a.scale(width: -1, height: 1) }, "thin" => ->(a) { a.scale(width: 0.25, height: 1) },
+             "edge on" => ->(a) { a.scale(width: 0.0001, height: 1) } }
+    kinds = { "glow" => ->(a) { a.glowing(4) }, "gold" => ->(a) { a.glowing(4, color: :gold) }, "blur" => ->(a) { a.blurred(2) }, "shadow" => ->(a) { a.shadowed(3, blur: 4) } }
+    cases = kinds.flat_map { |kind, effect| ways.flat_map { |way, turn| [true, false].map { |filter| [[kind, way, filter], [reel(turn[effect[square(20)]], paper: [80, 60]), { filter: }]] } } }.to_h
+    got = paint(cases.transform_keys { _1.join(" ") })
+    got.each do |name, result|
+      assert_nil result["error"], name
+      assert_equal 0, result["newCanvases"], "#{name}: every layer goes back to the pool"
+    end
+    kinds.each_key do |kind|
+      assert_equal got["#{kind} even true"]["layers"], got["#{kind} mirrored true"]["layers"], kind
+      assert_equal got["#{kind} even true"]["layers"] + 2, got["#{kind} thin true"]["layers"], kind
+    end
+  end
+
+  # What a stretched blur costs and keeps: turning does not make its layers
+  # grow (each as wide as the widest and as tall as the tallest it was), a
+  # line is not squeezed out of its copy, and no canvas is longer than one can be.
+  def test_a_stretched_blur_stays_in_its_room
+    cases = { "turning" => rect(100, 2500).blurred(1).scale(width: 1, height: 0.04).spin(every: 4), "thin" => rect(1, 400).blurred(2).scale(width: 1, height: 0.04),
+              "long" => rect(180, 1000).blurred(3).scale(width: 1, height: 0.08).spin(every: 4) }.transform_values { reel(_1, paper: [100, 100]) }
+    script = <<~JS
+      const { Recorder, load } = require(process.argv[1]), reels = JSON.parse(require("fs").readFileSync(0, "utf8")), out = {};
+      for (const name in reels) {
+        const made = [], copies = [], side = name === "long" ? 1900 : 256, make = () => { const c = Recorder(), x = c.getContext("2d"), put = x.drawImage; made.push(c);
+          x.drawImage = (...a) => { const m = x.matrix(), least = Math.min(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])); if (Math.abs(least - 1) > 1e-6) copies.push(least); put(...a); }; return c; };
+        const page = load(process.argv[2], process.argv[3], make), main = Recorder(side, side), p = page.AsobiPaint.prepare(page.AsobiCheck.reel(reels[name]));
+        for (let i = 0; i <= 60; i++) p.draw(main.getContext("2d"), side, side, { t: i / 15, drive: [] });
+        out[name] = { sheets: made.reduce((a, c) => a + c.width * c.height, 0) / side / side, longest: Math.max(...made.flatMap((c) => [c.width, c.height])), least: copies[0] };
+      }
+      console.log(JSON.stringify(out));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(cases))
+    assert status.success?, err
+    got = JSON.parse(out)
+    got.each { |name, result| assert_operator result["sheets"], :<, 20, "#{name}: canvases' worth of layers"; assert_operator result["longest"], :<=, 16_384, name }
+    assert_operator got["thin"]["least"], :>=, 0.499, "thin: at least half a pixel is left of each"
+  end
+
+  # Words moving level are on a layer as wide as they are drawn: a font for
+  # screens (system-ui) is wider at its own size than at the 999 pixels they
+  # are measured at. A click finds them in one box, whatever was drawn last
+  # (a small copy of them has the hinted lines of its size). Words drawn far
+  # smaller than their size do not lean: it would be seen.
+  def test_moving_words_are_as_wide_as_they_are_drawn
+    script = <<~JS
+      const { Canvas, Recorder, load, leaning, record } = require(process.argv[1]), reels = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      const make = () => { const c = Canvas(), x = c.getContext(), wide = (m, by) => { for (const k of ["width", "actualBoundingBoxLeft", "actualBoundingBoxRight"]) m[k] *= by; return m; };
+        const measure = (s) => wide(x.measureText(s), parseFloat(x.font) < 100 ? 1.2 : 1), mine = new Proxy(x, { get: (t, k) => k === "measureText" ? measure : t[k], set: (t, k, v) => { t[k] = v; return true; } });
+        c.getContext = () => mine; return c; };
+      const page = load(process.argv[2], process.argv[3], make), of = (name, on = page) => on.AsobiPaint.prepare(on.AsobiCheck.reel(reels[name]));
+      const main = make(), draw = (p, t) => record(() => p.draw(main.getContext("2d"), 400, 300, { t, drive: p.reacts.map(() => 0) }));
+      const layers = draw(of("wide"), 0.3).filter((c) => c[0].canvas === main.id && c[1] === "drawImage").map((c) => c[2][3]);
+      const hits = ["small first", "small last"].map((name) => { const p = of(name); draw(p, 0); return [142, 150, 158].map((y) => p.hit(193, y).length); });
+      const other = load(process.argv[2], process.argv[3], make, undefined, leaning), lean = ["plain", "tiny"].map((name) => draw(of(name, other), 0.3).filter((c) => c[1] === "fillText").map((c) => c[3][1] / c[3][0]));
+      console.log(JSON.stringify({ layers, hits, lean }));
+    JS
+    t = text("Hi", size: 20)
+    reels = { "wide" => text("abcdefghij", size: 10).bounce, "small first" => [t.scale(0.01).move(right: 40), t.fade.when_clicked].to_art, "small last" => [t.fade.when_clicked, t.scale(0.01).move(right: 40)].to_art,
+              "plain" => text("Hi", size: 20).bounce, "tiny" => text("Hi", size: 5000).scale(0.002).bounce }.transform_values { reel(_1, paper: [400, 300]) }
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(reels))
+    assert status.success?, err
+    got = JSON.parse(out)
+    assert_equal 1, got["layers"].size
+    assert_operator got["layers"][0], :>=, 10 * 10 / 2 * 1.2, "a layer for all of the words"
+    assert_equal got["hits"][0], got["hits"][1], "the same clicks, whichever was drawn last"
+    assert_equal [1, 1, 1], got["hits"][0]
+    assert_in_delta 5e-4, got["lean"][0][0], 1e-9, "words lean, not to hop"
+    assert_equal [0], got["lean"][1], "tiny: level"
+  end
+
   # The topmost shape answers with all the reacts around it, innermost first
   # (a key's too); a shape under no react in front of them blocks them, as in
   # 0.3's SVG. A picture with no click or hover react answers nothing.
@@ -966,7 +1149,7 @@ class PaintTest < Minitest::Test
     r = moving(["frames", 0, 1, 0, [0, 0, 400, 300]], tracks:, shapes:, frames: [items(10)])
     out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(r))
     assert status.success?, err
-    assert_equal [[1, 0], [20, 0], [0, 1], [0, 20]], JSON.parse(out), "[words measured, paths made] in 20 frames"
+    assert_equal [[2, 20], [40, 20], [0, 1], [0, 20]], JSON.parse(out), "[words measured, paths made] in 20 frames (words that move: a path cuts their layer)"
   end
 
   SAFE = File.expand_path("web/paint-safe.js", __dir__)

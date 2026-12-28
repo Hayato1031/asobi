@@ -8,7 +8,8 @@
 // code: false, takes(key), hold(markup). And Canvas reels: checked, drawn once
 // (again only when a box or the pixel ratio changes), swapped with SVG reels
 // both ways; refused or with no painter on the page, never drawn. And photos:
-// read where the page says, drawn when they come.
+// read where the page says, drawn when they come, and one that cannot be read
+// said once (test/notice_test.rb).
 //
 //   node test/web/pending-check.js lib/asobi/web/player.js
 //
@@ -679,10 +680,13 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   frameQueue = []; // the players above are over
   for (const name of ["check.js", "paint.js"]) vm.runInContext(fs.readFileSync(path.join(web, name), "utf8"), sandbox);
   sandbox.Image = class {
-    constructor() { this.heard = []; images.push(this); }
-    addEventListener(name, f) { if (f) this.heard.push(f); }
+    constructor() { this.heard = { load: new Set, error: new Set }; images.push(this); }
+    addEventListener(name, f) { if (f) this.heard[name].add(f); }
+    tell(type) { this.over = true; this["on" + type](); this.heard[type].forEach((f) => f({ type, target: this })); }
   };
-  const came = (src) => images.filter((i) => i.src === src && !i.width).forEach((i) => { i.width = 80; i.height = 40; i.onload(); i.heard.forEach((f) => f()); });
+  const asks = (src) => images.filter((i) => i.src === src && !i.over);
+  const came = (src) => asks(src).forEach((i) => { i.width = 80; i.height = 40; i.tell("load"); });
+  const failed = (src) => asks(src).forEach((i) => i.tell("error"));
   // Every canvas made from now on counts the photos drawn on it, and how often it was cleared or filled.
   document.createElement = (tag) => {
     const e = create(tag);
@@ -743,6 +747,60 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   }
   document.createElement = create;
   out.photos = photos;
+
+  // ---- 11. a photo that cannot be read: the player says so, once ----
+  const lost = {}, told = warned.length, plain = { asobi: "canvas", v: 1, view: [0, 0, 9, 9], background: [0, 0, 0, 1], fps: 60, colors: [], gradients: [], looks: [], shapes: [], fonts: [], shared: [], scene: ["group", []], code: null, error: null };
+  // A player that shows photo n: what its note says from now on (said), and whether anything lit up (lit).
+  const watched = (n, options, extra) => {
+    const p = mount(options), note = p.controls.children[0], corner = p.root.children.find((c) => c.classList.contains("asobi-corner"));
+    p.said = []; p.lit = () => [p.controls, corner.children[1]].some((c) => c.classList.contains("asobi-on"));
+    Object.defineProperty(note, "textContent", { set: (words) => p.said.push(words) });
+    p.show = (m, more) => { p.player.update(reel(m, { ...extra, ...more })); run(50); };
+    p.show(n);
+    return p;
+  };
+  const answer = (p) => ({ said: p.said.slice(), lit: p.lit(), lost: [...p.player.lost] });
+  { // the sketch is saved again before and after; then another file, and the first one again (it is read again)
+    const p = watched(11), waiting = answer(p);
+    p.show(11, { code: "saved" }); failed(src(11)); run(100);
+    const first = answer(p);
+    p.show(11, { code: "saved again" }); run(5000); p.show(11);
+    const again = answer(p), read = images.length;
+    p.show(12); failed(src(12));
+    const other = answer(p);
+    p.show(11); failed(src(11));
+    lost.once = { waiting, first, again, other, back: answer(p), read: images.length - read, error: state(p).error };
+  }
+  { // one that comes; two, one of which does not
+    const p = watched(13);
+    came(src(13));
+    lost.good = answer(p);
+    p.show(14, { images: [{ id: id(14), src: src(14) }, { id: id(15), src: src(15) }] });
+    came(src(14)); failed(src(15));
+    lost.oneOfTwo = answer(p);
+  }
+  { // the picture has gone by, for one without photos, one with others, an SVG reel; with the photo in it as well: said
+    const gone = (next) => { const n = images.length + 100, p = watched(n); p.player.update(next(n)); run(50); failed(src(n)); return answer(p); };
+    lost.gone = [() => plain, () => reel(99), () => motion("w", 2)].map(gone);
+    lost.stays = gone((n) => reel(n, { code: "newer" })).said;
+    // held back by an error: the picture with the hole is still there
+    lost.error = gone(() => ({ error: "NameError", code: "x" })).said;
+  }
+  // nothing where there are no buttons (nor do the sliders light up), and nothing on a stage; Japanese
+  const slider = { values: { sliders: ["size"] }, scene: ["react", { turn: "value", slider: "size" }, spin.scene] }, fails = (n, options, extra, act) => {
+    const p = watched(n, options, extra);
+    if (act) act(p);
+    failed(src(n));
+    return answer(p);
+  };
+  lost.quiet = {
+    noControls: fails(21, { controls: false }), stage: fails(22, { controls: false, keys: false, sound: false }), knobs: fails(23, { controls: false, knobs: true }, slider),
+    reel: fails(24, {}, { controls: false, ...slider }),
+    follower: fails(25, {}, {}, (p) => p.player.follow({ type: "clock", id: "lead", origin: now, paused: null, hidden: false }))
+  };
+  lost.ja = fails(26, { language: "ja" }).said;
+  lost.warned = warned.splice(told);
+  out.lost = lost;
 }
 
 console.log(JSON.stringify(out));

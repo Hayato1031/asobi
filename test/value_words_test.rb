@@ -32,7 +32,7 @@ class ValueWordsTest < Minitest::Test
   # canvases: { name: [the farthest two numbers are apart, or both calls when
   # they are not the same, for each place] }.
   PAINTER = <<~'JS'
-    const { Canvas, load, record } = require(process.argv[1]), page = load(process.argv[2], process.argv[3]);
+    const { Canvas, load, leaning, record } = require(process.argv[1]), page = load(process.argv[2], process.argv[3], undefined, undefined, leaning);
     const parse = require("vm").runInContext("JSON.parse", page), out = {};
     // What drawing it asks a canvas for, and the numbers in that (those of a colour as hundredths).
     function asked(reel, v) {
@@ -859,7 +859,9 @@ class ValueWordsTest < Minitest::Test
              "frames that no rule keeps after a while, in a ring"].freeze
 
   # Also where the value is between two of the places its pictures were made
-  # for, the browser draws what the number of that place would.
+  # for, the browser draws what the number of that place would. Words that grow
+  # have their middle where the font has it, and words that stay where the lines
+  # of the font are in whole pixels: up to half a pixel (here 1) apart.
   def test_the_browser_draws_the_places_between
     node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
     skip("node is not installed") unless node
@@ -877,7 +879,7 @@ class ValueWordsTest < Minitest::Test
     JSON.parse(out).each do |name, apart|
       apart.zip(places) do |far, v|
         assert_kind_of Numeric, far, "#{name} at #{v} draws something else"
-        assert_operator far, :<, 0.02, "#{name} at #{v}"
+        assert_operator far, :<, name.start_with?("text(size:)") ? 0.5 : 0.02, "#{name} at #{v}"
       end
     end
   end

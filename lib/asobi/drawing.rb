@@ -275,8 +275,9 @@ module Asobi
         out[key] = value.is_a?(Gradient) ? gradient(value, spread) : value
       end
       if group && spread && (out[:fill].is_a?(Hash) || out[:stroke].is_a?(Hash))
-        area = Style.stroked?(style) ? spread.grow(Style.stroke_width(style) / 2.0) : spread
-        out[:sheet] = { paint: out[:fill].is_a?(Hash) ? :fill : :stroke, box: area }
+        area = Box.union([Box.new(*spread.deconstruct), box]) # (its words are those of now: what they were in another frame is no part of the picture)
+        area = area.grow(Style.stroke_width(style) / 2.0) if Style.stroked?(style)
+        out[:sheet] = { paint: out[:fill].is_a?(Hash) ? :fill : :stroke, box: area.whole }
       end
       return nil if style[:effects] && !effects(out, style, box)
 
@@ -313,6 +314,9 @@ module Asobi
     # [one effect as the drawing gives it, the box after it] on a picture
     # whose box (with everything applied so far) is +box+. Every effect
     # says its +box+ and the +area+ it may paint (box plus what it spills).
+    # The area, like a clip's window_box and the :sheet's box, has room for
+    # all that letters may reach outside their box (Box#whole): what is not
+    # in it is cut off. Gradients and places go by the box alone.
     #
     #   { effect: "glow", size:, color: }             color nil: the picture's own
     #   { effect: "blur", amount: }
@@ -344,14 +348,14 @@ module Asobi
         when :clip
           window_box = value.box(IDENTITY)
           if window_box
-            clip = { effect: "clip", window: value, window_box: }
+            clip = { effect: "clip", window: value, window_box: window_box.whole }
             clip[:tile] = true if tiling?(value)
             clip
           end
         end
       if entry
         entry[:box] = box
-        entry[:area] = after
+        entry[:area] = after&.whole
       end
       [entry, after]
     end

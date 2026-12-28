@@ -305,12 +305,12 @@ module Asobi
       ok = name.is_a?(String) && (name.size == 1 || name.match?(/\A[A-Za-z][A-Za-z0-9]+\z/))
       raise Messages.error(ArgumentError, :bad_key, got: Check.shown(key)) unless ok
 
-      name.downcase == "space" ? " " : name
+      name.downcase == "space" ? " " : name.dup.freeze # (yours may change)
     end
 
     def beat_source(from)
       name = from.to_s if from.is_a?(Symbol) || from.is_a?(String)
-      return name if BEAT_SOURCES.include?(name)
+      return name.dup.freeze if BEAT_SOURCES.include?(name)
 
       raise Messages.error(ArgumentError, :bad_beat_source, got: Check.shown(from), sources: list(BEAT_SOURCES))
     end

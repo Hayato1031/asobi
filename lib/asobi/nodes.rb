@@ -44,7 +44,9 @@ module Asobi
   # Words, centred on the origin. The box is an estimate: about 0.6 of the
   # size per Latin letter, a full size per wide (e.g. Japanese) character.
   # Only the browser knows the real width, so the words may end a little
-  # inside or outside their box.
+  # inside or outside their box. So the box also says how far they may
+  # reach at most, in nearly any font (Box#words): an effect cuts off what
+  # it does not expect.
   #
   # +align+ says where the words sit in their box. :center (the usual) puts
   # them in its middle both ways. A side (:left, :right, :top, :bottom) or
@@ -60,14 +62,20 @@ module Asobi
         raise ArgumentError, "a Text's align is one of #{Asobi::Text::ALIGNS.map(&:inspect).join(", ")} (got #{align.inspect})"
       end
 
-      super(string: string.to_s.dup.freeze, size: size.to_f, font: font&.to_s&.freeze, align:)
+      string = string.to_s.dup.freeze
+      size = size.to_f
+      @estimated_width = string.each_char.sum { |ch| ch.ascii_only? ? 0.6 : 1.0 } * size
+      @reach = Asobi::Text.reach(string, size, align, @estimated_width)
+      super(string:, size:, font: font&.to_s&.dup&.freeze, align:)
     end
 
-    def estimated_width
-      string.each_char.sum { |ch| ch.ascii_only? ? 0.6 : 1.0 } * size
-    end
+    attr_reader :estimated_width
 
-    def box(m) = string.empty? ? nil : Asobi::Box.of_rect(estimated_width, size * 1.2, m)
+    def box(m)
+      return nil if string.empty?
+
+      Asobi::Box.of_rect(estimated_width, size * 1.2, m, reached(m))
+    end
 
     # The side the words keep to across (:left, :right or nil) and along
     # (:top, :bottom or nil).
@@ -112,6 +120,54 @@ module Asobi
 
   class Text
     ALIGNS = %i[center left right top bottom top_left top_right bottom_left bottom_right].freeze
+
+    # How far letters may reach (Text#reach), for a size of 1. Measured in
+    # Chrome in some 50 fonts: a W is up to 1.0 wide, a little more in a few
+    # (what is painted on has some room to spare: SVG's region), an emoji
+    # 1.0 to 1.25. In the middle of the box, letters stand up to 0.2 out
+    # above and below; flush with its top or bottom, tails hang up to 0.3
+    # out below. An f or a j leans out a little before its own start or end.
+    # Only a font of flourishes (Zapfino) goes further.
+    WIDEST = 1.0
+    WIDEST_OTHER = 1.3 # not ASCII
+    ABOVE = 0.2
+    BELOW = 0.3
+    LEAN = 0.1
+
+    # Where the letters may be when their box is +width+ wide, as the middle
+    # of that and half of its size (x, y, w, h): half of what they may be
+    # wider goes to each side, or all of it to the far one when they keep to
+    # a side. Worked out once for a Text: a page of letters that move asks
+    # for thousands of boxes a frame.
+    def self.reach(string, size, align, width)
+      ascii = string.ascii_only? ? string.length : string.each_char.count(&:ascii_only?)
+      most = (ascii * WIDEST + (string.length - ascii) * WIDEST_OTHER) * size
+      up = down = size * (0.6 + ABOVE)
+      left = right = most / 2
+      unless align == :center
+        if align.end_with?("left")
+          left = width / 2 + size * LEAN
+          right = most - width / 2
+        elsif align.end_with?("right")
+          left = most - width / 2
+          right = width / 2 + size * LEAN
+        end
+        down = size * (0.6 + BELOW) if align.start_with?("top", "bottom")
+      end
+      [(right - left) / 2, (down - up) / 2, (left + right) / 2, (up + down) / 2].freeze
+    end
+
+    private
+
+    # The box around that, under +m+ (Box.of_rect in short).
+    def reached(m)
+      x, y, w, h = @reach
+      middle_x = m.a * x + m.c * y + m.e
+      middle_y = m.b * x + m.d * y + m.f
+      wide = (m.a * w).abs + (m.c * h).abs
+      high = (m.b * w).abs + (m.d * h).abs
+      Box.new(middle_x - wide, middle_y - high, middle_x + wide, middle_y + high)
+    end
   end
 
   # Invisible, but takes up room. Useful as a gap in a row.
@@ -315,6 +371,10 @@ module Asobi
       self
     end
     private :made
+
+    # (a Hash is equal in any order, but which effect comes first shows)
+    def ==(other) = super && Asobi::Effects.same_order?(style[:effects], other.style[:effects])
+    def eql?(other) = super && Asobi::Effects.same_order?(style[:effects], other.style[:effects])
 
     def box(m)
       inner = art.box(m)

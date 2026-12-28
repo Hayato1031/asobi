@@ -590,6 +590,15 @@ module Asobi
         @y0 = [@y0, box.y0 - spill].min
         @x1 = [@x1, box.x1 + spill].max
         @y1 = [@y1, box.y1 + spill].max
+        reach_words(box.words, spill) if box.words
+      end
+
+      # As far as the letters in it may reach (Box#words).
+      def reach_words(words, spill)
+        @words_x0 = [@words_x0, words.x0 - spill].min
+        @words_y0 = [@words_y0, words.y0 - spill].min
+        @words_x1 = [@words_x1, words.x1 + spill].max
+        @words_y1 = [@words_y1, words.y1 + spill].max
       end
 
       # Canvas.num, here again: it is asked for every number of every picture.
@@ -653,6 +662,8 @@ module Asobi
         @outlines = {}.compare_by_identity
         @x0 = @y0 = Float::INFINITY
         @x1 = @y1 = -Float::INFINITY
+        @words_x0 = @words_y0 = Float::INFINITY
+        @words_x1 = @words_y1 = -Float::INFINITY
         pictures.each do |picture|
           @met = nil
           Build.by_nodes ? read_settled(picture, fill, stroke, width, 0.0) : walk_all([picture], fill, stroke, width, 0.0)
@@ -664,7 +675,12 @@ module Asobi
 
       # The box of the frame just read, as the picture itself has it
       # (art.box(IDENTITY)); nil when it has none.
-      def box = @x0 <= @x1 ? Box.new(@x0, @y0, @x1, @y1) : nil
+      def box
+        return unless @x0 <= @x1
+
+        words = Box.new(@words_x0, @words_y0, @words_x1, @words_y1) if @words_x0 <= @words_x1
+        Box.new(@x0, @y0, @x1, @y1).with_words(words)
+      end
 
       private
 

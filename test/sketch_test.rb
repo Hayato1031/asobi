@@ -70,6 +70,14 @@ class SketchTest < Minitest::Test
     end
   end
 
+  # It is an error every time it is asked for, not only the first.
+  def test_a_block_moved_from_outside_is_told_again
+    n = 0
+    ball = circle(3).animate(2) { |c, _| n += 1; c.move(right: n) }
+    3.times { assert_raises(ArgumentError) { ball.at(0) } }
+    assert_raises(ArgumentError) { Asobi::Reel.of(ball, renderer: :canvas) }
+  end
+
   def test_show_takes_a_list_with_pictures_in_motion
     lists = ["[circle(2), circle(5).pulse]", "[[circle(2)], [circle(5).pulse]]", "{ a: circle(2).pulse }", "[circle(2).pulse, circle(5).spin]",
              "[circle(2), circle(5)]", "[1, 2]"]

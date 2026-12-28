@@ -16,21 +16,23 @@ const A = "a1b2c3d4e5f6", B = "0123456789ab";
 const url = (id) => "/image/" + id;
 
 // A page of its own. images: every Image it made; came(url, width, height)
-// brings the ones asked for there, failed(url) says they cannot be read.
+// brings the ones asked for there, failed(url) says they cannot be read: each
+// tells who listens once, as a browser does.
 function page() {
   const images = [], said = [], window = load(paint, check);
   window.Image = class {
-    constructor() { this.kind = "photo"; this.heard = new Set; images.push(this); }
-    addEventListener(name, f) { if (name === "load" && f) this.heard.add(f); }
+    constructor() { this.kind = "photo"; this.heard = { load: new Set, error: new Set }; images.push(this); }
+    addEventListener(name, f) { if (f) this.heard[name].add(f); }
+    tell(type) { this["on" + type](); this.heard[type].forEach((f) => f({ type, target: this })); }
   };
   window.console = { warn: (...words) => said.push(words.join(" ")) };
   const read = vm.runInContext("JSON.parse", window), asked = (src) => images.filter((i) => i.src === src);
   return {
-    images, said, main: Canvas(),
+    window, images, said, main: Canvas(),
     came(src, width, height) {
-      for (const i of asked(src)) { Object.assign(i, { width, height }); i.onload(); i.heard.forEach((f) => f()); }
+      for (const i of asked(src)) { Object.assign(i, { width, height }); i.tell("load"); }
     },
-    failed(src) { asked(src).forEach((i) => i.onerror()); },
+    failed(src) { asked(src).forEach((i) => i.tell("error")); },
     // The picture of a reel of these tables (checked first, as the player does).
     picture(tables, ...more) { return window.AsobiPaint.prepare(window.AsobiCheck.reel(read(JSON.stringify({ ...REEL, ...tables }))), ...more); },
     // What drawing it asks for after the background: { canvas, name, args, m, fields } each.
@@ -59,7 +61,7 @@ const out = {};
 {
   const it = page();
   let heard = 0;
-  const picture = it.picture({}, undefined, () => heard++);
+  const picture = it.picture({}, undefined, (e) => heard += e.type === "load");
   const before = [names(it.draw(picture)), heard];
   it.came(url(A), 80, 40);
   out.waits = { asked: it.images.map((i) => i.src), before, heard, after: it.draw(picture).map(plain), said: it.said };
@@ -140,11 +142,24 @@ out.sizes = Object.fromEntries([[4000, 3000], [2048, 1536], [300, 200], [1, 1], 
   out.kept = { here, seen, src: it.images.at(-2).src, drawn: names(it.draw(picture)), nowhere: [names(it.draw(nowhere)), "src" in it.images.at(-1)], said: it.said };
 }
 
-// One that cannot be read: a line in the console, and the rest of the picture.
+// One that cannot be read: a line in the console, a word to the player (which
+// of the picture's photos it is, once though the sketch was saved again), and
+// the rest of the picture. The one beside it comes as ever.
 {
-  const it = page(), picture = it.picture({ shapes: [["image", 0, 40, 20], ["circle", 3]], looks: [{ own: true }, { fill: 0 }], scene: ["group", [["draw", 0, 0], ["draw", 1, 1]]] });
-  it.failed(url(A));
-  out.failed = { said: it.said, drawn: names(it.draw(picture)) };
+  const it = page(), heard = [], came = (e) => heard.push([e.type, e.target.id, picture.photos.indexOf(e.target)]);
+  const tables = { images: [{ id: B, src: url(B) }, { id: A, src: url(A) }], shapes: [["image", 1, 40, 20], ["circle", 3]], looks: [{ own: true }, { fill: 0 }],
+                   scene: ["group", [["draw", 0, 0], ["draw", 1, 1]]] };
+  it.picture(tables, undefined, came);
+  const picture = it.picture(tables, undefined, came);
+  it.failed(url(A)); it.came(url(B), 80, 40);
+  // A player opened later hears of it too, and one that does not ask does not mind.
+  const later = [];
+  it.window.setTimeout = (f, ms, ...more) => later.push([f, more]);
+  let next = null;
+  const told = [], nextCame = (e) => told.push([e.type === "load", e.target.id, next.photos.indexOf(e.target)]);
+  next = it.picture(tables, undefined, nextCame); it.picture(tables);
+  later.forEach(([f, more]) => f(...more));
+  out.failed = { said: it.said, heard, drawn: names(it.draw(picture)), told };
 }
 
 // Clicks: its rectangle, there yet or not, and whatever is clear in it.

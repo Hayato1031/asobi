@@ -1030,13 +1030,11 @@ module Asobi
     def reacting?(node)
       case node
       when Reaction then true
-      when Many then node.layers.any? { reacting?(_1) }
+      when Many then node.layers.any? { reacting?(_1) } || reacting?(node.style[:effects]&.[](:clip))
       when Transformed then reacting?(node.art)
       when Shared then Memo.recall(:reacting, node) { reacting?(node.art) }
       when Room then reacting?(node.art)
-      when Styled
-        window = node.style[:effects]&.[](:clip)
-        reacting?(node.art) || (!window.nil? && reacting?(window))
+      when Styled then reacting?(node.art) || reacting?(node.style[:effects]&.[](:clip))
       when Clock::React then true
       when Clock::Word, Clock::Later then reacting?(node.child)
       when Clock::Frames then !node.child.nil? && reacting?(node.child)
