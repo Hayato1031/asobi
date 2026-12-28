@@ -239,3 +239,9 @@
 # else differs: the same shapes, places and views.
 - item: "examples/showcase/poster.rb"
   reason: "0.5.2: the filters of the glowing words and of the rings of letters cover more (the word in the middle: 145.9 x 73.9 -> 185.5 x 93.5); filter ids follow the region."
+
+# --- 0.5.3: words in a kaleidoscope are cut by its wedges alone -------------------
+# The window of a slice has room for all that letters may reach outside their
+# estimated box; before, its far side cut them off. The same places and views.
+- item: "words.yml: kaleidoscope, example 2"
+  reason: "0.5.3: text(\"asobi\").kaleidoscope(5, mirror: false): the far sides of the five windows are further out (their straight sides are the same); window ids follow the path."

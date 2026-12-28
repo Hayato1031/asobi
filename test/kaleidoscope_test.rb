@@ -228,6 +228,55 @@ class KaleidoscopeTest < Minitest::Test
     end
   end
 
+  # The box of words is an estimate, and letters may reach out of it
+  # (Box#words): they are cut by the wedge, never where their box ends.
+  def test_words_are_cut_by_the_wedge_alone
+    wow = text("WOW", size: 36)
+    pictures = [wow, wow.move(right: 60), wow.rotate(30).move(down: 40), text("SUMMER", size: 36).rotate(90),
+                wow.flush_to(x: :left).move(up: 20), wow.on(circle(20)), wow.kaleidoscope(3)]
+    pictures.product([[2, true], [4, true], [6, true], [2, false], [5, false]]).each do |picture, (n, mirror)|
+      k = picture.kaleidoscope(n, mirror:)
+      name = "#{picture.inspect[0, 80]} #{n} #{mirror}"
+      width = (mirror ? 180.0 : 360.0) / n
+      from = (mirror ? 0.0 : -width / 2) + facing(k) * width
+      corners = windows(k)[facing(k)]
+      in_wedge = ->(x, y, spare = 0) { ((Math.atan2(x, -y) * 180 / Math::PI) - from + spare) % 360 <= width + 2 * spare }
+      art, turned = picture.is_a?(Asobi::Transformed) ? [picture.art, picture.matrix] : [picture, Asobi::IDENTITY]
+      reach = art.bounds.whole
+      assert_operator reach.width, :>, art.bounds.width, name
+      (0..20).to_a.product((0..20).to_a).each do |i, j|
+        x, y = turned.apply(reach.x0 + reach.width * i / 20.0, reach.y0 + reach.height * j / 20.0)
+        assert inside?(corners, x, y), "#{name}: #{x}, #{y} is cut off" if in_wedge.(x, y)
+      end
+      corners.each { |x, y| assert in_wedge.(x, y, 1e-6), "#{name}: a corner out of the wedge" unless Math.hypot(x, y) < 1e-9 }
+    end
+    # 54 to the side and 28.8 up, and a little: as the reels have it.
+    assert_includes wow.kaleidoscope(2).to_svg, '<path d="M 0 -35.2 L 60.4 -35.2 L 60.4 0 L 0 0 Z"/>'
+    assert_includes Asobi::Reel.of(wow.kaleidoscope(2), renderer: :canvas)["shapes"].map { _1[1] }, [0, 0, -35.2, 1, 60.4, -35.2, 1, 60.4, 0, 1, 0, 0, 4]
+  end
+
+  def test_only_words_need_a_wider_window
+    plans = ->(k) { k.map { _1.style[:effects][:clip].plan } }
+    wow = text("WOW", size: 36)
+    assert_equal [nil] * 12, plans.(flower.kaleidoscope)
+    assert_equal [nil] * 12, plans.(wow.on(circle(90)).kaleidoscope) # all of them well inside something bigger
+    assert_equal 12, plans.(wow.kaleidoscope).compact.size
+    assert_equal 12, plans.(wow.spin.kaleidoscope.at(0.3)).compact.size
+    # The window that their box asks for says how big a slice is, as it would for a plain shape.
+    plain = rect(wow.bounds.width, wow.bounds.height)
+    assert_equal plain.kaleidoscope.map(&:bounds), wow.kaleidoscope.map(&:bounds)
+    assert_equal windows(plain.kaleidoscope), plans.(wow.kaleidoscope).map { |path| path.commands.filter_map { |name, *xy| xy unless name == :close } }
+  end
+
+  # A word that only its letters bring into the wedge is not left out.
+  def test_slices_keep_a_word_whose_letters_may_show
+    word = text("WWWW", size: 36).flush_to(x: :left)
+    seen, gone = [95, 135].map { |left| word.move(left:, up: 40) } # its box ends 52 and 92 left of the wedge
+    k = Asobi::Many.new([circle(5), seen, gone]).kaleidoscope(6)
+    assert_equal 0, facing(k)
+    assert_equal [circle(5), seen], inside(k).items
+  end
+
   def test_what_lies_on_the_seam_is_mirrored_into_a_whole
     k = circle(10).move(up: 30).kaleidoscope(6)
     # Half the dot and its mirror image make a whole dot, six times round.
