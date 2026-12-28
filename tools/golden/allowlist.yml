@@ -232,3 +232,10 @@
   reason: "new in 0.5.0: animate(2.4).when_hovered.sounding(note); 0.3.0 has no when_hovered, and the SVG run stops at :svg_hovered."
 - item: "examples/harp.rb"
   reason: "new in 0.5.0: animate(2.4).when_hovered.sounding(note); 0.3.0 has no when_hovered, and the SVG run stops at :svg_hovered."
+
+# --- 0.5.2: words in effects keep their ends (Box#words) --------------------------
+# What an effect may paint on has room for all that letters may reach outside
+# their estimated box; before, the ends of wide words were cut off. Nothing
+# else differs: the same shapes, places and views.
+- item: "examples/showcase/poster.rb"
+  reason: "0.5.2: the filters of the glowing words and of the rings of letters cover more (the word in the middle: 145.9 x 73.9 -> 185.5 x 93.5); filter ids follow the region."

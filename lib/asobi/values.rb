@@ -1757,7 +1757,9 @@ module Asobi
       # and with it the reel has the word around it once for all of those.
       def roomy(room)
         step = 2.0**Math.log2([room.width, room.height, 1e-3].max / 16).ceil
-        Box.new(*[room.x0, room.y0].map { ((_1 / step) + 1e-6).floor * step }, *[room.x1, room.y1].map { ((_1 / step) - 1e-6).ceil * step })
+        room.alike do |box|
+          Box.new(*[box.x0, box.y0].map { ((_1 / step) + 1e-6).floor * step }, *[box.x1, box.y1].map { ((_1 / step) - 1e-6).ceil * step })
+        end
       end
 
       # The parts in +node+ are under a look that is another one at every

@@ -44,7 +44,9 @@ module Asobi
   # Words, centred on the origin. The box is an estimate: about 0.6 of the
   # size per Latin letter, a full size per wide (e.g. Japanese) character.
   # Only the browser knows the real width, so the words may end a little
-  # inside or outside their box.
+  # inside or outside their box. So the box also says how far they may
+  # reach at most, in nearly any font (Box#words): an effect cuts off what
+  # it does not expect.
   #
   # +align+ says where the words sit in their box. :center (the usual) puts
   # them in its middle both ways. A side (:left, :right, :top, :bottom) or
@@ -67,7 +69,12 @@ module Asobi
       string.each_char.sum { |ch| ch.ascii_only? ? 0.6 : 1.0 } * size
     end
 
-    def box(m) = string.empty? ? nil : Asobi::Box.of_rect(estimated_width, size * 1.2, m)
+    def box(m)
+      return nil if string.empty?
+
+      width = estimated_width
+      Asobi::Box.of_rect(width, size * 1.2, m, reach(width, m))
+    end
 
     # The side the words keep to across (:left, :right or nil) and along
     # (:top, :bottom or nil).
@@ -112,6 +119,57 @@ module Asobi
 
   class Text
     ALIGNS = %i[center left right top bottom top_left top_right bottom_left bottom_right].freeze
+
+    # How far letters may reach (Text#reach), for a size of 1. Measured in
+    # Chrome in some 50 fonts: a W is up to 1.0 wide, a little more in a few
+    # (what is painted on has some room to spare: SVG's region), an emoji
+    # 1.0 to 1.25. In the middle of the box, letters stand up to 0.2 out
+    # above and below; flush with its top or bottom, tails hang up to 0.3
+    # out below. An f or a j leans out a little before its own start or end.
+    # Only a font of flourishes (Zapfino) goes further.
+    WIDEST = 1.0
+    WIDEST_OTHER = 1.3 # not ASCII
+    ABOVE = 0.2
+    BELOW = 0.3
+    LEAN = 0.1
+
+    private
+
+    # Where the letters may be, under +m+, when their box is +width+ wide:
+    # half of what they may be wider goes to each side, or all of it to the
+    # far one when they keep to a side.
+    def reach(width, m)
+      ascii = string.ascii_only? ? string.length : string.each_char.count(&:ascii_only?)
+      most = (ascii * WIDEST + (string.length - ascii) * WIDEST_OTHER) * size
+      up = down = size * (0.6 + ABOVE)
+      left = right = most / 2
+      unless align == :center
+        case across
+        when :left
+          left = width / 2 + size * LEAN
+          right = most - width / 2
+        when :right
+          left = most - width / 2
+          right = width / 2 + size * LEAN
+        end
+        down = size * (0.6 + BELOW) if along
+      end
+      around(-left, -up, right, down, m)
+    end
+
+    # The box around these edges, under +m+. (Box.of_rect in short: a page of
+    # letters that move asks for thousands a frame.)
+    def around(left, top, right, bottom, m)
+      x = (left + right) / 2
+      y = (top + bottom) / 2
+      w = right - x
+      h = bottom - y
+      middle_x = m.a * x + m.c * y + m.e
+      middle_y = m.b * x + m.d * y + m.f
+      wide = (m.a * w).abs + (m.c * h).abs
+      high = (m.b * w).abs + (m.d * h).abs
+      Box.new(middle_x - wide, middle_y - high, middle_x + wide, middle_y + high)
+    end
   end
 
   # Invisible, but takes up room. Useful as a gap in a row.

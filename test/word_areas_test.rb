@@ -1,0 +1,230 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+require "json"
+require "tmpdir"
+
+# Words with an effect keep their ends. asobi cannot measure words: their box
+# is an estimate that pictures are lined up by (DESIGN.md section 4), and
+# "WOW" is wider than it. An effect, a sheet of gradient and a window paint
+# only within an area, so that is worked out from how far the letters may
+# reach at most (Box#words). These check that the area is wide enough in both
+# renderers whatever is done with the words, that nothing else goes by it,
+# and, in a real browser, that no ink is lost.
+class WordAreasTest < Minitest::Test
+  B = Asobi::Box
+  WIDE = 36.0 # as wide as a letter gets, at size 36
+  GREEN = { from: :green, to: :blue }.freeze
+
+  # What cuts a picture to an area, around +art+.
+  CUTS = {
+    glow: ->(art) { art.glowing(2) },
+    blur: ->(art) { art.blurred(0.5) },
+    shadow: ->(art) { art.shadowed(blur: 1) },
+    sheet: ->(art) { Asobi.gather([art]) { Asobi::Many.new(_1) }.colored(**GREEN) }, # (a group of one)
+    window: ->(art) { rect(700, 300).clipped_by(art) }
+  }.freeze
+
+  def words(string = "MOMO", **options) = text(string, size: 36, **options)
+
+  # Every area that +art+ (a picture or a motion) is cut to, as Boxes: in
+  # its SVG (the regions of filters and masks, of every frame of a reel) and
+  # in its Canvas reel (the regions and sheets of its looks).
+  def areas(art) = { svg: svg_areas(art), canvas: canvas_areas(art) }
+
+  def svg_areas(art)
+    reel = Asobi::Reel.of(art, renderer: :svg)
+    svg = [*reel["frames"], *reel["parts"]&.values&.flat_map { _1["frames"] }].join
+    number = '="([^"]+)"'
+    boxes(svg.scan(/<(?:filter|mask) [^>]*?x#{number} y#{number} width#{number} height#{number}/).map { |found| found.map(&:to_f) })
+  end
+
+  def canvas_areas(art) = boxes(looks_of(art).flat_map { [_1["region"], _1["sheet"]&.drop(1)] }.compact)
+
+  def boxes(areas) = areas.uniq.map { |x, y, w, h| B.new(x, y, x + w, y + h) }
+
+  # The looks of a Canvas reel that cut to an area.
+  def looks_of(art)
+    reel = Asobi::Reel.of(art, renderer: :canvas)
+    looks([reel["scene"], reel["shared"], whole_frames(reel)])
+  end
+
+  def looks(node)
+    case node
+    when Array then node.flat_map { looks(_1) }
+    when Hash then node.key?("region") ? [node] : node.values.flat_map { looks(_1) }
+    else []
+    end
+  end
+
+  # Every area of +art+ holds +reach+ [left, top, right, bottom], and there is
+  # one in each renderer.
+  def assert_room_for(reach, art, message = nil)
+    areas(art).each do |renderer, found|
+      refute_empty found, "#{message}: #{renderer}"
+      found.each do |b|
+        inside = b.x0 <= reach[0] && b.y0 <= reach[1] && b.x1 >= reach[2] && b.y1 >= reach[3]
+        assert inside, "#{message}: #{renderer} cuts to #{b.deconstruct}, the letters may reach #{reach}"
+      end
+    end
+  end
+
+  # --- wide enough --------------------------------------------------------------
+
+  def test_every_area_has_room_for_wide_letters
+    CUTS.each do |name, cut|
+      assert_room_for [-2 * WIDE, -18, 2 * WIDE, 18], cut.(words), name
+      row = [words("SUMMER"), circle(3), words("WOW")].to_art.in_row
+      ends = [row[0].bounds.cx - 3 * WIDE, row[2].bounds.cx + 1.5 * WIDE]
+      assert_room_for [ends[0], -18, ends[1], 18], cut.(row), "#{name} on a row"
+    end
+    CUTS.to_a.combination(2) do |(first, one), (second, other)|
+      assert_room_for [-2 * WIDE, -18, 2 * WIDE, 18], other.(one.(words)), "#{first}, then #{second}"
+    end
+  end
+
+  # An emoji is up to 1.25 of the size wide; other letters are guessed right.
+  def test_wide_characters_have_room_too
+    assert_room_for [-3 * 1.25 * WIDE, -20, 3 * 1.25 * WIDE, 20], words("⭐🎵⭐🎵⭐🎵").glowing(2)
+  end
+
+  def test_words_resized_and_turned
+    CUTS.each do |name, cut|
+      assert_room_for [-4 * WIDE, -9, 4 * WIDE, 9], cut.(words.scale(2, height: 0.5)), "#{name}, wide"
+      assert_room_for [-WIDE, -54, WIDE, 54], cut.(words.scale(0.5, height: 3)), "#{name}, tall"
+      assert_room_for [-18, -2 * WIDE, 18, 2 * WIDE], cut.(words.rotate(90)), "#{name}, on its side"
+      assert_room_for [-2 * WIDE, -18, 2 * WIDE, 18], cut.(words).scale(3), "#{name}, resized after" # its own lengths
+    end
+  end
+
+  # Flush with a side, all that is not known is on the far one.
+  def test_words_that_keep_to_a_side
+    CUTS.each do |name, cut|
+      x = words.bounds.x1
+      y = words.bounds.y1
+      assert_room_for [-x, -18, 4 * WIDE - x, 18], cut.(words.flush_to(x: :left)), "#{name}, left"
+      assert_room_for [x - 4 * WIDE, -18, x, 18], cut.(words.flush_to(x: :right)), "#{name}, right"
+      assert_room_for [-2 * WIDE, -y, 2 * WIDE, y + 9], cut.(words.flush_to(y: :bottom)), "#{name}: the tails of g and y under the line"
+      assert_room_for [-2 * WIDE, -y, 2 * WIDE, y + 9], cut.(words.flush_to(y: :top)), "#{name}, top"
+    end
+  end
+
+  def test_words_that_move
+    CUTS.each do |name, cut|
+      at_rest = [-2 * WIDE, -18, 2 * WIDE, 18]
+      assert_room_for at_rest, cut.(words).pulse, "#{name}, inside a pulse"
+      assert_room_for at_rest, cut.(words.pulse), "#{name} on a pulse"
+      assert_room_for at_rest, cut.(words.animate(1) { |art, t| art.move(right: t) }).move(left: 0), "#{name} on your own frames" unless name == :window
+      assert_room_for at_rest, cut.(words.pulse.when_clicked), "#{name} on a reaction"
+      assert_room_for at_rest, cut.(words.fade.pulse), "#{name} on two words"
+    end
+    canvas = ->(art) { B.union(canvas_areas(art)) }
+    assert_operator canvas.(words.pulse(to: 2).glowing(2)).x1, :>=, 4 * WIDE, "as big as it gets"
+    assert_operator canvas.(words.spin.glowing(2)).y1, :>=, 2 * WIDE, "as it turns"
+    assert_operator canvas.(words.sway(by: 90).glowing(2)).y1, :>=, 2 * WIDE
+    assert_operator canvas.(words.drift(right: 50).glowing(2)).x1, :>=, 2 * WIDE + 50
+    assert_operator canvas.(words.bounce(height: 50).glowing(2)).y0, :<=, -18 - 50
+    assert_operator canvas.(words.orbit(radius: 50).glowing(2)).x1, :>=, 2 * WIDE + 50
+    assert_operator canvas.([words, words].to_art.in_column.pulse.one_by_one.glowing(2)).x1, :>=, 2 * WIDE
+    low = by(:music, :low)
+    assert_operator canvas.(words.scale(1 + low).glowing(2)).x1, :>=, 4 * WIDE, "where the value is 1"
+    assert_operator canvas.(text("MOMO", size: 18 + low * 18).glowing(2)).x1, :>=, 2 * WIDE
+    assert_operator canvas.(words.animate(1) { |art, t| art.scale(1 + Math.sin(t * Math::PI)) }.glowing(2)).x1, :>=, 4 * WIDE, "in your own frames"
+    # Frames that a Canvas reel writes as numbers that change, each measured on the way.
+    many = words.animate(1) { |art, t| art.repeat(9).change_each { |one, u| one.move(down: 40 * u).rotate(t * 20 * u) } }
+    assert_operator canvas.(many.glowing(2)).x1, :>=, 2 * WIDE
+  end
+
+  # Every slice shares one picture, which keeps its ends; what cuts the
+  # slices is the wedge of each, words or not.
+  def test_words_in_a_kaleidoscope
+    [words.glowing(2).kaleidoscope(3), words.glowing(2).kaleidoscope(4, mirror: false), words.pulse.glowing(2).kaleidoscope(3)].each do |art|
+      found = looks_of(art).filter_map { _1["region"] if _1["effects"].any? { |name, *| name == "glow" } }
+      refute_empty found
+      found.each { |x, _, w, _| assert_operator [-x, x + w].min, :>=, 2 * WIDE }
+    end
+  end
+
+  # --- and nothing else ---------------------------------------------------------
+
+  # Words are lined up and shown by their box as ever: each of these looks for
+  # its place, its view and its gradient as a rectangle of that size does.
+  def test_words_take_the_place_they_always_took
+    box = words.bounds
+    plain = rect(box.width, box.height)
+    [*CUTS.values, ->(art) { art }, ->(art) { art.colored(**GREEN) }, ->(art) { art.beside(circle(9), gap: 3).glowing(4).above(square(5)) },
+     ->(art) { art.repeat(3).in_grid.colored(**GREEN, around: true) }, ->(art) { art.rotate(30).glowing(3).repeat(5).in_ring }].each do |change|
+      expected, found = [plain, words].map { change.(_1) }
+      assert_equal expected.bounds, found.bounds
+      views = [expected, found, expected.pulse, found.pulse].map { |art| %i[svg canvas].map { Asobi::Reel.of(art, renderer: _1)["view"] } }
+      assert_equal views[0], views[1]
+      assert_equal views[2], views[3]
+      gradients = [expected, found].map { [_1.svg.scan(/<(?:linear|radial)Gradient [^>]*/).map { |tag| tag.sub(/id="[^"]*"/, "") }, Asobi::Reel.of(_1, renderer: :canvas)["gradients"]] }
+      assert_equal(*gradients)
+    end
+  end
+
+  # A picture without words has nothing to say about them, nor have words
+  # that a window cuts: its area is the window's.
+  def test_other_pictures_are_cut_as_ever
+    [circle, rect(20, 5).glowing(3), star.repeat(5).in_ring.pulse.at(0.3), circle(9).clipped_by(square(5))].each { assert_nil _1.bounds.words }
+    assert_equal areas(rect(300, 300).clipped_by(circle(20)).glowing(2)), areas(words.repeat(4).in_column.clipped_by(circle(20)).glowing(2))
+    inside = words.on(circle(90)) # all of them well inside something bigger
+    assert_equal areas(circle(90).glowing(2)), areas(inside.glowing(2))
+  end
+
+  # What the letters may reach is no part of a box: it is not seen, and boxes
+  # with the same numbers are the same.
+  def test_the_note_is_no_part_of_the_box
+    noted = words.bounds
+    bare = B.new(*noted.deconstruct)
+    assert_nil bare.words
+    assert_equal bare, noted
+    assert_equal bare.hash, noted.hash
+    assert_equal bare.inspect, noted.inspect
+    assert_equal bare.to_h, noted.to_h
+    assert_predicate noted, :frozen?
+    assert_operator noted.words.x1, :>, noted.x1
+    assert_equal noted.words.moved(1, 2), noted.moved(1, 2).words
+    assert_equal noted.words.grow(3), noted.grow(3).words
+  end
+
+  # --- in a browser -------------------------------------------------------------
+
+  # The ink of words with an effect reaches at least as far, each way, as
+  # that of the same words without it, whatever the font here is. (0.5.1 took
+  # 15 of 121 pixels off "MOMO".)
+  def test_no_ink_is_lost_in_a_browser
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+
+    size = [420, 160]
+    alike = [words, words("WWWWWWWW", font: "Helvetica"), words("SUMMER"), words("gypsy").flush_to(x: :left, y: :bottom),
+             words("WOW").flush_to(x: :right), words("WOW").scale(2, height: 0.7), words("WOW").rotate(20)]
+    pairs = alike.flat_map { |plain| CUTS.map { |name, cut| ["#{name} on #{plain.inspect[0, 90]}", plain, cut.(plain)] } }
+    moving = [["glow on a pulse", words.pulse, words.pulse.glowing(2)], ["blur in a pulse", words.pulse, words.blurred(0.5).pulse]]
+    found = Dir.mktmpdir("asobi-words") do |dir|
+      file = File.join(dir, "pictures.json")
+      pictures = pairs.flat_map { |_, *arts| arts.flat_map { painted(_1, size) } } + moving.flat_map { |_, *arts| arts.flat_map { painted(_1, size, 0.5) } }
+      File.write(file, JSON.generate(size:, pictures:))
+      out, err, status = capture3_utf8(node, File.join(__dir__, "web", "word-areas-check.mjs"), file)
+      skip "Chrome is not installed (set CHROME=/path/to/chrome)" if status.exitstatus == 2
+      assert status.success?, err
+      JSON.parse(out)
+    end
+    (pairs + moving).map(&:first).zip(found.each_slice(4)).each do |name, (svg, canvas, cut_svg, cut_canvas)|
+      { svg: [svg, cut_svg], canvas: [canvas, cut_canvas] }.each do |renderer, (plain, cut)|
+        lost = [cut[0] - plain[0], cut[1] - plain[1], plain[2] - cut[2], plain[3] - cut[3]]
+        assert_operator lost.max, :<=, 1, "#{name}, #{renderer}: #{lost} pixels lost on the left, top, right and bottom"
+      end
+    end
+  end
+
+  # +art+ as pixels.mjs paints it: its SVG and its Canvas reel, a motion at
+  # +seconds+.
+  def painted(art, paper, seconds = nil)
+    reel = Asobi::Reel.of(art, renderer: :canvas, paper:)
+    canvas = { kind: "canvas", label: "canvas", reel:, background: "white", options: { t: seconds || 0 } }
+    [{ kind: "svg", label: "svg", text: (seconds ? art.at(seconds) : art).to_svg(paper:) }, canvas]
+  end
+end

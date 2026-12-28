@@ -329,6 +329,15 @@ painter, by the same painter without them, and by one that takes them blindly, t
 show. At most 0.02 % of the pixels (0.1 % where there are only letters) are more than 8/255 apart.
 `paint-check.js` (`test/paint_test.rb`) counts which picture goes which way.
 
+## Words in effects: `word-areas-check.mjs` (`test/word_areas_test.rb`)
+
+    node test/web/word-areas-check.mjs pictures.json
+
+Paints each picture of a list (specs of `pixels.mjs`) and prints where its ink ends on each side. asobi
+cannot measure words, so the area an effect may paint is worked out from how wide letters can be; the test
+paints words with a glow, blur, shadow, sheet of gradient or as a window, and the same words without, and
+no ink may be lost, whatever fonts the machine has.
+
 ## Painter speed: `paint-bench.mjs`
 
     node test/web/paint-bench.mjs [--draws 30] [--paint other-paint.js]

@@ -132,11 +132,20 @@ module Asobi
   IDENTITY = Affine.new(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
   # Axis-aligned bounding box, in picture coordinates (y down).
+  #
+  # The box of a picture with words in it also knows +words+: the Box its
+  # letters may reach, at most (see Asobi::Text), which nothing but what an
+  # effect may paint on goes by (whole; see Asobi::Drawing.effect). It is a
+  # note beside the four numbers and no part of them: pictures are lined up
+  # and shown by the numbers alone, and boxes with the same ones are equal.
+  # Whatever makes a box from another takes the note along (union, grow,
+  # moved, alike), so it comes through groups and motions with the box.
   class Box
     include Numbers
 
     AS_DATA = Data.define(:x0, :y0, :x1, :y1)
     attr_reader(*AS_DATA.members)
+    attr_reader :words # nil without words
 
     def initialize(x0 = NONE, y0 = NONE, x1 = NONE, y1 = NONE, **named)
       x0, y0, x1, y1 = read([x0, y0, x1, y1], named) if NONE.equal?(y1) || !named.empty?
@@ -155,7 +164,8 @@ module Asobi
 
     # The box around a rectangle w x h centred on the origin, transformed:
     # around its four corners (-x, -y), (x, -y), (x, y) and (-x, y).
-    def self.of_rect(w, h, m)
+    # +words+: as for with_words.
+    def self.of_rect(w, h, m, words = nil)
       x = w / 2.0
       y = h / 2.0
       right_x = m.a * x
@@ -166,21 +176,52 @@ module Asobi
       f = m.f
       xs = [-right_x - down_x + e, right_x - down_x + e, right_x + down_x + e, down_x - right_x + e]
       ys = [-right_y - down_y + f, right_y - down_y + f, right_y + down_y + f, down_y - right_y + f]
-      new(xs.min.to_f, ys.min.to_f, xs.max.to_f, ys.max.to_f)
+      return new(xs.min.to_f, ys.min.to_f, xs.max.to_f, ys.max.to_f) unless words
+
+      noted(xs.min.to_f, ys.min.to_f, xs.max.to_f, ys.max.to_f, words)
     end
+
+    # Box.new with its words (with_words).
+    def self.noted(x0, y0, x1, y1, words) = allocate.__send__(:noted, x0, y0, x1, y1, words)
 
     def self.union(boxes)
       boxes = boxes.compact
       return nil if boxes.empty?
 
-      new(boxes.map(&:x0).min, boxes.map(&:y0).min, boxes.map(&:x1).max, boxes.map(&:y1).max)
+      box = new(boxes.map(&:x0).min, boxes.map(&:y0).min, boxes.map(&:x1).max, boxes.map(&:y1).max)
+      words = boxes.filter_map(&:words)
+      words.empty? ? box : box.with_words(union(words))
     end
 
     def width = x1 - x0
     def height = y1 - y0
     def cx = (x0 + x1) / 2.0
     def cy = (y0 + y1) / 2.0
-    def grow(n) = Box.new(x0 - n, y0 - n, x1 + n, y1 + n)
+
+    def grow(n)
+      return Box.new(x0 - n, y0 - n, x1 + n, y1 + n) unless @words
+
+      Box.noted(x0 - n, y0 - n, x1 + n, y1 + n, @words.grow(n))
+    end
+
+    def moved(dx, dy) = alike { Box.new(_1.x0 + dx, _1.y0 + dy, _1.x1 + dx, _1.y1 + dy) }
+
+    # This box with the note that its letters may reach +words+ (a Box; nil:
+    # it has none).
+    def with_words(words) = words ? Box.noted(x0, y0, x1, y1, words) : self
+
+    # The box the block makes of this one, and of its words in the same way.
+    def alike
+      made = yield self
+      words && made ? made.with_words(yield(words)) : made
+    end
+
+    # The box with all that its letters may reach.
+    def whole
+      return self unless words
+
+      Box.new([x0, words.x0].min, [y0, words.y0].min, [x1, words.x1].max, [y1, words.y1].max)
+    end
 
     # Strictly overlapping (touching edges do not count).
     def overlap?(other) = x0 < other.x1 && other.x0 < x1 && y0 < other.y1 && other.y0 < y1
@@ -191,6 +232,14 @@ module Asobi
     protected
 
     def numbers = [@x0, @y0, @x1, @y1]
+
+    private
+
+    def noted(x0, y0, x1, y1, words)
+      @words = words
+      initialize(x0, y0, x1, y1)
+      self
+    end
   end
 
   module Geometry

@@ -677,20 +677,21 @@ module Asobi
       # (1.0: the whole loop). +source+ is the picture (nil: only its room
       # is known); +reach+: how far it reaches from the origin, and
       # +around+: how far from the centre of +b+, when known. No ease goes
-      # outside 0 to 1 (Asobi::Ease), so an ease changes no room.
+      # outside 0 to 1 (Asobi::Ease), so an ease changes no room. Where its
+      # letters may be (Box#words) moves as the room does.
       def word_room(is, params, b, source, upto = 1.0, reach: nil, around: nil)
         return nil unless b
 
         p = params
         case is.to_sym
         when :spin
-          r = reach || far(source)
-          Box.new(-r, -r, r, r)
-        when :pulse then Box.union([b, pulse_box(b, p)])
+          turned = ->(r) { Box.new(-r, -r, r, r) }
+          turned.call(reach || far(source)).with_words(b.words && turned.call(far_of_box(b.words)))
+        when :pulse then Box.union([b, b.alike { pulse_box(_1, p) }])
         when :sway then sway_room(p[:by], b, source, upto, reach, around)
         when :orbit then b.grow(p[:radius])
-        when :bounce then Box.union([b, Box.new(b.x0, b.y0 - p[:height], b.x1, b.y1 - p[:height])])
-        when :drift then Box.union([b, Box.new(b.x0 + p[:dx], b.y0 + p[:dy], b.x1 + p[:dx], b.y1 + p[:dy])])
+        when :bounce then Box.union([b, b.moved(0.0, -p[:height])])
+        when :drift then Box.union([b, b.moved(p[:dx], p[:dy])])
         else b # fade, flash, shift_color
         end
       end
@@ -860,14 +861,13 @@ module Asobi
           homed, back = Value.alone(item, box)
           if back
             r = (local = homed.box(IDENTITY)) && word_room(plan.is, alone_params(plan.params, local), local, homed)
-            next r && back.call(Asobi.transform(Space.new(r.width, r.height), Affine.translate(r.cx, r.cy))).box(IDENTITY)
+            next r&.alike { back.call(Asobi.transform(Space.new(_1.width, _1.height), Affine.translate(_1.cx, _1.cy))).box(IDENTITY) }
           end
 
           home = Affine.translate(-box.cx, -box.cy)
-          local = Box.new(box.x0 - box.cx, box.y0 - box.cy, box.x1 - box.cx, box.y1 - box.cy)
+          local = box.moved(-box.cx, -box.cy)
           moved = Asobi.transform(item, home)
-          r = word_room(plan.is, alone_params(plan.params, local), local, moved)
-          r && Box.new(r.x0 + box.cx, r.y0 + box.cy, r.x1 + box.cx, r.y1 + box.cy)
+          word_room(plan.is, alone_params(plan.params, local), local, moved)&.moved(box.cx, box.cy)
         end
       end
 
@@ -939,7 +939,7 @@ module Asobi
               box = item.box(IDENTITY)
               next nil unless box && rooms[i] && !Value.alone(item, box)
 
-              home = ->(b) { Box.new(b.x0 - box.cx, b.y0 - box.cy, b.x1 - box.cx, b.y1 - box.cy) }
+              home = ->(b) { b.moved(-box.cx, -box.cy) }
               word_reach(plan.is, alone_params(plan.params, home.call(box)), home.call(box), reach_about(item, box),
                          home.call(rooms[i]))
             end

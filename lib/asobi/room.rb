@@ -666,6 +666,7 @@ module Asobi
         @y0 = box.y0 if box.y0 < @y0
         @x1 = box.x1 if box.x1 > @x1
         @y1 = box.y1 if box.y1 > @y1
+        @words = Box.union([@words, box.words]) if box.words
       end
 
       # The film itself (Settled#core).
@@ -731,9 +732,10 @@ module Asobi
         @any = false
         @x0 = @y0 = Float::INFINITY
         @x1 = @y1 = -Float::INFINITY
+        @words = nil # (Box#words)
       end
 
-      def so_far = @any ? Box.new(@x0, @y0, @x1, @y1) : nil
+      def so_far = @any ? Box.new(@x0, @y0, @x1, @y1).with_words(@words) : nil
 
       # The seconds of frame +i+ of +count+, and whether they are the end of
       # the loop.
@@ -1461,7 +1463,7 @@ module Asobi
         return room if m.identity?
 
         corners = [[room.x0, room.y0], [room.x1, room.y0], [room.x1, room.y1], [room.x0, room.y1]]
-        turned = Box.around(corners.map { m.apply(*_1) })
+        turned = Box.around(corners.map { m.apply(*_1) }).with_words(room_box(room.words, m))
         return turned unless block_given? && !(m.b.zero? && m.c.zero?)
 
         r = yield
@@ -1471,6 +1473,7 @@ module Asobi
         dx = r * Math.hypot(m.a, m.c)
         dy = r * Math.hypot(m.b, m.d)
         Box.new([turned.x0, x - dx].max, [turned.y0, y - dy].max, [turned.x1, x + dx].min, [turned.y1, y + dy].min)
+           .with_words(turned.words)
       end
 
       # How far the pictures of the clock part +node+ (a Word or Frames) get

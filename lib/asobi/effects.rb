@@ -86,8 +86,7 @@ module Asobi
           when :glow, :blur then box.grow(spill(key, value) * m.stretch)
           when :shadow
             dx, dy = m.linear.apply(value[:right], value[:down])
-            moved = Box.new(box.x0 + dx, box.y0 + dy, box.x1 + dx, box.y1 + dy).grow(spill(key, value) * m.stretch)
-            Box.union([box, moved])
+            Box.union([box, box.moved(dx, dy).grow(spill(key, value) * m.stretch)])
           when :clip then intersect(box, value.box(m))
           else box
           end
@@ -103,7 +102,10 @@ module Asobi
       y0 = [a.y0, b.y0].max
       x1 = [a.x1, b.x1].min
       y1 = [a.y1, b.y1].min
-      x0 > x1 || y0 > y1 ? nil : Box.new(x0, y0, x1, y1)
+      return nil if x0 > x1 || y0 > y1
+
+      box = Box.new(x0, y0, x1, y1)
+      a.words || b.words ? box.with_words(intersect(a.whole, b.whole)) : box
     end
   end
 end
