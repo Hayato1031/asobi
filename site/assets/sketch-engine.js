@@ -337,7 +337,7 @@
   // follow: DESIGN.md section 16, 窓どうしのメッセージ) and its sliders' own
   // inputs, so player.js needs nothing for it. An SVG Reel has none of these.
 
-  // The switches of a Reel, as [the react's number, its key or null (a pad)].
+  // The switches of a Reel, as [the react's number, its key (or MIDI name), or null (a pad)].
   var switchesOf = new WeakMap();
   function switches(reel) {
     var list = switchesOf.get(reel);
@@ -345,7 +345,7 @@
       list = [];
       try {
         picture(reel).reacts.forEach(function (r, i) {
-          if (r.toggle && (r.turn === "key" || r.turn === "click")) list.push([i, r.turn === "key" ? r.key : null]);
+          if (r.toggle && r.turn !== "value") list.push([i, r.turn === "click" ? null : r.key || r.midi]);
         });
       } catch (e) { list = []; } // (a Reel the player cannot draw either)
       switchesOf.set(reel, list);
