@@ -117,6 +117,13 @@ opens a photo and a song there that Chrome cannot read:
 
     node test/web/send-check.mjs http://127.0.0.1:4567/
 
+`write-check.mjs` (run by `test/live_write_page_test.rb`) does the same for writing over the picture
+(`lib/asobi/web/write.js`): it opens the page with the key behind the `#` (`ASOBI_BROWSER=0 asobi
+FILE.rb` says that address), and presses keys, moves the mouse, enters Japanese as an input method
+does, and goes full screen, as the lines on its standard input say. Its head lists them.
+
+    node test/web/write-check.mjs "http://127.0.0.1:4567/#KEY"
+
 `hovered-check.mjs` (run by `test/hovered_test.rb`) strokes five bars of `when_hovered` in such a page,
 with the mouse and with a finger, and says what played there and in its stage window, and when:
 

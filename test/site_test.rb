@@ -3374,8 +3374,10 @@ class SiteTest < Minitest::Test
     assert_equal "tint.js", AsobiSite::SHARED["tint.js"]
     # The live view serves the same ones to its own pages, and the check, the
     # painter and the screen effects of Canvas reels, which the site shares.
-    assert_equal (AsobiSite::SHARED.keys - ["player.js"]).sort,
+    # Only writing the sketch over the picture (write.js) is not for the site.
+    assert_equal (AsobiSite::SHARED.keys - ["player.js"] + ["write.js"]).sort,
                  Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
+    assert_empty Dir.glob(File.join(@out, "**", "write.js"))
     # Nothing the 3D worlds need is in lib/.
     web = Dir.children(AsobiSite::WEB)
     %w[three uyuni fog stage3d raster extent frames pieces code-canvas vendor].each do |part|
