@@ -103,6 +103,49 @@ class ClockTest < Minitest::Test
     puts "\neased clock: #{runs.map { format("%s %.1e %.2fs", _1["name"], _1["matrix"], _1["seconds"]) }.join(", ")}" if ENV["VERBOSE"]
   end
 
+  # Parts in beats, in seconds, and both on one reaction (DESIGN.md section
+  # 19): each in its own time, on the page's clock and on that of a beat from
+  # outside that goes another way.
+  def beats_picture
+    dot = circle(3)
+    both = ->(color) { ellipse(16, 8).colored(color).move(right: 20).pulse(beats: 3, to: 1.5) + circle(5).colored(color).pulse(every: 2, to: 1.6).move(down: 30) }
+    [ellipse(16, 8).colored(:crimson).move(right: 20).pulse(beats: 11, to: 1.5).spin(every: 7).move(right: 60, down: 60),
+     dot.animate(beats(14)) { |d, t| d.colored(tint(0, t, 420)) }.move(right: 150, down: 60),
+     circle(6).colored(:orange).repeat(5).in_row.bounce(beats: 7).one_by_one.move(right: 250, down: 60),
+     circle(6).colored(:purple).orbit(radius: 15, beats: 11).trail(3).move(right: 60, down: 160),
+     ellipse(16, 8).colored(:seagreen).move(right: 15).spin(beats: 7).by(:mouse_x).move(right: 160, down: 160),
+     both.(:navy).when_clicked.move(right: 320, down: 160),
+     both.(:gold).when_pressed("1", toggle: true).move(right: 60, down: 260),
+     (circle(6).colored(:olive).orbit(radius: 15, beats: 11).trail(3) +
+      ellipse(8, 4).colored(:olive).move(right: 10).spin(every: 5).move(down: 30)).when_clicked(toggle: true).move(right: 160, down: 260),
+     (dot.animate(7) { |d, t| d.colored(tint(2, t, 420)) } +
+      ellipse(8, 4).colored(:maroon).move(right: 8).spin(beats: 3).move(down: 30)).when_pressed("1", toggle: true).move(right: 320, down: 260)]
+      .reduce(:+)
+  end
+
+  def test_ten_minutes_of_parts_in_beats_and_in_seconds_draw_without_a_jump
+    node_path = node
+    reel = Asobi::Reel.of(beats_picture, renderer: :canvas)
+    assert_equal({ "bpm" => 120 }, reel["tempo"])
+    input = { reel:, whole: WholeReel.of(reel), width: 800, height: 600, clicks: { first: 1, every: 13 }, values: { mouse_x: 5 },
+              toggles: { first: 1.5, every: 3.3 }, beat: true }
+    out, err, status = capture3_utf8(node_path, CHECK, PAINT, REEL_CHECK, stdin_data: JSON.generate(input, max_nesting: false))
+    assert status.success?, err
+    runs = JSON.parse(out)
+    assert_equal ["1/60", "random", "from 10^6", "by a beat"], runs.map { _1["name"] }
+    runs.each do |run|
+      name = run["name"]
+      assert_empty run["failures"], name
+      assert_equal 0, run["frameIndex"], "#{name}: each shape in the colour expected (each frames node's frame)"
+      assert_operator run["matrix"], :<=, 1e-6, name
+      assert_operator run["room"], :<=, 1e-3, name
+      assert_operator run["ratio"], :<=, 1.1, "#{name}: shape #{run["worst"]} moves faster than in the first 11 seconds"
+      assert_operator run["toggles"]["finishing"], :>, 1000, name
+      assert_operator run["toggles"]["again"], :>, 50, "#{name}: pressed again while finishing their loops"
+    end
+    puts "\nclock in beats: #{runs.map { format("%s %.1e %.2fs", _1["name"], _1["matrix"], _1["seconds"]) }.join(", ")}" if ENV["VERBOSE"]
+  end
+
   def test_ten_minutes_of_the_clock_draw_without_a_jump
     node_path = node
     reel = Asobi::Reel.of(picture, renderer: :canvas)
