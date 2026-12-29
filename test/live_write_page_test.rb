@@ -47,10 +47,17 @@ class LiveWritePageTest < Minitest::Test
   # picture and the code is there, and the picture goes on when Ruby says no.
   def test_a_whole_performance
     open_page do |page|
-      page.("eval", "window.pressed = []; addEventListener('keydown', (e) => pressed.push(e.key)); 0")
+      page.("eval", <<~JS)
+        window.asked = [];
+        Keyboard.prototype.lock = async (keys) => { asked.push(keys); };
+        WakeLock.prototype.request = async (what) => { asked.push(what); return { release: async () => { asked.push("let go"); } }; };
+        0
+      JS
       refute page.("eval", SHOWN), "as it was so far, the code is hidden at first"
       page.("key", "f")
       assert page.("until", FULL), "F is full screen"
+      assert page.("until", "asked.length === 2")
+      assert_equal [["Escape"], "screen"], page.("eval", "asked"), "Esc is ours, and the screen stays on"
       assert page.("eval", "!#{SAY}.hidden && /Enter write .*Tab controls/.test(#{SAY}.textContent)"), "and says the keys for a while"
       3.times { page.("move", 300 + _1 * 9, 300) }
       assert_equal [], page.("eval", AROUND), "the mouse moves: no bar, no buttons, no sliders"
@@ -62,17 +69,16 @@ class LiveWritePageTest < Minitest::Test
       assert page.("until", SHOWN), "Enter shows the code, too"
       assert_equal PICTURE, page.("eval", VALUE), "and is not a new line in it"
       last_line(page, "show square(30)")
-      page.("type", ".colored(:gold) # f m p r c 0 1 q")
-      assert_equal "show square(30).colored(:gold) # f m p r c 0 1 q", page.("eval", VALUE).lines.last
+      page.("type", ".colored(:gold) # f m p r l c 0 1 q")
+      assert_equal "show square(30).colored(:gold) # f m p r l c 0 1 q", page.("eval", VALUE).lines.last
       assert page.("eval", "#{FULL} && #{SHOWN}"), "no key of the picture's or the page's is one here"
       assert_equal "flat", page.("eval", 'document.querySelector("#flat").className')
-      refute page.("eval", RECORDING)
       assert_equal PICTURE, text, "nothing is written before it is run"
 
       before = picture(page)
       page.("key", "Enter", "meta")
       assert page.("until", "#{picture} !== #{before.to_json}"), "the picture is another"
-      assert_equal PICTURE.sub(/^show.*\n/, "show square(30).colored(:gold) # f m p r c 0 1 q"), text
+      assert_equal PICTURE.sub(/^show.*\n/, "show square(30).colored(:gold) # f m p r l c 0 1 q"), text
       assert page.("eval", WRITING), "still writing"
 
       # An error: a line at the bottom, and the picture as it was, alive.
@@ -100,14 +106,37 @@ class LiveWritePageTest < Minitest::Test
 
       page.("key", "Escape")
       page.("key", "f")
-      assert page.("until", "!#{FULL}")
+      assert page.("until", "!#{FULL} && asked.at(-1) === 'let go'")
       page.("move", 300, 300)
       assert page.("until", "#{AROUND}.length === 2"), "and the bar and the buttons are there again"
       assert_equal [], page.("errors")
     end
   end
 
-  RECORDING = 'document.querySelector(".asobi-root").classList.contains("asobi-recording")'
+  # The letters written are not the player's keys (r, l) nor the picture's
+  # (q, which sends here: heard before it leaves the page).
+  def test_the_picture_does_not_hear_what_is_written
+    open_page("#{PICTURE}send_osc \"/q\", when_pressed(\"q\")\n") do |page|
+      page.("eval", <<~JS)
+        window.sent = [];
+        const real = fetch;
+        window.fetch = (url, o) => (url === "/send" ? (sent.push(o.body), Promise.resolve(new Response(null, { status: 204 }))) : real(url, o));
+        0
+      JS
+      on = '[".asobi-recdot", ".asobi-meter"].map((c) => document.querySelector(c).classList.contains("asobi-on"))'
+      page.("key", "Enter")
+      page.("type", "q l r q")
+      page.("key", "Escape")
+      page.("eval", "sent.push('out'); 0")
+      assert_equal [false, false], page.("eval", on)
+      page.("key", "l")
+      page.("key", "q")
+      hit = '(s) => /"sends":\[\[0,(1|0\.\d)/.test(s)'
+      assert page.("until", "sent.slice(sent.indexOf('out')).some(#{hit})"), "outside the code, they are"
+      refute page.("eval", "sent.slice(0, sent.indexOf('out')).some(#{hit})")
+      assert_equal [false, true], page.("eval", on)
+    end
+  end
 
   # In a window, beside the picture, and with a mouse.
   def test_writing_in_a_window
