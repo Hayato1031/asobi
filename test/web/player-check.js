@@ -1146,14 +1146,17 @@ AudioStub.prototype.createMediaElementSource = function () { return new NodeStub
     pg.fails = () => audio[audio.length - 1].fire("error", { type: "error" });
     pg.asked = () => audio.length;
     pg.plays = () => audio[audio.length - 1].plays;
-    pg.players = options.map((o) => {
+    pg.players = [];
+    pg.join = (o, id = "aaaa") => {
       const h = pg.mount(o), note = h.controls.children[0];
       h.said = [];
       Object.defineProperty(note, "textContent", { set: (words) => h.said.push(words) });
-      h.player.update(song("aaaa"));
-      h.click(1);
+      pg.players.push(h);
+      if (o.follows) h.player.follow({ type: "clock", id: "lead", origin: 1e12, paused: null, hidden: false });
+      h.player.update(song(id));
       return h;
-    });
+    };
+    options.forEach((o) => pg.join(o).click(1));
     pg.answer = () => ({ said: pg.players.map((h) => h.said.slice()), lost: pg.players.map((h) => [...h.player.lost]), warned: pg.warned.slice() });
     return pg;
   };
@@ -1168,10 +1171,21 @@ AudioStub.prototype.createMediaElementSource = function () { return new NodeStub
     lost.once = { waiting, first, asked, back, other: pg.answer() };
   }
   { // two players of one song, one with no buttons, one in Japanese; and one that follows another window
-    const pg = start({}, { controls: false }, { language: "ja" }, {});
-    pg.players[3].player.follow({ type: "clock", id: "lead", origin: 1e12, paused: null, hidden: false });
+    const pg = start({}, { controls: false }, { language: "ja" }, { follows: true });
     pg.fails();
     lost.each = pg.answer();
+  }
+  { // the same players, but they come when it has failed: told as they come, not again by a click or a save; another song's is not
+    const pg = start({});
+    pg.fails();
+    const late = [{}, { controls: false }, { language: "ja" }, { follows: true }].map((o) => pg.join(o));
+    pg.join({}, "bbbb");
+    const first = pg.answer();
+    for (const h of late) { h.click(1); h.player.update(song("aaaa")); }
+    pg.run(0, 500);
+    const again = pg.answer(), asked = pg.asked();
+    late[0].player.destroy(); late[0].player.update(song("aaaa"));
+    lost.late = { first, again, asked, destroyed: pg.answer().said[1] };
   }
   { // it is another song's turn: what is heard of the last one is no matter
     const pg = start({}), [h] = pg.players, fails = pg.fails;
@@ -1256,6 +1270,23 @@ const osc = {};
   const kept = drive(5200);
   h.player.update(canvasReel(OSC_REACTS.map((d, i) => (i === 4 ? Object.assign({}, d, { osc: "/snare" }) : d)), { osc: OSC }, { moving: true }));
   osc.values.newReel = { kept, renamed: drive(5300) };
+}
+
+// ---- an address that goes away and comes back starts from 0, as in a window opened now; a mistake, a first
+// look held back and a save that still uses it keep its number and its hit ---------------
+{
+  const x = (extra) => canvasReel([{ turn: "value", osc: "/x" }, { turn: "value", osc: "/x", hit: true }], { osc: ["/x"] }, Object.assign({ moving: true }, extra));
+  const without = (extra) => canvasReel([{ turn: "value", osc: "/y" }], { osc: ["/y"] }, Object.assign({ moving: true }, extra));
+  const run = (...saves) => {
+    const pg = page(1e12), h = pg.mount(), at = (ms) => (pg.frame(ms), round(pg.last().drive));
+    h.player.update(x()); pg.key("l"); pg.frame(0);
+    pg.now = 100; h.player.osc({ a: "/x", v: 0.87 });
+    const shown = saves.map((reel) => (h.player.update(reel), at(150)));
+    return { shown, row: h.meter.children[1].textContent, next: (pg.now = 200, h.player.osc({ a: "/x", v: 0.5 }), at(200)) };
+  };
+  const svg = { frames: ["<g/>"], fps: 1, view: [0, 0, 10, 10] };
+  osc.gone = { used: run(x()), mistake: run({ error: "broken" }, x()), held: run(without({ pending: true }), x()), first: run(x({ pending: true }), x()),
+               back: run(without(), x()), svg: run(svg, x()).shown[1] };
 }
 
 // ---- P: by(:osc) moves the picture (drawn again at that moment), on_osc starts nothing ---
@@ -1472,6 +1503,18 @@ const sends = {};
   h.player.update(sendReel()); pg.frame(1360); quiet.push(told.splice(0).length > 0);
   h.player.update({ frames: ["<g/>"], fps: 1, view: [0, 0, 10, 10], background: "#000" }); pg.frame(1380); quiet.push(told.splice(0).length);
   sends.player = { before, first: first.length, state: first[0], frames, click, hover, key, on, off, pad, beat, heard, changed, pausedHits, paused, again, quiet };
+}
+// ---- a key's own value sent with it: as the key has set it, in whatever order the parts are ----
+{
+  const hit = { turn: "key", key: "a", send: 0 }, by = { turn: "value", key: "a" }, pad = { turn: "key", key: "a", toggle: true, everys: [1], send: 1 };
+  const go = (...reacts) => {
+    const pg = page(1e12), told = [], h = pg.mount({ send: (i, rows) => i !== undefined && told.push(rows[i]) });
+    h.player.update(canvasReel(reacts, { toggles: ["a"] }, { sends: [["/hit", by], ["/pad", by, Object.assign({ toggle: true }, by)]] }));
+    const press = (ms, extra, key = "a") => { pg.frame(ms - 5); pg.now = ms; pg.key(key, extra); return round(pg.last().drive) && told.splice(0).map(round); };
+    const twice = [press(100), press(350)], drive = (pg.frame(350), round(pg.last().drive));
+    return { twice, drive, held: press(360, { repeat: true }), paused: (press(370, {}, "p"), press(380)) };
+  };
+  sends.order = { alone: go(hit), after: go(hit, by), before: go(by, hit), all: go(pad, hit, by, hit, pad) };
 }
 // ---- no options.send (the playground, a saved .html): the picture plays, nothing else ----
 {

@@ -2494,6 +2494,14 @@ class SiteTest < Minitest::Test
     assert_equal({ "kept" => [0.3, 1, 1, 0.36, 0.2, 0.2, 0], "renamed" => [0.3, 1, 1, 0.16, 0, 0.3, 0] }, v["newReel"],
                  "a new Reel: the numbers by address; a play goes on unless its react's address changed")
 
+    # Until 0.5.3 an address that went away and came back had its old number here, and 0 in a window opened then.
+    g = o["gone"]
+    here = { "row" => "● /x 0.87", "next" => [0.5, 1] }
+    assert_equal({ "shown" => [[0.87, 0.81]], **here }, g["used"], "a save that still uses the address: its number, and the hit goes on")
+    %w[mistake held first].each { assert_equal({ "shown" => [[0.87, 0.81]] * 2, **here }, g[_1], "#{_1}: a mistake and a first look change nothing") }
+    assert_equal({ "shown" => [[0], [0, 0]], "row" => "○ /x", "next" => [0.5, 1] }, g["back"], "gone and back: from 0, until the next message")
+    assert_equal [0, 0], g["svg"], "gone with an SVG reel too"
+
     pa = o["pause"]
     assert_equal({ "draws" => 0, "sounds" => 0 }, pa["hit"], "paused: on_osc and the plays start nothing")
     assert_equal({ "draws" => 1, "t" => 1, "drive" => [0.7, 0.25, 0, 0, 0, 0, 0] }, pa["moved"], "paused: by(:osc) moves it, drawn at the paused moment")
@@ -2565,6 +2573,12 @@ class SiteTest < Minitest::Test
     assert_equal [[7, 1, 1], 1.14, true], [pl["paused"]["rows"].last, *pl["paused"].values_at("c", "still")], "but a slider moves; the clock stands"
     assert_equal [1.16, false], pl["again"].values_at("c", "still"), "and goes on from there"
     assert_equal [0, true, 0], pl["quiet"], "a picture that sends nothing, one that does, an SVG reel"
+    # Until 0.5.3 a part before the one that shows the key's value sent the value as it was before the key.
+    order = s["order"]
+    %w[alone after before].each { assert_equal [[[0, 1]]] * 2, order[_1]["twice"], "when_pressed's value sent as the key plays: 1 (#{_1})" }
+    assert_equal [[[1, 1, 0], [0, 1]], [[0, 1]]], order["all"]["twice"], "each address once, a switch's only as it goes on"
+    assert_equal [0.25, 0, 1, 0, 0.25], order["all"]["drive"], "the switch off ends its round, the rest start"
+    order.each { |name, o| assert_equal [[], []], o.values_at("held", "paused"), "#{name}: held down, or paused: nothing" }
     assert_equal [0.04, 0.02, 0.04, 0.04, 0.04], s["nowhere"].first(5).map { _1.round(9) }, "no option send (the playground, a saved page): it only plays"
     assert_equal({ "hits" => 0, "told" => true }, s["follows"], "a stage that follows: how it stands, no reaction of its own")
 

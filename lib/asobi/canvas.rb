@@ -797,7 +797,7 @@ module Asobi
       end
 
       def styled(style, part) = painted(style, [part])
-      def group(style, parts) = painted(style, parts)
+      def group(style, parts) = painted(style, parts, one: parts.size == 1)
 
       # A part this frame draws several times (the picture in every slice of
       # a kaleidoscope): written once in "shared" for each look around it,
@@ -1107,8 +1107,9 @@ module Asobi
       # Parts drawn in a style (Drawing.style): in its colours, then as one
       # layer for see-through, effects and blend (a "look" node), in the
       # order of Asobi::Drawing: the parts (or the sheet), opacity, each
-      # effect, blend. Parts no one can see are not built at all.
-      def painted(style, parts)
+      # effect, blend. Parts no one can see are not built at all. +one+: a
+      # group of one picture (see apart?).
+      def painted(style, parts, one: false)
         alpha = style[:opacity] && num(style[:opacity])
         return nothing if alpha && !alpha.positive?
 
@@ -1125,6 +1126,8 @@ module Asobi
             @context = outer
           end
         return nothing unless inside
+
+        inside = grown(["group", [inside]], @nodes, @depth, @work) if one && apart?(inside)
 
         nodes = @nodes
         depth = @depth
@@ -1166,6 +1169,35 @@ module Asobi
 
         look["region"] = area(Box.union(regions)) unless regions.empty?
         grown(["look", look, inside], nodes, depth, work)
+      end
+
+      # Is a group with only +node+ in it to stay a group? Whatever fades it
+      # tells the two apart: a picture is faded before its glow and its
+      # shadow, and keeps its blend; a group is faded finished, with the
+      # blend inside (Drawing, "Style"). Of frames still to make it is not
+      # known yet, so they stay in a group; visit asks again.
+      def apart?(node)
+        case node[0]
+        when "move" then apart?(node[3])
+        when "place", "word", "react", "later" then apart?(node[2])
+        when "use"
+          part = node[1]
+          return apart?(part[0]) if part.is_a?(Array) # built loosely (shared)
+
+          @old_shared ? true : apart?(@shared[part]) # (while they get new numbers: it may be)
+        when "frames"
+          part = node[1].is_a?(Integer) ? @table_parts[node[1]] : node[1]
+          return true unless part.done
+
+          each_item(part) { |_, _, item| return true if apart?(item) }
+          false
+        when "look"
+          look = node[1]
+          return apart?(node[2]) if look.keys == ["alpha"]
+
+          look.key?("blend") || (look["effects"] || []).any? { |kind,| kind == "glow" || kind == "shadow" }
+        else false
+        end
       end
 
       # The nodes of several parts: a group (a plain group inside is laid
@@ -1443,12 +1475,13 @@ module Asobi
         made(part)
       end
 
-      # A picture as a frame: the list of its nodes.
+      # A picture as a frame: the list of its nodes (a group of one, which
+      # is there because it matters, is one: apart?).
       def nodes_of(picture)
         node = build(picture)
         return [] unless node
 
-        node[0] == "group" ? node[1] : [node]
+        node[0] == "group" && node[1].size > 1 ? node[1] : [node]
       end
 
       # The nodes of +art+ in a look, and how many nodes they are and how much
@@ -1667,7 +1700,8 @@ module Asobi
             listens(node) if node[1].key?("band")
             uses(node[1])
             under(visit(node[2]))
-          when "group", "tiles" then together(node[1])
+          when "group" then alone(node) || together(node[1])
+          when "tiles" then together(node[1])
           when "look"
             windows = node[1]["effects"]&.filter_map { |effect| effect[1] if effect[0] == "clip" || effect[0] == "tile" }
             together([node[2], *windows])
@@ -1676,6 +1710,17 @@ module Asobi
           when "hole" then [1, 1, 0, 1, 1]
           else raise ArgumentError, "asobi wrote a canvas node it does not know: #{node[0].inspect}"
           end
+      end
+
+      # A group of one that need not be a group (apart?) becomes the node in
+      # it, and is counted so.
+      def alone(node)
+        inside, more = node[1]
+        return if inside.nil? || more || apart?(inside)
+
+        counts = visit(inside)
+        node.replace(inside)
+        counts
       end
 
       # A react on a band of the sound: the reel listens to that many bands

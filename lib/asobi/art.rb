@@ -399,17 +399,25 @@ module Asobi
     # Apply an affine transform. A Many passes it on to each of its
     # pictures, so it stays a Many you can still arrange; its own effects
     # and gradient are moved, turned and resized to match.
+    #
+    # A move of nothing (a turn at the start of its loop) leaves a picture
+    # as it is, but a blended one stays a picture inside a picture: an
+    # effect put around what moves goes around the blend, and would else
+    # take it in at that one moment (a blend is outermost in its style).
     def transform(node, matrix)
       case node
       when Room then node.transformed(matrix)
       when Many then Many.made(node.change_items { transform(_1, matrix) }.freeze, Style.transform(node.style, matrix))
       when Transformed
         combined = matrix * node.matrix
-        combined.identity? ? node.art : Transformed.new(node.art, combined)
+        combined.identity? && !blended?(node.art) ? node.art : Transformed.new(node.art, combined)
       else
-        matrix.identity? ? node : Transformed.new(node, matrix)
+        matrix.identity? && !blended?(node) ? node : Transformed.new(node, matrix)
       end
     end
+
+    # Is +node+ a picture with a blend of its own?
+    def blended?(node) = node.is_a?(Styled) && Style.has?(node.style, :blend)
 
     # Change the style of a picture. The block gets the current style Hash
     # and answers the new one. Styling the same picture again replaces what
@@ -789,12 +797,19 @@ module Asobi
   # the picture is solid, see-through or glowing. As the window of a clip
   # the drawing says so (tile: true, see Asobi::Drawing); anywhere else it
   # is simply its picture.
-  Tiling = Data.define(:art) do
+  #
+  # +plan+: the window that the picture's box asks for, where +art+ is wider
+  # to leave room for letters (nil: +art+ itself; see Asobi::Kaleidoscope).
+  # Pictures are lined up and shown by the plan; +art+ is a note beside its
+  # box (Box#words).
+  Tiling = Data.define(:art, :plan) do
     include Art
     include Node
     undef_method :with
 
-    def box(m) = art.box(m)
+    def initialize(art:, plan: nil) = super
+
+    def box(m) = plan ? plan.box(m).with_words(art.box(m)) : art.box(m)
   end
 
   # A picture drawn several times in one frame: the picture a kaleidoscope
@@ -828,6 +843,12 @@ module Asobi
   # the picture lies inside its box, so nothing of it is lost, and each
   # slice measures (bounds) about as big as what it shows.
   #
+  # The box of words is an estimate: letters may reach out of it. So words
+  # are cut by a wider window, the wedge cut down to all that the letters may
+  # reach (Box#whole). It has the same straight edges; only its far side is
+  # further out. Where the slices look and how big they are goes by the box
+  # all the same (the plan of the window: see Asobi::Tiling).
+  #
   # Each slice is one and the same picture object (the picture, thinned to
   # what the window can show), turned, or mirrored and turned, into its
   # place. It is marked as shared (Asobi::Shared), so SVG writes it once per
@@ -845,6 +866,12 @@ module Asobi
     # does (see facing).
     CRUMBS = 0.08
 
+    # The window of the first slice, before it is put in its place: its
+    # +corners+, and the +room+ (a Box) the wedge is cut down to. +wide+: the
+    # same with room for all that letters may reach (nil when there is
+    # nothing to reach further).
+    Sight = Data.define(:room, :corners, :wide)
+
     module_function
 
     # Cutting measures the picture, and a kaleidoscope inside measures its
@@ -860,16 +887,18 @@ module Asobi
       seen = facing(thing, slices, mirror, count, width, first)
       return Asobi.change(thing) { Many.new([]) } if seen.nil?
 
-      j, room, corners = seen
+      j, sight = seen
       places = places(slices, mirror)
-      seams = { room:, count:, width:, first:, mirror: }
       clips = places.each_with_index.map do |m, k|
-        Effects.put(nil, :clip, Tiling.new(Path.polyline(placed(corners, m, k, **seams), closed: true)))
+        plan, wide = [sight, sight.wide].compact.map do |s|
+          Path.polyline(placed(s.corners, m, k, room: s.room, count:, width:, first:, mirror:), closed: true)
+        end
+        Effects.put(nil, :clip, wide ? Tiling.new(wide, plan) : Tiling.new(plan))
       end
       moves = j.zero? ? places : Array.new(count) { |k| move(k, j, slices, mirror) }
       back = j.zero? ? IDENTITY : undo(j, slices, mirror)
       Asobi.change(thing) do |art|
-        inside = Shared.new(thin(art, corners, back))
+        inside = Shared.new(thin(art, sight, back))
         # Each a layer of its own, so a clip the picture already has stays.
         cut = moves.each_with_index.map do |m, k|
           Styled.new(m.identity? ? inside : Transformed.new(inside, m), { effects: clips[k] })
@@ -878,8 +907,8 @@ module Asobi
       end
     end
 
-    # [j, room, corners]: which slice looks at the picture, and its window
-    # as the first slice holds it (nil when there is nothing to see).
+    # [j, sight]: which slice looks at the picture, and its window as the
+    # first slice holds it (a Sight; nil when there is nothing to see).
     # Usually the first slice, just right of straight up. When the
     # picture's box misses that wedge, or lies away from the origin with
     # only a corner in it, the slice facing the middle of the box (or,
@@ -923,9 +952,15 @@ module Asobi
     def sees?(box, width, first) = window(room(box, true), first, first + width).size >= 3
 
     def seen(box, mirror, width, first, j)
+      whole = box.whole
+      wide = sight(whole, mirror, width, first) unless whole == box
+      sight = sight(box, mirror, width, first, wide)
+      sight.corners.size >= 3 ? [j, sight] : nil
+    end
+
+    def sight(box, mirror, width, first, wide = nil)
       room = room(box, mirror)
-      corners = window(room, first, first + width)
-      corners.size >= 3 ? [j, room, corners] : nil
+      Sight.new(room, window(room, first, first + width), wide)
     end
 
     # The box of the picture moved by +m+, over the whole loop of a motion.
@@ -964,54 +999,59 @@ module Asobi
       turn(to_mirrored ? to - from : to + from, to_mirrored ^ from_mirrored)
     end
 
-    # +art+ without the pictures of its groups that cannot show through
-    # the window with these +corners+, so each slice carries only what it
-    # shows (a scattered crowd shrinks to the few in the wedge). Nothing you
-    # see changes: only a group with a plain style is thinned (a glow
+    # +art+ without the pictures of its groups that cannot show through the
+    # window (a Sight), so each slice carries only what it shows (a
+    # scattered crowd shrinks to the few in the wedge). Nothing you see
+    # changes: only a group with a plain style is thinned (a glow
     # reaches past each picture and a gradient spans the whole group), and
     # a picture with a reacting part always stays (its sound still plays).
     #
     # +done+: the groups of a deep group already thinned (see Many#deep?).
-    def thin(art, corners, m = IDENTITY, done = nil)
+    def thin(art, sight, m = IDENTITY, done = nil)
       return done[art] if done&.key?(art)
 
       case art
-      when Room then art.thinned(corners, m)
+      when Room then art.thinned(sight, m)
       when Many
         return art unless Style.plain?(art.style)
 
         if art.deep? && done.nil?
           done = {}.compare_by_identity
-          Many.inside_out(art.items) { done[_1] = thin(_1, corners, m, done) if Many.plain?(_1) }
+          Many.inside_out(art.items) { done[_1] = thin(_1, sight, m, done) if Many.plain?(_1) }
         end
         kept = art.items.filter_map do |item|
           # a moving part is thinned as its picture now is, as 0.3 did
-          next thin(item, corners, m, done) if seen?((item.is_a?(Room) ? item.art : item).box(m), corners)
+          next thin(item, sight, m, done) if seen?((item.is_a?(Room) ? item.art : item).box(m), sight)
 
           item if reacting?(item)
         end
         kept.size == art.size && kept.each_with_index.all? { |item, i| item.equal?(art.items[i]) } ? art : Many.new(kept, art.style)
       when Transformed
-        inner = thin(art.art, corners, m * art.matrix)
+        inner = thin(art.art, sight, m * art.matrix)
         inner.equal?(art.art) ? art : Transformed.new(inner, art.matrix)
       when Styled
         return art unless Style.plain?(art.style)
 
-        inner = thin(art.art, corners, m)
+        inner = thin(art.art, sight, m)
         inner.equal?(art.art) ? art : Styled.new(inner, art.style)
       else art
       end
     end
 
-    # Can a picture with this +box+ show through the convex window with
-    # these +corners+? Asked generously: the box is grown by half its size
-    # (the box of a text is an estimate). They are apart when one side of
-    # the box, or one straight edge of the window, has the other wholly
-    # beyond it.
-    def seen?(box, corners)
+    # Can a picture with this +box+ show through the window (a Sight)? Asked
+    # generously: the box is grown by half its size. Through the wide window
+    # words also show where only their letters may reach.
+    def seen?(box, sight)
       return false unless box
+      return true if meet?(box.grow([box.width, box.height].max * 0.5), sight.corners)
 
-      b = box.grow([box.width, box.height].max * 0.5)
+      sight.wide && box.words ? meet?(room(box.whole, true), sight.wide.corners) : false
+    end
+
+    # Does the box +b+ meet the convex window with these +corners+? They are
+    # apart when one side of the box, or one straight edge of the window, has
+    # the other wholly beyond it.
+    def meet?(b, corners)
       return false if corners.all? { |x, _| x < b.x0 } || corners.all? { |x, _| x > b.x1 } ||
                       corners.all? { |_, y| y < b.y0 } || corners.all? { |_, y| y > b.y1 }
 

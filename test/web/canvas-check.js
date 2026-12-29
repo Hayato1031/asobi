@@ -257,7 +257,6 @@ const ATTACKS = [
   ["a blend with CSS after it", (r) => { layer(r, "blend").blend = "screen;background:url(x)"; }],
   ["a blend as a list", (r) => { layer(r, "blend").blend = ["screen"]; }],
   // the shape of lists and objects
-  ["a group of one", (r) => { r.scene = ["group", [["draw", 0, 0]]]; }],
   ["an empty group inside", (r) => { r.scene = ["group", [["group", []], ["draw", 0, 0]]]; }],
   ["an empty group as a shared part", (r) => { r.shared[0] = ["group", []]; }],
   ["tiles of one", (r) => { r.scene = ["tiles", [["draw", 0, 0]]]; }],

@@ -188,4 +188,35 @@ class GeometryTest < Minitest::Test
     starts_with_a_curve = Asobi::Path.new(commands: [[:cubic, 5, 5, 6, 6, 9, 9]])
     assert_equal B.new(0.0, 0.0, 9.0, 9.0), starts_with_a_curve.box(ID), "from the origin when nothing moved the pen"
   end
+
+  # A line stretched one way is as wide as it is drawn: the pen is an
+  # ellipse then. Compared with many points around it.
+  def test_the_box_of_a_line_stretched_one_way
+    assert_equal [-60.0, -15.0, 120.0, 30.0], circle(10).outlined(:red, width: 10).scale(width: 4).bounds.to_a.map { _1.round(9) }
+    assert_equal [-20.0, 20.0], line(20).rotate(90).outlined(:red, width: 10).scale(width: 4).box(ID).then { |b| [b.x0, b.x1] }.map { _1.round(9) }
+    random = Random.new(5)
+    100.times do
+      m = A.new(*Array.new(6) { random.rand(-3.0..3.0) })
+      width = random.rand(0.5..8.0)
+      points = (0...720).map do |i| # the far side of the line around a circle, and its pen's own shape around the end of a line
+        x, y = Math.cos(i * Math::PI / 360), Math.sin(i * Math::PI / 360)
+        [m.apply(x * (6 + width / 2), y * (6 + width / 2)), m.apply(x * width / 2 + 7, y * width / 2)]
+      end.transpose
+      boxes = [circle(6).outlined(:red, width:), Asobi::Path.new(commands: [[:move, 7, 0], [:line, 7, 0]]).outlined(:red, width:)].map { _1.box(m) }
+      points.zip(boxes) do |around, box|
+        near = B.around(around)
+        %i[x0 y0 x1 y1].each { |side| assert_in_delta near.public_send(side), box.public_send(side), 0.01 * [m.a, m.b, m.c, m.d].map(&:abs).max * 8 }
+      end
+    end
+  end
+
+  # What such a line needs, the view has: nothing of it is cut off.
+  def test_the_view_holds_a_line_stretched_one_way
+    [circle(10).outlined(:red, width: 10).scale(width: 4), line(20).rotate(90).outlined(:red, width: 10).scale(width: 4),
+     circle(10).outlined(:red, width: 10).repeat(2).in_row.scale(width: 4)].each do |picture|
+      x, y, width, height = picture.to_svg[/viewBox="([^"]+)"/, 1].split.map(&:to_f)
+      box = picture.box(ID)
+      assert x <= box.x0 && y <= box.y0 && x + width >= box.x1 && y + height >= box.y1, picture.inspect
+    end
+  end
 end

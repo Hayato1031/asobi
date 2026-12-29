@@ -210,13 +210,7 @@ module Asobi
     def draw(node, painter)
       case node
       when Transformed then painter.transformed(node.matrix, node.art)
-      when Styled
-        look = style(node.style) { node.art.box(IDENTITY) }
-        look ? painter.styled(look, node.art) : painter.nothing
-      when Many
-        look = style(node.style, group: true) { Box.union(node.items.map { _1.box(IDENTITY) }) }
-        look = look.merge(tiles: true) if look && slices?(node.items)
-        look ? painter.group(look, node.items) : painter.nothing
+      when Styled, Many then dressed(node, painter)
       when Path then painter.path(node.commands, node.fill_rule)
       when Circle then painter.circle(node.r)
       when Ellipse then painter.ellipse(node.rx, node.ry)
@@ -235,6 +229,56 @@ module Asobi
       when Clock::Hole then painter.hole
       else raise ArgumentError, "asobi does not know how to draw #{node.inspect}"
       end
+    end
+
+    # A picture with a style, or a group.
+    def dressed(node, painter)
+      return draw(unstretched(node), painter) if node.style[:effects]&.each_value&.any?(Effects::Stretched)
+
+      if node.is_a?(Styled)
+        look = style(node.style) { node.art.box(IDENTITY) }
+        return look ? painter.styled(look, node.art) : painter.nothing
+      end
+
+      look = style(node.style, group: true) { Box.union(node.items.map { _1.box(IDENTITY) }) }
+      look = look.merge(tiles: true) if look && slices?(node.items)
+      look ? painter.group(look, node.items) : painter.nothing
+    end
+
+    # +node+ with each of its effects that is stretched (Effects::Stretched)
+    # put around the picture as it was before that, all of it stretched
+    # together: a blur then goes as far as the picture is stretched, each
+    # way, whatever draws it. The pictures end up where they were.
+    def unstretched(node)
+      paint = node.style.except(:effects)
+      picture = node.is_a?(Many) ? Many.new(node.items, paint) : Styled.new(node.art, paint)
+      effects = node.style[:effects]
+      effects.except(:blend).chunk_while { |(_, a), (_, b)| stretch_of(a) == stretch_of(b) }.each do |same|
+        matrix = stretch_of(same.first.last)
+        same = same.to_h.transform_values { _1.is_a?(Effects::Stretched) ? _1.value : _1 }.freeze
+        next picture = Styled.new(picture, { effects: same }) unless matrix
+
+        picture = Transformed.new(Styled.new(undone(picture, matrix.inverse_linear), { effects: same }), matrix)
+      end
+      effects.key?(:blend) ? Styled.new(picture, { effects: effects.slice(:blend).freeze }) : picture
+    end
+
+    def stretch_of(effect) = effect.is_a?(Effects::Stretched) ? effect.matrix : nil
+
+    # +picture+ under +matrix+, which undoes what its pictures were moved by:
+    # those are then just as they were (to 1e-12), and written without it.
+    # Not under a gradient, which is one sheet over where they are now.
+    def undone(picture, matrix)
+      return Transformed.new(picture, matrix) unless picture.is_a?(Many) && Style.plain?(picture.style)
+
+      items = picture.items.map do |item|
+        item = Asobi.transform(item, matrix)
+        next item unless item.is_a?(Transformed)
+
+        exact = Affine.new(*item.matrix.deconstruct.map { _1.round(12) })
+        exact.identity? ? item.art : Transformed.new(item.art, exact)
+      end
+      Many.new(items, picture.style)
     end
 
     # Words where their align says (see Asobi::Text): in the middle of their

@@ -83,6 +83,16 @@ class NoticeTest < Minitest::Test
     assert_equal [[]], lost["gone"], "a song that no longer plays"
   end
 
+  # Until 0.5.3 only the players there as it failed were told.
+  def test_a_song_that_cannot_be_played_is_said_by_a_player_that_comes_later
+    late = check("player-check.js", "lostSong")["late"]
+    told = { "said" => [[SONG], [SONG], [], [JAPANESE[SONG]], [], []], "lost" => [["aaaa"]] * 5 << [], "warned" => ["asobi cannot play song aaaa"] }
+    assert_equal told, late["first"], "as they come: without buttons and on a stage only the page can ask; not of another song"
+    assert_equal told, late["again"], "clicked, saved again: no second time"
+    assert_equal 1, late["asked"], "and it is not asked for again"
+    assert_equal [SONG], late["destroyed"], "a player that is gone"
+  end
+
   # Until 0.5.2 a song saved into a picture stopped with P stayed silent when it
   # went on, and P or R held down was pressed again and again (R saved a video each time).
   def test_a_song_changed_while_paused_plays_when_it_goes_on

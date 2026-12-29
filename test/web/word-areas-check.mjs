@@ -18,7 +18,14 @@ import { openPage, js } from "./pixels.mjs";
 const { size, pictures } = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const FAINT = 24; // of 255: the soft edge of a letter, and of a small blur, counts as ink from here on
 
+// A Canvas reel goes through its check first, as in the player (the numbers
+// that change in it are read there).
 const ink = `async (spec, W, H) => {
+  if (spec.reel) {
+    const refused = await keep("reel", spec.reel);
+    if (refused) throw new Error(spec.label + ": " + refused);
+    spec.kept = "reel";
+  }
   const { data } = await paint(spec, W, H, { background: "white" });
   let x0 = W, y0 = H, x1 = -1, y1 = -1;
   for (let i = 0; i < W * H; i++) {

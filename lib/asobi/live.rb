@@ -954,7 +954,7 @@ module Asobi
         @osc = nil           # the OSCIn, once open (open until stop)
         @osc_failed = false  # it could not be opened (said once)
         @osc_used = [].freeze # the addresses of the last good reel
-        @osc_last = {}       # address => its last number (used addresses only)
+        @osc_last = {}       # address => its last number (see use_osc)
         @osc_told = Set.new  # unused addresses already told about
         @sending = OSCOut.new(to: osc_to, own: osc_port) { |key, vars| say(key, vars) }
         @sent_to = nil       # the event that tells the windows where, once a reel sends
@@ -997,7 +997,7 @@ module Asobi
             @sent_to = osc_event("to" => @sending.to)
             @clients.each { _1.queue << @sent_to if _1.window }
           end
-          use_osc(Live.osc_addresses(reel))
+          use_osc(Live.osc_addresses(reel), reel["pending"])
         end
         say(*said) if said
         reel
@@ -1077,13 +1077,16 @@ module Asobi
 
       # Under the lock: the addresses a new good reel uses. Opens the
       # listener the first time a reel uses any (or again after it could
-      # not be opened). Answers what to say, if anything.
-      def use_osc(used)
+      # not be opened). An address a whole one no longer uses loses its last
+      # number, as in the tabs (player.js); a +first_look+ may be held back
+      # there, and knows only its first frame: it forgets none. Answers what
+      # to say, if anything.
+      def use_osc(used, first_look)
         unless used == @osc_used
           @osc_used = used
-          @osc_last.select! { |address, _| used.include?(address) }
           @osc_told.clear
         end
+        @osc_last.select! { |address, _| used.include?(address) } unless first_look
         return nil if used.empty? || @osc || @stopped
 
         begin

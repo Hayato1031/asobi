@@ -86,7 +86,7 @@ module Asobi
     # writes the word down for a canvas build.
 
     def transformed(matrix)
-      return self if matrix.identity?
+      return self if matrix.identity? && !Asobi.blended?(art)
 
       grown(Asobi.transform(art, matrix), [:transform, matrix])
     end
@@ -287,7 +287,8 @@ module Asobi
         when Transformed then reach(node.art, m * node.matrix)
         when Styled then styled_reach(reach(node.art, m), node.style, m)
         when Many then styled_reach(node.layers.filter_map { reach(_1, m) }.max, node.style, m)
-        when Shared, Tiling then reach(node.art, m)
+        when Shared then reach(node.art, m)
+        when Tiling then reach(node.plan || node.art, m) # (as big as its box says)
         when Room then stand_in_reach(node, m)
         when Reaction
           range = node.room_range
@@ -386,12 +387,13 @@ module Asobi
       def styled_reach(reach, style, m)
         return nil unless reach
 
-        reach += Style.stroke_width(style) / 2.0 * m.stretch if Style.stroked?(style)
+        reach += Style.stroke_width(style) / 2.0 * farthest_stretch(m) if Style.stroked?(style)
         style[:effects]&.each do |key, value|
+          value, n = value.is_a?(Effects::Stretched) ? [value.value, m * value.matrix] : [value, m]
           case key
-          when :glow, :blur then reach += Effects.spill(key, value) * m.stretch
+          when :glow, :blur then reach += Effects.spill(key, value) * farthest_stretch(n)
           when :shadow
-            reach += Math.hypot(*m.linear.apply(value[:right], value[:down])) + Effects.spill(key, value) * m.stretch
+            reach += Math.hypot(*n.linear.apply(value[:right], value[:down])) + Effects.spill(key, value) * farthest_stretch(n)
           when :clip
             window = reach(value, m)
             return nil unless window
@@ -401,6 +403,9 @@ module Asobi
         end
         reach
       end
+
+      # most_stretch, and just m.stretch (as ever) when it is the same.
+      def farthest_stretch(m) = m.even? ? m.stretch : most_stretch(m)
 
       # The farthest point of an ellipse with radii rx, ry under m.
       def ellipse_reach(rx, ry, m)

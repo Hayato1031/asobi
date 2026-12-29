@@ -51,7 +51,7 @@ All 14 fields are required, even when a table is empty.
 
 ## Play it
 
-Take these files from [`lib/asobi/web/`](../lib/asobi/web) of one asobi release (a tag, such as `v0.5.2`). They are plain scripts with no dependencies, under the [MIT licence](../LICENSE): keep its notice with them.
+Take these files from [`lib/asobi/web/`](../lib/asobi/web) of one asobi release (a tag, such as `v0.5.3`). They are plain scripts with no dependencies, under the [MIT licence](../LICENSE): keep its notice with them.
 
 | File | What it does | Needed |
 |---|---|---|
@@ -295,7 +295,7 @@ A node is a list that starts with its kind. `scene` is one node, and nodes hold 
 | Node | Meaning |
 |---|---|
 | `["draw", shape, look]` | one shape, with one look |
-| `["group", [node, ...]]` | two or more nodes, the last on top |
+| `["group", [node, ...]]` | several nodes, the last on top. One node or more since 0.5.3, two or more before |
 | `["move", x, y, node]` | the node, moved |
 | `["place", [a, b, c, d, e, f], node]` | the node under a transform: x′ = a·x + c·y + e, y′ = b·x + d·y + f, as in Canvas and SVG |
 | `["look", {...}, node]` | the node as one layer: see-through, with effects, or blended (below) |
@@ -308,7 +308,7 @@ A node is a list that starts with its kind. `scene` is one node, and nodes hold 
 | `["later", seconds, node]` | the node as it was this many seconds ago. Greater than 0. Trails are made of these |
 | `["tiles", [node, ...]]` | two or more nodes whose light is added up in one layer. asobi uses it with `tile` for the slices of a kaleidoscope, so that no seam shows |
 
-A group with one node is refused: write the node itself. `["group", []]` is allowed only as the whole `scene`.
+A group with one node is drawn as the node itself, except when it is faded: by an `alpha` around it, or by the word `fade` or `flash`. Then the group fades finished, as one layer. A node on its own fades before its `effects`, and keeps its `blend`. `["group", []]` is allowed only as the whole `scene`.
 
 ### Shared parts
 
@@ -324,7 +324,7 @@ A shared part can `use` only the parts before it in the table, so a loop cannot 
 | `blend` | `"screen"`, `"multiply"`, `"overlay"`, `"lighten"`, `"darken"` or `"difference"` | drawn over what is below |
 | `region` | `[x, y, width, height]`: the space the layer needs. **Required with `sheet` or `effects`, refused without them** | |
 
-They apply in this order: the node, `sheet`, `alpha`, `effects`, `blend`.
+They apply in this order: the node, `sheet`, `alpha`, `effects`, `blend`. A fade around the `look` (another `alpha`, or the word `fade` or `flash`) counts with its own `alpha`, unless there is a `group` between them: a group is faded as a whole, after everything in it.
 
 | Effect | Meaning |
 |---|---|
@@ -761,7 +761,7 @@ The messages are short and do not say where. When a big Reel is refused, try its
 | `bad value (a)` | `{ "colors": [[220, 20, 60, 255]] }` | the letter is the kind of value, see below. Here: alpha is 0 to 1 |
 | `bad draw` | `{ "scene": ["draw", 1, 0] }` | the shape or the look is not in its table, or a look with `own` is on a shape that is no photo |
 | `bad node` | `{ "scene": ["rotate", 45, ["draw", 0, 0]] }` | no such node |
-| `bad group` | `{ "scene": ["group", [["draw", 0, 0]]] }` | a group has two or more nodes |
+| `bad group` | `{ "scene": ["move", 5, 0, ["group", []]] }` | a group has one node or more (two or more before 0.5.3) |
 | `bad look` | `{ "looks": [{ "stroke": 0 }] }` | a line needs a `width`, and a `width` needs a line |
 | `bad look node` | `{ "scene": ["look", { "effects": [["blur", 2]] }, ["draw", 0, 0]] }` | `effects` and `sheet` need a `region` |
 | `a look node is empty` | `{ "scene": ["look", {}, ["draw", 0, 0]] }` | write the node without the `look` |
@@ -857,5 +857,6 @@ asobi's Ruby writes Reels too, but how it writes them is not covered: which shap
 | 0.4.0 | the first Canvas Reel |
 | 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
 | 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover`; `curve` in a `value`; `values.starts`; photos: `images`, the shape `image`, `own` in a look, and the player's option `image` |
+| 0.5.3 | a `group` with one node |
 
 The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.

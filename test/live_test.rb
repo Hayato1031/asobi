@@ -2034,6 +2034,33 @@ class LiveTest < Minitest::Test
     assert three.quiet?
   end
 
+  # A first look does not know the addresses of a motion's later frames, and the
+  # tabs may not show it at all (player.js holds it back): it forgets no number.
+  # Until 0.5.3 it did, so a tab opened after such a save showed 0, the others not.
+  def test_a_first_look_forgets_no_number
+    Asobi::Reel.default_renderer = :canvas
+    first_look = Asobi::Sketch.run("show circle(5).animate(2) { |c, t| t < 0.5 ? c : c.pulse.by(:osc, \"/x\") }\n", preview: true)
+    whole = Asobi::Sketch.finish
+    assert_equal [true, [], ["/x"]], [first_look["pending"], *[first_look, whole].map { Asobi::Live.osc_addresses(_1) }]
+    osc_server
+    @server.push(whole)
+    tab = named_events
+    2.times { tab.next_event }
+    send_osc(osc_message("/x", "f", f32(0.5)))
+    tab.next_event
+    @server.push(first_look) # saved again
+    @server.push(whole)
+    tab = named_events
+    tab.next_event
+    assert_equal ["osc", { "on" => @server.osc.port }], tab.next_event
+    assert_equal ["osc", { "a" => "/x", "v" => 0.5, "was" => 1 }], tab.next_event
+
+    [osc_reel("/y"), whole].each { @server.push(_1) } # gone and back: from 0
+    tab = named_events
+    2.times { tab.next_event }
+    assert tab.quiet?
+  end
+
   def test_a_mistake_keeps_the_addresses_of_the_last_picture
     osc_server
     @server.push(osc_reel("/bass"))

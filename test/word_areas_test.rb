@@ -136,7 +136,7 @@ class WordAreasTest < Minitest::Test
   end
 
   # Every slice shares one picture, which keeps its ends; what cuts the
-  # slices is the wedge of each, words or not.
+  # slices is the wedge of each, words or not (kaleidoscope_test.rb).
   def test_words_in_a_kaleidoscope
     [words.glowing(2).kaleidoscope(3), words.glowing(2).kaleidoscope(4, mirror: false), words.pulse.glowing(2).kaleidoscope(3)].each do |art|
       found = looks_of(art).filter_map { _1["region"] if _1["effects"].any? { |name, *| name == "glow" } }
@@ -228,24 +228,61 @@ class WordAreasTest < Minitest::Test
   # that of the same words without it, whatever the font here is. (0.5.1 took
   # 15 of 121 pixels off "MOMO".)
   def test_no_ink_is_lost_in_a_browser
-    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
-    skip "node is not installed" unless node
-
     size = [420, 160]
     alike = [words, words("WWWWWWWW", font: "Helvetica"), words("SUMMER"), words("gypsy").flush_to(x: :left, y: :bottom),
              words("WOW").flush_to(x: :right), words("WOW").scale(2, height: 0.7), words("WOW").rotate(20)]
     pairs = alike.flat_map { |plain| CUTS.map { |name, cut| ["#{name} on #{plain.inspect[0, 90]}", plain, cut.(plain)] } }
     moving = [["glow on a pulse", words.pulse, words.pulse.glowing(2)], ["blur in a pulse", words.pulse, words.blurred(0.5).pulse]]
+    assert_no_ink_lost size, pairs.map { [*_1, nil] } + moving.map { [*_1, 0.5] }
+  end
+
+  # The slices of a kaleidoscope of words reach as far as with wedges that
+  # have no far side at all: only their straight sides cut the words. (0.5.2
+  # took 14 pixels off either end of the first.)
+  def test_a_kaleidoscope_cuts_words_only_at_its_wedges_in_a_browser
+    wow = words("WOW")
+    long = words("SUMMER")
+    still = [[wow, 2, true], [wow, 2, false], [long.rotate(90), 6, true], [long.rotate(90), 6, false], [wow.move(right: 60), 4, true],
+             [long.flush_to(x: :left), 2, true], [wow.on(circle(20).colored(:gold)), 2, true], [words.move(left: 60, down: 50), 4, true],
+             [wow.opacity(0.5).rotate(90), 3, true], [wow.rotate(90).glowing(2), 4, true]]
+    moving = [[wow.spin(every: 4), 4, false], [wow.pulse(to: 1.5, every: 1), 2, true],
+              [wow.animate(1) { |art, t| art.rotate(90).move(right: 20 * t) }, 6, true]]
+    tries = (still.map { [*_1, nil] } + moving.map { [*_1, 0.7] }).map do |art, n, mirror, seconds|
+      k = art.kaleidoscope(n, mirror:)
+      ["#{art.inspect[0, 90]} in #{n}, mirror: #{mirror}", without_far_sides(k, mirror ? 180.0 / n : 360.0 / n, mirror), k, seconds]
+    end
+    tries << ["a kaleidoscope in a kaleidoscope", without_far_sides(wow.kaleidoscope(2), 90.0, true), wow.kaleidoscope(2).kaleidoscope(2), nil]
+    assert_no_ink_lost [440, 440], tries
+  end
+
+  # The kaleidoscope +k+ with each window a wedge +width+ degrees wide that
+  # reaches off the paper.
+  def without_far_sides(k, width, mirror)
+    Asobi.change(k) do |slices|
+      Asobi::Many.new(slices.each_with_index.map do |slice, i|
+        from = (i * width) - (mirror ? 0 : width / 2)
+        corners = [[0.0, 0.0], *[from, from + (width / 2), from + width].map { Asobi::Geometry.polar(2000.0, _1) }]
+        Asobi::Styled.new(slice.art, { effects: { clip: Asobi::Tiling.new(Asobi::Path.polyline(corners, closed: true)) } })
+      end)
+    end
+  end
+
+  # +tries+: [name, a picture or motion, the same as it may be cut, at which
+  # second (nil: a still picture)], on paper of +size+. The ink of the second
+  # reaches as far each way as that of the first, in both renderers.
+  def assert_no_ink_lost(size, tries)
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+
     found = Dir.mktmpdir("asobi-words") do |dir|
       file = File.join(dir, "pictures.json")
-      pictures = pairs.flat_map { |_, *arts| arts.flat_map { painted(_1, size) } } + moving.flat_map { |_, *arts| arts.flat_map { painted(_1, size, 0.5) } }
-      File.write(file, JSON.generate(size:, pictures:))
+      File.write(file, JSON.generate(size:, pictures: tries.flat_map { |_, *arts, seconds| arts.flat_map { painted(_1, size, seconds) } }))
       out, err, status = capture3_utf8(node, File.join(__dir__, "web", "word-areas-check.mjs"), file)
       skip "Chrome is not installed (set CHROME=/path/to/chrome)" if status.exitstatus == 2
       assert status.success?, err
       JSON.parse(out)
     end
-    (pairs + moving).map(&:first).zip(found.each_slice(4)).each do |name, (svg, canvas, cut_svg, cut_canvas)|
+    tries.map(&:first).zip(found.each_slice(4)).each do |name, (svg, canvas, cut_svg, cut_canvas)|
       { svg: [svg, cut_svg], canvas: [canvas, cut_canvas] }.each do |renderer, (plain, cut)|
         lost = [cut[0] - plain[0], cut[1] - plain[1], plain[2] - cut[2], plain[3] - cut[3]]
         assert_operator lost.max, :<=, 1, "#{name}, #{renderer}: #{lost} pixels lost on the left, top, right and bottom"

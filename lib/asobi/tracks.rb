@@ -205,7 +205,9 @@ module Asobi
       private
 
       # The pictures of +items+ into the frame, each a picture of its own: a
-      # group that is plain, or only in a colour, is laid into it.
+      # group that is plain, or only in a colour, is laid into it (one that
+      # has one picture and is all there is may have to stay a group: see
+      # Builder#apart?).
       def walk_all(items, fill, stroke, width, spill)
         i = 0
         open = nil # the plain groups we are in: their pictures, and which one is next
@@ -219,7 +221,7 @@ module Asobi
           end
           art = items[i]
           i += 1
-          if art.is_a?(Many) && !tiles?(art.items)
+          if art.is_a?(Many) && (items.size > 1 || art.items.size > 1) && !tiles?(art.items)
             style = art.style
             if style.empty?
               (open ||= []).push(items, i) if i < items.size
@@ -381,7 +383,7 @@ module Asobi
             return nil
           end
           if @measure && Style.stroked?(style)
-            return false unless spill.zero? # a line around a line
+            return false unless spill.zero? && Affine.even?(a, b, c, d) # a line around a line, or one stretched one way more
 
             spill = Style.stroke_width(style) / 2.0 * Math.sqrt(((a * d) - (b * c)).abs)
           end
