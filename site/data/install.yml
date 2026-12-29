@@ -48,7 +48,7 @@ systems:
         text: { en: "Paste all three lines at once, and press return.", ja: "3行まとめて貼って、return を押します。" }
         command: |
           echo 'eval "$(/opt/homebrew/bin/brew shellenv zsh)"' >> ~/.zprofile
-          echo 'export PATH="$(ruby -e "print Gem.bindir"):$PATH"' >> ~/.zprofile
+          echo 'export PATH="$(ruby -e "print Gem.user_dir, %q(/bin:), Gem.bindir"):$PATH"' >> ~/.zprofile
           /opt/homebrew/bin/brew install ruby
         after:
           en: "Wait until a line that ends with `%` comes back at the bottom."

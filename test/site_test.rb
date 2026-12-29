@@ -929,6 +929,17 @@ class SiteTest < Minitest::Test
     assert guide.first["steps"].first["install"], "the guide starts with how to install"
   end
 
+  # Homebrew's Ruby puts the commands of gems in Gem.user_dir from 4.1 on, and in Gem.bindir before:
+  # the line for ~/.zprofile adds both.
+  def test_the_mac_steps_put_both_places_of_gem_commands_on_the_path
+    command = install_yaml["systems"].first["steps"].find { _1["id"] == "ruby" }["command"]
+    line = command[/^echo '(export PATH=.*)' >> ~\/\.zprofile$/, 1]
+    env = { "PATH" => [RbConfig::CONFIG["bindir"], ENV.fetch("PATH")].join(":") }
+    out, err, status = capture3_utf8(env, "sh", "-c", %(#{line}\nprintf %s "$PATH"))
+    assert status.success?, err
+    assert_equal [File.join(Gem.user_dir, "bin"), Gem.bindir], out.split(":").first(2)
+  end
+
   # Without JavaScript, too: radios, and a rule in the CSS for each system. The text has no links to
   # words of the reference (`ruby`, `sudo` ...).
   def test_the_install_steps_switch_with_radios
