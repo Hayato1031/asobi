@@ -95,6 +95,57 @@ class MessagesTest < Minitest::Test
     end
   end
 
+  # 0.6.0's for MIDI (DESIGN.md section 19).
+  def test_midi_errors_match_design
+    dot = Asobi.circle(radius: 5)
+    {
+      -> { by(:midi, 21) } =>
+        ["by(:midi) needs the number of what you touch, with its name: cc: for a knob, a fader or a button, note: for a " \
+         "pad or a key, like by(:midi, cc: 21). You gave by(:midi, 21). To find the number, show a picture with that " \
+         "example in it, press L in the browser and touch the knob or the pad: its number is there.",
+         "by(:midi) には、動かすものの番号を名前つきで書いてください。つまみ・フェーダー・ボタンは cc:、パッド・鍵盤は " \
+         "note: です（いまは by(:midi, 21)）。例：by(:midi, cc: 21)。" \
+         "番号は、この例を使った絵を出してブラウザで L を押し、つまみやパッドに触ると分かります"],
+      -> { on_midi(note: 128) } =>
+        ["note: needs a whole number from 0 to 127, like on_midi(note: 36). You gave 128. To find the number, press L in " \
+         "the browser and touch the knob or the pad.",
+         "note: には 0 から 127 までの整数を渡してください（いまは 128）。例：on_midi(note: 36)。" \
+         "番号は、ブラウザで L を押してからつまみやパッドに触ると分かります"],
+      -> { by(:midi, note: :c4) } =>
+        ["note: needs a whole number from 0 to 127, like by(:midi, note: 60). You gave :c4. To find the number, press L " \
+         "in the browser and touch the knob or the pad.",
+         "note: には 0 から 127 までの整数を渡してください（いまは :c4）。例：by(:midi, note: 60)。" \
+         "番号は、ブラウザで L を押してからつまみやパッドに触ると分かります"],
+      -> { by(:midi, cc: 21, channel: 0) } =>
+        ["channel: needs a whole number from 1 to 16, like by(:midi, cc: 21, channel: 2). Leave it out to follow every " \
+         "channel. You gave 0.",
+         "channel: には 1 から 16 までの整数を渡してください（いまは 0）。例：by(:midi, cc: 21, " \
+         "channel: 2)。書かなければ、どのチャンネルにもついていきます"],
+      -> { on_midi(cc: 21, note: 36) } =>
+        ["on_midi follows one thing at a time. You gave on_midi(cc: 21, note: 36). Write one of them, like on_midi(cc: 21)",
+         "on_midi がついていけるのは1つだけです（いまは on_midi(cc: 21, note: 36)）。" \
+         "どれか1つにしてください。例：on_midi(cc: 21)"],
+      -> { by(:slider, :size, cc: 21) } =>
+        ["cc:, note: and channel: say which knob or pad of a MIDI controller to follow, so they go with :midi, like " \
+         "by(:midi, cc: 21). You gave by(:slider, :size, cc: 21).",
+         "cc:・note:・channel: は、MIDI の機材のどのつまみやパッドかを書くものなので、:midi " \
+         "と一緒に使います（いまは by(:slider, :size, cc: 21)）。例：by(:midi, cc: 21)"],
+      -> { circle(on_midi(:clock)) } =>
+        ["on_midi(:clock) is the beat of a DAW or a drum machine, so it goes after bpm: bpm on_midi(:clock). Then what " \
+         "you write in beats follows it, like flower.pulse(beats: 1).",
+         "on_midi(:clock) は DAW やドラムマシンの拍なので、bpm の後ろに書きます。例：bpm " \
+         "on_midi(:clock)。すると、拍で書いた動き（flower.pulse(beats: 1) など）がそれに合います"],
+      -> { Asobi::Reel.of(Array.new(33) { |i| dot.pulse.by(:midi, cc: i) }.to_art) } =>
+        ["This picture follows 33 knobs, pads and keys over MIDI, more than the 32 asobi can follow. Use fewer, or give " \
+         "one to several motions, like knob = by(:midi, cc: 21)",
+         "この絵が使う MIDI のつまみ・パッド・鍵盤は 33 個で、32 個を超えています。" \
+         "減らすか、1つをいくつもの動きに使ってください。例：knob = by(:midi, cc: 21)"]
+    }.each do |action, (en, ja)|
+      assert_equal en, assert_raises(ArgumentError) { action.call }.message
+      in_language(:ja) { assert_equal ja, assert_raises(ArgumentError) { action.call }.message }
+    end
+  end
+
   # What a picture sends (DESIGN.md section 18: 教えるエラー).
   def test_osc_sending_errors_match_design
     dot = Asobi.circle(radius: 5)

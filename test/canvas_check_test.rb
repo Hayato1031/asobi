@@ -439,6 +439,27 @@ class CanvasCheckTest < Minitest::Test
      "screen": {"glitch": {"turn": "value", "osc": "/kick", "hit": true}, "crt": {"turn": "value", "osc": "/crt", "lo": -1.5, "hi": 1.5}}}
   JSON
 
+  # 0.6.0's MIDI (DESIGN.md section 19): a knob, a key's strength and the
+  # pitch as values, on one channel and on any; a pad as a value that falls and
+  # as a switch; turn "midi" reacts with a sound, a note, a switch and none, of
+  # one pad and of any; one name only an effect uses. values.midi as Ruby writes
+  # it (last), the switches among the toggles.
+  MOVING_MIDI = JSON.parse(<<~JSON)
+    {"scene": ["group", [
+       ["react", {"turn": "value", "midi": "cc:21"}, ["word", {"is": "pulse", "every": 1, "to": 2}, ["draw", 0, 0], [-12, -12, 24, 24]]],
+       ["react", {"turn": "value", "midi": "note:127@16", "curve": [1, 0]}, ["word", {"is": "spin", "every": 4}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "value", "midi": "pitch"}, ["word", {"is": "fade", "every": 1, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "value", "midi": "note:36", "hit": true}, ["word", {"is": "flash", "every": 0.5, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "value", "midi": "note:40", "hit": true, "toggle": true}, ["word", {"is": "fade", "every": 1, "from": 0, "to": 1}, ["draw", 0, 0], [-6, -6, 12, 12]]],
+       ["react", {"turn": "midi", "midi": "note:36", "sound": "kick"}, ["word", {"is": "pulse", "every": 0.5, "to": 1.4}, ["draw", 0, 0], [-8.4, -8.4, 16.8, 16.8]]],
+       ["react", {"turn": "midi", "midi": "note:*@10", "note": 60}, ["word", {"is": "bounce", "every": 1, "height": 20}, ["draw", 0, 0], [-6, -26, 12, 32]]],
+       ["react", {"turn": "midi", "midi": "cc:41", "toggle": true}, ["word", {"is": "spin", "every": 2}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "midi", "midi": "note:*"}, ["word", {"is": "spin", "every": 2}, ["draw", 1, 1], [-5.657, -5.657, 11.314, 11.314]]],
+       ["react", {"turn": "value", "slider": "size"}, ["word", {"is": "pulse", "every": 1, "to": 3}, ["draw", 0, 0], [-18, -18, 36, 36]]]]],
+     "values": {"sliders": ["size"], "toggles": ["note:40", "cc:41"], "midi": ["cc:21", "note:127@16", "pitch", "note:36", "note:40", "note:*@10", "cc:41", "note:*", "cc:0@1"]},
+     "screen": {"glitch": {"turn": "value", "midi": "note:36", "hit": true}, "crt": {"turn": "value", "midi": "cc:0@1"}}}
+  JSON
+
   # 0.5.0's items (DESIGN.md section 18, "コマの新しい書き方:リール"): a track wherever one may be (a node, every table,
   # a shared part), items born and gone in turn, and everything else a frame may hold among them; a part of whole
   # frames, one with nothing in it and one its numbers go between. Tracks 0 to 11 are 4 numbers, 12 and 13 are 3,
@@ -512,7 +533,7 @@ class CanvasCheckTest < Minitest::Test
   def moving_reels
     { "words" => MOVING_WORDS, "react" => MOVING_REACT, "frames" => MOVING_FRAMES, "template" => MOVING_TEMPLATE,
       "values" => MOVING_VALUES, "screen" => MOVING_SCREEN, "osc" => MOVING_OSC, "sends" => MOVING_SENDS,
-      "curves" => MOVING_CURVES, "items" => MOVING_ITEMS, "beats" => MOVING_BEATS }.transform_values do |parts|
+      "curves" => MOVING_CURVES, "items" => MOVING_ITEMS, "beats" => MOVING_BEATS, "midi" => MOVING_MIDI }.transform_values do |parts|
       reel = { "asobi" => "canvas", "v" => 1, "view" => [-40, -40, 80, 80], "background" => [255, 255, 255, 1], "fps" => 60 }
       %w[tempo tracks images].each { reel[_1] = parts[_1] if parts[_1] }
       reel.merge!(MOVING_TABLES, parts.slice(*MOVING_TABLES.keys), "shared" => parts.fetch("shared", []))
@@ -545,7 +566,9 @@ class CanvasCheckTest < Minitest::Test
                 [0], [1], [12], [15], "1fy+[8[8[8", "2!V-!", "4a-! $", "1! ", "1f", "0\"", { "n" => 1, "items" => [] }, [0, 0, ["draw", 0, 0]],
                 { "n" => 4, "items" => [[0, 3, ["draw", 2, 0]]], "between" => true }, ["move", [1], 0, ["draw", 0, 0]],
                 { "beats" => 1 }, { "beats" => 0.25 }, { "beats" => 0 }, { "bpm" => 120 }, { "bpm" => 60, "osc" => "/beat" }, { "bpm" => 60, "midi" => "clock" },
-                { "bpm" => 60, "key" => "t" }, "clock", "/beat"].freeze
+                { "bpm" => 60, "key" => "t" }, "clock", "/beat",
+                "cc:21", "note:36", "note:*", "pitch", "cc:128", ["cc:21"], { "midi" => ["cc:21"] }, { "turn" => "midi", "midi" => "note:36" }, { "turn" => "midi", "midi" => "cc:41", "toggle" => true },
+                { "turn" => "value", "midi" => "cc:21" }, { "turn" => "value", "midi" => "note:36", "hit" => true }].freeze
   MOVING_KEYS = %w[fill_shift stroke_shift is every delay peak clockwise turn key from what band sound note values pending
                    frames slider toggle beat sliders toggles screen feedback pixelated glitch chromatic crt osc lo hi hit
                    sends send curve starts tracks n items between tempo bpm beats midi].freeze

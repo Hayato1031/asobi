@@ -822,6 +822,53 @@ const MOVING_ATTACKS = [
     }]),
   ...[["what", "low"], ["band", 0], ["toggle", true], ["sound", "pop"], ["note", 60]]
     .map(([k, v]) => [`an OSC value with a ${k}`, "osc", (r) => { reactOf(r, "value", (f) => f.osc === "/bass")[k] = v; }]),
+  // 0.6.0's MIDI (DESIGN.md section 19): cc:N and note:N of 0 to 127, note:* and pitch, @1 to @16 or none;
+  // used and declared alike, its switches too; a pitch is a value, any key a hit, a value's toggle a hit
+  ...[["__proto__", "__proto__"], ["constructor", "constructor"], ["cc:128", "cc:128"], ["cc:-1", "cc:-1"], ["cc:021", "cc:021"], ["cc:2.5", "cc:2.5"],
+    ["cc:1e1", "cc:1e1"], ["cc:*", "cc:*"], ["cc:", "cc:"], ["cc", "cc"], ["CC:21", "CC:21"], ["cc: 21", "cc: 21"], ["'cc:21\\n'", "cc:21\n"], ["on channel 0", "cc:21@0"],
+    ["on channel 17", "cc:21@17"], ["on channel 02", "cc:21@02"], ["on no channel", "cc:21@"], ["on two channels", "cc:21@1@2"], ["on any channel", "cc:21@*"],
+    ["pitch:1", "pitch:1"], ["clock", "clock"], ["osc:1", "osc:1"], ["cc:٢١", "cc:٢١"], ["''", ""], ["as a number", 21], ["null", null], ["true", true], ["as a list", ["cc:21"]], ["as an object", {}]]
+    .map(([name, v]) => [`a MIDI name ${name}`, "midi", (r) => {
+      reactOf(r, "value", (f) => f.midi === "cc:21").midi = v;
+      r.values.midi[0] = v;
+    }]),
+  ...[["of a pitch", "pitch"], ["__proto__", "__proto__"], ["cc:128", "cc:128"], ["as a list", ["note:36"]]]
+    .map(([name, v]) => [`a turn midi's name ${name}`, "midi", (r) => {
+      reactOf(r, "midi", (f) => f.midi === "note:*@10").midi = v;
+      if (v === "pitch") r.values.midi.splice(5, 1); else r.values.midi[5] = v;
+    }]),
+  ["a MIDI name not declared", "midi", (r) => { r.values.midi.splice(0, 1); }],
+  ["a MIDI name only a screen effect uses, not declared", "midi", (r) => { r.values.midi.pop(); }],
+  ["a MIDI name declared, not used", "midi", (r) => { r.values.midi.push("cc:99"); }],
+  ["a MIDI name declared twice", "midi", (r) => { r.values.midi.push("cc:21"); }],
+  ["a MIDI name declared on a channel, used on any", "midi", (r) => { r.values.midi[0] = "cc:21@1"; }],
+  ["a MIDI name declared as a slider", "midi", (r) => { r.values.sliders.push("pitch"); r.values.midi.splice(2, 1); }],
+  ["a MIDI name declared as an OSC address", "midi", (r) => { r.values.osc = ["cc:21"]; r.values.midi.splice(0, 1); }],
+  ["a MIDI clock declared", "midi", (r) => { r.tempo = { bpm: 120, midi: "clock" }; r.values.midi.push("clock"); }],
+  ["MIDI names left out", "midi", (r) => { delete r.values.midi; }],
+  ...[["empty", []], ["as a string", "cc:21"], ["null", null], ["as an object", { 0: "cc:21" }]].map(([name, v]) => [`MIDI names ${name}`, "midi", (r) => { r.values.midi = v; }]),
+  ["33 MIDI names", "midi", (r) => {
+    const more = Array.from({ length: 33 - r.values.midi.length }, (_, i) => `cc:${50 + i}`);
+    more.forEach((midi) => push(r, ["react", { turn: "value", midi }, ["draw", 0, 0]]));
+    r.values.midi.push(...more);
+  }],
+  ["a MIDI switch not declared", "midi", (r) => { r.values.toggles.pop(); }],
+  ["a MIDI switch declared, not a switch", "midi", (r) => { r.values.toggles.push("note:36"); }],
+  ["a MIDI switch declared as a bad name", "midi", (r) => { r.values.toggles[1] = "cc:410"; }],
+  ["MIDI names with __proto__", "midi", (r) => text(JSON.stringify(r).replace('"values":{', '"values":{"__proto__":{"midi":["cc:21"]},'))],
+  ["a value of a MIDI name with __proto__", "midi", (r) => text(JSON.stringify(r).replace('{"turn":"value","midi":"cc:21"}', '{"turn":"value","__proto__":{"midi":"cc:21"}}'))],
+  ["a value of any key, no hit", "midi", (r) => { Object.assign(reactOf(r, "value", (f) => f.midi === "cc:21"), { midi: "note:*" }); r.values.midi.splice(0, 1); }],
+  ["a value of a pitch, a hit", "midi", (r) => { reactOf(r, "value", (f) => f.midi === "pitch").hit = true; }],
+  ["a MIDI value's switch, no hit", "midi", (r) => { delete reactOf(r, "value", (f) => f.midi === "note:40").hit; }],
+  ...fields("midi", "a MIDI value's hit", (r) => [reactOf(r, "value", (f) => f.midi === "note:36"), "hit"], [["false", false], ["as a string", "true"], ["1", 1], ["null", null]]),
+  ...[["slider", "size"], ["from", "mic"], ["key", "1"], ["beat", "mic"], ["osc", "/bass"], ["what", "low"], ["band", 0], ["lo", 0], ["hi", 1], ["sound", "pop"], ["note", 60], ["channel", 2], ["cc", 21]]
+    .map(([k, v]) => [`a MIDI value with a ${k}`, "midi", (r) => { reactOf(r, "value", (f) => f.midi === "cc:21")[k] = v; }]),
+  ["a MIDI value with lo and hi", "midi", (r) => Object.assign(reactOf(r, "value", (f) => f.midi === "cc:21"), { lo: 0, hi: 1 })],
+  ["a turn midi without a name", "midi", (r) => { delete reactOf(r, "midi", (f) => f.midi === "note:*@10").midi; r.values.midi.splice(5, 1); }],
+  ["a turn midi with a sound and a note", "midi", (r) => { reactOf(r, "midi", (f) => f.midi === "note:*@10").sound = "pop"; }],
+  ...[["once", true], ["key", "1"], ["from", "mic"], ["slider", "size"], ["beat", "mic"], ["osc", "/bass"], ["hit", true], ["lo", 0], ["curve", [0, 1]], ["toggle", false], ["peak", 1]]
+    .map(([k, v]) => [`a turn midi with a ${k}`, "midi", (r) => { reactOf(r, "midi", (f) => f.midi === "note:36")[k] = v; }]),
+  ["a click with a MIDI name", "midi", (r) => { reactOf(r, "midi", (f) => f.midi === "note:36").turn = "click"; }],
   // turn "osc": osc, and a sound or a note, nothing else
   ["a turn osc without an address", "osc", (r) => { delete reactOf(r, "osc", (f) => f.osc === "/snare").osc; r.values.osc.splice(4, 1); }],
   ...[["toggle", true], ["once", true], ["key", "1"], ["from", "mic"], ["slider", "size"], ["beat", "mic"], ["what", "low"], ["band", 0],
@@ -1371,7 +1418,7 @@ function wrong(r) {
     const again = run(JSON.parse(JSON.stringify(r)));
     if (!again.ok) problems.push(`in whole frames: ${again.message}`);
   }
-  const values = r.values || {}, used = { sliders: new Set(), toggles: new Set(), osc: new Set() };
+  const values = r.values || {}, used = { sliders: new Set(), toggles: new Set(), osc: new Set(), midi: new Set() };
   const within = (i, size, what) => {
     if (!(Number.isInteger(i) && i >= 0 && i < size)) problems.push(`${what} ${i}`);
   };
@@ -1385,13 +1432,18 @@ function wrong(r) {
     if ("note" in f) within(f.note, 128, "note");
     if ("band" in f) within(f.band, values.bands || 0, "band");
     if ("slider" in f) used.sliders.add(f.slider);
-    if ("toggle" in f && (f.toggle !== true || !("key" in f) && f.turn !== "click")) problems.push(`a toggle ${f.toggle} on ${f.turn}`);
-    if (f.toggle && "key" in f) used.toggles.add(f.key);
-    if (f.turn === "value" && ["from", "slider", "key", "beat", "osc"].filter((k) => k in f).length !== 1) problems.push("a value's sources");
+    if ("toggle" in f && (f.toggle !== true || !("key" in f || "midi" in f) && f.turn !== "click")) problems.push(`a toggle ${f.toggle} on ${f.turn}`);
+    if (f.toggle && f.turn !== "click") used.toggles.add("key" in f ? f.key : f.midi);
+    if ("midi" in f) used.midi.add(f.midi);
+    if ("midi" in f || f.turn === "midi") {
+      const hit = f.turn === "midi" || "hit" in f, name = /^(?:(cc|note):(\d+)|note:\*|pitch)(?:@(\d+))?$/.exec(f.midi);
+      if (!name || name[2] > 127 || name[3] < 1 || name[3] > 16 || hit && f.midi.startsWith("pitch") || !hit && (f.midi.includes("*") || f.toggle)) problems.push(`a MIDI name ${f.midi} on ${f.turn}`);
+    }
+    if (f.turn === "value" && ["from", "slider", "key", "beat", "osc", "midi"].filter((k) => k in f).length !== 1) problems.push("a value's sources");
     if ("osc" in f) used.osc.add(f.osc);
     if (f.turn === "osc" && !("osc" in f)) problems.push("a turn osc of no address");
     if (("lo" in f || "hi" in f) && !(typeof f.lo === "number" && typeof f.hi === "number" && f.lo !== f.hi && "osc" in f)) problems.push("in: of an OSC value");
-    if ("hit" in f && !(f.hit === true && "osc" in f && !("lo" in f))) problems.push(`a hit ${f.hit}`);
+    if ("hit" in f && !(f.hit === true && ("osc" in f || "midi" in f) && !("lo" in f))) problems.push(`a hit ${f.hit}`);
     if ("curve" in f && !(f.turn === "value" && f.curve.length > 1 && f.curve.length <= 61 && f.curve.every((n) => n >= 0 && n <= 1))) problems.push("a curve");
     if ("send" in f) f.turn === "value" ? problems.push("a value's send") : within(f.send, (r.sends || []).length, "send");
   };

@@ -366,7 +366,7 @@ class ValuesTest < Minitest::Test
       assert_same pulse, part.motion
       assert_equal "value", part.turn
       want = { key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil, bands: nil,
-               osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil }.merge(fields)
+               osc: nil, midi: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil }.merge(fields)
       assert_equal want, part.to_h.except(:motion, :turn), part.inspect
     end
     assert_equal pulse.by(:mic, :low), pulse.by(by(:mic, :low)), "the same part as 0.3's writing"
@@ -664,7 +664,7 @@ class ValuesTest < Minitest::Test
       assert_same pulse, part.motion
       assert_equal "value", part.turn
       want = { key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil, bands: nil,
-               osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil }.merge(fields)
+               osc: nil, midi: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil }.merge(fields)
       assert_equal want, part.to_h.except(:motion, :turn), part.inspect
       assert_equal({ turn: "value" }.merge(fields), Asobi::Drawing.turn(part))
     end
