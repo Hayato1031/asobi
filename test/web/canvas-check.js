@@ -23,6 +23,7 @@
 //   values.jsonl    [passes, reel]: stage 3's fields at random, answered by
 //                   its rules written again in Ruby: check.js answers the same
 //   items.jsonl     the same of 0.5.0's items and tracks
+//   beats.jsonl     the same of 0.6.0's tempo and beats
 //   whole.json      moving-items.json with its items in whole frames: passes
 // and each MORE_DIR (tmp/canvas/corpus, kinds and moving: rake
 // canvas_fixtures) more reels asobi made, NAME.canvas.json, checked as
@@ -515,6 +516,29 @@ const MOVING_ATTACKS = [
     ["NaN", NaN], ["Infinity", INF], ["left out", undefined], ["null", null]]),
   ...fields("words", "a word's delay", (r) => [wordOf(r, "spin"), "delay"], [["0", 0], ["-1", -1], ["as a string", "1"],
     ["Infinity", INF], ["null", null]]),
+  // beats and their tempo (0.6.0)
+  ...fields("beats", "a word's every in beats", (r) => [wordOf(r, "spin"), "every"], [["0", { beats: 0 }], ["-1", { beats: -1 }], ["as a string", { beats: "8" }],
+    ["null", { beats: null }], ["of nothing", {}], ["with more", { beats: 8, every: 4 }], ["as a list", [8]], ["of beats of beats", { beats: { beats: 8 } }],
+    ["past the numbers", { beats: 1e308 }]]),
+  ["a word's every of Infinity beats", "beats", (r) => raw(r, (x) => { wordOf(r, "spin").every = { beats: x }; }, "1e999")],
+  ["a word's beats with __proto__", "beats", (r) => text(JSON.stringify(r).replace('{"beats":8}', '{"beats":8,"__proto__":{"polluted":1}}'))],
+  ["a word's peak after its beats", "beats", (r) => { node(r, "word", (n) => "peak" in n[1])[1].peak = 2.5; }],
+  ["a word's peak of beats", "beats", (r) => { node(r, "word", (n) => "peak" in n[1])[1].peak = { beats: 1 }; }],
+  ["a word's delay of beats", "beats", (r) => { wordOf(r, "spin").delay = { beats: 1 }; }],
+  ...[0, -1, "1", {}, { beats: 0 }, { beats: 1, x: 1 }, [1], null].map((v) => [`a frames node's every ${JSON.stringify(v)}`, "beats", (r) => { framesOf(r)[2] = v; }]),
+  ["beats and no tempo", "beats", (r) => { delete r.tempo; delete r.values.osc; }],
+  ["a tempo as a list", "beats", (r) => { r.tempo = [120]; }],
+  ["a tempo of a number", "beats", (r) => { r.tempo = 120; }],
+  ["a tempo null", "beats", (r) => { r.tempo = null; }],
+  ...fields("beats", "a tempo's bpm", (r) => [r.tempo, "bpm"], [["0", 0], ["-120", -120], ["as a string", "120"], ["left out", undefined], ["null", null], ["Infinity", INF]]),
+  ...fields("beats", "a tempo's osc", (r) => [r.tempo, "osc"], [["not declared", "/other"], ["no address", "beat"], ["null", null], ["as a list", ["/beat"]], ["left out, still declared", undefined]]),
+  ...fields("beats", "a tempo with", (r) => [r.tempo, "key"], [["osc and a key", "t"]]),
+  ...fields("beats", "a tempo with", (r) => [r.tempo, "midi"], [["osc and midi", "clock"]]),
+  ...["start", "Clock", 1, null].map((v) => [`a tempo of midi ${JSON.stringify(v)}`, "beats", (r) => { r.tempo = { bpm: 120, midi: v }; r.values = { sliders: r.values.sliders, toggles: r.values.toggles }; }]),
+  ...["", "ab-c", 1, null].map((v) => [`a tempo of a key ${JSON.stringify(v)}`, "beats", (r) => { r.tempo = { bpm: 120, key: v }; r.values = { sliders: r.values.sliders, toggles: r.values.toggles }; }]),
+  ["a tempo with another field", "beats", (r) => { r.tempo.swing = 0.5; }],
+  ["a tempo with __proto__", "beats", (r) => text(JSON.stringify(r).replace('"tempo":{', '"tempo":{"__proto__":{"polluted":1},'))],
+  ["a tempo's osc and no values", "beats", (r) => { delete r.values.osc; }],
   ...fields("react", "a word's peak", (r) => [node(r, "word", (n) => "peak" in n[1])[1], "peak"], [["0", 0], ["-1", -1],
     ["over every", 100], ["as a string", "1"], ["null", null]]),
   ...fields("words", "a spin's clockwise", (r) => [wordOf(r, "spin"), "clockwise"], [["true", true], ["as a string", "false"],
@@ -1371,6 +1395,17 @@ function wrong(r) {
     if ("curve" in f && !(f.turn === "value" && f.curve.length > 1 && f.curve.length <= 61 && f.curve.every((n) => n >= 0 && n <= 1))) problems.push("a curve");
     if ("send" in f) f.turn === "value" ? problems.push("a value's send") : within(f.send, (r.sends || []).length, "send");
   };
+  const tempo = r.tempo || {}, above = (n) => typeof n === "number" && n > 0 && isFinite(n);
+  if ("tempo" in r) {
+    const follows = Object.keys(tempo).filter((k) => k !== "bpm");
+    if (!above(tempo.bpm) || follows.length > 1 || follows.some((k) => !["osc", "midi", "key"].includes(k))) problems.push(`a tempo ${JSON.stringify(tempo)}`);
+    if ("midi" in tempo && tempo.midi !== "clock") problems.push(`midi ${tempo.midi}`);
+    if ("osc" in tempo) used.osc.add(tempo.osc);
+  }
+  // a loop: seconds, or beats of the tempo
+  const every = (v) => {
+    if (!above(v) && !(v && Object.keys(v).join() === "beats" && above(v.beats) && above(v.beats * 60 / tempo.bpm))) problems.push(`a loop of ${JSON.stringify(v)}`);
+  };
   if ("sends" in r) {
     const sends = r.sends;
     if (!Array.isArray(sends) || !sends.length || sends.length > 16) problems.push("sends");
@@ -1424,6 +1459,8 @@ function wrong(r) {
     else if (n[0] === "move") go(n[3]);
     else if (n[0] === "place" || n[0] === "later") go(n[2]);
     else if (n[0] === "word") {
+      every(n[1].every);
+      if (n[1].peak > (n[1].every.beats || n[1].every)) problems.push("a peak after its loop");
       if (n[1].is === "shift_color") [n[1].from, n[1].to, ...(n[1].more || [])].forEach((c) => within(c, r.colors.length, "colour"));
       go(n[2], shifted || n[1].is === "shift_color");
     } else if (n[0] === "react") {
@@ -1435,6 +1472,7 @@ function wrong(r) {
       else if (r.shared[n[1]]) walk(r.shared[n[1]], n[1], false, shifted, [...on, `use ${n[1]}`]);
     } else if (n[0] === "frames") {
       within(n[1], frames.length, "frames");
+      every(n[2]);
       const child = n.length > 5 && ((s) => walk(n[5], parts, false, s, on));
       if (on.includes(`frames ${n[1]}`)) problems.push(`frames ${n[1]} inside themselves`);
       else (frames[n[1]] || []).flat().forEach((c) => walk(c, r.shared.length, child, shifted, [...on, `frames ${n[1]}`]));
@@ -1584,6 +1622,7 @@ result.fuzz = fuzz("cases.jsonl");
 result.movingFuzz = fuzz("moving.jsonl");
 result.valuesFuzz = fuzz("values.jsonl");
 result.itemsFuzz = fuzz("items.jsonl");
+result.beatsFuzz = fuzz("beats.jsonl");
 
 // (g) how long the check takes
 const time = (value, times) => {

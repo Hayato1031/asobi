@@ -10,7 +10,7 @@
 // (as saves are in the live view), the reacts +on+ of the first switched on:
 // out.kept says how far each react is in the next ones (paint.js, beside
 // player.js, says which reacts they are).
-// Prints a JSON object; test/site_test.rb runs it and checks the answers.
+// Prints a JSON object; test/site_test.rb runs it and checks the answers (out.beat's: test/beat_clock_test.rb).
 //
 // Stage 3 (手元, DESIGN.md section 16) runs players on pretend pages (out.hand):
 // values and their speeds, switches, toggles stopping after their round, P, the
@@ -301,7 +301,8 @@ function page(timeOrigin) {
   sb.AsobiPaint = { prepare: (r) => ({ moving: !!r.moving, reacts: r.reacts, hit: (x) => (r.hit ? r.hit(x) : []),
     draw(ctx, w, h, o) {
       this.W = w; this.H = h;
-      pg.draws.push({ t: o.t, drive: Array.from(o.drive || []), halt: Array.from(o.halt || []), at: pg.now, w, h, canvas: ctx.canvas });
+      pg.draws.push({ t: o.t, drive: Array.from(o.drive || []), halt: Array.from(o.halt || []), at: pg.now, w, h, canvas: ctx.canvas,
+                      beat: o.beat && { t: o.beat.t, drive: Array.from(o.beat.drive || []), halt: Array.from(o.beat.halt || []) } });
     } }) };
   vm.createContext(sb);
   vm.runInContext(SOURCE, sb);
@@ -1584,6 +1585,258 @@ const sends = {};
     return { events: sources.map((x) => x.url), tells: !!flat.options.send, played: played.length };
   });
 }
+
+// ==== 0.6.0: a beat from outside (DESIGN.md section 19) =============================
+// out.beat: the line of beats by made-up hits (their truth is known), then players on pretend pages.
+const beatOut = {};
+// ---- the line alone: how far it is from the truth at worst (ms), how often it goes back, and
+// jumps, 120 looks a second for 40 s. beats(b): when beat b is, in ms.
+{
+  const seeded = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const at = (L, t) => { const b = (t - L[1]) * L[2]; return L[0] + b + L[3] * Math.min(b, 1); };
+  const run = (beats, { jitter = 6, lost = 0, per = 1, number, skip = 5000, stop = Infinity } = {}) => {
+    const random = seeded(7), hits = [], H = [];
+    for (let k = 0, t; (t = beats(k / per)) < 40000; k++) if (random() >= lost && t < stop) hits.push([t + random() * jitter, number ? number(k) : NaN]);
+    let L = [0, 0, 120 / 6e4, 0], i = 0, worst = 0, back = 0, jumps = 0, last = 0;
+    const truth = (t) => { let lo = 0, hi = 1e4; while (hi - lo > 1e-7) { const m = (lo + hi) / 2; if (beats(m) < t) lo = m; else hi = m; } return lo; };
+    for (let t = 0; t < 40000; t += 1000 / 120) {
+      for (; i < hits.length && hits[i][0] <= t; i++) L = P.lineHit(L, H, hits[i][0], hits[i][1], per, t);
+      const b = at(L, t);
+      if (t > skip) {
+        if (b < last - 1e-9) back++;
+        if (b - last > 0.1) jumps++;
+        const real = truth(t - jitter / 2), off = b - real;
+        worst = Math.max(worst, Math.abs(off - Math.round(off)) * (beats(real + 1) - beats(real)));
+      }
+      last = b;
+    }
+    return { worst, back, jumps, bpm: L[2] * 6e4, beat: last };
+  };
+  const steady = (bpm) => (b) => b * 6e4 / bpm;
+  // 120 to 140 in 10 s from the 10th: when beat b is
+  const ramp = (b) => (b <= 20 ? b * 500 : b >= 20 + 65 / 3 ? 20000 + (b - 20 - 65 / 3) * 3000 / 7 : 10000 + (Math.sqrt(120 ** 2 + 4 * 60 * (b - 20)) - 120) * 500);
+  const sudden = (b) => (b < 40 ? b * 500 : 20000 + (b - 40) * 400); // 120, then 150
+  beatOut.line = {
+    exact: run(steady(128), { jitter: 0 }), steady: run(steady(128)), loose: run(steady(128), { jitter: 24 }), tapped: run(steady(128), { jitter: 50 }),
+    lost: run(steady(128), { lost: 0.05 }), counted: run(steady(128), { lost: 0.05, number: (k) => k }), bar: run(steady(128), { lost: 0.05, number: (k) => k % 4 }),
+    same: run(steady(128), { number: () => 1 }), slow: run(steady(60)), fast: run(steady(200)), ramp: run(ramp), sudden: run(sudden),
+    stops: run(steady(128), { stop: 20000 }), beyond: run(steady(1000)), clock: run(steady(128), { per: 24 }), clockRamp: run(ramp, { per: 24 }), clockSudden: run(sudden, { per: 24 })
+  };
+}
+// ---- a player, its hits arriving late (by their time, "t"), the page's Date going its own way by +ahead+ ms --
+const beatPage = (timeOrigin = 1e12, ahead = 0) => {
+  const pg = page(timeOrigin);
+  pg.sb.Date = { now: () => Math.floor(timeOrigin + pg.now + ahead) };
+  // runs to +to+ ms, 60 frames a second; hits: [when it came, message or key], each before the frame after it
+  pg.play = (h, to, hits = [], each) => {
+    for (let t = pg.now; t <= to + 1e-9; t += 1000 / 60) {
+      for (; hits[0] && hits[0][0] <= t; hits.shift()) { pg.now = hits[0][0]; const m = hits[0][1]; if (typeof m === "string") pg.key(m); else h.player.osc(m); }
+      pg.frame(t);
+      if (each) each(t);
+    }
+  };
+  return pg;
+};
+// messages to /beat, one a beat at +bpm+ from +from+ to +to+, each +late+ ms on its way
+const hitsAt = (bpm, from, to, { late = 0, number, origin = 1e12, timed = true, first = 0 } = {}) => {
+  const list = [];
+  for (let k = 0, t; (t = from + k * 6e4 / bpm) < to; k++) list.push([t + late, Object.assign({ a: "/beat" }, number && { v: number(first + k) }, timed && { t: (origin + t) / 1000 })]);
+  return list;
+};
+const beatReel = (reacts = [], extra, tempo) => canvasReel(reacts, { osc: ["/beat"] }, Object.assign({ moving: true, tempo: tempo || { bpm: 120, osc: "/beat" } }, extra));
+{
+  const b = (h) => h.player.state().beat, frac = (x) => x - Math.round(x);
+  // from the hits on, the beat is theirs, whichever way the message's time was lost
+  const follow = (options, ahead) => {
+    const pg = beatPage(1e12, ahead), h = pg.mount();
+    h.player.update(beatReel());
+    pg.play(h, 1000);
+    const before = h.player.state();
+    let worst = 0;
+    pg.play(h, 9000, hitsAt(150, 1000, 9000, options), (t) => { if (t > 4000) worst = Math.max(worst, Math.abs(frac(b(h) - (t - 1000) / 400)) * 400); });
+    return { before: [before.bpm, before.beat, before.from], worst, bpm: h.player.state().bpm, beat: b(h), t: pg.last().t, w: pg.last().beat.t };
+  };
+  beatOut.follow = { timed: follow({ late: 40 }), untimed: follow({ late: 0, timed: false }), late: follow({ late: 40, timed: false }), // (no time: as it came)
+                     ahead: follow({ late: 0 }, -5000), far: follow({ late: 0 }, 5000), numbered: follow({ number: (k) => k + 100 }) };
+
+  // nothing from outside: the beat's clock is the page's
+  {
+    const pg = beatPage(), h = pg.mount();
+    h.player.update(beatReel()); pg.play(h, 1000);
+    h.player.osc({ a: "/beat", v: 7, was: 1 }); h.player.osc({ a: "/other", v: 1 }); // sent again for a new tab, another's: no hit
+    pg.play(h, 2000);
+    const alone = [pg.last().t, pg.last().beat.t, h.player.state().bpm];
+    h.player.update(beatReel([], { tempo: undefined }));
+    pg.play(h, 2100);
+    beatOut.alone = { alone, none: h.player.state(), same: pg.last().t === pg.last().beat.t };
+  }
+  // it stops: on at the last speed. It comes back at 0 after a while: there; back at 0 in a bar: the next beat
+  {
+    const pg = beatPage(), h = pg.mount();
+    h.player.update(beatReel());
+    pg.play(h, 4000, hitsAt(150, 0, 4000, { number: (k) => k % 4 }));
+    const bar = b(h);
+    pg.play(h, 8000);
+    const on = b(h), bpm = h.player.state().bpm;
+    pg.play(h, 9000, hitsAt(150, 8000, 9000, { number: (k) => k }));
+    beatOut.stops = { bar, on, bpm, again: b(h) };
+  }
+  // P: the picture's beat stands, the outside goes on; then the picture is where the outside is. Hits while it stands count
+  {
+    const pg = beatPage(), h = pg.mount(), hits = hitsAt(150, 0, 12000);
+    h.player.update(beatReel());
+    pg.play(h, 4000, hits);
+    pg.key("p");
+    const at = [b(h), pg.last().beat.t];
+    pg.play(h, 7100, hits);
+    const stood = [b(h), pg.last().beat.t];
+    pg.key("p"); pg.frame(pg.now + 1);
+    const on = b(h), real = pg.now / 400;
+    pg.play(h, 11000, hits);
+    beatOut.pause = { at, stood, on, real, later: b(h), laterReal: pg.now / 400, t: pg.last().t };
+    // a picture that follows nothing goes on from where it stood, as before
+    const q = beatPage(), k = q.mount();
+    k.player.update(beatReel([], { tempo: { bpm: 120 } }));
+    q.play(k, 1000); q.key("p"); q.play(k, 2000); q.key("p"); q.play(k, 3000);
+    beatOut.pause.alone = [q.last().t, q.last().beat.t];
+  }
+  // a save: the same signal keeps the line, another one starts at the picture's own tempo
+  {
+    const pg = beatPage(), h = pg.mount(), hits = hitsAt(150, 0, 20000);
+    h.player.update(beatReel()); pg.play(h, 4000, hits);
+    const before = b(h);
+    h.player.update(beatReel([{ turn: "click" }], {}, { bpm: 90, osc: "/beat" }));
+    const kept = [b(h), h.player.state().bpm];
+    pg.frame(pg.now + 1);
+    const w = pg.last().beat.t; // in seconds of the new tempo
+    h.player.update(beatReel([], {}, { bpm: 90, key: "t" }));
+    const other = [h.player.state().bpm, h.player.state().from, b(h), pg.now / 1000 * 1.5];
+    beatOut.save = { before, kept, w, other };
+  }
+  // tapped: the first tap is the nearest beat, the second on make the speed; a key held down is one tap; while it stands too
+  {
+    const pg = beatPage(), h = pg.mount();
+    h.player.update(beatReel([], { values: {} }, { bpm: 120, key: "t" }));
+    pg.play(h, 1100); // beat 2.2
+    pg.key("t"); pg.key("t", { repeat: true });
+    const one = [b(h), h.player.state().bpm];
+    pg.play(h, 3500, [[1500, "T"], [1900, "t"], [2300, "t"], [2700, "x"]]);
+    const tapped = [b(h), h.player.state().bpm];
+    pg.key("p");
+    pg.play(h, 4100, [[3500, "t"], [4000, "t"]]);
+    pg.key("p");
+    beatOut.tap = { one, tapped, stood: [b(h), h.player.state().bpm], takes: ["t", "T", "x"].map((k) => h.player.takes(k)) };
+    const none = beatPage(), k = none.mount(); // a key event without a key (a browser filling in a form)
+    k.player.update(beatReel()); none.play(k, 1000);
+    none.key(undefined);
+    beatOut.tap.nameless = k.player.state().bpm;
+  }
+  // reactions: each loop by its own clock (twice as fast here), over when both are
+  {
+    const pg = beatPage(), h = pg.mount(), hits = hitsAt(240, 0, 60000);
+    // 0 a click: 1 s of seconds, 1 s (2 beats) of beats; 1 a click: beats alone; 2 a key's switch: 1 s and 2 s of beats; 3 a hover; 4 a value
+    h.player.update(beatReel([{ turn: "click", length: 1, beats: 1 }, { turn: "click", length: 0, beats: 3 }, { turn: "key", key: "1", toggle: true, length: 1, everys: [1, -2] },
+                              { turn: "hover", length: 0, beats: 1 }, { turn: "value", slider: "s" }],
+                             { values: { osc: ["/beat"], toggles: ["1"], sliders: ["s"] }, hit: (x) => (x < 400 ? [0, 1] : [3]) }));
+    const now = (ms) => { pg.play(h, ms, hits); const d = pg.last(); return [round(d.drive), round(d.beat.drive), d.halt.map(String), d.beat.halt.map((x) => (isFinite(x) ? Math.round(x * 1e6) / 1e6 : String(x)))]; };
+    now(4000);
+    h.click(10); h.root.fire("pointermove", { clientX: 600, clientY: 10 });
+    const click = [now(4500), now(4900), now(5100), now(5400), now(5600)];
+    pg.key("1");
+    const on = now(6300);
+    pg.key("1"); // 0.7 s of seconds, 1.4 s of beats in: they end at 1 and at 2
+    const off = [now(6500), now(6800)];
+    beatOut.reacts = { click, on, off, start: click[0][0][0] };
+    // on again while it ends: from the end of its round
+    pg.key("1"); now(7300); pg.key("1"); now(7400); pg.key("1");
+    const again = [now(7550), now(7700), now(8000)];
+    beatOut.reacts.again = again.map((d) => [d[0][2], d[1][2], d[2][2]]);
+  }
+  // the meter's row, and what state() tells of the keys
+  {
+    const pg = beatPage(), h = pg.mount(), text = () => h.meter.children.map((r) => r.textContent);
+    h.player.update(beatReel([{ turn: "value", osc: "/beat" }, { turn: "key", key: "1", toggle: true, everys: [1] }, { turn: "value", key: "1" }, { turn: "key", key: "k" }, { turn: "click" }],
+                             { values: { osc: ["/beat"], toggles: ["1"] } }, { bpm: 120, osc: "/beat" }));
+    pg.frame(0); pg.key("l"); pg.frame(20);
+    const first = text();
+    pg.key("1"); pg.frame(300);
+    const dark = text();
+    pg.play(h, 4000, hitsAt(150, 1000, 4000));
+    const row = text()[0], keys = h.player.state().keys;
+    const rows = (tempo, values) => { const q = beatPage(), k = q.mount(); k.player.update(beatReel([], { values: values || {} }, tempo)); q.frame(0); q.key("l"); q.frame(20); return k.meter.children.map((r) => r.textContent); };
+    beatOut.meter = { first, dark, row, keys, tap: rows({ bpm: 128, key: "t" }), plain: rows({ bpm: 128 }), clock: rows({ bpm: 128, midi: "clock" }) };
+    const q = beatPage(), k = q.mount();
+    const nothing = k.player.state();
+    k.player.update(beatReel([], { values: {} }, { bpm: 100, key: "t" }));
+    beatOut.states = { nothing, tap: k.player.state() };
+  }
+  // what is sent goes with the beat's clock and its speed
+  {
+    const pg = beatPage(), told = [], h = pg.mount({ send: (hit, rows, c, still, beat) => told.push(beat && Array.from(beat)) });
+    h.player.update(beatReel([], { sends: [["/a"]] })); pg.play(h, 1000);
+    const before = told.pop();
+    pg.play(h, 9000, hitsAt(150, 0, 9000));
+    beatOut.sends = { before, now: told.pop(), w: pg.last().beat.t };
+  }
+}
+// ---- two windows: the stage draws what the hand draws, also after the hand has gone --------------
+{
+  const A = 1e12, B = A + 2500, hp = beatPage(A), sp = beatPage(B), hand0 = hp.mount(), stage = sp.mount({ controls: false, keys: false, sound: false });
+  const reacts = [{ turn: "key", key: "1", toggle: true, length: 1, everys: [1, -2] }, { turn: "key", key: "k", length: 1, beats: 3 }, { turn: "hover", length: 0, beats: 1 },
+                  { turn: "value", key: "1", toggle: true }];
+  const reel = () => beatReel(reacts, { values: { osc: ["/beat"], toggles: ["1"] }, hit: () => [2] });
+  hand0.player.update(reel()); hp.play(hand0, 2500); stage.player.update(reel());
+  let open = true, id = null;
+  const lead = () => hand0.player.lead((m) => { id = m.id; if (open) { sp.now = hp.now + A - B; stage.player.follow(structuredClone(m)); } }); // (a hello: 5 s of telling)
+  lead();
+  // both hear every hit: the hand 1 ms after it was sent, the stage up to 30 ms (it goes by the time in it)
+  const hear = hitsAt(150, 5000, 40000, { origin: A }), tempo2 = hitsAt(100, 14600, 40000, { origin: A });
+  const hits = hear.filter((x) => x[0] < 14600).concat(tempo2);
+  let i = 0, worst = 0, frames = 0;
+  const go = (to, both = true) => {
+    for (let t = hp.now; t <= to + 1e-9; t += 1000 / 60) {
+      for (; i < hits.length && hits[i][0] <= t; i++) {
+        hp.now = hits[i][0] + 1; if (both) hand0.player.osc(hits[i][1]);
+        sp.now = hits[i][0] + 1 + (i % 4) * 10 + A - B; stage.player.osc(hits[i][1]);
+      }
+      if (both) hp.frame(t);
+      sp.frame(t + A - B);
+      if (!both || t < 5100) continue;
+      frames++;
+      const [a, b] = [hp.last(), sp.last()].map((d) => [d.t, d.beat.t, ...d.drive, ...d.beat.drive, ...d.halt, ...d.beat.halt].map((x) => (isFinite(x) ? x : 1e9)));
+      a.forEach((x, k) => { worst = Math.max(worst, Math.abs(x - b[k])); });
+    }
+  };
+  go(5000); lead();
+  hand0.root.fire("pointermove", { clientX: 600, clientY: 10 });
+  go(8000); lead();
+  hp.key("1"); go(8700); hp.key("k"); go(9900); hp.key("1"); go(12000);
+  lead(); hp.key("p"); go(13500); hp.key("p"); go(14500); lead(); go(18000); lead(); go(20000);
+  const together = { frames, worst };
+  // the hand closes: the stage goes on by its own hits (it has counted them), the beat where it was
+  const last = hand0.player.state().beat;
+  open = false; sp.now = hp.now + A - B;
+  stage.player.follow({ type: "bye", id });
+  go(20000 + 1000 / 60, false);
+  const gone = stage.player.state().beat;
+  go(26000, false);
+  const s = stage.player.state(), off = s.beat - (sp.now + B - A - 14600) / 600; // from the last tempo's beats: whole
+  beatOut.windows = { together, last, gone, later: { bpm: s.bpm, off: off - Math.round(off) } };
+
+  // messages that are not like that
+  const q = beatPage(A), st = q.mount({ controls: false, keys: false, sound: false });
+  st.player.update(reel()); q.frame(0);
+  const clock = { type: "clock", id: "a", origin: A, paused: null, hidden: false }, react = { type: "react", id: "a", n: reacts.length, plays: [], hovers: [], switches: {}, presses: {} };
+  const good = [st.player.follow(Object.assign({}, clock, { beat: [8, 0, 1 / 400, 0, 0] })), st.player.follow(Object.assign({}, react, { marks: { 1: 2 } })),
+                st.player.follow(react), st.player.follow(Object.assign({}, clock, { beat: [8, 0, 1 / 400, 0, 0] }))]; // (marks may be missing: an older window)
+  q.frame(400);
+  const at = st.player.state();
+  const bad = [[1, 2, 3], [1, 2, 3, 4], [1, 2, 3, 4, 5, 6], [1, 2, 0, 0, 0], [1, 2, -1, 0, 0], [NaN, 0, 1, 0, 0], [0, Infinity, 1, 0, 0], ["1", 0, 1, 0, 0], [0, 0, 1, null, 0], "beat", 7, { 0: 1 }, [[], 0, 1, 0, 0], true]
+    .map((beat) => { try { return st.player.follow(Object.assign({}, clock, { beat })); } catch (e) { return "threw"; } })
+    .concat([{ marks: { 1: "2" } }, { marks: { 1: NaN } }, { marks: ["x"] }, { marks: "xy" }].map((m) => { try { return st.player.follow(Object.assign({}, react, m)); } catch (e) { return "threw"; } }));
+  beatOut.messages = { good, bad, at: [at.bpm, at.beat], unchanged: JSON.stringify(st.player.state()) === JSON.stringify(at) };
+}
+out.beat = beatOut;
 
 // ---- saves: which reacts of the next Reel go on ------------------------------
 if (process.argv[4]) {

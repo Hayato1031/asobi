@@ -162,6 +162,7 @@ A Reel holds these fields and no others. An unknown field is an error, never ign
 | `frames` | no | table of [frames parts](#frames). Never empty | no frames parts |
 | `tracks` | no | table of [tracks](#tracks): numbers that change from frame to frame. Since 0.5.0 | no tracks |
 | `images` | no | table of [photos and logos](#photos). 1 to 16. Since 0.5.0 | no photos |
+| `tempo` | no | how fast [beats](#beats) go, and what they follow. Since 0.6.0 | no motion is in beats |
 | `values` | no | what the reactions use: [sliders, switches, bands and OSC addresses](#values) | none are used |
 | `sends` | no | the [OSC messages it sends](#sending). 1 to 16. Since 0.5.0 | it sends nothing |
 | `grain` | no | film grain, 0 to 1. asobi's `grain: true` is 0.12 | no grain |
@@ -356,6 +357,43 @@ Every motion has its own loop. At clock time `t`, a motion with `every` and `del
 
 so `phase` goes from 0 up to 1 and starts again. Motions with different `every` never have to line up, and nothing jumps however long it plays. `["later", s, node]` takes `s` from `t` for everything below it.
 
+### Beats
+
+Since asobi 0.6.0. A loop can be some beats long instead of some seconds, and the beats can follow music. `tempo` says how:
+
+```json
+{
+  "tempo": { "bpm": 128, "osc": "/beat" },
+  "scene": ["word", { "is": "pulse", "every": { "beats": 2 }, "peak": 1, "to": 1.6 }, ["draw", 0, 0], [-32, -32, 64, 64]],
+  "values": { "osc": ["/beat"] }
+}
+```
+
+- Write `{ "beats": n }` in the place of the seconds of `every`, in a word or a `frames` node. `n` is greater than 0. The `delay` and the `peak` of that motion are then numbers of beats too.
+- `tempo.bpm` is beats a minute, greater than 0. A Reel with a motion in beats needs a `tempo`.
+- With nothing to follow, `n` beats are `n × 60 / bpm` seconds, and the picture is the same as with those seconds written.
+
+`tempo` can name one thing to follow, and one only:
+
+| Field of `tempo` | Each of these is a beat |
+|---|---|
+| `"osc": "/beat"` | a message to this [OSC](#osc) address. It has to be in `values.osc` too |
+| `"key": "t"` | a press of this key, to tap the tempo by hand |
+| `"midi": "clock"` | 24 messages of MIDI Clock |
+
+A player that follows has two clocks. Motions in seconds stay on the page's clock. For a motion in beats, `t` is the place in the music, counted in beats: `phase = the fractional part of (t − delay) / every`, all three in beats. Every motion in beats reads the same place, so they stay together, and a picture opened later is where the others are. A `later` of `s` seconds takes `s × bpm / 60` beats from it.
+
+How asobi's player finds that place:
+
+- Until the first beat comes, it goes at `bpm`.
+- The last 4 beats (24 messages of MIDI Clock) give the speed, from 20 to 400 beats a minute. A beat that is lost does not matter much.
+- A whole number sent with an OSC message says which beat it is. `0 1 2 3 0 1 2 3` is fine: it goes on counting. After a rest, it starts again at the number that comes.
+- A small difference is made good over one beat, so nothing jumps or goes back. More than a quarter of a beat is put right at once.
+- When the beats stop coming, it goes on at the last speed.
+- While the picture is paused, its beat stands. When it goes on, it is where the music is by then.
+
+A reaction rests when everything it moves is over, what is in seconds and what is in beats.
+
 ### Room
 
 `word` and `frames` end with a `room`, `[x, y, width, height]`: a rectangle that holds the node at every moment of its loop, in the coordinates outside the motion. The player uses it to size layers and to find what a click hits. If it is too small, a moving picture inside a `look` can be cut off and clicks can miss. Too large is only slower.
@@ -376,8 +414,8 @@ Fields of every word:
 | Field | Required | Value | When left out |
 |---|---|---|---|
 | `is` | yes | the word | |
-| `every` | yes | seconds for one loop, greater than 0 | |
-| `delay` | no | seconds, greater than 0 | 0 |
+| `every` | yes | seconds for one loop, greater than 0, or [beats](#beats) | |
+| `delay` | no | seconds, greater than 0. Beats, when `every` is in beats; `peak` too | 0 |
 | `ease` | no | `"smooth"`, `"linear"`, `"snap"` or `"bounce"` | the word's own way, below |
 | `peak` | no | for [a value](#values) only: the time in the loop that the value 1 stands for. Greater than 0, at most `every` | `every` |
 
@@ -414,7 +452,7 @@ A colour that changes:
 
 Use frames for a motion that no word can say. `frames` is a table of parts, and a part has 1 to 3,600 frames.
 
-`["frames", part, every, delay, room]` plays a part once every `every` seconds: at `phase` it shows frame `floor(phase × number of frames)`. Here `delay` is always written, and can be 0.
+`["frames", part, every, delay, room]` plays a part once every `every` seconds (or [beats](#beats)): at `phase` it shows frame `floor(phase × number of frames)`. Here `delay` is always written, and can be 0.
 
 A part is written in one of two ways. The short way, since 0.5.0, writes each thing once, with the frames it is there for:
 
@@ -601,7 +639,7 @@ Exactly one source:
 | `starts` | where each of these sliders starts, from 0 to 1, in the same order: one number for each. Only with `sliders`; leave it out when all start at 0. A slider follows it until someone moves it. Since 0.5.0 |
 | `toggles` | the keys of all switches in use. 1 to 16 |
 | `bands` | how many bands the sound is split into, 1 to 64. Exactly when a `band` is in use |
-| `osc` | the OSC addresses in use. 1 to 16. Since 0.4.1 |
+| `osc` | the OSC addresses in use, that of [`tempo`](#beats) too. 1 to 16. Since 0.4.1 |
 
 A slider's name starts with a letter, then has letters, digits, spaces, `_` and `-`, up to 32 characters. Letters of any language will do.
 
@@ -652,7 +690,7 @@ Since asobi 0.4.1. A Reel says which addresses it listens to, in `values.osc`. A
 }
 ```
 
-A browser cannot receive OSC. asobi's live view (`asobi sketch.rb`) receives it and hands it to the page. If you host the player yourself, your page has to hand it over, today with `player.osc({ a: "/note", v: 64 })`, or without `v` for a message with no number. This call is [not covered](#what-you-can-depend-on) yet.
+A browser cannot receive OSC. asobi's live view (`asobi sketch.rb`) receives it and hands it to the page. If you host the player yourself, your page has to hand it over, today with `player.osc({ a: "/note", v: 64 })`, or without `v` for a message with no number. For [beats](#beats), `t` can say when the message came, in seconds since 1970: `player.osc({ a: "/beat", t: 1798600000.123 })`. This call is [not covered](#what-you-can-depend-on) yet.
 
 ### Sending
 
@@ -767,6 +805,8 @@ The messages are short and do not say where. When a big Reel is refused, try its
 | `a look node is empty` | `{ "scene": ["look", {}, ["draw", 0, 0]] }` | write the node without the `look` |
 | `bad use` | `{ "shared": [["use", 0]] }` | a shared part uses only the parts before it |
 | `bad word` | `{ "scene": ["word", { "is": "wobble", "every": 1 }, ["draw", 0, 0], [-20, -20, 40, 40]] }` | no such word, or `peak` is more than `every` |
+| `bad beats` | `{ "scene": ["word", { "is": "spin", "every": { "beats": 4 } }, ["draw", 0, 0], [-20, -20, 40, 40]] }` | beats are greater than 0, and need a `tempo` |
+| `bad tempo` | `{ "tempo": { "bpm": 120, "osc": "/beat", "key": "t" } }` | a `bpm`, and one thing to follow at most |
 | `no to in a word` | `{ "scene": ["word", { "is": "pulse", "every": 1 }, ["draw", 0, 0], [-20, -20, 40, 40]] }` | give the word its required fields |
 | `a shift look outside shift_color` | `{ "looks": [{ "fill_shift": true }] }` | put the shape inside a `shift_color` |
 | `bad frames` | `{ "frames": [] }` | leave `frames` out when there are none |
@@ -844,7 +884,7 @@ Not covered:
 - **A new Reel in an old player.** `v` stays 1 when something is added, so `v` does not tell you whether a player knows a field. An older `check.js` refuses what it does not know. The [changes](#changes) say what came when.
 - The words of the error messages, and the letters.
 - The exact pixels. Drawing gets faster and bugs get fixed, and fonts and blurs differ between browsers.
-- Everything else in the files: the other calls of the player (`osc`, `lead`, `follow`, `hold`, `takes`), all of `AsobiPaint` and `AsobiScreen`, and anything called `_internals`. Projects do use some of these. They work in the release you copied; look again before you update.
+- Everything else in the files: the other calls of the player (`osc`, `lead`, `follow`, `hold`, `takes`, `state`), all of `AsobiPaint` and `AsobiScreen`, and anything called `_internals`. Projects do use some of these. They work in the release you copied; look again before you update.
 
 So keep `check.js`, `paint.js`, `player.js` and `screen.js` together from one release, and update them together. Write only the fields you need, and your Reels play in more places.
 
@@ -858,5 +898,6 @@ asobi's Ruby writes Reels too, but how it writes them is not covered: which shap
 | 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
 | 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover`; `curve` in a `value`; `values.starts`; photos: `images`, the shape `image`, `own` in a look, and the player's option `image` |
 | 0.5.3 | a `group` with one node |
+| 0.6.0 | beats: `tempo`, and `{ "beats": n }` as the `every` of a word or a `frames` node |
 
 The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.

@@ -14,9 +14,13 @@
 #
 #   to     ["127.0.0.1", 4560], where to send
 #   loops  [[every, [[at, bytes], ...]], ...]: how many seconds a loop takes,
-#          and when in it which message goes (OSC.write's bytes, in base64)
+#          and when in it which message goes (OSC.write's bytes, in base64);
+#          [every, starts, true] for a loop in beats
 #   zero   when the page's clock was at 0, in seconds of CLOCK_MONOTONIC
 #          (the same in every process), or null: the clock stands
+#   beat   [zero, speed] of the clock the loops in beats go by when the beat
+#          comes from outside (section 19), speed 1 as fast as the page's; or
+#          null: they go by the page's. It stands when the page's does
 #
 # It ends when its standard input closes, whatever happened to asobi.
 require "json"
@@ -24,14 +28,22 @@ require "socket"
 
 module Asobi
   module OSC
-    # Which messages are due, by the page's clock.
+    # Which messages are due, by the page's clock and the beat's.
     class Timetable
       LATE = 0.1  # seconds: a message later than this is left out (a computer that slept)
       TINY = 1e-9 # the same moment, worked out another way
 
-      # A loop of +every+ seconds: when in it (+ats+, from the first) which
-      # of +messages+ goes. The next is number +i+, +round+ loops in.
-      Row = Struct.new(:every, :ats, :messages, :round, :i) do
+      # A clock: at 0 at +from+ of the page's seconds, +speed+ as fast.
+      # Everything has gone up to its second +done+ (nil: none yet).
+      Clock = Struct.new(:from, :speed, :done) do
+        def at(page) = (page - from) * speed
+        def page(at) = from + at / speed
+      end
+
+      # A loop of +every+ seconds of +clock+: when in it (+ats+, from the
+      # first) which of +messages+ goes. The next is number +i+, +round+ loops
+      # in.
+      Row = Struct.new(:clock, :every, :ats, :messages, :round, :i) do
         def at = round * every + ats[i]
 
         def step
@@ -39,7 +51,7 @@ module Asobi
           self.round, self.i = round + 1, 0 if i == ats.size
         end
 
-        # On to the first one after +from+ (seconds of the page; it began at 0).
+        # On to the first one after +from+ (seconds of its clock; it began at 0).
         def go(from)
           self.round = [(from / every).floor, 0].max
           self.i = ats.bsearch_index { |at| round * every + at > from } || ats.size - 1
@@ -49,8 +61,9 @@ module Asobi
 
       def initialize
         @rows = []
-        @zero = nil
-        @done = nil # the page's seconds everything has gone up to
+        @zero = @beat = nil
+        @page = Clock.new(0, 1)
+        @beats = Clock.new(0, 1)
       end
 
       # The messages due at +now+, in their order. Each start goes once, and
@@ -62,44 +75,49 @@ module Asobi
         page = now - @zero
         found = []
         @rows.each do |row|
-          row.go(page - LATE) if row.at < page - LATE
-          while row.at <= page + TINY
-            found << [row.at, found.size, row.messages[row.i]]
+          at = row.clock.at(page)
+          row.go(at - LATE) if row.at < at - LATE
+          while row.at <= at + TINY
+            found << [row.clock.page(row.at), found.size, row.messages[row.i]]
             row.step
           end
         end
-        @done = page
+        [@page, @beats].each { _1.done = _1.at(page) }
         found.sort.uniq { |at, _, bytes| [at.round(6), bytes] }.map(&:last)
       end
 
       # When the next one is due (nil: none).
-      def next_at = @zero && @rows.map(&:at).min&.+(@zero)
+      def next_at = @zero && @rows.map { _1.clock.page(_1.at) }.min&.+(@zero)
 
       # Takes what changed at +now+ (call due first: what the old times
       # still owe). A saved sketch and a clock put right by a few
       # milliseconds go on after what went out, so no start goes twice.
       def change(news, now)
-        zero_at(news["zero"], now) if news.key?("zero")
+        clocks_at(news, now) if news.key?("zero") || news.key?("beat")
         if news.key?("loops")
-          @rows = news["loops"].map do |every, starts|
+          @rows = news["loops"].map do |every, starts, beats|
             ats, bytes = starts.sort_by.with_index { |(at, _), i| [at, i] }.transpose
-            Row.new(every.to_f, ats, bytes.map { _1.unpack1("m0") }, 0, 0)
+            Row.new(beats ? @beats : @page, every.to_f, ats, bytes.map { _1.unpack1("m0") }, 0, 0)
           end
         end
-        @rows.each { _1.go(@done + TINY) } if @done
+        @rows.each { _1.go(_1.clock.done + TINY) if _1.clock.done }
       end
 
       private
 
-      # Another page's clock (or one after a long sleep) goes on from now. After
-      # standing still, with what started a moment ago: a page is a few
-      # milliseconds old when it tells its time.
-      def zero_at(zero, now)
-        if zero
-          page = now - zero
-          @done = @zero ? page : page - LATE if @done.nil? || (page - @done).abs > LATE
+      # Another page's clock (one after a long sleep, a beat that jumped) goes
+      # on from now. After standing still, with what started a moment ago: a
+      # page is a few milliseconds old when it tells its time.
+      def clocks_at(news, now)
+        late = @zero ? 0 : LATE
+        @zero, @beat = { "zero" => @zero, "beat" => @beat }.merge(news).values_at("zero", "beat")
+        return unless @zero
+
+        @beats.from, @beats.speed = @beat ? [@beat[0] - @zero, @beat[1]] : [0, 1]
+        [@page, @beats].each do |clock|
+          at = clock.at(now - @zero)
+          clock.done = at - late if clock.done.nil? || (at - clock.done).abs > LATE
         end
-        @zero = zero
       end
     end
 

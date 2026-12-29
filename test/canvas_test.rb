@@ -790,8 +790,8 @@ class CanvasTest < Minitest::Test
     assert_equal %w[is every delay peak ease to], pulse[1].keys
     assert_equal({ "is" => "sway", "every" => 2, "by" => 10 }, sway[1])
     scene = ->(motion) { Asobi::Reel.of(motion, renderer: :canvas)["scene"] }
-    assert_equal({ "is" => "spin", "every" => 4, "ease" => "snap" }, scene.(circle(8).spin(beats: 8, ease: :snap))[1])
-    assert_equal({ "is" => "pulse", "every" => 0.5, "ease" => "bounce", "to" => 1.6 },
+    assert_equal({ "is" => "spin", "every" => { "beats" => 8 }, "ease" => "snap" }, scene.(circle(8).spin(beats: 8, ease: :snap))[1])
+    assert_equal({ "is" => "pulse", "every" => { "beats" => 1 }, "ease" => "bounce", "to" => 1.6 },
                  scene.(circle(8).pulse(to: 1.6, beats: 1, ease: :bounce))[1])
     sway = scene.(square(8).sway(by: 10, ease: :bounce))[1]
     assert_equal %w[is every delay ease by], sway.keys
@@ -817,7 +817,7 @@ class CanvasTest < Minitest::Test
     assert_equal [[255, 0, 255, 1], [0, 255, 255, 1], [255, 215, 0, 1], [0, 128, 128, 0.502]],
                  [r["scene"][1]["from"], r["scene"][1]["to"], *r["scene"][1]["more"]].map { r["colors"][_1] }
     three = Asobi::Reel.of(circle(30).shift_color(:magenta, :cyan, :gold, beats: 3), renderer: :canvas)
-    assert_equal({ "is" => "shift_color", "every" => 1.5, "from" => 0, "to" => 1, "more" => [2] }, three["scene"][1])
+    assert_equal({ "is" => "shift_color", "every" => { "beats" => 3 }, "from" => 0, "to" => 1, "more" => [2] }, three["scene"][1])
     assert_equal [[255, 0, 255, 1], [0, 255, 255, 1], [255, 215, 0, 1]], [0, 1, 2].map { three["colors"][_1] }
     two = Asobi::Reel.of(circle(30).shift_color(:magenta, :cyan, beats: 3), renderer: :canvas)
     assert_equal %w[is every from to], two["scene"][1].keys, "two colours: as before"

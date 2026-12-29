@@ -12,6 +12,17 @@ module Asobi
   # second), and every run of a sketch starts at 120 again (Sketch.run and
   # Sketch.forget call reset!), so one sketch's tempo never reaches the next.
   #
+  # From 0.6.0 on the beats can also come from outside while the picture
+  # plays (DESIGN.md section 19): bpm takes what happens on each beat, and
+  # everything written in beats follows it in the browser.
+  #
+  #   bpm on_osc("/beat")                 one message, one beat (its number: which beat)
+  #   bpm when_pressed("t")               tapped by hand
+  #   bpm on_osc("/beat"), start: 128     the tempo until a beat comes (else 120)
+  #
+  # Ruby works at the start: tempo then: at(t), the frames and every number
+  # are those of 128 beats a minute, and only the browser's clock changes.
+  #
   # Words turn beats into seconds when they are called. A block that runs
   # later, while frames are made (animate { ... beats(1) ... }), reads the
   # tempo then: Sketch.finish and finish_some put the sketch's own tempo
@@ -19,50 +30,214 @@ module Asobi
   module Tempo
     DEFAULT = 120.0 # beats per minute, before a sketch sets one
 
-    @bpm = DEFAULT
+    # What can say the beats from outside: the source of its value (Value)
+    # => its field in the reel's "tempo". Its name there is the value's
+    # first argument ("/beat", "t").
+    SIGNALS = { "osc_hit" => "osc", "key" => "key" }.freeze
+
+    # A tempo: beats per minute, and what says the beats from outside,
+    # [field, name] (["osc", "/beat"]), or nil.
+    Setting = Data.define(:bpm, :signal)
+    START = Setting.new(DEFAULT, nil)
+
+    @now = START
 
     class << self
-      # The tempo now, in beats per minute (a Float).
-      attr_reader :bpm
+      # The Setting now: what Sketch keeps for the frames made later.
+      attr_reader :now
 
-      # Make +value+ (a number above 0) the tempo, and answer it as a Float.
-      def set(value)
+      # The tempo now, in beats per minute (a Float).
+      def bpm = @now.bpm
+
+      # What says the beats from outside, [field, name], or nil.
+      def signal = @now.signal
+
+      # Make +value+ the tempo, and answer it as a Float: a number above 0,
+      # or what happens on each beat (SIGNALS) with the tempo to +start+ at.
+      def set(value, start = nil)
+        return follow(value, start) if value.is_a?(Value)
+
+        unless start.nil?
+          got = "bpm #{[*(Check.shown(value) unless value.nil?), "start: #{Check.shown(start)}"].join(", ")}"
+          raise Messages.error(ArgumentError, :start_needs_hits, got:)
+        end
         Check.number(value, word: :bpm, name: :tempo, example: "bpm 128", of: :time)
         raise Messages.error(ArgumentError, :bad_bpm, got: value.inspect) unless value.positive?
 
-        @bpm = value.to_f
+        change(value.to_f, nil)
       end
 
       # Back to 120, as at the start of every run of a sketch.
       def reset!
-        @bpm = DEFAULT
+        @now = START
+        bpm
       end
 
-      # Run the block at +bpm+, then put the tempo back as it was (also
+      # Run the block at +setting+, then put the tempo back as it was (also
       # when the block fails or is stopped).
-      def during(bpm)
-        saved = @bpm
-        @bpm = bpm
+      def during(setting)
+        saved = @now
+        @now = setting
         yield
       ensure
-        @bpm = saved
+        @now = saved
       end
 
-      # +count+ beats in seconds at the tempo now. +count+ must be a number
+      # +count+ beats at the tempo now (Beats). +count+ must be a number
       # above 0; +word+, +name+ and +example+ say where it was given, for
       # the teaching error.
-      def seconds(count, word: :beats, name: :count, example: "beats(4)")
+      def beats(count, word: :beats, name: :count, example: "beats(4)")
         Check.number(count, word:, name:, example:, of: :time)
         raise Messages.error(ArgumentError, :need_beats, word:, name:, example:, got: count.inspect) unless count.positive?
 
-        count * 60.0 / @bpm
+        Beats.new(count.is_a?(Beats) ? count.to_f : count, bpm)
+      end
+
+      private
+
+      # The beats come from +value+: only what happens at a moment says one.
+      def follow(value, start)
+        if value.source == "beat"
+          raise Messages.error(ArgumentError, :bpm_not_on_beat, got: "bpm #{value.code}")
+        end
+
+        field = SIGNALS[value.source] unless value.sum
+        raise Messages.error(ArgumentError, :bpm_needs_hits, got: "bpm #{value.code}") unless field
+
+        unless start.nil? || (Check.number?(start) && start.positive?)
+          raise Messages.error(ArgumentError, :bad_bpm_start, got: Check.shown(start))
+        end
+
+        change(start.nil? ? DEFAULT : start.to_f, [field, value.args.first].freeze)
+      end
+
+      def change(bpm, signal)
+        @now = Setting.new(bpm, signal)
+        bpm
       end
     end
+  end
+
+  # A length in beats: what beats(4) answers. It is its seconds at the tempo
+  # it was written at, and counts, compares and prints as that Float does,
+  # but it knows its beats: a motion that gets one for its loop is a motion
+  # in beats (spin(every: beats(8)) is spin(beats: 8)), which follows beats
+  # from outside (DESIGN.md section 19).
+  #
+  #   beats(4) * 2, beats(4) / 2, beats(1) + beats(2)   still beats
+  #   beats(4) / beats(1)                               4.0, how many times
+  #   beats(1) + 0.5                                    seconds, a Float
+  class Beats < Numeric
+    # Everything else is asked of the seconds (+to_f+), with other Beats as
+    # their seconds: all that Ruby's own numbers can do.
+    module Seconds
+      ((Float.instance_methods(false) | Numeric.instance_methods(false)) - %i[to_f inspect dup clone singleton_method_added])
+        .each do |word|
+          define_method(word) do |*given, **ways, &block|
+            to_f.public_send(word, *given.map { Beats.plain(_1) }, **ways.transform_values { Beats.plain(_1) }, &block)
+          end
+        end
+    end
+    include Seconds
+
+    # +thing+, but Beats as their seconds.
+    def self.plain(thing) = thing.is_a?(Beats) ? thing.to_f : thing
+
+    # A number of Ruby's own that counts beats, else +number+ as a Float.
+    def self.counted(number)
+      case number
+      when Integer, Float, Rational then number
+      else number.to_f
+      end
+    end
+
+    # How many beats, and at how many a minute they were written.
+    attr_reader :count, :bpm
+
+    # The seconds (+seconds+: worked out already, as Floats are).
+    attr_reader :to_f
+
+    def initialize(count, bpm, seconds = nil)
+      super()
+      @count = Beats.counted(count)
+      @bpm = bpm
+      @to_f = (seconds || (@count * 60.0 / bpm)).to_f
+      freeze
+    end
+
+    def *(other) = scales?(other) ? changed(count * Beats.counted(other), to_f * other) : to_f * Beats.plain(other)
+    def /(other) = scales?(other) ? changed(count.to_f / other, to_f / other) : to_f / Beats.plain(other)
+    alias fdiv /
+    alias quo /
+
+    def +(other) = other.is_a?(Beats) ? changed(count + other.at(bpm), to_f + other.to_f) : to_f + other
+    def -(other) = other.is_a?(Beats) ? changed(count - other.at(bpm), to_f - other.to_f) : to_f - other
+    def -@ = changed(-count, -to_f)
+    def +@ = self
+    def abs = to_f.negative? ? -self : self
+    alias magnitude abs
+
+    # 2 * beats(1) is 2 beats too: Ruby asks the beats to make 2 into
+    # something it can multiply by.
+    def coerce(other) = [Left.new(other), self]
+
+    # The same seconds are the same number, also as the key of a Hash.
+    def eql?(other) = to_f.eql?(Beats.plain(other))
+    def hash = to_f.hash
+
+    # How many beats of a tempo of +tempo+ a minute it lasts.
+    def at(tempo) = bpm == tempo ? count : to_f * tempo / 60
+
+    def inspect = "beats(#{Asobi.fmt(count)})"
+    def to_json(...) = to_f.to_json(...)
+
+    private
+
+    def scales?(other) = other.is_a?(Numeric) && !other.is_a?(Beats) && other.real?
+    def changed(count, seconds) = Beats.new(count, bpm, seconds)
+
+    # The number on the left of beats (2 * beats(1), 0.5 + beats(1)).
+    class Left < Numeric
+      include Seconds
+
+      def initialize(number)
+        super()
+        @number = number
+        freeze
+      end
+
+      def to_f = @number.to_f
+      def *(other) = other * @number
+      # (0 + beats(1): how [beats(1), beats(2)].sum begins)
+      def +(other) = 0.equal?(@number) ? other : to_f + other.to_f
+      def inspect = @number.inspect
+    end
+    private_constant :Left
   end
 
   Messages.add(:bad_bpm,
                en: "bpm needs a tempo above 0, in beats per minute, like bpm 128. You gave %{got}.",
                ja: "bpm には 0 より大きいテンポ（1分あたりの拍の数）を渡してください（いまは %{got}）。例：bpm 128")
+  Messages.add(:bad_bpm_start,
+               en: "start: needs a tempo above 0, in beats per minute, like bpm on_osc(\"/beat\"), start: 128. You gave %{got}.",
+               ja: "start: には 0 より大きいテンポ（1分あたりの拍の数）を渡してください（いまは %{got}）。" \
+                   "例：bpm on_osc(\"/beat\"), start: 128")
+  Messages.add(:bpm_needs_hits,
+               en: "bpm can follow something that happens once on every beat: an OSC message, a MIDI clock, or a key you tap. " \
+                   "Use one of these, like bpm on_osc(\"/beat\"), bpm on_midi(:clock) or bpm when_pressed(\"t\"). You gave %{got}.",
+               ja: "bpm が合わせられるのは、1拍ごとに1回起きるものです：OSC のメッセージ、MIDI の時計、手で叩くキー（いまは %{got}）。" \
+                   "例：bpm on_osc(\"/beat\")、bpm on_midi(:clock)、bpm when_pressed(\"t\")")
+  Messages.add(:bpm_not_on_beat,
+               en: "bpm can't follow on_beat: it hears the kicks of a song, and a kick is not always a beat. " \
+                   "Use something that comes on every beat, like bpm on_osc(\"/beat\"), bpm on_midi(:clock) or " \
+                   "bpm when_pressed(\"t\"). You gave %{got}.",
+               ja: "bpm は on_beat には合わせられません。on_beat が聞くのは曲のキックで、キックは拍とは限らないからです（いまは %{got}）。" \
+                   "拍ごとに必ず来るものを使ってください。例：bpm on_osc(\"/beat\")、bpm on_midi(:clock)、bpm when_pressed(\"t\")")
+  Messages.add(:start_needs_hits,
+               en: "start: is the tempo until the first beat comes from outside, so it goes with what brings the beats, " \
+                   "like bpm on_osc(\"/beat\"), start: 128. For a tempo that stays, write bpm 128. You gave %{got}.",
+               ja: "start: は、外から最初の拍が来るまでのテンポなので、拍を運ぶものと一緒に書きます（いまは %{got}）。" \
+                   "例：bpm on_osc(\"/beat\"), start: 128。ずっと同じテンポなら bpm 128 と書いてください")
   Messages.add(:need_beats,
                en: "%{word} needs %{name} to be more than 0 beats, like %{example}. You gave %{got}.",
                ja: "%{word} の %{name} には 0 より大きい拍の数を渡してください（いまは %{got}）。例：%{example}")

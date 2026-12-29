@@ -79,14 +79,14 @@
   // what changes every 33 ms, all of it each second. In a frame of another page: nothing.
   const w = top === self ? Math.random().toString(36).slice(2) : "";
   let reel, last, at = 0;
-  if (w) flat.options.send = (hit, sends, c, still) => {
-    const now = Date.now(), used = document.hasFocus(), k = "" + [reel, used, still, sends];
+  if (w) flat.options.send = (hit, sends, c, still, beat) => {
+    const now = Date.now(), used = document.hasFocus(), k = "" + [reel, used, still, beat && beat[1], sends];
     if (hit === undefined) {
       if (Math.abs(now - at) < (k === last ? 1e3 : 33)) return;
       last = k; at = now;
     }
     fetch("/send", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ w, stage, used, reel, clock: [c, now, still], hit, sends }) }).catch(() => {});
+      body: JSON.stringify({ w, stage, used, reel, clock: [c, now, still], beat, hit, sends }) }).catch(() => {});
   };
 
   const source = new EventSource("/events?w=" + w); // it reconnects by itself

@@ -16,8 +16,9 @@ class OscOutTest < Minitest::Test
 
   # ---- the timetable ----
 
-  # A loop as the live view writes it: [every, [[at, base64], ...]].
-  def row(every, starts) = [every, starts.map { |at, words| [at, [words].pack("m0")] }]
+  # A loop as the live view writes it: [every, [[at, base64], ...]], and
+  # true for one in beats.
+  def row(every, starts, *beats) = [every, starts.map { |at, words| [at, [words].pack("m0")] }, *beats]
 
   # A timetable with +rows+, the page's clock at 0 when the test's is at +zero+.
   def table(*rows, zero: 100.0, now: 100.0)
@@ -136,6 +137,65 @@ class OscOutTest < Minitest::Test
       assert_operator times.next_at, :>, now
       assert_operator times.next_at, :<=, now + every + 1e-6
     end
+  end
+
+  # ---- the beat from outside (section 19): [when its clock was at 0, its speed] ----
+
+  def test_loops_in_beats_go_by_the_beats_clock
+    times = table(row(0.5, [[0.0, "beat"]], true), row(0.5, [[0.0, "page"]]))
+    assert_equal %w[beat page beat page], heard(times, 100.0, 100.505), "no beat from outside: together"
+    times.change({ "beat" => [99.8, 1.25] }, 100.505) # 0.88125 s of the beat now, 1.25 s of it a second
+    assert_in_delta 100.6, times.next_at, 1e-9
+    seen = (1..200).flat_map { |i| times.due(100.505 + i * 0.01).map { [_1, (100.505 + i * 0.01).round(3)] } }
+    assert_equal [100.605, 101.005, 101.405, 101.805, 102.205], seen.filter_map { |word, at| at if word == "beat" }
+    assert_equal [101.005, 101.505, 102.005, 102.505], seen.filter_map { |word, at| at if word == "page" }
+    times.change({ "beat" => nil }, 102.505) # another picture's: the page's clock again
+    assert_equal %w[beat page], heard(times, 102.505, 103.01).sort
+  end
+
+  def test_the_same_message_in_beats_and_in_seconds_goes_once_while_they_meet
+    times = table(row(0.5, [[0.0, "a"]], true), row(0.5, [[0.0, "a"]]))
+    assert_equal %w[a a a], heard(times, 100.0, 101.01)
+    times.change({ "beat" => [100.0, 2.0] }, 101.01)
+    assert_equal %w[a a a a], heard(times, 101.01, 102.01), "1.25, 1.5, 1.75 and 2.0: at 1.5 and 2.0 both start"
+  end
+
+  # Each hit puts the line right by a little, and changes its speed.
+  def test_a_line_put_right_with_every_hit_sends_each_start_once
+    random = Random.new(6)
+    times = table(row(0.5, [[0.0, "0"], [0.125, "1"], [0.25, "2"], [0.375, "3"]], true))
+    seen = []
+    now = 100.0
+    300.times do |k|
+      now += 0.4
+      at = k * 0.5 + 0.5 + random.rand(-0.02..0.02) # the beat's seconds: 150 BPM at a tempo of 120
+      speed = 1.25 * random.rand(0.95..1.05)
+      seen.concat(heard(times, now - 0.4, now, step: 0.002))
+      times.change({ "beat" => [now - at / speed, speed] }, now)
+    end
+    assert_in_delta 1200, seen.size, 4
+    assert_empty seen.drop(8).each_cons(2).reject { |a, b| (b.to_i - a.to_i) % 4 == 1 }, "0 1 2 3 0 1: none twice, none lost"
+  end
+
+  def test_a_beat_that_jumps_goes_on_from_there
+    times = table(row(0.5, [[0.0, "a"], [0.25, "b"]], true))
+    times.change({ "beat" => [98.0, 1.0] }, 100.0)
+    assert_equal %w[b a], heard(times, 100.01, 100.52), "2 s on: from now"
+    times.change({ "beat" => [100.5, 1.0] }, 100.52) # back at the start (outside counts from 0 again)
+    assert_equal %w[b a], heard(times, 100.53, 101.01)
+  end
+
+  def test_the_beat_stands_with_the_page
+    times = table(row(0.5, [[0.0, "a"], [0.25, "b"]], true))
+    times.change({ "beat" => [100.0, 1.0] }, 100.0)
+    assert_equal %w[a b], heard(times, 100.0, 100.3)
+    times.change({ "zero" => nil }, 100.3)
+    assert_nil times.next_at
+    assert_empty heard(times, 100.3, 103.0)
+    times.change({ "beat" => [100.2, 1.0] }, 103.0) # hits still come
+    assert_empty heard(times, 103.0, 104.0)
+    times.change({ "zero" => 103.7, "beat" => [100.2, 1.0] }, 104.0) # on, where the outside is: 3.8
+    assert_equal %w[b a b], heard(times, 104.0, 104.5), "3.75 (a moment ago), 4.0 and 4.25"
   end
 
   def test_nothing_to_send

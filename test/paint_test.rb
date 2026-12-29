@@ -643,6 +643,25 @@ class PaintTest < Minitest::Test
     assert_equal [20, 20], got["off, both done"]
   end
 
+  # Parts in beats go by the clock and the drives draw's beat gives, parts in
+  # seconds beside them by the page's; without it, all by the page's. A
+  # react's beats: its longest loop in beats; a toggle's everys in beats are
+  # those below 0 (DESIGN.md section 19).
+  def test_parts_in_beats_go_by_the_beat_s_clock
+    pulse = ->(x, every) { at(x, 100, ["word", { "is" => "pulse", "every" => every, "to" => 2 }, ["draw", 0, 0], [-40, -40, 80, 80]]) }
+    pair = ->(x, beats, seconds) { ["group", [pulse[x, { "beats" => beats }], pulse[x + 50, seconds]]] }
+    scene = ["group", [pair[50, 2, 1], ["react", { "turn" => "click" }, pair[150, 2, 1]],
+                       ["react", { "turn" => "key", "key" => "1", "toggle" => true }, pair[250, 4, 3]]]]
+    reel = moving(scene, tempo: { bpm: 120 }, values: { toggles: ["1"] })
+    beat = { t: 0.5, drive: [0.25, 0.5], halt: [Float::MAX, 0.5] }
+    got = paint({ "one clock" => [reel, { t: 0.25, drive: [0.5, 1.5] }, [[0, 0]]],
+                  "two" => [reel, { t: 0.25, drive: [0.5, 1.5], halt: [Float::MAX, 1.5], beat: }] }, check: true)
+    radii = got.transform_values { |result| result["error"] || result["arcs"].map { _1[2].round(6) } }
+    assert_equal [30, 30, 40, 40, 30, 40], radii["one clock"], "120 BPM: 2 beats are 1 s, 4 beats 2 s"
+    assert_equal [40, 30, 30, 40, 30, 40], radii["two"]
+    assert_equal [[1, 1, nil], [3, 2, [-2, 3]]], got["one clock"]["reacts"].map { |r| [r["length"], r["beats"], r["everys"]&.sort] }
+  end
+
   # Toggles switched by 1,000 seeded random presses (test/web/paint-check.js
   # --toggles): each part where q = (v < ceil(h / every - 1e-9) * every ? v
   # : 0) - L puts it at every frame, at each press and each end, and when

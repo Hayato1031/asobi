@@ -121,16 +121,16 @@ class LiveSendTest < Minitest::Test
 
   # STEPS as they should come: 0.1 s apart, 0 1 2 3 0 1 ... A computer that has
   # much else to do stumbles now and then: one good stretch of 16 is enough.
-  def assert_in_step
+  def assert_in_step(gap = 0.1)
     seen = Array.new(5) do
       numbers, times = heard(16)
       gaps = times.each_cons(2).map { _2 - _1 }.sort
       in_turn = numbers.each_cons(2).count { (_2 - _1) % 4 == 1 }
-      return pass if gaps[7].between?(0.07, 0.13) && in_turn >= 12
+      return pass if gaps[7].between?(gap * 0.7, gap * 1.3) && in_turn >= 12
 
       [numbers, gaps[7].round(3)]
     end
-    flunk "never 0.1 s apart and in turn: #{seen}"
+    flunk "never #{gap} s apart and in turn: #{seen}"
   end
 
   # ---- the loops ----
@@ -153,6 +153,48 @@ class LiveSendTest < Minitest::Test
     assert_hushed
     assert_equal 204, tell({ w: "a", used: true, clock: clock(0.3) })
     heard(4)
+  end
+
+  # A beat from outside, twice as fast as the picture's 120: loops in beats go
+  # by it, those in seconds do not (DESIGN.md section 19).
+  def test_loops_in_beats_go_by_the_beat_from_outside
+    server
+    show STEPS.sub("every: 0.4", "beats: 0.8").prepend("bpm on_osc(\"/beat\"); ")
+    window
+    assert_equal 204, tell({ w: "a", clock: clock, beat: nil })
+    assert_in_step
+    assert_equal 204, tell({ w: "a", clock: clock(9.0), beat: [18.0, 2] })
+    assert_in_step(0.05)
+    assert_equal [[2, true]], sending.instance_variable_get(:@loops).map { [_1.size - 1, _1[2]] }
+    assert_equal 204, tell({ w: "a", clock: clock(12.0, stands: true), beat: [24.0, 2] })
+    assert_hushed
+    show STEPS # in seconds
+    assert_equal 204, tell({ w: "a", clock: clock(12.0), beat: [24.0, 2] })
+    assert_in_step
+  end
+
+  # Told each second, the beat goes on as it was: only another speed, or
+  # another place, is news.
+  def test_a_beat_told_again_is_no_news
+    server
+    show STEPS
+    window
+    place = -> { sending.instance_variable_get(:@windows)["a"].beat }
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    at = -> { 40 + (Process.clock_gettime(Process::CLOCK_MONOTONIC) - start) * 1.25 }
+    exact = -> { (Time.now.to_f * 1000) }
+    assert_equal 204, tell({ w: "a", clock: [1.0, exact.call, false], beat: [at.call, 1.25] })
+    first = place.call
+    assert_in_delta start - 40 / 1.25, first[0], 0.1
+    assert_equal 1.25, first[1]
+    5.times { assert_equal 204, tell({ w: "a", clock: [1.0, exact.call, false], beat: [at.call, 1.25] }) }
+    assert_in_delta first[0], place.call[0], 0.02
+    assert_equal 204, tell({ w: "a", clock: [1.0, exact.call, false], beat: [at.call, 1.3] })
+    assert_equal 1.3, place.call[1]
+    assert_equal 204, tell({ w: "a", clock: [1.0, exact.call, false], beat: [at.call + 1, 1.3] })
+    assert_operator place.call[0], :<, first[0] + 3
+    assert_equal 204, tell({ w: "a", clock: [1.0, exact.call, false] })
+    assert_nil place.call, "no beat from outside any more"
   end
 
   def test_two_windows_send_each_start_once
@@ -509,6 +551,10 @@ class LiveSendTest < Minitest::Test
       "clock" => { w: "a", clock: 5 }, "a short clock" => { w: "a", clock: used }, "a long clock" => { w: "a", clock: [*used, false, 1] },
       "a clock of texts" => { w: "a", clock: ["0", used[1], false] }, "a clock of nothing" => { w: "a", clock: [nil, nil, nil] },
       "a clock that may stand" => { w: "a", clock: [*used, 0] }, "a far clock" => { w: "a", clock: [1e15, used[1], false] },
+      "a beat" => { w: "a", beat: 5 }, "a short beat" => { w: "a", beat: [1] }, "a long beat" => { w: "a", beat: [1, 1, 1] },
+      "a beat of texts" => { w: "a", beat: ["1", 1] }, "a beat of nothing" => { w: "a", beat: [nil, 1] }, "a beat that stands" => { w: "a", beat: [1, 0] },
+      "a beat backwards" => { w: "a", beat: [1, -1] }, "a far beat" => { w: "a", beat: [1e15, 1] }, "a beat too fast" => { w: "a", beat: [1, 1e10] },
+      "a beat in a clock" => { w: "a", clock: [*used, false], beat: { "0" => 1 } },
       "no list" => { w: "a", sends: { "1" => 0.5 } }, "not lists" => { w: "a", sends: [1, 0.5] }, "an empty one" => { w: "a", sends: [[]] },
       "no number" => { w: "a", sends: [["1", 0.5]] }, "half a number" => { w: "a", sends: [[1.0, 0.5]] },
       "below 0" => { w: "a", sends: [[-1, 0.5]] }, "past the end" => { w: "a", sends: [[2, 0.5]] }, "far past it" => { w: "a", sends: [[10**32, 0.5]] },
@@ -713,6 +759,41 @@ class LiveSendTest < Minitest::Test
         assert_equal [[], []], [page.("eval", "__told"), page.("errors")]
         assert_hushed(0.3)
       end
+    end
+  end
+
+  # Another program counts the beats at 200 BPM: from its messages to the
+  # page, and from the page's beat to the loops it sends (DESIGN.md section 19).
+  def test_a_beat_from_outside_goes_all_the_way_round
+    server
+    show "bpm on_osc(\"/beat\")\nshow circle(5).repeat(4).in_row.flash(beats: 2).one_by_one.sending(\"/step\")"
+    open_page do |page|
+      await("/step")
+      out = UDPSocket.new.tap { @sockets << _1 }
+      start = Time.now.to_f + 0.1
+      drummer = Thread.new do
+        (0..).each do |k|
+          sleep [start + k * 0.3 - Time.now.to_f, 0].max
+          out.send(message("/beat", k), 0, "127.0.0.1", @server.osc.port)
+        end
+      end
+      sleep 2
+      nil while @ear.wait_readable(0) && @ear.recv(4096) # (read late, they would seem late)
+      seen = []
+      in_step = 5.times.any? do
+        steps = Array.new(12) { await("/step") } # one each half beat
+        late = steps.map { |s| ((s[:at] - start) / 0.3 - s[:numbers].first * 0.5 + 1) % 2 - 1 }.sort[6] * 0.3
+        in_turn = steps.map { _1[:numbers].first }.each_cons(2).count { (_2 - _1) % 4 == 1 }
+        seen << [late.round(3), in_turn]
+        late.abs < 0.06 && in_turn >= 9
+      end
+      assert in_step, "how late, and how many of 11 in turn: #{seen}"
+      page.("key", "l")
+      row = 'document.querySelector(".asobi-meter > *")?.textContent'
+      Timeout.timeout(20) { sleep 0.05 until page.("eval", row).to_s.match?(/\A[●○] (19\d|20\d) BPM ← \/beat\z/) }
+      assert_empty page.("errors")
+    ensure
+      drummer&.kill&.join
     end
   end
 

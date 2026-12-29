@@ -15,8 +15,9 @@
 # OUT_DIR/cases.jsonl (a case's JSON on each line), OUT_DIR/moving.jsonl
 # (the same from the moving reels, with SEED + 1), OUT_DIR/values.jsonl
 # (stage 3's sliders and toggles, 0.4.1's OSC and 0.5.0's curves at random,
-# with SEED + 3: [whether the check passes it, the reel]) and
-# OUT_DIR/items.jsonl (the same of 0.5.0's items and tracks, with SEED + 5).
+# with SEED + 3: [whether the check passes it, the reel]),
+# OUT_DIR/items.jsonl (the same of 0.5.0's items and tracks, with SEED + 5) and
+# OUT_DIR/beats.jsonl (the same of 0.6.0's tempo and beats, with SEED + 7).
 # test/canvas_check_test.rb runs the same kind of cases through check.js
 # (test/web/canvas-check.js); a test of the painter can draw the ones
 # check.js lets through.
@@ -114,6 +115,12 @@ module CanvasFuzz
         reel.([lying.(20).animate(0.25) { |c, t| c.move(right: 9 * t).rotate(90 * t) }, red.animate(0.25) { |_, t| clear.(5 + (9 * t)) },
                logo.(9).animate(0.25) { |c, t| c.colored(Asobi.hsl(360 * t, 80, 50)).opacity(0.2 + (t / 2)) },
                logo.(9).shift_color(:navy, :gold, every: 2), lying.(9).spin(every: 2).when_clicked].to_art.in_row(gap: 4))
+      end,
+      # (0.6.0) loops in beats beside loops in seconds, the tempo from outside
+      "moving-beats" => Asobi::Tempo.during(Asobi::Tempo::Setting.new(128.0, ["osc", "/beat"])) do
+        reel.([red.move(right: 20).spin(beats: 8).pulse(every: 1, to: 1.2), circle(3).repeat(4).in_row.bounce(beats: 1).one_by_one,
+               gold.pulse(beats: 2, to: 2).by(:mouse_x), red.orbit(radius: 10, beats: 4).trail(3), gold.sway(beats: 2).when_pressed("1", toggle: true),
+               circle(2).repeat(3).in_row.animate(Asobi.beats(0.5)) { |d, t| d.move(up: 6 * t) }.one_by_one].to_art.in_grid(3, gap: 8))
       end,
       "moving-preview" => Asobi::Reel.preview(frames, renderer: :canvas)
     }
@@ -379,6 +386,77 @@ module CanvasFuzz
     end
   end
 
+  # --- 0.6.0's beats (DESIGN.md section 19, "拍:持ち方"): a small reel of words
+  # and frames in seconds and in beats, its tempo and what it follows, good
+  # and now and then bad, with the answer of the rules written again here.
+  def beats_cases(count: COUNT, seed: SEED + 7)
+    random = Random.new(seed)
+    Array.new(count) do
+      reel = beats_reel(random)
+      JSON.generate([beats_pass?(reel), reel])
+    end
+  end
+
+  BPM = [[120, 128.5, 60, 1e-3, 999], [0, -120, "120", nil, [120], { "bpm" => 120 }, true, 1e-320]].freeze
+  SIGNALS = { "osc" => [["/beat", "/a/b", "/#{"x" * 63}"], ["beat", "/", "/b t", "/#{"x" * 64}", 1, nil]], "midi" => [["clock"], ["Clock", "start", "", 1, nil, true]],
+              "key" => [["t", " ", "Enter", "😀"], ["", "ab-c", 1, nil]] }.freeze
+  LOOPS = [[1, 0.5, 2.0, 1e-9, { "beats" => 1 }, { "beats" => 0.25 }, { "beats" => 7 }, { "beats" => 1 }, { "beats" => 2 }],
+           [0, -1, "1", nil, [1], {}, { "beats" => 0 }, { "beats" => -1 }, { "beats" => "1" }, { "beats" => nil }, { "beats" => 1, "every" => 1 }, { "beat" => 1 },
+            { "beats" => 1e308 }, { "beats" => { "beats" => 1 } }, true]].freeze
+
+  def beats_reel(random)
+    pick = ->(pair, one_in = 24) { copy(pair[random.rand(one_in).zero? ? 1 : 0].sample(random:)) }
+    nodes = Array.new(random.rand(1..4)) do
+      every = pick.(LOOPS)
+      next ["frames", 0, every, [0, 0.5, 3, *(-1 if random.rand(8).zero?)].sample(random:), [0, 0, 1, 1]] if random.rand(3).zero?
+
+      word = { "is" => "spin", "every" => every }
+      word["delay"] = [0.5, 3, *(0 if random.rand(8).zero?)].sample(random:) if random.rand(4).zero?
+      word["peak"] = [0.25, 0.5, 1, 2].sample(random:) if random.rand(4).zero?
+      ["word", word, ["draw", 0, 0], [-1, -1, 2, 2]]
+    end
+    reel = values_reel([], nil, random).merge("frames" => [[[["draw", 0, 0]], []]], "scene" => ["group", nodes])
+    if random.rand(8).positive?
+      tempo = { "bpm" => pick.(BPM) }
+      tempo.delete("bpm") if random.rand(40).zero?
+      SIGNALS.keys.sample(random.rand(16).zero? ? 2 : random.rand(2), random:).each { tempo[_1] = pick.(SIGNALS[_1]) }
+      tempo["swing"] = 1 if random.rand(40).zero?
+      tempo = [nil, 120, [120], "120", {}].sample(random:) if random.rand(40).zero?
+      reel["tempo"] = tempo
+    end
+    address = tempo["osc"] if tempo.is_a?(Hash)
+    reel["values"] = { "osc" => [address] } if address && random.rand(12).positive?
+    reel["values"] = { "osc" => ["/other"] } if random.rand(40).zero?
+    reel
+  end
+
+  def beats_pass?(reel)
+    return false if reel.key?("tempo") && !tempo_pass?(tempo = reel["tempo"])
+    return false unless (tempo && tempo["osc"] ? { "osc" => [tempo["osc"]] } : nil) == reel["values"]
+
+    reel["scene"][1].all? do |kind, *node|
+      every, delay, peak = kind == "word" ? node[0].values_at("every", "delay", "peak") : node[1..2]
+      loop = loop_seconds(every, tempo && tempo["bpm"]) and (delay.nil? || delay.positive? || (kind == "frames" && delay.zero?)) &&
+        (peak.nil? || peak <= (every.is_a?(Hash) ? every["beats"] : loop))
+    end
+  end
+
+  def positive?(v) = number?(v) && v.positive?
+
+  def tempo_pass?(tempo)
+    good = { "bpm" => method(:positive?), "osc" => method(:address?), "midi" => "clock".method(:==), "key" => method(:key?) }
+    tempo.is_a?(Hash) && tempo.key?("bpm") && tempo.size <= 2 && tempo.all? { |name, v| good.key?(name) && good[name].call(v) }
+  end
+
+  # Seconds of a loop, or nil when it is none.
+  def loop_seconds(every, bpm)
+    return (every if positive?(every)) unless every.is_a?(Hash)
+    return unless bpm && every.keys == ["beats"] && positive?(every["beats"])
+
+    seconds = every["beats"] * 60.0 / bpm
+    seconds if seconds.finite? && seconds.positive?
+  end
+
   # --- 0.5.0's items and tracks (DESIGN.md section 18, "コマの新しい書き方:リール"):
   # small reels of one part of items (and one of whole frames), drawing shapes,
   # colours, looks, moves and shared parts of tracks; now and then a number
@@ -634,7 +712,8 @@ if $PROGRAM_NAME == __FILE__
   { "cases.jsonl" => CanvasFuzz.cases(bases, count:, seed:),
     "moving.jsonl" => CanvasFuzz.cases(moving, count:, seed: seed + 1),
     "values.jsonl" => CanvasFuzz.values_cases(count:, seed: seed + 3),
-    "items.jsonl" => CanvasFuzz.items_cases(count:, seed: seed + 5) }.each do |file, cases|
+    "items.jsonl" => CanvasFuzz.items_cases(count:, seed: seed + 5),
+    "beats.jsonl" => CanvasFuzz.beats_cases(count:, seed: seed + 7) }.each do |file, cases|
     File.write(File.join(out, file), cases.join("\n") << "\n")
     puts "#{cases.size} cases in #{File.join(out, file)}"
   end

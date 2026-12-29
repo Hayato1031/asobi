@@ -1071,9 +1071,13 @@ module Asobi
     #           CSS colour Strings
     #   child   the picture it moves (may hold clock parts)
     #   room    Box: the room, in the coordinates the node is drawn in
-    Word = Data.define(:is, :every, :delay, :peak, :params, :child, :room) do
+    #   beats   the Beats every was written in, or nil: the reel says every,
+    #           delay and peak in beats then (Canvas::Builder#timed)
+    Word = Data.define(:is, :every, :delay, :peak, :params, :child, :room, :beats) do
       include Node
       include Ticking
+
+      def initialize(is:, every:, delay:, peak:, params:, child:, room:, beats: nil) = super
 
       def box(m) = Clock.room_box(room, m) { Clock.reach_of(self) }
       def with(**changes) = Clock.noted(super, self)
@@ -1141,9 +1145,12 @@ module Asobi
     #           the browser shows also what is between two of them (ValuePart)
     #   key     the same object for frames parts that share one table
     #           (frame i the same for all), else nil
-    Frames = Data.define(:every, :delay, :room, :child, :count, :frame, :value, :key) do
+    #   beats   as for Word
+    Frames = Data.define(:every, :delay, :room, :child, :count, :frame, :value, :key, :beats) do
       include Node
       include Ticking
+
+      def initialize(every:, delay:, room:, child:, count:, frame:, value:, key:, beats: nil) = super
 
       alias_method :measured, :room
       def room = (found = measured).is_a?(Pending) ? found.box : found
@@ -1933,8 +1940,8 @@ module Asobi
       end
 
       # 型紙とまとめ: frames parts side by side in a group (only moves and
-      # looks between), with the same every, delay, count and value and no
-      # hole, become one frames part whose frame i holds each one's frame i.
+      # looks between), with the same every (both in beats, or neither),
+      # delay, count and value and no hole, become one frames part whose frame i holds each one's frame i.
       # A copy is not drawn into frames again: a run never holds the same
       # part twice, and runs that are copies of one another (the same parts
       # in the same order, each copy under its own move, turn or size, as
@@ -1953,7 +1960,7 @@ module Asobi
         first = first.is_a?(Many) ? first.items.first : first.art until first.is_a?(Frames)
         frame = Joined.new { |&picture| run.map { |item| rewrap(item, &picture) } }
         Frames.new(every: first.every, delay: first.delay, room: joined_room(run) { run.map { _1.box(IDENTITY) } }, child: nil,
-                   count: first.count, frame:, value: first.value, key: nil)
+                   count: first.count, frame:, value: first.value, key: nil, beats: first.beats)
       end
 
       # The room of the frames parts in +items+ together, the block their
@@ -2160,11 +2167,13 @@ module Asobi
 
       def frames_key(node)
         case node
-        when Frames then node.child.nil? && !@shared.key?(node) ? [node.every, node.delay, node.count, node.value] : nil
+        when Frames then node.child.nil? && !@shared.key?(node) ? times_of(node) : nil
         when Transformed, Styled then frames_key(node.art)
         when Many then node.size == 1 && node.style.empty? ? frames_key(node.items.first) : nil
         end
       end
+
+      def times_of(frames) = [frames.every, frames.beats.nil?, frames.delay, frames.count, frames.value]
 
       # One frames part for +run+. A copy is the shared frames part under
       # the copy's own transform (the first part's).
@@ -2178,7 +2187,7 @@ module Asobi
         matrices = parts.map { |_, matrix| plain ? matrix : undo * matrix }
         first = run.first
         first = first.is_a?(Many) ? first.items.first : first.art until first.is_a?(Frames)
-        key = [first.every, first.delay, first.count, first.value, *parts.map { _1.first.object_id }]
+        key = [*times_of(first), *parts.map { _1.first.object_id }]
         unless @copies
           @runs[key] << [matrices, plain]
           return frames_of(run)
@@ -2213,7 +2222,7 @@ module Asobi
         end
         room = Clock.joined_room(parts) { parts.each_with_index.map { |part, k| part.box(matrices[k]) } }
         made = SharedFrames.new(pieces: parts.zip(matrices), every: first.every, delay: first.delay, room:, child: nil,
-                                count: first.count, frame:, value: first.value, key: nil)
+                                count: first.count, frame:, value: first.value, key: nil, beats: first.beats)
         @shared[made] = true
         made
       end
@@ -2396,7 +2405,8 @@ module Asobi
         end
         raise Unexpressible if TURNING.include?(plan.is.to_s) && Clock.respread?(child) # 0.3 spread it again as it turned
         child = Asobi.transform(child, Affine.translate(-point[0], -point[1])) if point
-        node = Word.new(is: plan.is.to_s, every: plan.every, delay: delay.to_f, peak: nil, params:, child:, room: nil)
+        node = Word.new(is: plan.is.to_s, every: plan.every, delay: delay.to_f, peak: nil, params:, child:, room: nil,
+                        beats: plan.beats)
         own(node, motion, peak: plan.farthest && !plan.stagger ? plan.every * plan.farthest : nil)
         made = SEE_THROUGH.include?(node.is) ? sink(node) : Clock.reroom(node)
         point ? Asobi.transform(made, Affine.translate(*point)) : made
@@ -2469,21 +2479,22 @@ module Asobi
         return staggered_frames(motion, plan) if plan.stagger
         return live_frames(motion, plan) if plan.kind == :animate && plan.source.is_a?(Motion)
 
-        shown(motion, plan.every)
+        shown(motion, plan.every, beats: plan.beats)
       end
 
       # 0.3's pictures of +motion+ over +every+ seconds, their reacting parts
       # as Reacts.
       def shown(motion, every, **) = part(motion, Settled.new(motion.film(every)), every, **)
 
-      # A frames part of +every+ seconds whose frames are those of +film+. Its
+      # A frames part of +every+ seconds (written as +beats+, when it is in
+      # beats) whose frames are those of +film+. Its
       # room is the motion's (Motion#room) unless one is given, or a guess in
       # a preview (guess).
-      def part(motion, film, every, room: nil, child: nil, delay: 0.0, key: nil, peak: nil)
+      def part(motion, film, every, beats: nil, room: nil, child: nil, delay: 0.0, key: nil, peak: nil)
         guess = guess(motion) unless room
         looked = told(motion) unless room || guess
         node = Frames.new(every: every.to_f, delay: delay.to_f, room: room || guess || motion.measured, child:,
-                          count: Clock.count_for(every), frame: film, value: false, key:)
+                          count: Clock.count_for(every), frame: film, value: false, key:, beats:)
         Clock.note(:guessed)[node] = true if guess
         Clock.note(:looked)[node] = true if looked
         own(node, motion, peak:)
@@ -2541,7 +2552,7 @@ module Asobi
         # (over a picture that looks inside a moving part, the room is that
         # of at(t)'s own pictures: MotionFilm)
         motion.measured_by(film) unless Clock.guessed?(child, Clock.note(:looked))
-        node = part(motion, film, plan.every, child: hole && child)
+        node = part(motion, film, plan.every, beats: plan.beats, child: hole && child)
         Clock.note(:holes)[node] = hole if hole
         node
       end
@@ -2580,7 +2591,7 @@ module Asobi
       def staggered_frames(motion, plan)
         source = plan.source
         raise Unexpressible if source.is_a?(Motion)
-        return shown(motion, plan.every) unless source.is_a?(Many) && source.size > 1
+        return shown(motion, plan.every, beats: plan.beats) unless source.is_a?(Many) && source.size > 1
 
         unit = plan.stagger == :even ? plan.every / source.size : plan.stagger
         boxes = source.items.map { _1.box(IDENTITY) }
@@ -2610,7 +2621,7 @@ module Asobi
         tried(film, -> { @apart[motion] = true })
         key = Object.new
         lambda do |child, delay|
-          node = part(motion, film, plan.every, room: film, child:, delay:, key:)
+          node = part(motion, film, plan.every, beats: plan.beats, room: film, child:, delay:, key:)
           Clock.note(:holes)[node] = hole
           node
         end
@@ -2625,7 +2636,7 @@ module Asobi
           still(drawn(motion, alone: true) { Motion.node_at(plan.effect.call(item, phase), t) })
         end
         tried(film)
-        part(motion, film, plan.every, room: film, delay:)
+        part(motion, film, plan.every, beats: plan.beats, room: film, delay:)
       end
 
       # --- pictures put together, trails, reactions ------------------------------
@@ -2753,8 +2764,10 @@ module Asobi
 
       # 0.3's frames of +motion+ (its whole loop): what cannot be kept as
       # clock parts. A value runs them to the motion's peak, as 0.3 did.
+      # (One row of frames has one clock: it is in beats when everything in
+      # it is, else in seconds.)
       def bake(motion)
-        node = shown(motion, motion.every, peak: motion.peak)
+        node = shown(motion, motion.every, peak: motion.peak, beats: Motion.whole_beats(motion))
         Clock.note(:looked)[node] = true if may_look?(motion)
         node
       end
