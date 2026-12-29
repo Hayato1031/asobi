@@ -75,14 +75,18 @@ end
 # How many frames each frames part has: items say so, whole frames are as many.
 def frame_counts(reel) = reel.fetch("frames", []).map { _1.is_a?(Hash) ? _1["n"] : _1.size }
 
+# Seconds of a loop: a number of them, or beats of the reel's tempo.
+def seconds(every, reel) = every.is_a?(Hash) ? every["beats"] * 60 / reel["tempo"]["bpm"].to_f : every
+
 # The frames parts of +reel+ made with fewer frames than 60 a second
 # gives them (a value's 61 frames are 61 at any every): [[every, frames]].
 def below_60(reel)
   counts = frame_counts(reel)
   frames_nodes(reel).filter_map do |node|
     frames = counts[node[1]]
-    full = (node[2] * 60).round.clamp(1, Asobi::Canvas::MAX_FRAMES)
-    [node[2], frames] if frames < full && frames != 61
+    every = seconds(node[2], reel)
+    full = (every * 60).round.clamp(1, Asobi::Canvas::MAX_FRAMES)
+    [every, frames] if frames < full && frames != 61
   end.uniq
 end
 
