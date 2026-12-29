@@ -27,7 +27,7 @@ module Asobi
       pitch = [:pitch, "pitch"].include?(what)
       raise needs_what(:by, what, given) unless pitch || (what.nil? && kind(given))
 
-      name(:by, what, given, pitch ? "pitch" : nil)
+      named(:by, what, given, pitch ? "pitch" : nil)
     end
 
     # The name of what on_midi(+what+, cc:, note:, channel:) waits for, or
@@ -37,7 +37,7 @@ module Asobi
       return "clock" if clock?(what)
       raise needs_what(:on_midi, what, given) unless what.nil?
 
-      name(:on_midi, nil, given, kind(given) ? nil : "note:*")
+      named(:on_midi, nil, given, kind(given) ? nil : "note:*")
     end
 
     def clock?(what) = [:clock, "clock"].include?(what)
@@ -74,7 +74,7 @@ module Asobi
 
     # The name itself, its number and its channel checked (+fixed+: one
     # without a number).
-    def name(word, what, given, fixed)
+    def named(word, what, given, fixed)
       kind = kind(given)
       unless fixed || number?(given[kind], 0..127)
         raise Messages.error(ArgumentError, :bad_midi_number, name: kind, got: Check.shown(given[kind]),
