@@ -3,6 +3,7 @@
 require "socket"
 require "json"
 require "rbconfig"
+require "securerandom"
 require "timeout"
 require_relative "sketch"
 require_relative "osc"
@@ -24,6 +25,15 @@ module Asobi
   Messages.add(:live_timeout,
                en: "%{file} took more than %{seconds} seconds, so it was stopped. Check for a loop that never ends, or use fewer shapes or a shorter every:, like:  show circle.spin(every: 4)",
                ja: "%{file} の実行に %{seconds} 秒以上かかったので止めました。終わらないくり返しがないか、図形の数や every: を見直してください。例：show circle.spin(every: 4)")
+  # Writing over the picture (POST /code, DESIGN.md section 19): why the
+  # sketch could not be written. The page says it under the picture.
+  Say.add(:code_unwritten,
+               en: "Couldn't write to %{file}: %{why}. What you wrote is still here. The picture plays on.",
+               ja: "%{file} に書けませんでした（%{why}）。書いたものはここに残っています。絵はそのまま動きます。")
+  Say.add(:code_no_file, en: "there is no such file now", ja: "ファイルがありません")
+  Say.add(:code_not_utf8,
+               en: "it isn't written in UTF-8. Save it as UTF-8 in your editor first",
+               ja: "UTF-8 のファイルではありません。先にエディタで UTF-8 にして保存してください")
   # OSC (DESIGN.md section 17): said once the sketch uses it.
   Say.add(:osc_ready,
                en: 'asobi: listening for OSC at 127.0.0.1:%{port} (%{used}). From Sonic Pi:  use_osc "127.0.0.1", %{port}',
@@ -84,6 +94,9 @@ module Asobi
   #                    ?w=NAME: the window's name, for what it sends
   #   POST /send       from the page: its clock, and what there is to send
   #                    over OSC (JSON; see OSCOut)
+  #   POST /code       from the page: the sketch as it was written there. The
+  #                    only thing that ever writes a file, and what it writes
+  #                    runs as Ruby: see Server#write_back
   #   GET /song/ID     the song a sketch named in play
   #   GET /image/ID    a photo or a logo a sketch named in image
   #   GET /words       asobi's words (JSON), for tinting the code
@@ -104,6 +117,7 @@ module Asobi
     BEHIND = 4_096   # OSC events a tab may be behind; more are not queued for it (a picture always is)
     BATCH = 256      # events written to a tab at once
     TELLING = 4_096  # bytes of JSON in one POST /send, at most
+    WRITING = 524_288 # and in one POST /code: the sketch, as it was and as it is now
     LINE = 65_536    # bytes in one header of a request, at most (cookies of others on this computer come too)
     HEARTBEAT = 15    # seconds between keep-alive comments
     POLL = 0.05       # seconds between looks at the sketch files
@@ -157,19 +171,19 @@ module Asobi
     def run(path, port: DEFAULT_PORT, open: true, initial: nil, out: $stdout,
             timeout: EVAL_TIMEOUT, finish_timeout: FINISH_TIMEOUT, osc_port: DEFAULT_OSC_PORT, osc_lan: false, osc_to: nil)
       path = Sketch.expand_path(path)
-      server = Server.new(port:, osc_port:, osc_lan:, osc_to:, out:)
+      server = Server.new(port:, osc_port:, osc_lan:, osc_to:, out:, sketch: path)
       main_stamp = stamp(path)
       initial ||= evaluate(path, timeout:)
       # Said before the first push, so a line about OSC (said by the
       # push) comes after it.
-      out.puts Say.text(:live_ready, file: File.basename(path), url: server.url)
+      out.puts Say.text(:live_ready, file: File.basename(path), url: open && opens_unseen? ? server.url : server.own_url)
       out.flush
       pending, code = server.push(initial).values_at("pending", "code")
       initial = nil # let it go: this method lasts as long as the live view
       deps = local_requires(path)
       seen = { path => main_stamp }.merge(stamps(deps))
       builder = pending ? finish_later(server, path:, code:, finish_timeout:) : nil
-      open_browser(server.url) if open
+      open_browser(opens_unseen? ? server.own_url : server.url) if open
       yield server if block_given?
       watch(path, server, seen, builder, deps:, timeout:, finish_timeout:)
     rescue Interrupt
@@ -203,12 +217,14 @@ module Asobi
               timeout: EVAL_TIMEOUT, finish_timeout: FINISH_TIMEOUT)
       seen = { path => seen } unless seen.is_a?(Hash)
       until server.stopped?
-        sleep POLL
+        wrote = server.written(POLL)
         files = [path, *deps]
         now = stamps(files)
         next if now[path].nil? || now == seen
 
-        now = settled(files, seen, now)
+        # (What the page has written is there as a whole: nothing to wait for.
+        # Anything else that changed may be an editor in the middle of it.)
+        now = settled(files, seen, now) unless wrote && now == seen.merge(path => wrote)
         next if now[path].nil?
 
         stop(builder) # a newer save: stop building the out-of-date whole Reel
@@ -329,6 +345,46 @@ module Asobi
       nil # briefly missing while an editor saves
     end
 
+    # Puts +code+ into the file at +path+ when that still says +was+, and
+    # answers nil; else answers what it says, and leaves it. The file itself is
+    # written, never another one put in its place: its rights and its links
+    # stay. So do its line ends (between the page and here they are "\n").
+    # Raises a SystemCallError when it cannot be written, and an EncodingError
+    # when it isn't UTF-8: nobody has seen then what is in it.
+    def rewrite(path, was, code)
+      raise Errno::ENOENT unless File.file?(path)
+
+      File.open(path, "r+b") do |file|
+        file.sync = true
+        before = file.read
+        text = before.dup.force_encoding(Encoding::UTF_8)
+        raise EncodingError unless text.valid_encoding?
+
+        now = lines(text)
+        return now unless now == lines(was)
+
+        code = lines(code)
+        code = code.gsub("\n", "\r\n") if text.scan("\r\n").size * 2 > now.count("\n")
+        begin
+          fill(file, code.b)
+        rescue SystemCallError
+          fill(file, before) rescue nil # the disk is full: as it was
+          raise
+        end
+      end
+      nil
+    end
+
+    # +text+ with "\n" at the end of every line, as a browser has it.
+    def lines(text) = text.gsub(/\r\n?/, "\n")
+
+    # The new bytes first, then the end: the file is never empty on the way.
+    def fill(file, bytes)
+      file.rewind
+      file.write(bytes)
+      file.truncate(bytes.bytesize)
+    end
+
     # Builds the whole Reel of a motion in small slices (Sketch.finish_some) on
     # a helper thread, stopping cooperatively when a newer save arrives. It
     # gives up only when one slice takes more than +slice_timeout+ seconds
@@ -387,16 +443,29 @@ module Asobi
       end
     end
 
+    # Can a browser be opened here without anybody else on this computer
+    # seeing where? The address may have the key in it that lets a window
+    # write the sketch (Server#own_url), and what a program is started with is
+    # shown to everybody (ps), but on Windows. On a Mac, osascript reads it
+    # instead (see open_browser). Elsewhere the address with the key is only
+    # said in the terminal, as when no browser is opened at all.
+    def opens_unseen? = ENV["ASOBI_BROWSER"] != "0" && RbConfig::CONFIG["host_os"].match?(/darwin|mswin|mingw|cygwin/)
+
     def open_browser(url)
       return if ENV["ASOBI_BROWSER"] == "0"
 
-      command =
+      quiet = { out: File::NULL, err: File::NULL }
+      pid =
         case RbConfig::CONFIG["host_os"]
-        when /darwin/ then ["open", url]
-        when /mswin|mingw|cygwin/ then ["cmd", "/c", "start", "", url]
-        else ["xdg-open", url]
+        when /darwin/
+          IO.pipe do |script, writer|
+            writer.puts %(open location "#{url}")
+            writer.close
+            Process.spawn("/usr/bin/osascript", in: script, **quiet)
+          end
+        when /mswin|mingw|cygwin/ then Process.spawn("cmd", "/c", "start", "", url, **quiet)
+        else Process.spawn("xdg-open", url, **quiet)
         end
-      pid = Process.spawn(*command, out: File::NULL, err: File::NULL)
       Process.detach(pid)
     rescue SystemCallError
       nil # no browser to open; the URL was printed
@@ -941,8 +1010,13 @@ module Asobi
 
       # +osc_port+, +osc_lan+: where OSC is listened for, once a sketch
       # uses it; +osc_to+: where it is sent (see Live.run). What the server
-      # says about OSC goes to +out+.
-      def initialize(port: DEFAULT_PORT, osc_port: DEFAULT_OSC_PORT, osc_lan: false, osc_to: nil, out: $stdout)
+      # says about OSC goes to +out+. +sketch+: the one file its page may
+      # write (nil: none, as in irb).
+      def initialize(port: DEFAULT_PORT, osc_port: DEFAULT_OSC_PORT, osc_lan: false, osc_to: nil, out: $stdout, sketch: nil)
+        @sketch = sketch
+        @key = SecureRandom.hex(16) if sketch
+        @writing = Mutex.new
+        @written = Queue.new
         @mutex = Mutex.new
         @clients = []
         @reel = nil
@@ -967,6 +1041,16 @@ module Asobi
 
       def url = "http://#{HOST}:#{port}/"
       def stopped? = @stopped
+
+      # The address of a window that may write the sketch: the key of this run
+      # is behind the #, which a browser sends to nobody, not to this server
+      # either. It is in no answer, no log and no error.
+      def own_url = @key ? "#{url}##{@key}" : url
+      def inspect = "#<#{self.class} #{url}>"
+
+      # Waits until the page has written the sketch, +seconds+ at most: the
+      # stamp of the file then (Live.stamp), or nil.
+      def written(seconds) = @written.pop(timeout: seconds)
 
       # The OSC listener (an OSCIn), or nil when none is open.
       def osc = @mutex.synchronize { @osc }
@@ -1171,6 +1255,7 @@ module Asobi
         when PAGES then respond(socket, "200 OK", "text/html; charset=utf-8", Live.page)
         when %r{\AGET /events[ ?]} then stream(socket, request[/[?&]w=([a-z0-9]{1,32})[& ]/, 1])
         when %r{\APOST /send } then told(socket, headers)
+        when %r{\APOST /code } then write_back(socket, headers)
         when %r{\AGET /song/([0-9a-f]{12})[ ?]} then song(socket, Regexp.last_match(1), headers["range"])
         when %r{\AGET /image/([0-9a-f]{12})[ ?]} then image(socket, Regexp.last_match(1))
         when %r{\AGET /words[ ?]} then respond(socket, "200 OK", "application/json; charset=utf-8", JSON.generate(Live.words))
@@ -1207,27 +1292,84 @@ module Asobi
       # a POST here as well, but its browser says so (Origin), and never sends
       # JSON there without asking first.
       def told(socket, headers)
+        posted(socket, headers, TELLING) do |news|
+          case @sending.hear(news)
+          when :ok then done(socket)
+          when :unknown then refuse(socket, "409 Conflict")
+          else refuse(socket, "400 Bad Request")
+          end
+        end
+      end
+
+      # Writes the sketch as somebody wrote it over the picture ({ key, was,
+      # code }: the key of own_url, the file as the page had it, and as it is
+      # to be). It runs as Ruby as soon as it is there, so nothing is let
+      # through that is not surely from our own window: more than for /send,
+      # its browser has to say that the page is of this very address
+      # (Sec-Fetch-Site; no older browser, no other program), and it has to know
+      # the key. Which file it is was settled at the start: nothing in the
+      # request names one. 409 when the file says something else by now, with
+      # what it says. From there it goes as any save does (Live.watch).
+      def write_back(socket, headers)
+        ours = headers["sec-fetch-site"] == "same-origin" && headers["origin"] == "http://#{headers["host"]}"
+        return forbidden(socket) unless ours
+        return not_found(socket) unless @sketch
+
+        posted(socket, headers, WRITING) do |news|
+          key, was, code = news.values_at("key", "was", "code") if news.is_a?(Hash) && news.size == 3
+          next refuse(socket, "400 Bad Request") unless [key, was, code].all? { _1.is_a?(String) && _1.valid_encoding? }
+          next forbidden(socket) unless same?(key, @key)
+
+          status, news = rewrite(was, code)
+          status ? respond(socket, status, "application/json; charset=utf-8", JSON.generate(news)) : done(socket)
+        end
+      end
+
+      # Nil once the sketch is written; else the answer that says why not.
+      def rewrite(was, code)
+        @writing.synchronize do
+          now = Live.rewrite(@sketch, was, code)
+          return ["409 Conflict", { "code" => now }] if now
+
+          @written << Live.stamp(@sketch)
+        end
+        nil
+      rescue SystemCallError, EncodingError => e
+        why = case e
+              when Errno::ENOENT then Say.text(:code_no_file)
+              when EncodingError then Say.text(:code_not_utf8)
+              else e.class.new.message
+              end
+        ["500 Internal Server Error", { "error" => Say.text(:code_unwritten, file: File.basename(@sketch), why:) }]
+      end
+
+      # Compared in the same time wherever they differ.
+      def same?(key, ours) = key.bytesize == ours.bytesize && key.bytes.zip(ours.bytes).sum { _1 ^ _2 }.zero?
+
+      # Yields what a page of ours has posted: JSON of +most+ bytes at most
+      # (nil: it isn't JSON). The rest is refused.
+      def posted(socket, headers, most)
         return forbidden(socket) unless %w[127.0.0.1 localhost].any? { headers["origin"] == "http://#{_1}:#{port}" }
         return refuse(socket, "415 Unsupported Media Type") unless headers["content-type"].to_s.match?(%r{\Aapplication/json(\s*;|\z)}i)
 
         length = headers["content-length"].to_s
         return refuse(socket, "400 Bad Request") unless length.match?(/\A\d{1,9}\z/) && !headers.key?("transfer-encoding")
-        return refuse(socket, "413 Content Too Large") if (length = length.to_i) > TELLING
+        return refuse(socket, "413 Content Too Large") if (length = length.to_i) > most
 
         socket.timeout = 2
-        case @sending.hear(json(socket.read(length), length))
-        when :ok then socket.write "HTTP/1.1 204 No Content\r\n#{OURS}Cache-Control: no-store\r\nConnection: close\r\n\r\n"
-        when :unknown then refuse(socket, "409 Conflict")
-        else refuse(socket, "400 Bad Request")
-        end
+        yield json(socket.read(length), length)
       end
 
       # What a body of +length+ bytes says, or nil.
       def json(body, length)
-        JSON.parse(body, max_nesting: 4) if body && body.bytesize == length
+        return unless body && body.bytesize == length && body.force_encoding(Encoding::UTF_8).valid_encoding?
+
+        JSON.parse(body, max_nesting: 4)
       rescue JSON::ParserError, EncodingError
         nil
       end
+
+      def done(socket) = socket.write("HTTP/1.1 204 No Content\r\n#{OURS}Cache-Control: no-store\r\nConnection: close\r\n\r\n")
 
       # The request line, and the headers as { "range" => "bytes=0-" }
       # (names in small letters). Nobody stays with half a request: after five
@@ -1253,7 +1395,7 @@ module Asobi
       end
 
       # The headers that decide who gets in: one of each.
-      ONCE = %w[host origin content-type content-length].freeze
+      ONCE = %w[host origin sec-fetch-site content-type content-length].freeze
 
       def respond(socket, status, type, body, headers = "Cache-Control: no-store\r\n")
         body = body.b
