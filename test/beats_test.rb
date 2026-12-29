@@ -6,7 +6,7 @@ require "tmpdir"
 
 # Beats that know they are beats, and a tempo that comes from outside
 # (DESIGN.md section 19). bpm and beats at a tempo of their own: tempo_test.rb.
-# The clock that follows the beats in the browser: web/beat-check.mjs.
+# The clock that follows the beats in the browser: beat_clock_test.rb.
 class BeatsTest < Minitest::Test
   def setup
     super

@@ -1,0 +1,167 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+require "json"
+
+# The clock of the beats in the browser (player.js, DESIGN.md section 19,
+# 拍:時計): bpm on_osc("/beat") and bpm when_pressed("t") on pretend pages, by
+# test/web/player-check.js (out.beat; its painter is a stub). What it paints by
+# two clocks: clock_test.rb; the way of a hit from its socket to the page and
+# of the loops back out: live_send_test.rb.
+class BeatClockTest < Minitest::Test
+  def beat
+    @@beat ||= begin
+      node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+      skip "node is not installed" unless node
+      out, err, status = capture3_utf8(node, File.expand_path("web/player-check.js", __dir__), File.expand_path("../lib/asobi/web/player.js", __dir__))
+      assert status.success?, err
+      JSON.parse(out)["beat"]
+    end
+  end
+
+  # How far the line is from the truth at worst, 5 s after the first hit and
+  # later (milliseconds), by how the hits come: 0 to 6 ms late unless said.
+  WORST = { "exact" => 0.01, "steady" => 6, "loose" => 24, "tapped" => 50, "lost" => 8, "counted" => 8, "bar" => 8, "same" => 6,
+            "slow" => 6, "fast" => 6, "ramp" => 15, "sudden" => 120, "stops" => 6, "clock" => 3, "clockRamp" => 5, "clockSudden" => 40 }.freeze
+  SPEED = { "slow" => 60, "fast" => 200, "ramp" => 140, "sudden" => 150, "clockRamp" => 140, "clockSudden" => 150 }.freeze
+
+  def test_the_line_stays_with_the_hits_and_never_goes_back
+    line = beat["line"]
+    WORST.each do |name, most|
+      assert_operator line[name]["worst"], :<=, most, name
+      assert_equal [0, 0], line[name].values_at("back", "jumps"), "#{name}: never back, never a jump"
+      assert_in_delta SPEED.fetch(name, 128), line[name]["bpm"], name == "tapped" ? 3 : 0.8, name
+    end
+    assert_in_delta 40 * 128 / 60.0, line["lost"]["beat"], 0.1, "each lost hit is counted"
+    assert_in_delta 40 * 128 / 60.0, line["bar"]["beat"], 0.1, "0 1 2 3 0 1 2 3: beats that go on"
+    assert_in_delta 400, line["beyond"]["bpm"], 1e-9, "400 BPM at most"
+  end
+
+  # 150 BPM from outside, after a second at the 120 the picture starts with.
+  def test_a_picture_is_on_the_beat_its_messages_say
+    follow = beat["follow"]
+    follow.each { |name, f| assert_equal [120, "/beat"], f["before"].values_at(0, 2), name }
+    assert_in_delta 2.0, follow["timed"]["before"][1], 1e-9, "until then: 120, from 0"
+    assert_operator follow["timed"]["worst"], :<, 0.01, "40 ms on their way: by the time they carry"
+    assert_operator follow["untimed"]["worst"], :<, 0.01, "without a time: as they come"
+    assert_in_delta 40, follow["late"]["worst"], 0.01
+    assert_operator follow["ahead"]["worst"], :<, 0.01, "sent after now, says the page's clock: now"
+    assert_in_delta 100, follow["far"]["worst"], 0.01, "a clock 5 s off: no more than 0.1 s of it"
+    assert_in_delta 120, follow["numbered"]["beat"], 0.01, "100 is beat 100"
+    f = follow["timed"]
+    assert_in_delta 150, f["bpm"], 0.001
+    assert_in_delta f["beat"] * 60 / 120, f["w"], 1e-9, "the painter's second clock: seconds at the picture's tempo"
+    assert_in_delta 9.0, f["t"], 1e-9, "and the page's goes on as ever"
+  end
+
+  def test_without_a_hit_both_clocks_are_one
+    alone = beat["alone"]
+    t, w, bpm = alone["alone"]
+    assert_equal t, w, "exactly: the pictures are as they were"
+    assert_equal 120, bpm, "a number sent again to a new tab is no hit, nor is another address"
+    assert alone["same"], "a picture without a tempo"
+    assert_equal({ "beat" => nil, "keys" => [] }, alone["none"])
+  end
+
+  def test_it_goes_on_when_the_hits_stop_and_starts_again_where_they_say
+    stops = beat["stops"]
+    assert_in_delta 10, stops["bar"], 1e-6, "4 s at 150, counted 0 1 2 3 0 1 2 3 0 1"
+    assert_in_delta 20, stops["on"], 1e-6, "4 s without one: at the last speed"
+    assert_in_delta 150, stops["bpm"], 1e-6
+    assert_in_delta 2.5, stops["again"], 1e-6, "0 after a rest: from 0"
+  end
+
+  def test_stopped_with_p_the_beat_stands_and_then_is_where_the_outside_is
+    pause = beat["pause"]
+    assert_equal pause["at"], pause["stood"]
+    assert_in_delta pause["real"], pause["on"], 1e-6
+    assert_in_delta pause["laterReal"], pause["later"], 1e-6
+    assert_in_delta 11.0 - 3.1, pause["t"], 0.05, "the page's own clock goes on from where it stood"
+    assert_in_delta 2.0, pause["alone"][0], 0.05
+    assert_equal(*pause["alone"], "nothing from outside: the beat too")
+  end
+
+  def test_a_save_keeps_the_beat_of_the_same_signal
+    save = beat["save"]
+    assert_in_delta save["before"], save["kept"][0], 1e-9
+    assert_in_delta 150, save["kept"][1], 1e-6
+    assert_in_delta save["before"] * 60 / 90, save["w"], 0.01, "in seconds of the new tempo"
+    assert_equal [90, "t"], save["other"].first(2), "another signal: from the picture's own tempo"
+    assert_in_delta save["other"][3], save["other"][2], 1e-9
+  end
+
+  def test_tapped
+    tap = beat["tap"]
+    assert_in_delta 2.2, tap["one"][0], 1e-9, "the first is made good within a beat, not at once"
+    assert_equal 120, tap["one"][1], "one tap, and the key held down, make no speed"
+    assert_in_delta 150, tap["tapped"][1], 1e-6
+    assert_in_delta 8, tap["tapped"][0], 1e-6, "the 4th tap was beat 5, 3 beats ago"
+    assert_in_delta 144.5, tap["stood"][1], 0.5, "taps count while it stands: the last one came late"
+    assert_in_delta 9.2, tap["stood"][0], 0.3
+    assert_equal [true, true, false], tap["takes"], "T is the picture's key now"
+    assert_equal 120, tap["nameless"], "a key without a name is not the tempo's"
+  end
+
+  # A beat twice as fast as the picture's tempo. What each react's parts in
+  # seconds are at, and its parts in beats.
+  def test_a_reaction_plays_by_both_clocks_and_ends_with_the_last
+    r = beat["reacts"]
+    r["click"].map { |seconds, beats,| [seconds.first(2), beats.first(2)] }.zip(
+      [[[0.5, 0.5], [1, 1]], [[0.9, 0.9], [1.8, 1.8]], [[0, 1.1], [0, 2.2]], [[0, 1.4], [0, 2.8]], [[0, 0], [0, 0]]]
+    ).each { |got, want| want.flatten.zip(got.flatten).each { |a, b| assert_in_delta a, b, 1e-6 } }
+    hover = r["click"].map { |seconds, beats,| [seconds[3], beats[3]] }
+    hover.each { |s, b| assert_in_delta s * 2, b, 1e-6, "while the pointer is there" }
+    on, *off = r["on"], *r["off"]
+    assert_in_delta 0.7, on[0][2], 1e-6
+    assert_in_delta 1.4, on[1][2], 1e-6
+    assert_equal %w[Infinity Infinity], [on[2][2], on[3][2]]
+    assert_in_delta 0.7, off[0][2][2].to_f, 1e-6, "switched off there,"
+    assert_in_delta 1.4, off[0][3][2], 1e-6, "in beats there,"
+    assert_in_delta 1.8, off[0][1][2], 1e-6, "it goes to the end of its loops"
+    assert_equal [0, 0], [off[1][0][2], off[1][1][2]], "and rests"
+    again = r["again"]
+    assert_in_delta 0.75, again[0][0], 1e-6
+    assert_in_delta 0.2, again[2][0], 1e-6, "switched on again meanwhile: from the end of its loops"
+    assert_in_delta 0.4, again[2][1], 1e-6
+    assert_equal "Infinity", again[2][2]
+  end
+
+  def test_l_and_state_tell_the_tempo_and_the_keys
+    meter = beat["meter"]
+    assert_equal "● 120 BPM ← /beat", meter["first"].first, "the lamp: on for the first fifth of each beat"
+    assert_equal "○ /beat", meter["first"].last
+    assert_equal "○ 120 BPM ← /beat", meter["dark"].first
+    assert_equal "○ 150 BPM ← /beat", meter["row"]
+    assert_equal [["1", true], ["k", nil]], meter["keys"], "a switch: on or off"
+    assert_equal [["● 128 BPM ← t"], ["● 128 BPM"], ["● 128 BPM ← clock"]], meter.values_at("tap", "plain", "clock")
+    states = beat["states"]
+    assert_equal({ "beat" => nil, "keys" => [] }, states["nothing"], "no picture yet")
+    assert_equal({ "bpm" => 100, "beat" => 0, "from" => "t", "keys" => [["t", nil]] }, states["tap"])
+  end
+
+  def test_what_is_sent_goes_with_the_beat
+    sends = beat["sends"]
+    assert_nil sends["before"], "no hit yet: by the page's clock"
+    assert_in_delta sends["w"], sends["now"][0], 1e-9
+    assert_in_delta 1.25, sends["now"][1], 1e-6, "150 at a tempo of 120"
+  end
+
+  def test_two_windows_are_on_the_same_beat
+    w = beat["windows"]
+    assert_operator w["together"]["frames"], :>, 850
+    assert_operator w["together"]["worst"], :<, 1e-5, "clocks, reactions and where they were switched off"
+    assert_in_delta w["last"] + 100 / 3600.0, w["gone"], 1e-3, "the hand has closed: on from there"
+    assert_in_delta 100, w["later"]["bpm"], 1e-3, "by the hits it hears itself"
+    assert_in_delta 0, w["later"]["off"], 1e-3
+  end
+
+  def test_a_message_of_another_shape_is_dropped
+    m = beat["messages"]
+    assert_equal [true] * 4, m["good"]
+    assert_equal [false], m["bad"].uniq
+    assert_equal 18, m["bad"].size
+    assert m["unchanged"]
+    assert_in_delta 150, m["at"][0], 1e-9
+    assert_in_delta 9, m["at"][1], 1e-9
+  end
+end
