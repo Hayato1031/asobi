@@ -263,3 +263,17 @@
   reason: "new in 0.6.0: bpm on_midi(:clock), start: 120, and by(:midi, cc: n) in sums; 0.3.0 has none of them, and the SVG run stops at :svg_values."
 - item: "examples/reactions/ribbon.rb"
   reason: "new in 0.6.0: bpm on_midi(:clock), start: 120, and by(:midi, cc: n) in sums; 0.3.0 has none of them, and the SVG run stops at :svg_values."
+
+# --- 0.6.0: outside beats, and MIDI in the guide ----------------------------------
+- item: "guide.yml: controls, step 15"
+  reason: "new in 0.6.0: bpm on_osc(\"/beat\"), start: 128; 0.3.0 has no on_osc, and the SVG run stops at :svg_values."
+- item: "guide.yml: controls, step 16"
+  reason: "new in 0.6.0: bpm when_pressed(\"t\"); 0.3.0 has no when_pressed on its own, and the SVG run stops at :svg_values."
+- item: "guide.yml: controls, step 17"
+  reason: "new in 0.6.0: by(:midi, cc: 21) and on_midi(note: 36); 0.3.0 has neither, and the SVG run stops at :svg_values."
+- item: "guide.yml: controls, step 18"
+  reason: "new in 0.6.0: bpm on_midi(:clock); 0.3.0 has no on_midi, and the SVG run stops at :svg_values."
+- item: "words.yml: bpm, example 3"
+  reason: "new in 0.6.0: bpm when_pressed(\"t\"), start: 90; 0.3.0 has no when_pressed on its own, and the SVG run stops at :svg_values."
+- item: "words.yml: bpm, example 4"
+  reason: "new in 0.6.0: bpm on_osc(\"/beat\"), start: 128; 0.3.0 has no on_osc, and the SVG run stops at :svg_values."

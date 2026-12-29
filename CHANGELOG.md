@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.0
+
+For playing live. A picture keeps the beat of the music outside, follows the knobs and pads of a MIDI controller, and you can write the code right over it, in full screen. The design is in DESIGN.md, section 19.
+
+- New words:
+  - `bpm` takes its beats from outside while the picture plays. `bpm on_osc("/beat")` counts one OSC message as one beat, so a `live_loop` in Sonic Pi sets the pace; a number sent with it (`osc "/beat", tick`) says which beat it is. `bpm on_midi(:clock)` follows the MIDI clock of a DAW, a drum machine or DJ software, and `bpm when_pressed("t")` a key that you tap. What is written in beats (`beats:`, `beats(4)`) follows, and what is written in seconds stays. `start:` is the tempo until the first beat comes: `bpm on_osc("/beat"), start: 128` (120 without it). When the tempo changes, the picture catches up in about four beats, without a jump. When the beats stop, it goes on at the last speed.
+  - `by(:midi, cc: 21)` is a knob or a fader as a value from 0 to 1, `by(:midi, note: 36)` is how hard a pad or a key is held, and `by(:midi, :pitch)` how high the last key was. They go wherever `by(:slider, ...)` goes.
+  - `on_midi(note: 36)` after a motion plays it once each time that pad is hit, `on_midi` alone any pad or key, and `on_midi(cc: 41)` a button that sends a control number. With `toggle: true` a pad is a switch. On its own, `on_midi(...)` is a value, like `on_osc(...)`. `channel: 10` hears one of the 16 channels. One picture can follow 32 knobs, pads and keys.
+  - MIDI works in Chrome, Edge and Firefox, in the live view, the playground and a saved `.html`. Click the picture once, and the browser asks. Safari has no MIDI. Where it cannot be used, the picture plays on without it and says why, once.
+- **Changed, please check your sketches:**
+  - `F` in the live view is for performing. It still fills the screen with the picture, but moving the mouse there no longer brings up the bar, the buttons and the knobs. `Tab` shows the tempo, the knobs and the keys instead, and the arrow keys turn the knobs. The bar calls it "Perform" (it was "Full screen"). In the playground, a saved `.html` and the Stage window, `F` is full screen as before.
+  - The code in the live view can be written, not only read. A click on it starts writing; before, the click went through to the picture behind it (hide the code with `C` to click there). `Enter` and `Tab` are keys of the live view now, unless your picture uses them.
+  - `beats(4)` remembers that it is beats. It counts, compares and prints as the same number of seconds, `beats(4) * 2` is `beats(8)`, and `spin(every: beats(8))` is the same as `spin(beats: 8)`. But it is no longer a `Float`: `beats(4).is_a?(Float)` is false. `beats(4).to_f` is one.
+- Live view:
+  - `Enter`, or a click on the code, starts writing over the picture or beside it. `⌘+Enter` (`Ctrl+Enter` on Windows and Linux) saves what you wrote to your file and runs it, `Esc` stops writing, and `Ctrl+Shift+H` hides the code at once. While you write, the keys of the picture rest, and MIDI and OSC go on.
+  - A mistake does not stop the picture. In full screen, and wherever the code shows, the error is one or two lines at the bottom, with the number of the line.
+  - If the file was changed elsewhere while you were writing, asobi says so and writes nothing. Run it once more to put yours in its place, or click to read the file instead.
+  - Only the window asobi opened can write, and only to the one sketch you started. It holds a key that is new for every run and is never in the page itself. With `--no-open`, the address in the terminal has the key after its `#`, and on Linux you open that address yourself: the window asobi opens there only reads. Other windows, other sites, and pages that show asobi in a frame are refused. Keep an address with a key to yourself.
+  - `L` shows the tempo and where the beat comes from, and for a picture that uses MIDI, the devices, the names it follows and what came last (`cc 21 0.50`). That is how to find the number of a knob.
+- The Reel format of the Canvas renderer has beats, `tempo` and MIDI, still as version 1: only additions, and a sketch without them writes the same Reel as 0.5.3. A sketch that uses `beats:` or `beats(4)` writes them, so if you copied the files of the player into a page of your own, take the new ones before you show such a Reel there: older ones refuse it. [docs/canvas-reel-v1.md](docs/canvas-reel-v1.md) says what each field means and how the player finds the beat.
+- The browser files stay under their size limit, now 115,000 bytes (it was 103,000), and the editor over the picture has a limit of its own, 10,300 bytes, because only the live view loads it. A saved page is a little bigger: one circle is 178 KB (it was 167). Still no dependencies.
+
 ## 0.5.3
 
 Fixes and no new words. **A picture with a glow or a shadow looks different in the browser while it fades:** it looks as the saved SVG always did.

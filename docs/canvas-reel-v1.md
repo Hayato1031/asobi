@@ -52,7 +52,7 @@ All 14 fields are required, even when a table is empty.
 
 ## Play it
 
-Take these files from [`lib/asobi/web/`](../lib/asobi/web) of one asobi release (a tag, such as `v0.5.3`). They are plain scripts with no dependencies, under the [MIT licence](../LICENSE): keep its notice with them.
+Take these files from [`lib/asobi/web/`](../lib/asobi/web) of one asobi release (a tag, such as `v0.6.0`). They are plain scripts with no dependencies, under the [MIT licence](../LICENSE): keep its notice with them.
 
 | File | What it does | Needed |
 |---|---|---|
@@ -388,8 +388,8 @@ How asobi's player finds that place:
 
 - Until the first beat comes, it goes at `bpm`.
 - The last 4 beats (24 messages of MIDI Clock) give the speed, from 20 to 400 beats a minute. A beat that is lost does not matter much.
-- A whole number sent with an OSC message says which beat it is. `0 1 2 3 0 1 2 3` is fine: it goes on counting. After a rest, it starts again at the number that comes.
-- MIDI Clock says where the music is, too: Start is beat 0, Song Position goes to its place, and Continue goes on from where it was stopped. After Stop, the picture keeps moving.
+- A whole number sent with an OSC message says which beat it is. `0 1 2 3 0 1 2 3` is fine: it goes on counting. The same number every time counts as no number. A number far ahead means that the music moved: the picture goes there, and the speed stays. After a rest, it starts again at the number that comes.
+- MIDI Clock says where the music is, too: Start is beat 0, Song Position goes to its place, and Continue goes on from where it was stopped. After Stop, the picture keeps moving. When two inputs send a clock, the first one is followed, and the other only after the first has been silent for a second.
 - A small difference is made good over one beat, so nothing jumps or goes back. More than a quarter of a beat is put right at once.
 - When the beats stop coming, it goes on at the last speed.
 - While the picture is paused, its beat stands. When it goes on, it is where the music is by then.
@@ -752,7 +752,7 @@ A hit is a key going down. For a `cc:` name, it is the number going up past the 
 }
 ```
 
-asobi's player asks the browser for MIDI only when a Reel uses it, and never for SysEx. Where the page is allowed already, it connects by itself. Otherwise it says "click to connect MIDI", and asks at the first click or key. It hears every input that is plugged in, now or later. The page has to be on `https`, on `127.0.0.1` or `localhost`, or a file on the computer, and Safari has no Web MIDI. Where MIDI cannot be used, the picture plays on, its MIDI values stay 0, and the player says why, once. The key `L` shows the reason too, and the number of the last knob that was turned.
+asobi's player asks the browser for MIDI only when a Reel uses it, and never for SysEx. Where the page is allowed already, it connects by itself. Otherwise it says "click to connect MIDI", and asks at the first click or key. It hears every input that is plugged in, now or later. When one is unplugged, its keys are let go, and its knobs keep their last value. The page has to be on `https`, on `127.0.0.1` or `localhost`, or a file on the computer, and Safari has no Web MIDI. Where MIDI cannot be used, the picture plays on, its MIDI values stay 0, and the player says why, once. The key `L` shows the reason too, the names in use with their values, and the last knob, pad or key that was touched.
 
 ## Screen effects, grain and song
 
@@ -926,7 +926,7 @@ Not covered:
 - **A new Reel in an old player.** `v` stays 1 when something is added, so `v` does not tell you whether a player knows a field. An older `check.js` refuses what it does not know. The [changes](#changes) say what came when.
 - The words of the error messages, and the letters.
 - The exact pixels. Drawing gets faster and bugs get fixed, and fonts and blurs differ between browsers.
-- Everything else in the files: the other calls of the player (`osc`, `lead`, `follow`, `hold`, `takes`, `state`), all of `AsobiPaint` and `AsobiScreen`, and anything called `_internals`. Projects do use some of these. They work in the release you copied; look again before you update.
+- Everything else in the files: the other calls of the player (`osc`, `lost`, `hands`, `lead`, `follow`, `hold`, `takes`, `state`), all of `AsobiPaint` and `AsobiScreen`, and anything called `_internals`. Projects do use some of these. They work in the release you copied; look again before you update.
 
 So keep `check.js`, `paint.js`, `player.js` and `screen.js` together from one release, and update them together. Write only the fields you need, and your Reels play in more places.
 
