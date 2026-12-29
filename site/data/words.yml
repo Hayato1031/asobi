@@ -1533,8 +1533,8 @@
 
 - word: bpm
   group: motion
-  signature: "bpm(tempo = nil)"
-  summary: { en: "Set the tempo, in beats per minute, so that motions can keep time with a song.", ja: "テンポ(1分あたりの拍の数)を決める。曲に合わせて動かすために。" }
+  signature: "bpm(tempo = nil, start: nil)"
+  summary: { en: "Set the tempo, in beats per minute, or take the beat from the music outside.", ja: "テンポ(1分あたりの拍の数)を決める。外の曲の拍に合わせることもできる。" }
   details:
     en: |-
       Write it on a line of its own near the top, like `play`: `bpm 128`. Then count in beats instead of seconds. Every motion word takes `beats:`, so `flower.spin(beats: 16)` turns once in sixteen beats, and `beats(4)` is how many seconds four beats take.
@@ -1542,12 +1542,32 @@
       With no number, `bpm` answers the tempo. It is 120 until you set one, and every run of a sketch starts again at 120, so one sketch's tempo never leaks into the next.
 
       Beats become seconds when a word is called, so write `bpm` before the motion words. Changing the one number then changes every motion in the sketch.
+
+      The beat can come from outside, too, while the picture plays. What you wrote in beats follows it, and what you wrote in seconds stays as it is:
+
+      `bpm on_osc("/beat")`: one OSC message is one beat (see `on_osc`). The last example has the lines to write in Sonic Pi. The number after the address (`tick`) says which beat it is. You can leave it out.
+
+      `bpm on_midi(:clock)`: the MIDI clock of a DAW (music software), a drum machine or DJ software (see `on_midi`).
+
+      `bpm when_pressed("t")`: tap the key in time with the music. The speed follows from the second tap.
+
+      `start:` is the tempo until the first beat comes: `bpm on_osc("/beat"), start: 128`. Leave it out, and it is 120. When the music changes its tempo, the picture catches up in about four beats. When the beats stop, it goes on at the last speed. Press `L` to see the tempo and where it comes from. OSC comes only to the live view (`asobi sketch.rb`), so in the playground and in a saved `.html` page `bpm on_osc(...)` stays at `start:`; MIDI and the key work there too.
     ja: |-
       `play` と同じように、上のほうに1行で書きます。`bpm 128`。そのあとは秒の代わりに拍で数えます。動きの言葉はどれも `beats:` を受け取るので、`flower.spin(beats: 16)` は16拍で1回転し、`beats(4)` は4拍が何秒かを返します。
 
       数を書かない `bpm` は、いまのテンポを返します。決めるまでは 120 で、スケッチを実行するたびに 120 に戻ります。だから、あるスケッチのテンポが次のスケッチに残ることはありません。
 
       拍は言葉を呼んだときに秒になるので、`bpm` は動きの言葉より前に書きます。そうすれば、この1つの数を変えるだけで、スケッチの動きが全部ついてきます。
+
+      拍は、絵が動いている間に、外から受け取ることもできます。拍で書いた動きがそれについていき、秒で書いた動きは秒のままです。
+
+      `bpm on_osc("/beat")`：OSC のメッセージ1つが1拍です(`on_osc` を見てください)。Sonic Pi に書くものは、いちばん下の例にあります。アドレスの後ろの数(`tick`)は、何拍目かを伝えます。省いてもかまいません。
+
+      `bpm on_midi(:clock)`：DAW(作曲ソフト)、ドラムマシン、DJ ソフトの MIDI クロックに合わせます(`on_midi` を見てください)。
+
+      `bpm when_pressed("t")`：曲に合わせてキーをたたきます。2回目から、速さがついてきます。
+
+      `start:` は、最初の拍が届くまでのテンポです。`bpm on_osc("/beat"), start: 128`。省くと 120 です。曲のテンポが変わると、絵は4拍ほどで追いつきます。拍が止まっても、最後の速さで動き続けます。`L` キーで、いまのテンポと拍の出どころが見えます。OSC が届くのはライブ表示(`asobi sketch.rb`)だけなので、遊び場と保存した `.html` のページでは、`bpm on_osc(...)` は `start:` のままです。MIDI とキーは、そこでも使えます。
   examples:
     - code: |
         bpm 128
@@ -1559,7 +1579,23 @@
         dots = circle(5).repeat(12).in_row(gap: 5).colored(:teal)
         show dots.bounce(beats: 2).one_by_one(gap: beats(0.25))
       caption: { en: "Try bpm 140: the bounces and the gaps between the dots follow.", ja: "bpm 140 にしてみてください。弾みも、ドットどうしの時間差もついてきます。" }
-  see: [beats, spin, play]
+    - code: |
+        bpm when_pressed("t"), start: 90
+        flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold)
+        show flower.spin(beats: 8).pulse(beats: 1, to: 1.3), on: :black
+      caption: { en: "Click the picture, then tap t in time with a song.", ja: "絵をクリックしてから、曲に合わせて t のキーをたたいてみてください。" }
+    - code: |
+        # In Sonic Pi:
+        #   use_osc "127.0.0.1", 4568
+        #   live_loop :beat do
+        #     use_bpm 128
+        #     osc "/beat", tick
+        #     sleep 1
+        #   end
+        bpm on_osc("/beat"), start: 128
+        show circle(20).colored(:hotpink).pulse(beats: 1, to: 1.6), on: :black
+      caption: { en: "In the live view it follows Sonic Pi. Here it stays at 128.", ja: "ライブ表示では Sonic Pi についていきます。ここでは 128 のままです。" }
+  see: [beats, on_osc, on_midi, when_pressed, spin, play]
 
 - word: beats
   group: motion
@@ -1572,12 +1608,16 @@
       Use it anywhere seconds go: `every: beats(4)`, `animate(beats(2))`, `one_by_one(gap: beats(0.25))`, `trail(gap: beats(0.125))`.
 
       The motion words also take `beats:` directly: `spin(beats: 8)` is the same as `spin(every: beats(8))`.
+
+      The answer remembers that it is beats, also when you double or halve it: `beats(4) * 2` is `beats(8)`. So a motion written with it follows a beat from outside (see `bpm`). For a plain number of seconds, write `beats(4).to_f`.
     ja: |-
       `beats(4)` は4拍にかかる秒数です。120 bpm なら 2.0、128 なら 1.875。`beat` は同じ言葉で、1拍のときに読みやすい書き方です。`beat` は1拍です。
 
       秒を書くところならどこでも使えます。`every: beats(4)`、`animate(beats(2))`、`one_by_one(gap: beats(0.25))`、`trail(gap: beats(0.125))`。
 
       動きの言葉は `beats:` で直接も受け取ります。`spin(beats: 8)` は `spin(every: beats(8))` と同じです。
+
+      返ってくるのは、拍だと覚えている数です。2倍や半分にしても拍のままで、`beats(4) * 2` は `beats(8)` になります。だから、これで書いた動きは外の拍にもついていきます(`bpm` を見てください)。ただの秒の数がほしいときは、`beats(4).to_f` と書きます。
   examples:
     - code: |
         bpm 128
@@ -1677,6 +1717,8 @@
       With `toggle: true`, each press switches the motion on and off. The first press starts it, and it keeps going; the next one lets it finish the loop it is in, then it rests. A switch needs a key, and all the switches of one key go on and off together.
 
       Written on its own, not after a motion, `when_pressed("1")` is a value (see `by`): it jumps to 1 when you press the key and falls back to 0 in half a second. `when_pressed("1", toggle: true)` glides from 0 to 1 in half a second when you switch it on, and back when you switch it off. So `ring.fade(from: 0, to: 1).by(when_pressed("1", toggle: true))` brings a ring in and out, like a scene.
+
+      `bpm when_pressed("t")` lets you tap the tempo by hand (see `bpm`).
     ja: |-
       動きのすぐ後ろに書きます。キーは文字列で書きます。`when_pressed("a")`、`when_pressed("ArrowUp")`。スペースキーは `:space` です。省くと、どのキーでも動きます。
 
@@ -1685,6 +1727,8 @@
       `toggle: true` にすると、押すたびに動きが入ったり切れたりします。1回目で動き始めて、そのまま動き続けます。次に押すと、いまの1周を終えてから休みます。スイッチにはキーが要ります。同じキーのスイッチは、全部いっしょに入ったり切れたりします。
 
       動きの後ろではなく単独で書くと、`when_pressed("1")` は値になります(`by` を見てください)。キーを押すと 1 になり、半秒で 0 に戻ります。`when_pressed("1", toggle: true)` は、入れると半秒かけて 0 から 1 へ、切ると 1 から 0 へ、なめらかに動きます。だから `ring.fade(from: 0, to: 1).by(when_pressed("1", toggle: true))` で、シーンのように輪を出したり消したりできます。
+
+      `bpm when_pressed("t")` なら、手でたたいてテンポを合わせられます(`bpm` を見てください)。
   examples:
     - code: |
         show circle(25).colored(:dodgerblue).bounce(height: 30, every: 0.6).when_pressed("a")
@@ -1699,7 +1743,7 @@
         halo = ring(radius: 50, thickness: 3).colored(:orange).fade(from: 0, to: 1).by(scene)
         show sun + halo, on: :black
       caption: { en: "Press 2: the ring fades in. Press 2 again, and it fades out.", ja: "2 のキーで輪が現れ、もう一度押すと消えます。" }
-  see: [when_clicked, by, sounding, bounce]
+  see: [when_clicked, by, bpm, sounding, bounce]
 
 - word: on_beat
   group: react
@@ -1735,17 +1779,21 @@
       The live view (`asobi sketch.rb`) takes OSC on port 4568 of your computer; `asobi --osc 9000` picks another port. From Sonic Pi, write `use_osc "127.0.0.1", 4568`, then `osc "/kick"`. The playground and a saved `.html` page take no OSC: there, the motion rests.
 
       Written on its own, not after a motion, `on_osc("/kick")` is a value (see `by`): 1 when a message comes, falling back to 0 in half a second. One picture listens to up to 16 addresses.
+
+      `bpm on_osc("/beat")` takes the beat from these messages, one message for one beat: what you write in beats follows it (see `bpm`).
     ja: |-
       動きのすぐ後ろに書きます。OSC は、音楽のソフトどうしがメッセージを送り合うしくみです。Sonic Pi、TidalCycles、Strudel、TouchOSC、Ableton などが送れます。`on_osc("/kick")` は、アドレス `/kick` にメッセージが届くたびに(数があってもなくても)動きを1回再生します。アドレスは `/` で始まり、英数字と `_` `-` `.` `/` だけの64字までで、送り手が送る先と同じものを書きます。`/Kick` と `/kick` は別のアドレスです。
 
       ライブ表示(`asobi sketch.rb`)が、このコンピューターの 4568 番で OSC を受けます。`asobi --osc 9000` で番号を変えられます。Sonic Pi からなら、`use_osc "127.0.0.1", 4568` と書いてから `osc "/kick"`。遊び場と保存した `.html` のページは OSC を受けないので、動きは止まったままです。
 
       動きの後ろではなく単独で書くと、`on_osc("/kick")` は値になります(`by` を見てください)。メッセージが届くと 1 になり、半秒で 0 に戻ります。1つの絵で聞けるアドレスは16個までです。
+
+      `bpm on_osc("/beat")` は、メッセージ1つを1拍として、テンポを合わせます。拍で書いた動きが、それについていきます(`bpm` を見てください)。
   examples:
     - code: |
         show ring(radius: 40, thickness: 4).colored(:deeppink).flash.on_osc("/kick").sounding(:kick), on: :black
       caption: { en: "In the live view, send /kick from Sonic Pi: osc \"/kick\".", ja: "ライブ表示で、Sonic Pi から /kick を送ってみてください。osc \"/kick\"" }
-  see: [on_beat, by, sounding]
+  see: [on_beat, by, bpm, on_midi, sounding]
 
 - word: on_midi
   group: react
@@ -1755,7 +1803,7 @@
     en: |-
       Write it right after a motion. MIDI is how pads, knobs and keyboards talk to a computer. `on_midi(note: 36)` plays the motion once each time the pad numbered 36 is hit, and `on_midi` any pad or key. Some buttons send a control number instead: for those, write `on_midi(cc: 41)`. Numbers go from 0 to 127.
 
-      To find the number, show the picture, press `L` in the browser and touch the pad: what came last is there, like `note 36 0.80`.
+      To find the number, show a picture with `on_midi` in it, press `L` in the browser and touch the pad: what came last is there, like `note 36 0.80`.
 
       Plug the controller in and click the picture once; the browser asks before it lets a page use MIDI. It works in Chrome, Edge and Firefox, in the live view, in the playground and in a saved `.html` page. Safari has no MIDI. Where there is none, the picture plays on without it.
 
@@ -1763,11 +1811,11 @@
 
       Written on its own, not after a motion, `on_midi(note: 36)` is a value (see `by`): 1 when the pad is hit, falling back to 0 in half a second. One picture can follow 32 knobs, pads and keys.
 
-      `bpm on_midi(:clock)` takes the beat from a DAW or a drum machine that sends MIDI clock: what you write in beats follows it.
+      `bpm on_midi(:clock)` takes the beat from a DAW (music software), a drum machine or DJ software that sends MIDI clock: what you write in beats follows it (see `bpm`).
     ja: |-
       動きのすぐ後ろに書きます。MIDI は、パッド・つまみ・鍵盤がコンピューターと話すためのしくみです。`on_midi(note: 36)` は 36 番のパッドをたたくたびに、`on_midi` はどのパッドや鍵でも、動きを1回再生します。ボタンによっては、コントロールの番号を送ります。そのときは `on_midi(cc: 41)` と書きます。番号は 0 から 127 です。
 
-      番号を知るには、絵を出して、ブラウザで `L` を押し、パッドに触ります。最後に届いたものが `note 36 0.80` のように出ます。
+      番号を知るには、`on_midi` を使った絵を出して、ブラウザで `L` を押し、パッドに触ります。最後に届いたものが `note 36 0.80` のように出ます。
 
       機材をつないで、絵を1回クリックします。ページが MIDI を使ってよいか、ブラウザがたずねます。Chrome・Edge・Firefox で、ライブ表示でも、遊び場でも、保存した `.html` のページでも使えます。Safari に MIDI はありません。使えない所でも、絵は動き続けます。
 
@@ -1775,7 +1823,7 @@
 
       動きの後ろではなく単独で書くと、`on_midi(note: 36)` は値になります(`by` を見てください)。たたくと 1 になり、半秒で 0 に戻ります。1つの絵で使えるつまみ・パッド・鍵は、合わせて32個までです。
 
-      `bpm on_midi(:clock)` は、MIDI クロックを送る DAW やドラムマシンの拍に合わせます。拍で書いた動きが、それについていきます。
+      `bpm on_midi(:clock)` は、MIDI クロックを送る DAW(作曲ソフト)、ドラムマシン、DJ ソフトの拍に合わせます。拍で書いた動きが、それについていきます(`bpm` を見てください)。
   examples:
     - code: |
         show ring(radius: 40, thickness: 4).colored(:deeppink).pulse(to: 1.6).on_midi, on: :black
@@ -1790,13 +1838,13 @@
     en: |-
       Write it right after a motion. The value goes from 0 to 1, and the motion follows it instead of the clock.
 
-      `from` is where the value comes from. `:mouse_x` is the pointer from left (0) to right (1). `:mouse_y` is from top (0) to bottom (1). `:mic` is the microphone, `:music` is the sound asobi makes itself (`play` and `sounding`), and `:slider` is a knob you move by hand (below).
+      `from` is where the value comes from. `:mouse_x` is the pointer from left (0) to right (1). `:mouse_y` is from top (0) to bottom (1). `:mic` is the microphone, `:music` is the sound asobi makes itself (`play` and `sounding`), and `:slider` is a knob you move by hand. `:osc` and `:midi` follow a music program and a MIDI controller. (Those three are explained below.)
 
       For sound, `what` chooses what to follow: `:low` (the bass), `:mid`, `:high`, or `:pitch` (how high the sound is). Leave it out to follow the loudness.
 
       A motion that goes and comes back, like `pulse`, only goes: a bigger value takes it further. A motion that goes one way, like `spin`, goes once round from 0 to 1.
 
-      Written on its own, not after a motion, `by` makes a value. Keep it in a variable and give it to motions with `by`: `knob = by(:slider, :size)`, then `flower.pulse(to: 3).by(knob)`. One value can move several motions, and the strength of a screen effect too: `show flower, glitch: knob`. `on_beat` and `when_pressed("1")` on their own are values as well.
+      Written on its own, not after a motion, `by` makes a value. Keep it in a variable and give it to motions with `by`: `knob = by(:slider, :size)`, then `flower.pulse(to: 3).by(knob)`. One value can move several motions, and the strength of a screen effect too: `show flower, glitch: knob`. `on_beat`, `on_osc("/kick")`, `on_midi(note: 36)` and `when_pressed("1")` on their own are values as well.
 
       A value is also a number you can do sums with, and write where a picture word takes a number: `circle(10 + by(:mouse_x) * 40)`. You have `+ - * / **`, `abs` and `clamp(0, 30)`. It works for sizes, places, angles, colours (`hsl(x * 360, 90, 60)`) and screen effects; `by` and the effects hold the result between 0 and 1. A count, a time, the number of a motion word, the background and the colours of `shift_color` cannot be a value, and one number can follow only one value (`move` can take one for right and another for down).
 
@@ -1812,13 +1860,13 @@
     ja: |-
       動きのすぐ後ろに書きます。値は 0 から 1 で、動きは時計の代わりにその値についていきます。
 
-      `from` は値の出どころです。`:mouse_x` はマウスの左右の位置で、左が 0、右が 1。`:mouse_y` は上が 0、下が 1。`:mic` はマイク、`:music` は asobi が自分で鳴らしている音(`play` と `sounding`)、`:slider` は手で動かすつまみです(下)。
+      `from` は値の出どころです。`:mouse_x` はマウスの左右の位置で、左が 0、右が 1。`:mouse_y` は上が 0、下が 1。`:mic` はマイク、`:music` は asobi が自分で鳴らしている音(`play` と `sounding`)、`:slider` は手で動かすつまみです。`:osc` は音楽のソフトに、`:midi` は MIDI の機材についていきます(この3つは下で説明します)。
 
       音のときは、`what` で何についていくか選べます。`:low`(低い音)、`:mid`、`:high`、`:pitch`(音の高さ)。省くと音の大きさです。
 
       `pulse` のように行って戻る動きは、行くほうだけを使います。値が大きいほど遠くまで行きます。`spin` のように一方向の動きは、0 から 1 で1周します。
 
-      動きの後ろではなく単独で書くと、`by` は値を作ります。値は変数に入れておき、動きの後ろの `by` に渡します。`knob = by(:slider, :size)` と書いて、`flower.pulse(to: 3).by(knob)`。1つの値で、いくつもの動きも、画面効果の強さも動かせます。`show flower, glitch: knob`。単独で書いた `on_beat` と `when_pressed("1")` も値です。
+      動きの後ろではなく単独で書くと、`by` は値を作ります。値は変数に入れておき、動きの後ろの `by` に渡します。`knob = by(:slider, :size)` と書いて、`flower.pulse(to: 3).by(knob)`。1つの値で、いくつもの動きも、画面効果の強さも動かせます。`show flower, glitch: knob`。単独で書いた `on_beat`、`on_osc("/kick")`、`on_midi(note: 36)`、`when_pressed("1")` も値です。
 
       値は、計算して、絵の言葉が数を取る所に書くこともできます。`circle(10 + by(:mouse_x) * 40)` のように書きます。使えるのは `+ - * / **`、`abs`、`clamp(0, 30)` です。大きさ、位置、角度、色(`hsl(x * 360, 90, 60)`)、画面効果に使えます。`by` と画面効果に渡した計算は、0 から 1 の間に収めます。個数、時間、動きの言葉の数、背景、`shift_color` の色には値を書けません。1つの数が追える値は1つです(`move` は右と下で別の値にできます)。
 
@@ -1856,7 +1904,7 @@
         bars = by(:music, bands: 16).map { |band| bar.by(band) }
         show bars.to_art(align: :bottom, gap: 2).colored(from: :cyan, to: :hotpink), on: :black
       caption: { en: "Sixteen bands, the bass on the left and the highest sounds on the right. Click once to start the song.", ja: "16本の帯。左が低い音、右が高い音です。1回クリックすると曲が始まります。" }
-  see: [on_beat, when_pressed, play, spin, pulse]
+  see: [on_beat, on_osc, on_midi, when_pressed, play, spin, pulse]
 
 - word: sounding
   group: react
@@ -1864,13 +1912,13 @@
   summary: { en: "Make a sound each time a reaction plays.", ja: "反応するたびに、音を鳴らす。" }
   details:
     en: |-
-      Write it right after `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed` or `on_beat`. It cannot follow `by`: a value has no moment to make a sound.
+      Write it right after `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed`, `on_beat`, `on_osc` or `on_midi`. It cannot follow `by`: a value has no moment to make a sound.
 
       There are six sounds by name: `:pop`, `:kick`, `:snare`, `:hat`, `:clap` and `:bell`. A note is a letter from a to g, then `s` for sharp or `b` for flat if you like, then an octave from 1 to 7: `:c4` is middle C, `:cs4` is C sharp. A string works too: `"C#4"`, `"Bb3"`.
 
       The sound starts after the first click on the picture. Browsers allow sound only after you click.
     ja: |-
-      `when_clicked`、`while_hovered`、`when_hovered`、`when_pressed`、`on_beat` のすぐ後ろに書きます。`by` の後ろには書けません。値には、音を鳴らす瞬間がないからです。
+      `when_clicked`、`while_hovered`、`when_hovered`、`when_pressed`、`on_beat`、`on_osc`、`on_midi` のすぐ後ろに書きます。`by` の後ろには書けません。値には、音を鳴らす瞬間がないからです。
 
       名前のある音は6つです。`:pop`、`:kick`、`:snare`、`:hat`、`:clap`、`:bell`。音階は、a から g の文字、好みで `s`(シャープ)か `b`(フラット)、そして 1 から 7 のオクターブです。`:c4` が真ん中のド、`:cs4` はド♯。文字列でも書けます。`"C#4"`、`"Bb3"`。
 
@@ -1928,7 +1976,7 @@
     en: |-
       `sounding` makes a sound in the browser. `sending` tells a music program, like Sonic Pi, that something happened: it sends an OSC message (see `on_osc`).
 
-      Right after a motion, it sends each time the motion starts over. With `one_by_one`, every picture sends when its own turn comes, with its number at the end: `dots.flash(beats: 4).one_by_one.sending("/step")` sends `/step 0`, `/step 1`, `/step 2` and so on. Right after a reaction word (`when_clicked`, `while_hovered`, `when_hovered`, `when_pressed`, `on_beat`, `on_osc`), it sends each time the reaction plays.
+      Right after a motion, it sends each time the motion starts over. With `one_by_one`, every picture sends when its own turn comes, with its number at the end: `dots.flash(beats: 4).one_by_one.sending("/step")` sends `/step 0`, `/step 1`, `/step 2` and so on. Right after a reaction word (`when_clicked`, `while_hovered`, `when_hovered`, `when_pressed`, `on_beat`, `on_osc`, `on_midi`), it sends each time the reaction plays.
 
       The address is written as in `on_osc`. Up to 8 numbers and texts can go with it, like `sending("/note", 60, "piano")`. After a reaction word, a value can go too, as it is at that moment, with sums if you like: `sending("/note", by(:mouse_x) * 24 + 48)`. One picture can send 16 different messages, and its motions up to 1,000 a second in all.
 
@@ -1936,7 +1984,7 @@
     ja: |-
       `sounding` はブラウザの中で音を鳴らします。`sending` は、何かが起きたことを Sonic Pi などの音楽のソフトに知らせます。OSC のメッセージを送ります(`on_osc` を見てください)。
 
-      動きのすぐ後ろに書くと、動きが1周するたびに送ります。`one_by_one` があれば、絵が1つずつ、自分の番が来たときに送り、何番目か(0 から)が最後に付きます。`dots.flash(beats: 4).one_by_one.sending("/step")` は、`/step 0`、`/step 1`、`/step 2`…と送ります。反応の言葉(`when_clicked`、`while_hovered`、`when_hovered`、`when_pressed`、`on_beat`、`on_osc`)のすぐ後ろに書くと、反応するたびに送ります。
+      動きのすぐ後ろに書くと、動きが1周するたびに送ります。`one_by_one` があれば、絵が1つずつ、自分の番が来たときに送り、何番目か(0 から)が最後に付きます。`dots.flash(beats: 4).one_by_one.sending("/step")` は、`/step 0`、`/step 1`、`/step 2`…と送ります。反応の言葉(`when_clicked`、`while_hovered`、`when_hovered`、`when_pressed`、`on_beat`、`on_osc`、`on_midi`)のすぐ後ろに書くと、反応するたびに送ります。
 
       アドレスの書き方は `on_osc` と同じです。数と文字を8個までいっしょに送れます。`sending("/note", 60, "piano")`。反応の後ろなら、そのときの値も送れます。計算してもかまいません。`sending("/note", by(:mouse_x) * 24 + 48)`。1つの絵で送れるのは16種類まで、くり返す動きからは合わせて1秒に1,000回までです。
 
@@ -2009,13 +2057,17 @@
 
       Run a sketch with `ruby flower.rb` or `asobi flower.rb` and a browser opens. Save the file, and the picture changes. A motion keeps playing while the new one is made, and the new one takes over the moment it is ready. Press Ctrl-C to stop. A mistake in your code does not close anything: the last good picture stays, and the error is written below it, with a hint.
 
-      In that live view, press `0` for the picture alone, filling the window, and `1` or `3` to put the code beside it: the code on the left, the picture on the right. `c` shows or hides the code; over the picture it runs like subtitles, and the line you just changed lights up. Move the mouse and a small bar at the top offers the same choices for a few seconds, and a Stage window button. That opens a clean second window for a projector, with the same picture and code but no buttons and no sound: the sound plays only in your own window. It shows no knobs either, but follows your knobs, switches and pauses.
+      In that live view, press `0` for the picture alone, filling the window, and `1` or `3` to put the code beside it: the code on the left, the picture on the right. `c` shows or hides the code; it lies over the picture, and the lines you just changed light up. Move the mouse and a small bar at the top offers the same choices for a few seconds, and a Stage window button. That opens a clean second window for a projector, with the same picture and code but no buttons and no sound: the sound plays only in your own window. It shows no knobs either, but follows your knobs, switches and pauses.
 
-      Press `r` to start and stop recording a video (the browser saves the file). A recording has asobi's own sound in it too (`play` and `sounding`), but never the microphone. Press `f` for full screen, and `m` to mute asobi's sound. Muting quiets only the speakers: the pictures still follow the sound, and a recording still has it. In a saved `.html` page, `c` lays the code over the picture.
+      You can write the code there, too. Press `Enter`, or click the code, and write; `⌘+Enter` (`Ctrl+Enter` on Windows and Linux) saves it to your file and runs it, and `Esc` stops writing. `Ctrl+Shift+H` hides the code at once, also while you write. To perform, press `f`: the picture fills the screen, and moving the mouse brings up nothing. `Tab` shows the tempo, your knobs and the keys your picture uses. After a mistake the last picture plays on, and the error is a line or two at the bottom. Press `f` again to leave.
 
-      `P` pauses the whole picture, with its song and its sound values, and `P` again goes on from there; the knobs still work while it waits. `L` shows a small meter of the sound the picture hears: low, mid and high, and a lamp for the beat. `P` and `L` work in the live view, the playground and a saved `.html` page.
+      Only the window asobi opened can write, and only to the sketch you started. On Linux, or with `--no-open`, open the address that the terminal shows, with `#` and a key at its end, and keep it to yourself.
 
-      `controls: false` keeps the controls hidden, even when the mouse moves. It suits a picture on a big screen. The keys still work, and the knobs still show: a knob (`by(:slider, ...)`) is part of your sketch, like a key it reacts to.
+      Press `r` to start and stop recording a video (the browser saves the file). A recording has asobi's own sound in it too (`play` and `sounding`), but never the microphone. `m` mutes asobi's sound. Muting quiets only the speakers: the pictures still follow the sound, and a recording still has it. In the playground and in a saved `.html` page, `f` is full screen and `c` shows the code, but you cannot write over the picture there.
+
+      `P` pauses the whole picture, with its song and its sound values, and `P` again goes on from there; the knobs still work while it waits. `L` shows a small meter of what the picture hears: the sound (low, mid and high, and a lamp for the beat), the tempo, OSC, and what comes from your MIDI controller. `P` and `L` work in the live view, the playground and a saved `.html` page.
+
+      `controls: false` keeps the controls hidden, even when the mouse moves. It suits a picture on a big screen. The code can only be read there, not written. The keys still work, and the knobs still show: a knob (`by(:slider, ...)`) is part of your sketch, like a key it reacts to.
 
       asobi draws on a canvas in the browser. `renderer: :svg` draws the way 0.3 did, with frames of SVG, the same as 0.3.0 byte for byte, for an old sketch that needs it. Knobs, switches, values, bands and screen effects cannot be drawn that way, so with `renderer: :svg` they are an error that says so.
     ja: |-
@@ -2033,13 +2085,17 @@
 
       `ruby flower.rb` か `asobi flower.rb` で実行するとブラウザが開きます。ファイルを保存するたびに、絵が変わります。新しい動きを作っている間も前の動きは止まらず、できた瞬間に入れ替わります。止めるときは Ctrl-C です。書き間違いがあっても閉じたりしません。最後に出せた絵を残したまま、画面の下にエラーとヒントが出ます。
 
-      このライブ表示では、`0` キーで絵だけをウィンドウいっぱいに、`1` か `3` キーでコードと並べて出します(左にコード、右に絵)。`c` キーでコードを出したり消したりします。絵の上では字幕のように流れ、いま書き換えた行が光ります。マウスを動かすと、数秒だけ上に小さなバーが出て、同じことと「別ウィンドウ」を選べます。別ウィンドウはプロジェクター用のきれいな画面で、同じ絵とコードを映しますが、ボタンも音も出しません。音は自分のウィンドウだけで鳴ります。つまみも出しませんが、自分のウィンドウのつまみ・スイッチ・一時停止についてきます。
+      このライブ表示では、`0` キーで絵だけをウィンドウいっぱいに、`1` か `3` キーでコードと並べて出します(左にコード、右に絵)。`c` キーでコードを出したり消したりします。絵だけのときは絵の上に重なり、いま書き換えた行が光ります。マウスを動かすと、数秒だけ上に小さなバーが出て、同じことと「別ウィンドウ」を選べます。別ウィンドウはプロジェクター用のきれいな画面で、同じ絵とコードを映しますが、ボタンも音も出しません。音は自分のウィンドウだけで鳴ります。つまみも出しませんが、自分のウィンドウのつまみ・スイッチ・一時停止についてきます。
 
-      `r` キーで動画の録画を始めたり止めたりします(ファイルはブラウザが保存します)。録画には asobi 自身の音(`play` と `sounding`)も入ります。マイクの音は入りません。`f` キーで全画面、`m` キーで asobi の音を消します。消えるのはスピーカーだけで、絵は音についていき続け、録画にも音が入ります。保存した `.html` のページでは、`c` キーでコードが絵の上に重なります。
+      コードは、そこで書くこともできます。`Enter` キーを押すか、コードをクリックして書きます。`⌘+Enter`(Windows と Linux は `Ctrl+Enter`)でファイルに保存して反映し、`Esc` で書くのをやめます。`Ctrl+Shift+H` は、書いている途中でも、コードをすぐに隠します。本番では `f` キーを押します。絵が画面いっぱいに広がり、マウスを動かしても何も出ません。`Tab` キーで、テンポ・つまみ・絵が使うキーが出ます。間違えても前の絵が動き続け、エラーは画面の下に1〜2行だけ出ます。もう一度 `f` キーを押すと終わります。
 
-      `P` キーは、曲や音の値も含めて絵ごと一時停止し、もう一度押すと、止めたところから続きます。止めている間も、つまみは効きます。`L` キーは、絵が聞いている音の小さなメーター(低い音・中くらいの音・高い音と、拍のランプ)を出します。`P` と `L` は、ライブ表示・遊び場・保存した `.html` のページで使えます。
+      書けるのは、asobi が開いたウィンドウだけです。書く先も、起動したスケッチだけです。Linux と `--no-open` のときは、ターミナルに出る、最後に `#` と合言葉の付いた住所を開きます。住所は人に見せないでください。
 
-      `controls: false` にすると、マウスを動かしても操作が出ません。大きな画面に映すときに向いています。キーはそのまま使え、つまみ(`by(:slider, ...)`)も出ます。つまみは、反応するキーと同じく、スケッチの一部だからです。
+      `r` キーで動画の録画を始めたり止めたりします(ファイルはブラウザが保存します)。録画には asobi 自身の音(`play` と `sounding`)も入ります。マイクの音は入りません。`m` キーで asobi の音を消します。消えるのはスピーカーだけで、絵は音についていき続け、録画にも音が入ります。遊び場と保存した `.html` のページでは、`f` キーは全画面、`c` キーはコードの表示です。絵の上で書くことはできません。
+
+      `P` キーは、曲や音の値も含めて絵ごと一時停止し、もう一度押すと、止めたところから続きます。止めている間も、つまみは効きます。`L` キーは、絵が聞いているものの小さなメーターを出します。音(低い音・中くらいの音・高い音と、拍のランプ)、テンポ、OSC、MIDI の機材から届いたものが並びます。`P` と `L` は、ライブ表示・遊び場・保存した `.html` のページで使えます。
+
+      `controls: false` にすると、マウスを動かしても操作が出ません。大きな画面に映すときに向いています。コードは見るだけになり、書けません。キーはそのまま使え、つまみ(`by(:slider, ...)`)も出ます。つまみは、反応するキーと同じく、スケッチの一部だからです。
 
       asobi はブラウザの canvas に描きます。`renderer: :svg` と書くと、0.3 と同じように SVG のコマで描きます(0.3.0 と1バイトも同じ)。それが要る古いスケッチのための書き方です。つまみ・スイッチ・値・帯・画面効果はこの描き方では描けないので、`renderer: :svg` と一緒に書くとエラーになり、そう教えます。
   examples:

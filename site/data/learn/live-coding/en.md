@@ -191,9 +191,10 @@ Your playground controls in front; the audience-facing Stage window behind.
 
 ### Good to know
 
+- **On your own computer:** With `asobi sketch.rb`, `F` is for performing on one screen. The picture fills it, and you write over the picture: `Enter` to write, `⌘+Enter` (`Ctrl+Enter` on Windows and Linux) to run it and save your file, `C` to hide the code, `F` to leave.
 - **Phones and tablets:** The "Stage window" button does not appear on touch devices without a mouse.
 - **Audio in Stage window:** The Stage window stays silent; sound plays only from your main window.
-- **OSC signals:** The browser playground cannot receive OSC messages from tools like Sonic Pi. To connect over OSC, run asobi locally on your computer.
+- **OSC and MIDI:** The browser playground cannot receive OSC messages from tools like Sonic Pi. To connect over OSC, run asobi locally on your computer. The knobs and pads of a MIDI controller do work here, in Chrome, Edge and Firefox ([how](guide#controls)).
 - **Reserved keys:** asobi uses `f`, `r`, `c`, `m`, `P`, and `L` for its own controls, so pick other keys for `when_pressed`. Avoid the space bar in the playground as well, since it can scroll the page.
 
 ## What you made

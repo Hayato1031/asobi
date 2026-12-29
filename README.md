@@ -282,7 +282,7 @@ show Flower.new(7, :coral).spin(every: 4)
 
 ### Ask for motion by name
 
-Motion comes from words too: `spin`, `pulse`, `sway`, `orbit`. The dots below swell to twice their size and return over two seconds. Placing `one_by_one` after `pulse` offsets the start of each dot's motion, sending a pulse around the ring. For a motion of your own, write it in an `animate` block. To keep time with music, write `bpm 128` at the top: every motion word then also counts in beats, so `pulse(beats: 1)` swells once on every beat.
+Motion comes from words too: `spin`, `pulse`, `sway`, `orbit`. The dots below swell to twice their size and return over two seconds. Placing `one_by_one` after `pulse` offsets the start of each dot's motion, sending a pulse around the ring. For a motion of your own, write it in an `animate` block. To keep time with music, write `bpm 128` at the top: every motion word then also counts in beats, so `pulse(beats: 1)` swells once on every beat. The beat can come [from Sonic Pi, a DAW or your finger](#follow-the-beat-of-your-music) too.
 
 <table>
 <tr>
@@ -383,11 +383,11 @@ kick = ring(radius: 90, thickness: 3).colored(:cyan).pulse(every: 0.4, to: 1.3).
 show bass.on(kick).glowing, on: :black, controls: false
 ```
 
-`by(:mic, :low)` swells the star with the strength of the bass. `:mid` and `:high` follow the middle and high sounds, `:pitch` follows how high the sound is, and with no second word it follows the volume. `on_beat` plays the motion once on every beat. Browsers open the microphone only after a click, so click the page once. `controls: false` hides the record and code buttons, and **F** switches to full screen.
+`by(:mic, :low)` swells the star with the strength of the bass. `:mid` and `:high` follow the middle and high sounds, `:pitch` follows how high the sound is, and with no second word it follows the volume. `on_beat` plays the motion once on every beat. Browsers open the microphone only after a click, so click the page once. `controls: false` hides the record and code buttons, and **F** fills the screen.
 
 ### Sums with what moves
 
-Written on its own, not after a motion, `by` is a value: a number from 0 to 1 that changes as the picture plays. `on_beat`, `on_osc("/kick")` and `when_pressed("1")` on their own are values too. You can do sums with a value, and write the result where a picture word takes a number, as in `circle(10 + low * 40)`. The sums are `+ - * / **`, `abs` and `clamp(0, 30)`. The browser does them while the picture plays, so Ruby does not run again.
+Written on its own, not after a motion, `by` is a value: a number from 0 to 1 that changes as the picture plays. `on_beat`, `on_osc("/kick")`, `on_midi(note: 36)` and `when_pressed("1")` on their own are values too. You can do sums with a value, and write the result where a picture word takes a number, as in `circle(10 + low * 40)`. The sums are `+ - * / **`, `abs` and `clamp(0, 30)`. The browser does them while the picture plays, so Ruby does not run again.
 
 ```ruby
 x = by(:mouse_x) - 0.5
@@ -498,6 +498,53 @@ end
 
 This [harp of light](examples/reactions/harp.rb) is `when_hovered` and `sending` together: draw the pointer across the strings, and Sonic Pi plays each one.
 
+### Follow the beat of your music
+
+`bpm` (beats per minute) can take its beats from outside while the picture plays. Everything you wrote in beats, with `beats:` or `beats(4)`, then follows the music. What you wrote in seconds stays as it is.
+
+```ruby
+bpm on_osc("/beat"), start: 128
+dots = circle(5).colored(:hotpink).repeat(16).in_ring(70)
+middle = star(radius: 24).colored(:gold).pulse(beats: 1, to: 1.5)
+show dots.flash(beats: 4).one_by_one + middle, on: :black
+```
+
+In Sonic Pi, send a message on every beat. `tick` counts them, so the picture also knows which beat it is:
+
+```ruby
+use_osc "127.0.0.1", 4568
+live_loop :beat do
+  use_bpm 128
+  osc "/beat", tick
+  sleep 1
+end
+```
+
+Change 128 to 140 there and press Run: the picture catches up in about four beats. When Sonic Pi stops, the picture goes on at the last speed.
+
+| Write | The beat comes from |
+| --- | --- |
+| `bpm on_osc("/beat")` | Sonic Pi, or anything that sends one OSC message on each beat |
+| `bpm on_midi(:clock)` | a DAW (music software), a drum machine or DJ software that sends MIDI clock |
+| `bpm when_pressed("t")` | you: tap the key in time with the music |
+
+`start:` is the tempo until the first beat comes, and 120 if you leave it out. Press **L** to see the tempo and where it comes from.
+
+### Play it from a MIDI controller
+
+MIDI is how knobs, pads and keyboards talk to a computer. `by(:midi, cc: 21)` follows a knob or a fader, from 0 to 1. `on_midi(note: 36)` plays a motion once each time you hit a pad or a key.
+
+```ruby
+size = by(:midi, cc: 21)
+flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold).spin(every: 8)
+halo = ring(radius: 90, thickness: 3).colored(:cyan).flash.on_midi(note: 36)
+show flower.scale(0.5 + size) + halo, on: :black
+```
+
+Plug the controller in, click the picture once, and allow MIDI when the browser asks. Every controller has its own numbers: press **L**, touch a knob or a pad, and its number shows, like `cc 21 0.50`. Write that number in your code. `on_midi(note: 36, toggle: true)` makes a pad a switch, and one picture can follow up to 32 knobs, pads and keys.
+
+It works in Chrome, Edge and Firefox, in the live view, the playground and a saved HTML page. Safari has no MIDI: there the picture plays on without it. The [MIDI page](https://asobi.myura.me/integrations/midi) has more.
+
 ### Save the file, see the change
 
 While a sketch runs, asobi watches its file. Save it in your editor and the picture in the browser is replaced without a page reload. The animation clock keeps running, so you can tune a number while watching the motion. While a new motion is being built, the old one keeps playing and a small dot lights up in the corner; the new one, with its song, takes over the moment it is ready.
@@ -506,15 +553,28 @@ While a sketch runs, asobi watches its file. Save it in your editor and the pict
 | --- | --- |
 | Press **0** | The picture alone, filling the window. This is how the preview starts. |
 | Press **1** or **3** | Your code beside the picture: code on the left, picture on the right (in a tall window, the picture on top). |
-| Press **C** | Show or hide the code. Alone with the picture, it runs over it like subtitles, and the line you just changed lights up. Press again to hide it. |
+| Press **C** | Show or hide the code. Alone with the picture, it lies over it, and the lines you just changed light up. |
+| Press **F** | [Perform](#perform-write-over-the-picture): the picture fills the screen, and nothing else shows. Press again to leave. |
+| Press **Enter**, or click the code | Write the code right there. |
+| Press **⌘+Enter** (**Ctrl+Enter** on Windows and Linux) | Save what you wrote to your file, and run it. |
+| Press **Esc**, or click the picture | Stop writing. The code stays, and the keys work as keys again. |
+| Press **Ctrl+Shift+H** | Hide the code at once, or bring it back, also while you write. |
+| Press **Tab** | Show or hide your controls: the tempo, the knobs, and the keys the picture uses. While you write, Tab indents. |
 | Press **R**, then **R** again | Start recording, then download the clip as MP4 or WebM in a supported browser. The clip includes the sound asobi plays. |
-| Press **F** | Switch to full screen. Press again to go back. |
 | Press **M** | Mute the sound asobi plays. Press again to hear it. |
 | Press **P** | Pause the whole picture, its song and the sound it follows; the knobs still work. Press again to go on from there. |
-| Press **L** | Show or hide a small meter of the sound the picture hears: low, mid and high, and a lamp for the beat, and a line for each OSC address the picture listens to or sends to. |
+| Press **L** | Show or hide a small meter of what the picture hears: the sound (low, mid and high, and a lamp for the beat), the tempo, each OSC address it listens to or sends to, and what comes from your MIDI controller. |
 | Move the mouse | A small bar appears at the top for a few seconds, with the same choices and a **Stage window** button. |
 | Select **Stage window** | A second, clean window for a projector: the same picture and code, no buttons, and no sound, so the song plays once, from your own window. Pictures that react still move on the stage. It shows no knobs, but follows yours. |
 | Save a sketch with an error | The last picture stays visible, with the error message underneath. The message includes an example of how to fix it. |
+
+### Perform: write over the picture
+
+One screen is enough for a live set. Press **F**, and the picture fills the screen. The keys you need show at the bottom for a few seconds, and then nothing covers the picture, not even when the mouse moves. Press **Enter** and write: your code lies over the picture, and **⌘+Enter** (or **Ctrl+Enter**) runs it. A mistake stops nothing. The last picture plays on, and the error is a line or two at the bottom. MIDI and OSC work while you write.
+
+What you run is saved to your file. If the file was changed in your editor in the meantime, asobi asks before it writes over it. You can write like this in the window as well, without **F**. In full screen, Chrome and Edge keep **Esc** for asobi; other browsers leave full screen with it, so click the picture there to stop writing.
+
+Only the window asobi opened can write, and only to the sketch you started. It holds a key that is new each time you run `asobi`. On Linux, or with `--no-open`, open the address in the terminal, the one with `#` and the key at its end, and keep it to yourself. The playground, a saved HTML page and the Stage window never write to your files.
 
 ## Sketch gallery
 
@@ -577,11 +637,13 @@ Look up arguments and defaults in the [method reference](https://asobi.myura.me/
 | **Colour** | `colored` `outlined` `stroke` `opacity` `hsl`, and `colored(from: :gold, to: :crimson)` for a gradient, mixed in Oklab so its middle stays bright |
 | **Add effects** | `glowing` `blurred` `blended` `shadowed` `clipped_by` `kaleidoscope` `trail`, and `grain: true` in `show` |
 | **Set in motion** | `spin` `pulse` `sway` `orbit` `fade` `flash` `bounce` `drift` `shift_color` `animate` `one_by_one`, and `bpm` with `beats:` (or `beats(4)`) to count in beats |
+| **Follow a beat from outside** | `bpm on_osc("/beat")`, `bpm on_midi(:clock)` or `bpm when_pressed("t")`, with `start:` for the tempo until it comes |
 | **Shape a motion** | `ease:` (`:smooth` `:linear` `:snap` `:bounce`) for how it speeds up and slows down, `shift_color(:magenta, :cyan, :gold)` to go round three colours or more, and `pulse(height: 4, from: :bottom)` to grow one way from a point |
 | **Vary smoothly** | `noise(x, y)` for a smooth random number from 0 to 1, and `noise(x, loop: t)` inside `animate` for a loop with no seam |
 | **React** | `when_clicked` `while_hovered` `when_hovered` `when_pressed` `on_beat`, and `by` to follow a value (`:mouse_x` `:mouse_y` `:mic` `:music`), with `by(:music, bands: 32)` for a value per band |
-| **Sums with values** | `+ - * / **`, `abs` and `clamp` on `by(...)`, `on_beat`, `on_osc` and `when_pressed` values, written where a number goes |
+| **Sums with values** | `+ - * / **`, `abs` and `clamp` on `by(...)`, `on_beat`, `on_osc`, `on_midi` and `when_pressed` values, written where a number goes |
 | **Play by hand** | `by(:slider, :size)` for a knob (`start:` for where it begins), `toggle: true` on `when_pressed` and `when_clicked` for a switch, and `by(...)`, `on_beat` or `when_pressed("1")` on their own for a value to share; **P** to pause and **L** for a sound meter |
+| **Play from MIDI** | `by(:midi, cc: 21)` for a knob or a fader, `by(:midi, note: 36)` for how hard a pad is held, `on_midi(note: 36)` for a hit (and with `toggle: true`, a switch); **L** to see the numbers |
 | **Listen to OSC** | `by(:osc, "/bass")` and `by(:osc, "/note", in: 0..127)` for a value, `on_osc("/kick")` for a jump (or after a motion, to play it once); `asobi --osc N` and `--osc-lan`; **L** to see what arrives |
 | **Send OSC** | `sending("/step")` after a motion or a reaction, `send_osc` for a value; `asobi --osc-to N`; **L** to see where it goes |
 | **Make sound** | `play` for a song, `sounding` for effect sounds and notes |
