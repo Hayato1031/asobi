@@ -128,6 +128,13 @@ does, and goes full screen, as the lines on its standard input say. Its head lis
 
     node test/web/write-check.mjs "http://127.0.0.1:4567/#KEY"
 
+`test/midi_page_test.rb` drives the same script to play from a MIDI controller (`by(:midi, ...)`,
+`on_midi`, `bpm on_midi(:clock)`): in the live view, in its stage window and in a page that `save`
+wrote. The controller is a stand-in put into the page (`navigator.requestMIDIAccess` answers with it),
+so none has to be plugged in; everything after it is the real page, down to the pixels.
+`test/midi_player_test.rb` tests the player's side of it without a browser (refusals, unplugging, two
+clocks, stopping and starting again), and `test/settings_test.rb` the playground and a shared link.
+
 `hovered-check.mjs` (run by `test/hovered_test.rb`) strokes five bars of `when_hovered` in such a page,
 with the mouse and with a finger, and says what played there and in its stage window, and when:
 

@@ -1047,12 +1047,12 @@ class LiveTest < Minitest::Test
   # counted the way 0.3.0 counted its own (it added 48,831 bytes to 0.2.2):
   # a new file whole, and a file 0.3.0 had by how much it grew since. These
   # are their sizes in 0.3.0 (git show v0.3.0:lib/asobi/web/player.js | wc -c).
-  # The everyday parts stay under 110,000 bytes (0.4.0 and 0.4.1: 85,000; 0.5.0: 98,000,
+  # The everyday parts stay under 115,000 bytes (0.4.0 and 0.4.1: 85,000; 0.5.0: 98,000,
   # with numbers as tracks, images, sums of live values and sending OSC: section 18;
   # then 99,000, for a save to know the reacts it still has by what they move; 0.5.2: 103,000,
   # for windows, moving words and stretched effects to look as they should; 0.6.0: 110,000,
-  # for the beat to come from outside, and for performing: section 19); the screen
-  # effects, a file of their own that only the pages using them load, under
+  # for the beat to come from outside, and for performing; then 115,000, for MIDI
+  # controllers and their clock: section 19); the screen effects, a file of their own that only the pages using them load, under
   # 20,000 apart; and writing over the picture, which only the live view loads,
   # 10,300 at most.
   SIZES_0_3_0 = { "player.js" => 64_788, "live.html" => 9_296, "side.js" => 8_757, "flat.css" => 7_146,
@@ -1068,10 +1068,10 @@ class LiveTest < Minitest::Test
     [added.except(*SCREEN_EFFECTS, *WRITING), added.slice(*SCREEN_EFFECTS), added.slice(*WRITING)]
   end
 
-  def test_what_v040_to_v060_add_to_lib_web_stays_under_110_kb_screen_effects_under_20_kb_and_writing_under_10_3_kb
+  def test_what_v040_to_v060_add_to_lib_web_stays_under_115_kb_screen_effects_under_20_kb_and_writing_under_10_3_kb
     everyday, screen, writing = added_since_0_3_0
     say = ->(sizes) { "#{sizes.values.sum} bytes (#{sizes.reject { _2.zero? }.map { |name, n| "#{name} #{n}" }.join(", ")})" }
-    assert_operator everyday.values.sum, :<, 110_000, "D7: ふだんの部品は 110 KB 未満 / everyday parts under 110 KB: now #{say[everyday]}"
+    assert_operator everyday.values.sum, :<, 115_000, "D7: ふだんの部品は 115 KB 未満 / everyday parts under 115 KB: now #{say[everyday]}"
     assert_operator screen.values.sum, :<, 20_000, "D7: 画面効果は別枠 20 KB 未満 / screen effects under 20 KB: now #{say[screen]}"
     assert_operator writing.values.sum, :<=, 10_300, "D7: 本番のエディタは別枠 10.3 KB まで / writing 10.3 KB at most: now #{say[writing]}"
     assert_equal SIZES_0_3_0.keys.sort, (SIZES_0_3_0.keys & Dir.children(WEB)).sort, "every file 0.3.0 had is still there"
