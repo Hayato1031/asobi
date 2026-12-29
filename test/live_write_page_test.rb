@@ -332,7 +332,7 @@ class LiveWritePageTest < Minitest::Test
       assert page.("until", "!#{SAY}.hidden")
       assert_equal Asobi::Say.text(:code_no_key), page.("eval", "#{SAY}.innerText")
       refute page.("eval", WRITING)
-      assert page.("eval", SHOWN), "it can be read"
+      assert page.("until", SHOWN), "it can be read"
       page.("go", "#{@server.url}stage")
       assert page.("until", "!!document.querySelector('.asobi-root')")
       assert_nil page.("eval", TA), "a stage only shows it"
