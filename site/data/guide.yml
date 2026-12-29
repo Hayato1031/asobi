@@ -563,8 +563,8 @@
         en: "If you make a typing mistake, nothing closes. The last good picture stays on the screen, and the error is written below it, with a hint on how to fix it. Fix it and save."
         ja: "書き間違えても、何も閉じません。最後に出せた絵が残り、画面の下にエラーと直し方のヒントが出ます。直して保存すれば、続きから遊べます。"
     - text:
-        en: "Press `0` for the picture alone, filling the window, and `1` or `3` to put your code beside it. `c` shows or hides the code; over the picture it runs like subtitles, and the line you just changed lights up. Press `r` to start recording, and `r` again to stop: the browser saves a video file. Move the mouse, and a small bar at the top offers the same for a few seconds."
-        ja: "`0` キーで絵だけをウィンドウいっぱいに、`1` か `3` キーでコードを絵の隣に出します。`c` キーでコードを出したり消したりできます。絵の上では字幕のように流れ、いま書き換えた行が光ります。`r` キーで録画を始め、もう一度 `r` で止めると、ブラウザが動画ファイルを保存します。マウスを動かすと、数秒だけ上に小さなバーが出て、同じことができます。"
+        en: "Press `0` for the picture alone, filling the window, and `1` or `3` to put your code beside it. `c` shows or hides the code; it lies over the picture, and the lines you just changed light up. Press `r` to start recording, and `r` again to stop: the browser saves a video file. Move the mouse, and a small bar at the top offers the same for a few seconds."
+        ja: "`0` キーで絵だけをウィンドウいっぱいに、`1` か `3` キーでコードを絵の隣に出します。`c` キーでコードを出したり消したりできます。絵だけのときは絵の上に重なり、いま書き換えた行が光ります。`r` キーで録画を始め、もう一度 `r` で止めると、ブラウザが動画ファイルを保存します。マウスを動かすと、数秒だけ上に小さなバーが出て、同じことができます。"
     - text:
         en: "For a projector, choose Stage window in that bar. It opens a second, clean window with the same picture and code, and no buttons. It makes no sound, so a song plays once, from your own window, while pictures that react still move on the stage."
         ja: "プロジェクターに映すときは、そのバーの「別ウィンドウ」を選びます。同じ絵とコードを映す、ボタンのないきれいなウィンドウが開きます。別ウィンドウは音を出さないので、曲は自分のウィンドウから1回だけ流れ、反応する絵も別ウィンドウでそのまま動きます。"
@@ -720,7 +720,7 @@
         #   end
         bpm on_osc("/beat"), start: 128
         dots = circle(5).colored(:hotpink).repeat(16).in_ring(70)
-        middle = star(radius: 24).colored(:gold).pulse(beats: 1, to: 1.5)
+        middle = star(radius: 24).colored(:gold).pulse(beats: 1)
         show dots.flash(beats: 4).one_by_one + middle, on: :black
       words: [bpm, on_osc]
     - text:
@@ -736,9 +736,9 @@
         ja: "MIDI は、つまみ・パッド・鍵盤がコンピューターと話すためのしくみです。機材をつないで絵を1回クリックし、ブラウザがたずねたら MIDI を許可します。`by(:midi, cc: 21)` は、21 番のつまみやフェーダーについていく 0 から 1 の値です。`on_midi(note: 36)` は、36 番のパッドをたたくたびに動きを1回再生します。番号は機材ごとに違います。ライブ表示か遊び場で `L` キーを押し、つまみやパッドに触ると、`cc 21 0.50` のように番号が出ます。それをコードに書きます。使えるブラウザは Chrome・Edge・Firefox で、保存した `.html` のページでも動きます。Safari に MIDI はありませんが、絵はそのまま動きます。"
       code: |
         size = by(:midi, cc: 21)
-        flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold).spin(every: 8)
-        halo = ring(radius: 90, thickness: 3).colored(:cyan).flash.on_midi(note: 36)
-        show flower.scale(0.5 + size) + halo, on: :black
+        flower = petal(40).repeat(8).in_fan.colored(:hotpink, :gold)
+        halo = ring(radius: 90).colored(:cyan).flash.on_midi(note: 36)
+        show flower.spin(every: 8).scale(0.5 + size) + halo, on: :black
       words: [by, on_midi]
     - text:
         en: "MIDI carries a beat as well. A DAW (music software), a drum machine or DJ software can send a MIDI clock, and `bpm on_midi(:clock)` follows it. When the music starts from the top, so does the picture. `L` shows the tempo it hears, like `126 BPM ← MIDI clock`."
@@ -746,7 +746,8 @@
       code: |
         bpm on_midi(:clock)
         dots = circle(5).colored(:cyan).repeat(16).in_ring(70)
-        show dots.flash(beats: 4).one_by_one + circle(20).colored(:hotpink).pulse(beats: 1, to: 1.6), on: :black
+        middle = circle(20).colored(:hotpink).pulse(beats: 1, to: 1.6)
+        show dots.flash(beats: 4).one_by_one + middle, on: :black
       words: [bpm, on_midi]
 
 - id: own_class

@@ -1545,7 +1545,7 @@
 
       The beat can come from outside, too, while the picture plays. What you wrote in beats follows it, and what you wrote in seconds stays as it is:
 
-      `bpm on_osc("/beat")`: one OSC message is one beat (see `on_osc`). From Sonic Pi, send one on every beat: `use_osc "127.0.0.1", 4568`, then `live_loop :beat do`, `use_bpm 128`, `osc "/beat", tick`, `sleep 1`, `end`, each on its own line. The number after the address says which beat it is. You can leave it out.
+      `bpm on_osc("/beat")`: one OSC message is one beat (see `on_osc`). The last example has the lines to write in Sonic Pi. The number after the address (`tick`) says which beat it is. You can leave it out.
 
       `bpm on_midi(:clock)`: the MIDI clock of a DAW (music software), a drum machine or DJ software (see `on_midi`).
 
@@ -1561,7 +1561,7 @@
 
       拍は、絵が動いている間に、外から受け取ることもできます。拍で書いた動きがそれについていき、秒で書いた動きは秒のままです。
 
-      `bpm on_osc("/beat")`：OSC のメッセージ1つが1拍です(`on_osc` を見てください)。Sonic Pi からは1拍ごとに1つ送ります。`use_osc "127.0.0.1", 4568` のあとに、`live_loop :beat do`、`use_bpm 128`、`osc "/beat", tick`、`sleep 1`、`end` を1行ずつ書きます。アドレスの後ろの数は、何拍目かを伝えます。省いてもかまいません。
+      `bpm on_osc("/beat")`：OSC のメッセージ1つが1拍です(`on_osc` を見てください)。Sonic Pi に書くものは、いちばん下の例にあります。アドレスの後ろの数(`tick`)は、何拍目かを伝えます。省いてもかまいません。
 
       `bpm on_midi(:clock)`：DAW(作曲ソフト)、ドラムマシン、DJ ソフトの MIDI クロックに合わせます(`on_midi` を見てください)。
 
@@ -1584,6 +1584,17 @@
         flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold)
         show flower.spin(beats: 8).pulse(beats: 1, to: 1.3), on: :black
       caption: { en: "Click the picture, then tap t in time with a song.", ja: "絵をクリックしてから、曲に合わせて t のキーをたたいてみてください。" }
+    - code: |
+        # In Sonic Pi:
+        #   use_osc "127.0.0.1", 4568
+        #   live_loop :beat do
+        #     use_bpm 128
+        #     osc "/beat", tick
+        #     sleep 1
+        #   end
+        bpm on_osc("/beat"), start: 128
+        show circle(20).colored(:hotpink).pulse(beats: 1, to: 1.6), on: :black
+      caption: { en: "In the live view it follows Sonic Pi. Here it stays at 128.", ja: "ライブ表示では Sonic Pi についていきます。ここでは 128 のままです。" }
   see: [beats, on_osc, on_midi, when_pressed, spin, play]
 
 - word: beats

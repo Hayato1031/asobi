@@ -570,7 +570,7 @@ While a sketch runs, asobi watches its file. Save it in your editor and the pict
 
 ### Perform: write over the picture
 
-One screen is enough for a live set. Press **F**, and the picture fills the screen. The keys you need show at the bottom for a few seconds, and then nothing covers the picture, not even when the mouse moves. Press **Enter** and write: your code lies over the picture, and **⌘+Enter** (or **Ctrl+Enter**) runs it. A mistake stops nothing. The last picture plays on, and the error is a line or two at the bottom. Knobs, MIDI and OSC work while you write.
+One screen is enough for a live set. Press **F**, and the picture fills the screen. The keys you need show at the bottom for a few seconds, and then nothing covers the picture, not even when the mouse moves. Press **Enter** and write: your code lies over the picture, and **⌘+Enter** (or **Ctrl+Enter**) runs it. A mistake stops nothing. The last picture plays on, and the error is a line or two at the bottom. MIDI and OSC work while you write.
 
 What you run is saved to your file. If the file was changed in your editor in the meantime, asobi asks before it writes over it. You can write like this in the window as well, without **F**. In full screen, Chrome and Edge keep **Esc** for asobi; other browsers leave full screen with it, so click the picture there to stop writing.
 
