@@ -1202,9 +1202,9 @@ module Asobi
       end
     end
 
-    # ["react", {turn, once?, key?, from?, what?|band?, osc?, sound?|note?}, child]:
+    # ["react", {turn, once?, key?, from?, what?|band?, osc?, midi?, sound?|note?}, child]:
     # the fields of Drawing.turn (turn "click" "hover" "key" "beat" "osc"
-    # "value").
+    # "midi" "value").
     React = Data.define(:turn, :fields, :child) do
       include Node
       include Ticking

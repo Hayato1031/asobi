@@ -229,6 +229,7 @@ module Asobi
     # bpm alone answers it: 120.0 until a sketch sets one. The beats can
     # also come from outside while the picture plays (0.6.0, Asobi::Tempo):
     #   bpm on_osc("/beat")                one message, one beat
+    #   bpm on_midi(:clock)                the clock of a DAW or a drum machine
     #   bpm when_pressed("t")              tapped by hand
     #   bpm on_osc("/beat"), start: 128    the tempo until a beat comes (else 120)
     def bpm(tempo = nil, start: nil) = tempo.nil? && start.nil? ? Tempo.bpm : Tempo.set(tempo, start)

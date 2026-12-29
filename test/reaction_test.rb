@@ -299,7 +299,7 @@ class ReactionTest < Minitest::Test
     assert_match(/\A#<Asobi::Reaction click #<Asobi::Motion /, pulse.when_clicked.inspect)
     assert_match(/\A#<Asobi::Reaction value mic low #<Asobi::Motion /, pulse.by(:mic, :low).inspect)
     assert_match(/\A#<Asobi::Reaction key a pop #<Asobi::Motion /, pulse.when_pressed("a").sounding(:pop).inspect)
-    assert_equal %i[motion turn key from what sound slider toggle beat band bands osc lo hi hit sent once curve], pulse.when_clicked.to_h.keys
+    assert_equal %i[motion turn key from what sound slider toggle beat band bands osc midi lo hi hit sent once curve], pulse.when_clicked.to_h.keys
   end
 
   def test_colored_all_keeps_what_a_part_follows
@@ -873,7 +873,7 @@ class ReactionTest < Minitest::Test
   end
 
   def test_on_osc_is_one_of_the_words_sounding_follows
-    assert_includes Asobi::Messages.text(:sounding_needs_reaction), "on_beat, on_osc)"
+    assert_includes Asobi::Messages.text(:sounding_needs_reaction), "on_beat, on_osc, on_midi)"
     assert_includes assert_raises(ArgumentError) { dot.pulse.sounding(:pop) }.message, "on_osc"
   end
 end

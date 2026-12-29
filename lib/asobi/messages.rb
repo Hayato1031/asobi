@@ -314,10 +314,10 @@ module Asobi
         en: "Sliders, switches (toggle: true), the bands of a sound (bands:), values from when_pressed and on_beat, " \
             "numbers and sums that follow a value (circle(10 + by(:mouse_x) * 40)), " \
             "beats from outside (bpm on_osc(\"/beat\")), " \
-            "and OSC (by(:osc, ...), on_osc) play only on the Canvas renderer. Leave out renderer: :svg, like show flower",
+            "OSC (by(:osc, ...), on_osc) and MIDI (by(:midi, ...), on_midi) play only on the Canvas renderer. Leave out renderer: :svg, like show flower",
         ja: "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値・" \
             "値に合わせて変わる数と計算（circle(10 + by(:mouse_x) * 40)）・外から来る拍（bpm on_osc(\"/beat\")）・" \
-            "OSC（by(:osc, ...)・on_osc）は Canvas でだけ動きます。renderer: :svg を外してください。例：show flower"
+            "OSC（by(:osc, ...)・on_osc）・MIDI（by(:midi, ...)・on_midi）は Canvas でだけ動きます。renderer: :svg を外してください。例：show flower"
       },
       bands_on_motion: {
         en: "bands: makes a list of values, one for each band, so it can't move one motion. " \

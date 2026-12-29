@@ -1,6 +1,6 @@
 // The live view's page in headless Chrome, for test/live_write_page_test.rb, which runs the live
-// view itself (Ruby) and watches the file: writing over the picture (lib/asobi/web/write.js). The
-// page is opened, and does what each line on the standard input says: a JSON list, answered with
+// view itself (Ruby) and watches the file: writing over the picture (lib/asobi/web/write.js); and
+// for test/midi_page_test.rb. The page is opened, and does what each line on the standard input says: a JSON list, answered with
 // one line of JSON.
 //
 //   node test/web/write-check.mjs http://127.0.0.1:PORT/#KEY [WIDTH HEIGHT LANGUAGE]
@@ -16,6 +16,8 @@
 //   ["until", js]          waits until js is true; false after 20 s
 //   ["errors"]             what the page complained about so far
 //   ["go", url]            another page in its place
+//   ["allow", what, ...]   the pages of this server may use it from now on, as when someone says yes ("midi"
+//                          and "midiSysex": Chrome asks for both, also when a page wants no SysEx)
 //   ["shot", file]         a picture of the window
 //   ["sleep", ms]
 //
@@ -89,6 +91,7 @@ const does = {
   },
   errors: () => errors,
   go: (to) => chrome.goto(to),
+  allow: (...what) => chrome.send("Browser.grantPermissions", { origin: new URL(url).origin, permissions: what }),
   async shot(file) {
     const { data } = await chrome.send("Page.captureScreenshot", { format: "png" });
     fs.writeFileSync(file, Buffer.from(data, "base64"));

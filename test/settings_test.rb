@@ -25,6 +25,8 @@ class SettingsTest < Minitest::Test
     pads = [0, 60].map { |x| circle(10).move(right: x, down: 40).pulse(to: 2).when_clicked(toggle: true) }
     show key + pads.reduce(:+) + circle(10).pulse(to: 2).by(size), on: :black
   RUBY
+  # A pad of a MIDI controller that switches (DESIGN.md section 19).
+  PAD = "show square(20).colored(:red).spin(every: 2).on_midi(note: 36, toggle: true), on: :black\n"
   # What the form says of each, as community.yml gets it.
   SET = { "fewer" => { "s" => { "twist" => 0.51 } }, "switches" => { "s" => { "size" => 0.25 }, "k" => ["1"], "p" => [1] } }.freeze
 
@@ -66,10 +68,10 @@ class SettingsTest < Minitest::Test
       first = JSON.parse(page("playground.html")[%r{id="play-config">(.*?)</script>}m, 1])["defaultCode"]
       plain = "show circle(20)\n"
       started = "show circle(20 + by(:slider, :size, start: 0.5) * 40)\n"
-      answers = (codes + [first, plain, started]).to_h { |code| [code, Asobi::Reel.json(honest("piece", code)["reel"])] }
+      answers = (codes + [first, plain, started, PAD]).to_h { |code| [code, Asobi::Reel.json(honest("piece", code)["reel"])] }
       file = File.join(built, "answers.json")
       File.write(file, JSON.generate(answers))
-      ask = { flower: codes[0], fewer: codes[1], plain:, started:, sent: "fewer", switches: "switches", word: "spin" }
+      ask = { flower: codes[0], fewer: codes[1], plain:, started:, pad: PAD, sent: "fewer", switches: "switches", word: "spin" }
       out, err, status = capture3_utf8({ "ASK" => JSON.generate(ask) }, AsobiSite.node, CHECK, File.join(built, "out"), file)
       skip "Chrome is not installed (set CHROME=/path/to/chrome)" if status.exitstatus == 2
       assert status.success?, err
@@ -112,6 +114,15 @@ class SettingsTest < Minitest::Test
     (start, untouched), (moved, sent) = seen["started"]
     assert_equal [0.5, nil], [start, untouched]
     assert_equal [0, { "s" => { "size" => 0 } }], [moved, JSON.parse(sent)]
+  end
+
+  # The playground plays from a controller, and a pad that is on is on over the link, too.
+  def test_a_midi_pad_that_is_on_stays_on_over_the_shared_link
+    off, on, shared, there = seen["pad"]
+    assert_equal ["クリックで MIDI につなぎます", nil], off, "in the words of the page"
+    assert_equal ["", { "k" => ["note:36"] }], [on[0], JSON.parse(on[1])]
+    assert_equal({ "k" => ["note:36"] }, Reader.settings_of(shared))
+    assert_equal ["/ja/view", true, { "k" => ["note:36"] }], there, "it turns there before anyone connects MIDI, and is on after Remix"
   end
 
   def test_ai_agents_get_links_that_open_from_every_kind_of_page

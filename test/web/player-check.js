@@ -10,7 +10,8 @@
 // (as saves are in the live view), the reacts +on+ of the first switched on:
 // out.kept says how far each react is in the next ones (paint.js, beside
 // player.js, says which reacts they are).
-// Prints a JSON object; test/site_test.rb runs it and checks the answers (out.beat's: test/beat_clock_test.rb).
+// Prints a JSON object; test/site_test.rb runs it and checks the answers (out.beat's: test/beat_clock_test.rb;
+// out.midi's: test/midi_player_test.rb).
 //
 // Stage 3 (手元, DESIGN.md section 16) runs players on pretend pages (out.hand):
 // values and their speeds, switches, toggles stopping after their round, P, the
@@ -1863,4 +1864,222 @@ if (process.argv[4]) {
 }
 
 out.sends = sends;
-console.log(JSON.stringify(out));
+
+// ==== MIDI (DESIGN.md section 19) with a stand-in for navigator.requestMIDIAccess =================
+// +state+: what the browser knows of the permission ("granted", "prompt", "denied"; null: it cannot say);
+// +answer+: what comes of asking; +ports+: the names of what is plugged in; without +has+, no such function.
+const midiPage = ({ state = "granted", answer = "granted", ports = ["Knobs"], has = true, origin } = {}) => {
+  const pg = beatPage(origin), nav = pg.sb.navigator, midi = pg.midi = { asked: [], ports: new Map(), statuses: [] };
+  const plug = (name, id = name) => midi.ports.set(id, { id, name, state: "connected", onmidimessage: null });
+  ports.forEach((name) => plug(name));
+  midi.access = { inputs: midi.ports, onstatechange: null };
+  midi.plug = (name) => { plug(name); midi.access.onstatechange({}); };
+  midi.unplug = (name) => { midi.ports.get(name).state = "disconnected"; midi.access.onstatechange({}); };
+  midi.back = (name) => { midi.ports.get(name).state = "connected"; midi.access.onstatechange({}); };
+  midi.allow = (to) => { state = to; midi.statuses.forEach((s) => { s.state = to; if (s.onchange) s.onchange(); }); };
+  nav.permissions = { query: async (what) => { if (state === null) throw new TypeError(what.name); const s = { state, onchange: null }; midi.statuses.push(s); return s; } };
+  if (has) nav.requestMIDIAccess = async (options) => { midi.asked.push(options === undefined ? null : options); if (answer !== "granted") throw new Error("NotAllowedError"); return midi.access; };
+  // a message from a port at ms, shown on the page at once (late: how long it was on its way)
+  pg.send = (data, { ms = pg.now, late = 0, port = [...midi.ports.keys()][0], stamp } = {}) => {
+    pg.now = ms;
+    const to = midi.ports.get(port).onmidimessage;
+    if (to) to({ data: Array.isArray(data) ? Uint8Array.from(data) : data, timeStamp: stamp === undefined ? ms - late : stamp });
+  };
+  return pg;
+};
+const settle = async () => { for (let i = 0; i < 12; i++) await null; };
+const midiReel = (reacts, extra) => {
+  const names = [...new Set(reacts.map((r) => r.midi).filter(Boolean))], toggles = [...new Set(reacts.filter((r) => r.toggle).map((r) => r.midi || r.key))];
+  return canvasReel(reacts, Object.assign({}, names.length && { midi: names }, toggles.length && { toggles }), Object.assign({ moving: true }, extra));
+};
+const hintOf = (h) => h.root.children.find((c) => c.classList.contains("asobi-listen")).textContent;
+const midiChecks = async () => {
+  const midi = {};
+  const start = async (reacts, options, mount, extra) => {
+    const pg = midiPage(options), h = pg.mount(mount);
+    pg.sb.AudioContext = AudioStub;
+    h.player.update(midiReel(reacts, extra)); await settle(); pg.frame(0);
+    const drive = (ms) => (pg.frame(ms), round(pg.last().drive));
+    return { pg, h, drive };
+  };
+  const V = (name, extra) => Object.assign({ turn: "value", midi: name }, extra), M = (name, extra) => Object.assign({ turn: "midi", midi: name }, extra);
+
+  // ---- values: knobs, keys, the pitch; on one channel and on any -------------
+  {
+    const names = ["cc:21", "cc:21@2", "note:36", "note:36@2", "pitch", "pitch@2"], { pg, drive } = await start(names.map((n) => V(n)));
+    const steps = { rest: drive(10) }, go = (name, ...data) => { data.forEach((d) => pg.send(d)); steps[name] = drive(pg.now + 10); };
+    go("cc", [0xb0, 21, 127]); go("cc2", [0xb1, 21, 0]); go("ccOther", [0xb0, 22, 127]); go("half", [0xb1, 21, 64]);
+    go("on", [0x90, 36, 127]); go("on2", [0x91, 36, 64]); go("off", [0x80, 36, 90]); go("off2", [0x91, 36, 0]); // (a strength of 0: off)
+    go("high", [0x91, 127, 1]); go("offKeeps", [0x81, 127, 0]);
+    midi.values = steps;
+  }
+  // ---- moments: a pad's motion, its sound, a value's fall; any pad and this one; a button that sends CC ---
+  {
+    const { pg, drive } = await start([V("note:36", { hit: true }), V("note:*", { hit: true }), M("note:36", { sound: "kick" }), M("note:*"), M("note:36@10"), M("cc:41"), V("cc:41", { hit: true })]);
+    const I = pg.sb.AsobiPlayer._internals, played = () => I.sound().played.length;
+    pg.now = 100; pg.key("x");
+    const at = (ms, data, late) => { pg.send(data, { ms, late }); return drive(ms + 250); };
+    midi.moments = {
+      pad: at(1000, [0x90, 36, 10]), sounds: played(), other: at(3000, [0x90, 40, 100]), ten: at(5000, [0x99, 36, 100]), off: at(7000, [0x80, 36, 64]), zero: at(9000, [0x90, 36, 0]),
+      late: at(11000, [0x90, 36, 100], 100), // it came 100 ms ago
+      button: [[0xb0, 41, 64], [0xb0, 41, 127], [0xb0, 41, 63], [0xb0, 41, 100]].map((d, i) => at(13000 + 2000 * i, d).slice(5)),
+      otherChannel: at(21000, [0xb1, 41, 127]).slice(5)
+    };
+  }
+  // ---- a pad as a switch; a save with one more react on it ------------------
+  {
+    const reacts = [M("note:40", { toggle: true, everys: [1] }), V("note:40", { hit: true, toggle: true })];
+    const { pg, h, drive } = await start(reacts);
+    pg.send([0x90, 40, 9], { ms: 1000 });
+    const on = [drive(1250), drive(2500)];
+    h.player.update(midiReel(reacts.concat(M("note:40", { toggle: true, everys: [0.5] }))));
+    const saved = drive(2750);
+    pg.send([0x80, 40, 0], { ms: 2800 });
+    const held = drive(3000);
+    pg.send([0x90, 40, 9], { ms: 3100 });
+    midi.toggle = { on, saved, held, off: [drive(3350), drive(4200)] };
+  }
+  // ---- what is not a message, or not one that is read --------------------
+  {
+    const { pg, h, drive } = await start([V("cc:21"), V("note:36"), V("pitch"), M("note:*")], {}, undefined, { tempo: { bpm: 120, midi: "clock" } });
+    pg.send([0xb0, 21, 32]); pg.key("l");
+    const before = JSON.stringify(drive(100)), row = h.meter.children.map((r) => r.textContent);
+    const bad = [[], [0xb0], [0xb0, 21], [0xb0, 21, 1, 2], [0xb0, 200, 1], [0xb0, 21, 200], [0x90, 36], [0x90, 36, 128], [21, 21, 21], [0x00, 0x00, 0x00], [0xe0, 0, 64], [0xd0, 64], [0xa0, 36, 64],
+                 [0xc0, 3], [0xfe], [0xff], [0xf0, 1, 0xf7], [0xf1, 3], [0xf3, 1], [0xf6], [0xf9], [0xfd], [0xf8, 1, 1], [0xf2, 1], [0xfa, 0], null, undefined, ""];
+    const answers = bad.map((d) => { try { pg.send(d); return "ok"; } catch (e) { return "threw: " + e.message; } });
+    midi.bad = { count: bad.length, threw: answers.filter((a) => a !== "ok"), unchanged: JSON.stringify(drive(100)) === before, beat: h.player.state().bpm,
+                 row: JSON.stringify(h.meter.children.map((r) => r.textContent)) === JSON.stringify(row) };
+    // a message without a time, or from a time to come: now
+    midi.bad.times = [0, null, 1e9].map((stamp, i) => { pg.send([0x90, 50 + i, 100], { ms: 1000 + i * 2000, stamp }); return drive(1250 + i * 2000)[3]; });
+  }
+  // ---- connecting, and why not ---------------------------------------------
+  {
+    const connect = async (options, mount, act = () => {}) => {
+      const { pg, h, drive } = await start([V("cc:21"), { turn: "click" }], options, mount), seen = { first: hintOf(h) };
+      pg.key("l"); await act(pg, h, seen); await settle(); pg.frame(pg.now + 20);
+      const to = [...pg.midi.ports.values()][0];
+      if (to && to.onmidimessage) pg.send([0xb0, 21, 127]);
+      return Object.assign(seen, { asked: pg.midi.asked, then: (pg.frame(pg.now + 20), hintOf(h)), later: (pg.frame(pg.now + 7000), hintOf(h)), rows: h.meter.children.map((r) => r.textContent), value: drive(pg.now + 20)[0] });
+    };
+    const click = (pg, h) => h.click(10), prompt = { state: "prompt" };
+    midi.connect = {
+      granted: await connect({}), prompt: await connect(prompt), click: await connect(prompt, undefined, click), twice: await connect(prompt, undefined, (pg, h) => { h.click(10); h.click(10); pg.key("x"); }),
+      key: await connect(prompt, undefined, (pg) => pg.key("x")), refused: await connect({ state: "prompt", answer: "no" }, undefined, click), denied: await connect({ state: "denied", answer: "no" }, undefined, click),
+      cannotSay: await connect({ state: null }, undefined, click), none: await connect({ has: false }, undefined, click), noDevice: await connect({ ports: [] }),
+      ja: await connect({ has: false }, { language: "ja" }), jaPrompt: await connect(prompt, { language: "ja" }),
+      stage: await connect(prompt, { controls: false, keys: false, sound: false }), stageNone: await connect({ has: false }, { controls: false, keys: false, sound: false }),
+      allowed: await connect(prompt, { controls: false, keys: false, sound: false }, (pg) => pg.midi.allow("granted")), // in another window
+      again: await connect({ state: "denied", answer: "granted" }, undefined, async (pg) => { pg.midi.allow("prompt"); await settle(); pg.midi.allow("granted"); pg.midi.allow("granted"); }),
+      long: await connect({ ports: ["x".repeat(500), "<b>y</b>"] })
+    };
+    // a picture without MIDI asks nothing, one with only its clock does; two players: one connection; a player gone hears no more
+    const none = midiPage(), n = none.mount();
+    n.player.update(canvasReel([{ turn: "click" }])); await settle(); none.frame(0); n.click(10); await settle();
+    const clock = midiPage(), c = clock.mount();
+    c.player.update(canvasReel([], {}, { tempo: { bpm: 120, midi: "clock" } })); await settle();
+    const two = midiPage(), a = two.mount(), b = two.mount();
+    [a, b].forEach((h) => h.player.update(midiReel([V("cc:21")]))); await settle(); two.frame(0);
+    two.send([0xb0, 21, 127]); two.frame(20);
+    const both = two.draws.slice(-2).map((d) => round(d.drive)[0]), heard = two.sb.AsobiPlayer._internals.midi.users.length;
+    a.player.destroy(); b.player.update(canvasReel([{ turn: "click" }]));
+    midi.asked = { none: [none.midi.asked, none.midi.statuses.length], clock: clock.midi.asked, two: two.midi.asked, both, heard, after: two.sb.AsobiPlayer._internals.midi.users.length };
+  }
+  // ---- plugged in and out: a key held on what is gone is up; back, it is heard again (once) ----
+  {
+    const { pg, h, drive } = await start([V("note:36"), V("cc:21"), M("note:36")], { ports: [] });
+    pg.key("l"); const row = () => (pg.frame(pg.now + 20), h.meter.children[0].textContent), rows = [row()];
+    pg.midi.plug("Pads"); rows.push(row());
+    pg.send([0x90, 36, 127]); pg.send([0xb0, 21, 127]);
+    const held = drive(pg.now + 20).slice(0, 2);
+    pg.midi.unplug("Pads"); rows.push(row());
+    const gone = drive(pg.now + 20).slice(0, 2);
+    pg.midi.back("Pads"); pg.midi.plug("Knobs"); rows.push(row());
+    let hits = 0; pg.sb.AsobiPlayer._internals.midi.users.push({ midi: () => { hits++; } });
+    pg.send([0x90, 36, 127]);
+    midi.plugs = { rows, held, gone, back: drive(pg.now + 20).slice(0, 2), hits };
+  }
+  // ---- P: a knob moves the picture that stands, a pad starts nothing; the meter; a value sent ------
+  {
+    const { pg, h, drive } = await start([V("cc:21"), M("note:36"), V("note:36", { hit: true })]);
+    drive(1000); pg.key("p"); drive(1100);
+    pg.send([0xb0, 21, 127]); pg.send([0x90, 36, 127]);
+    const stood = drive(1200), n = pg.draws.length;
+    drive(1300); const still = pg.draws.length === n;
+    pg.key("p"); midi.pause = { stood, still, on: drive(1400) };
+    pg.key("l"); pg.frame(1420); const text = () => h.meter.children.map((r) => r.textContent), rows = [text()];
+    pg.send([0xb4, 77, 64], { ms: 2000 }); pg.frame(2010); rows.push(text()); pg.send([0x90, 36, 127], { ms: 3000 }); pg.frame(3010); rows.push(text()); pg.frame(3400); rows.push(text());
+    midi.meter = rows;
+  }
+  // ---- what it starts and moves is sent, with the numbers it came with --------
+  {
+    const told = [], extra = { sends: [["/pad", V("note:36")], ["/switch", V("note:40", { hit: true, toggle: true })], ["/cutoff", V("cc:21")]] };
+    const { pg, h } = await start([], {}, { sound: false, send: (hit, rows) => told.push([hit === undefined ? null : hit, rows.map(round)]) });
+    h.player.update(canvasReel([M("note:36", { send: 0 }), M("note:40", { toggle: true, everys: [1], send: 1 })], { midi: ["note:36", "note:40", "cc:21"], toggles: ["note:40"] }, extra)); await settle();
+    const hits = () => told.splice(0).filter((m) => m[0] !== null).map((m) => m[1][m[0]]);
+    pg.frame(100); hits();
+    pg.send([0x90, 36, 127], { ms: 200 }); midi.sends = { pad: hits() };
+    pg.send([0x80, 36, 0], { ms: 300 }); midi.sends.off = hits();
+    pg.send([0x90, 40, 1], { ms: 1000 }); midi.sends.on = hits(); pg.send([0x90, 40, 1], { ms: 2000 }); midi.sends.again = hits();
+    pg.send([0xb0, 21, 127]); pg.frame(2100); midi.sends.state = told.pop();
+  }
+  // ---- MIDI Clock: 24 a beat; start, stop, continue, place ----------------
+  {
+    const clock = async (extra, options) => {
+      const s = await start([M("note:36")], Object.assign({ ports: ["DAW", "Drum"] }, options), extra, { tempo: { bpm: 120, midi: "clock" } });
+      s.beat = () => s.h.player.state().beat;
+      // ticks at +bpm+ from ms +from+ to +to+, +late+ on their way; the frames go on
+      s.ticks = (bpm, from, to, { port = "DAW", late = 0 } = {}) => { for (let t = from, f = from; t < to - 1e-6; t += 2500 / bpm) { s.pg.send([0xf8], { ms: t + late, late, port }); for (; f <= t; f += 1000 / 60) s.pg.frame(Math.max(f, s.pg.now)); } s.pg.now = Math.max(to, s.pg.now); s.pg.frame(s.pg.now); };
+      return s;
+    };
+    const out = {}, one = await clock(), tell = (s) => { const x = s.h.player.state(); return [x.bpm, x.beat, x.from]; };
+    out.before = tell(one);
+    one.pg.send([0xfa], { ms: 1000 }); one.ticks(150, 1000, 5000, { late: 3 }); out.start = tell(one); // 10 beats
+    one.pg.send([0xfc], { ms: 5000 }); one.ticks(150, 5000, 7000); out.stop = tell(one); // on, 15
+    one.pg.send([0xfb], { ms: 7000 }); one.ticks(150, 7000, 7800); out.goOn = tell(one); // from the 10th: 12
+    one.pg.send([0xf2, 0, 1], { ms: 7800 }); one.ticks(150, 7800, 8200); out.place = tell(one); // 128 sixteenths: beat 32, then 33
+    one.pg.send([0xfa], { ms: 8200 }); one.ticks(150, 8200, 9000); out.again = tell(one); // 2
+    // another one's clock counts only when this one has been quiet for a second
+    one.ticks(60, 9000, 9500, { port: "Drum" }); out.other = tell(one)[0];
+    one.pg.frame(10600); one.ticks(60, 10600, 13600, { port: "Drum" }); out.taken = tell(one)[0];
+    // silent from the start on: the picture's own tempo; ticks alone, without a start: the speed
+    const quiet = await clock(); quiet.pg.frame(2000); out.quiet = tell(quiet);
+    const joined = await clock(); joined.ticks(150, 1000, 5000); out.joined = tell(joined);
+    // a picture shown while it plays is at the place it has come to
+    const late = await clock(); late.pg.send([0xfa], { ms: 1000 }); late.ticks(150, 1000, 3000);
+    const second = late.pg.mount(); second.player.update(canvasReel([], {}, { tempo: { bpm: 120, midi: "clock" }, moving: true })); late.ticks(150, 3000, 4000); out.second = second.player.state().beat;
+    // what is sent goes by it
+    const told = [], sends = await clock({ send: (hit, rows, c, still, beat) => told.push(beat && Array.from(beat)) });
+    sends.h.player.update(canvasReel([], {}, { tempo: { bpm: 120, midi: "clock" }, moving: true, sends: [["/a"]] }));
+    sends.pg.send([0xfa], { ms: 1000 }); sends.ticks(150, 1000, 9000); out.sends = told.pop();
+    one.pg.key("l"); one.pg.frame(one.pg.now + 20); out.row = one.h.meter.children[0].textContent;
+    midi.clock = out;
+  }
+  // ---- two windows: while the hand is seen the stage takes what it is told, else its own ----------
+  {
+    const A = 1e12, B = A + 2500, reacts = [V("cc:21"), M("note:36", { length: 1 }), V("note:36", { hit: true }), M("note:40", { toggle: true, everys: [1] }), V("cc:22"), V("note:50")];
+    const hp = midiPage({ origin: A }), sp = midiPage({ origin: B }), hd = hp.mount(), st = sp.mount({ controls: false, keys: false, sound: false });
+    hd.player.update(midiReel(reacts)); await settle(); hp.frame(0); hp.send([0xb0, 22, 127], { ms: 1000 }); hp.send([0x90, 50, 127]); // before the stage is open
+    hp.frame(2500); st.player.update(midiReel(reacts)); await settle(); sp.frame(0);
+    let id;
+    const lead = () => hd.player.lead((m) => { id = m.id; sp.now = Math.max(sp.now, hp.now + A - B); st.player.follow(structuredClone(m)); });
+    lead();
+    const both = (ms, data) => { hp.send(data, { ms }); sp.send(data, { ms: ms + 4 + A - B, late: 4 }); };
+    const see = (ms) => { hp.frame(ms); sp.frame(ms + A - B); return [hp.last(), sp.last()].map((d) => round(d.drive)); };
+    const o = { told: see(2600) };
+    both(3000, [0x90, 36, 127]); both(3000, [0xb0, 21, 127]); o.hit = see(3250);
+    both(3300, [0x90, 40, 127]); o.on = see(3550); lead(); see(3560);
+    // hidden: no frames there, and the stage goes on by its own
+    hp.document.hidden = true; (hp.doc.visibilitychange || []).forEach((fn) => fn());
+    const stage = (ms) => { sp.frame(ms + A - B); return round(sp.last().drive); };
+    both(6000, [0x90, 36, 127]); both(6000, [0x90, 40, 127]); both(6000, [0xb0, 21, 0]); both(6000, [0xb0, 22, 0]);
+    o.hidden = [stage(6250), stage(7200)];
+    hp.document.hidden = false; hp.now = 7300; (hp.doc.visibilitychange || []).forEach((fn) => fn()); lead(); o.back = see(7400);
+    // names it does not have, and values that are not numbers
+    const bad = [[["cc:21", "1"]], [["cc:21"]], [["cc:21", NaN]], [7], "x", { "cc:21": 1 }].map((midi) => { try { return st.player.follow({ type: "values", id, sliders: {}, mouse: null, midi }); } catch (e) { return "threw"; } });
+    o.messages = { bad, other: st.player.follow({ type: "values", id, sliders: {}, mouse: null, midi: [["cc:99", 1]] }), older: st.player.follow({ type: "values", id, sliders: {}, mouse: null }), after: see(7500) };
+    const seen = sp.sb.AsobiPlayer._internals.midi.now; o.messages.kept = seen.has("cc:99");
+    midi.windows = o;
+  }
+  return midi;
+};
+midiChecks().then((midi) => { out.midi = midi; console.log(JSON.stringify(out)); });

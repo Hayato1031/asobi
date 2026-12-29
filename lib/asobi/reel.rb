@@ -427,14 +427,14 @@ module Asobi
     end
 
     # Does +reaction+ (a Reaction or a Plan::React) use a slider, a switch,
-    # a band of a sound, a value of a key or of the beat, or OSC (a value,
-    # or on_osc after a motion: DESIGN.md section 17)? Or is it the part of
-    # a word that was given a value, circle(10 + low * 40), or a sum in by
-    # (section 18)?
+    # a band of a sound, a value of a key or of the beat, OSC (a value, or
+    # on_osc after a motion: DESIGN.md section 17) or MIDI (section 19)? Or is
+    # it the part of a word that was given a value, circle(10 + low * 40), or
+    # a sum in by (section 18)?
     def svg_values?(reaction)
       reaction.is_a?(ValuePart) || (reaction.is_a?(Reaction) && outside_beats?(reaction.motion)) ||
         !reaction.slider.nil? || !reaction.band.nil? || reaction.toggle == true || !reaction.beat.nil? ||
-        !reaction.osc.nil? || !reaction.curve.nil? || (reaction.turn == "value" && !reaction.key.nil?)
+        !reaction.osc.nil? || !reaction.midi.nil? || !reaction.curve.nil? || (reaction.turn == "value" && !reaction.key.nil?)
     end
 
     # Does something in +motion+ follow beats from outside (bpm on_osc(...),

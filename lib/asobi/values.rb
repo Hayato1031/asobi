@@ -3,8 +3,8 @@
 module Asobi
   # A value: a number from 0 to 1 that changes in the browser while the
   # picture plays, and never runs Ruby again (DESIGN.md section 16, D2).
-  # by, on_beat, when_pressed and on_osc, written without a receiver, make
-  # one (see Asobi::Values):
+  # by, on_beat, when_pressed, on_osc and on_midi, written without a receiver,
+  # make one (see Asobi::Values):
   #
   #   knob = by(:slider, :size)          a slider named size: 0 to 1, 0 at first
   #   by(:slider, :size, start: 0.5)     the same slider, starting half way (0.5.0)
@@ -16,6 +16,9 @@ module Asobi
   #   by(:osc, "/bass")                  the first number OSC sends to /bass (0.4.1, DESIGN.md section 17), 0 at first
   #   by(:osc, "/note", in: 0..127)      the same, from 0..127 to 0 to 1
   #   on_osc("/kick")                    1 each time OSC sends to /kick, back to 0 in half a second
+  #   by(:midi, cc: 21)                  a knob of a MIDI controller (0.6.0, DESIGN.md section 19), 0 until it is turned
+  #   by(:midi, note: 36)                how hard a pad or key is held, 0 when it is let go
+  #   on_midi(note: 36)                  1 each time it is hit, back to 0 in half a second (toggle: true, a switch)
   #
   # Written after a motion, by picks the motion's frame by the value, as
   # by(:mouse_x) does (see Motion#by), so one value can move many pictures:
@@ -39,15 +42,18 @@ module Asobi
   # slider is the same value with start: and without.
   #
   #   source  "slider", "mouse_x", "mouse_y", "mic", "music", "beat", "key",
-  #           "toggle" (a key that switches), "osc" (a number OSC sends)
-  #           or "osc_hit" (OSC sending at all: on_osc)
+  #           "toggle" (a key that switches), "osc" (a number OSC sends),
+  #           "osc_hit" (OSC sending at all: on_osc), "midi" (a knob, a pad
+  #           held), "midi_hit" and "midi_toggle" (on_midi), or "midi_clock"
+  #           (on_midi(:clock), for bpm alone)
   #   args    what the source needs: a slider's name ("size"), the part of
   #           a sound ("low", "mid", "high" or "pitch"; none for how loud),
   #           where a beat is heard ("mic" or "music"), a key ("1"); for
   #           one band of a sound (source "band"), the sound, the band and
   #           how many bands there are (["music", 3, 32]: the fourth of
   #           by(:music, bands: 32)); for OSC, the address ("/bass"), and
-  #           the ends of in: when it has one (["/note", 0, 127])
+  #           the ends of in: when it has one (["/note", 0, 127]); for
+  #           MIDI, its name (["cc:21"]: Asobi::Midi)
   #   sum     what is done with it, or nil for the value itself: a frozen
   #           Array of the operator (see Sums.work) and what it works on,
   #           numbers and Arrays like it, with :v for the value.
@@ -139,13 +145,21 @@ module Asobi
     # Does it follow OSC (by(:osc, ...) or on_osc)?
     def osc? = source == "osc" || source == "osc_hit"
 
+    # The knob, pad or key of a MIDI controller it follows (Asobi::Midi), else nil.
+    def midi = (args.first if %w[midi midi_hit midi_toggle].include?(source))
+
+    # The key, or the pad, that switches it (toggle: true), else nil.
+    def switch = (args.first if %w[toggle midi_toggle].include?(source))
+
     # The fields of the reaction it makes after a motion (Motion#by, and
     # the react of a reel): { slider: "size" }, { beat: "mic" },
     # { key: "1" }, { key: "1", toggle: true }, or, as by(:mic, :low)
     # always made, { from: "mic", what: "low" }; one band of a sound is
     # { from: "music", band: 3, bands: 32 }; OSC is { osc: "/bass" },
     # { osc: "/note", lo: 0, hi: 127 } (in: 0..127) or, for on_osc,
-    # { osc: "/kick", hit: true }. Its sum is not in them (see curve).
+    # { osc: "/kick", hit: true }; MIDI is { midi: "cc:21" }, and for on_midi
+    # { midi: "note:36", hit: true } (toggle: true too, for a switch). Its
+    # sum is not in them (see curve). on_midi(:clock) makes none: it is for bpm.
     def reaction
       name = args.first
       return { from: args[0], band: args[1], bands: args[2] } if banded?
@@ -157,6 +171,10 @@ module Asobi
       when "toggle" then { key: name, toggle: true }
       when "osc" then ranged? ? { osc: name, lo: args[1], hi: args[2] } : { osc: name }
       when "osc_hit" then { osc: name, hit: true }
+      when "midi" then { midi: name }
+      when "midi_hit" then { midi: name, hit: true }
+      when "midi_toggle" then { midi: name, hit: true, toggle: true }
+      when "midi_clock" then raise Midi.clock_elsewhere
       else { from: source, what: name }
       end
     end
@@ -193,6 +211,10 @@ module Asobi
       when "band" then "by(:#{args[0]}, bands: #{args[2]})[#{args[1]}]"
       when "osc" then ranged? ? "by(:osc, #{name.inspect}, in: #{args[1]}..#{args[2]})" : "by(:osc, #{name.inspect})"
       when "osc_hit" then "on_osc(#{name.inspect})"
+      when "midi" then "by(:midi, #{Midi.written(name)})"
+      when "midi_hit", "midi_toggle", "midi_clock"
+        given = [Midi.written(name), ("toggle: true" if source == "midi_toggle")].compact.reject(&:empty?)
+        given.empty? ? "on_midi" : "on_midi(#{given.join(", ")})"
       else "by(#{[source, *args].map { ":#{_1}" }.join(", ")})"
       end
     end
@@ -200,8 +222,9 @@ module Asobi
     # Does it turn its numbers from a range of its own (in: 0..127)?
     def ranged? = source == "osc" && args.size == 3
 
-    # The source as inspect names it: on_osc for OSC sending at all.
-    def shown_source = source == "osc_hit" ? "on_osc" : source
+    # The source as inspect names it: on_osc for OSC sending at all, on_midi
+    # for a pad that is hit.
+    def shown_source = { "osc_hit" => "on_osc", "midi_hit" => "on_midi", "midi_clock" => "on_midi", "midi_toggle" => "toggle" }.fetch(source, source)
 
     # Names, keys and addresses as written (in quotes); the other arguments
     # are words; the ends of in: as a range.
@@ -233,13 +256,16 @@ module Asobi
       # +start+, its start:), the pointer, a sound and its part, or OSC and
       # its address (with +range+, the in: of by(:osc, "/note", in: 0..127)),
       # with the teaching errors of Motion#by. +range+ goes with :osc alone
-      # (:in_only_osc), +start+ with :slider (:bad_start).
-      def by(source, what = nil, range = nil, start = nil)
+      # (:in_only_osc), +start+ with :slider (:bad_start), and +midi+ (cc:,
+      # note: and channel:, those that were written) with :midi (:midi_only).
+      def by(source, what = nil, range = nil, start = nil, midi = {})
         from = Reactions.value_source(source)
-        no_start!(source, what, start, in: range) unless from == "slider"
+        no_start!(source, what, start, in: range, **midi) unless from == "slider"
+        Midi.none!(midi, written(source, what, **midi)) unless from == "midi"
         return osc(what, range) if from == "osc"
 
-        no_range!(source, what, range)
+        no_range!(source, what, range, **midi)
+        return new(source: "midi", args: [Midi.followed(what, midi)]) if from == "midi"
         return slider(what, start) if from == "slider"
 
         part = Reactions.sound_part(from, what)
@@ -252,14 +278,15 @@ module Asobi
       # be :mic or :music, with no +what+ (the part of the sound): the
       # bands are the parts. Teaching errors: :bands_need_sound, and
       # need_whole or need_between for +n+; an in: (+range+) is
-      # :in_only_osc, a +start+ :bad_start.
-      def bands(from, n, what = nil, range = nil, start = nil)
+      # :in_only_osc, a +start+ :bad_start, and +midi+ (cc: ...) :midi_only.
+      def bands(from, n, what = nil, range = nil, start = nil, midi = {})
         source = Reactions.value_source(from)
         unless %w[mic music].include?(source) && what.nil?
           raise Messages.error(ArgumentError, :bands_need_sound, got: written(from, what, bands: n))
         end
         no_range!(from, what, range, bands: n)
         no_start!(from, what, start, bands: n)
+        Midi.none!(midi, written(from, what, bands: n, **midi))
 
         example = "by(:music, bands: 32)"
         count = Check.whole(n, word: :by, name: :bands, example:, min: 1)
@@ -269,13 +296,15 @@ module Asobi
 
       # What Motion#by follows: +thing+ itself when it is a value (alone),
       # else the value of by(+thing+, +what+) (+range+: its in:, +start+: its
-      # start:). A value given whole takes neither (they belong inside
-      # by(:osc, ...) and by(:slider, ...)).
-      def of(thing, what, range = nil, start = nil)
-        return by(thing, what, range, start) unless thing.is_a?(Value) && what.nil?
+      # start:, +midi+: its cc:, note: and channel:). A value given whole takes
+      # none of them (they belong inside by(:osc, ...), by(:slider, ...) and
+      # by(:midi, ...)).
+      def of(thing, what, range = nil, start = nil, midi = {})
+        return by(thing, what, range, start, midi) unless thing.is_a?(Value) && what.nil?
 
         no_range!(thing, what, range)
         no_start!(thing, what, start)
+        Midi.none!(midi, written(thing, what, **midi))
         return thing unless thing.color?
 
         raise Messages.error(ArgumentError, :bad_value_source, got: thing.code, sources: Reactions.list(Reactions::VALUE_SOURCES))
@@ -309,6 +338,16 @@ module Asobi
       # The value of on_osc(+address+): 1 each time OSC sends to it, back
       # to 0 in half a second.
       def osc_hit(address) = new(source: "osc_hit", args: [osc_address(address, :on_osc)])
+
+      # The value of on_midi(+what+, cc:, note:, channel:): 1 each time a pad
+      # or key is hit (or a button's CC goes up past the middle), back to 0 in
+      # half a second; with +toggle+, each hit switches it between 0 and 1.
+      # on_midi(:clock) is the beat of a MIDI clock, for bpm alone.
+      def midi_hit(what, toggle, midi)
+        switch = Reactions.toggle(toggle)
+        name = Midi.hit(what, switch && Midi.clock?(what) ? { **midi, toggle: } : midi)
+        new(source: name == "clock" ? "midi_clock" : switch ? "midi_toggle" : "midi_hit", args: [name])
+      end
 
       # +address+ as an OSC address (OSC_ADDRESS; a frozen UTF-8 String), or
       # a teaching error for +word+ (:by or :on_osc, which listen; :sending or
@@ -1910,13 +1949,13 @@ module Asobi
   end
 
   # The words that make values, written without a receiver: by, on_beat,
-  # when_pressed and on_osc (see Value). With require "asobi" they work everywhere,
-  # like the shape words (Asobi::TopLevel makes them private methods of
-  # every object). Inside a class that includes Asobi::Art the same bare
+  # when_pressed, on_osc and on_midi (see Value). With require "asobi" they
+  # work everywhere, like the shape words (Asobi::TopLevel makes them private
+  # methods of every object). Inside a class that includes Asobi::Art the same bare
   # words are the picture's own reaction words, as spin is its own motion
   # word (Ruby finds Art's first), and with require "asobi/pure" Object has
-  # none: there, Asobi.by(...), Asobi.on_beat, Asobi.when_pressed(...)
-  # and Asobi.on_osc(...) make values (D15).
+  # none: there, Asobi.by(...), Asobi.on_beat, Asobi.when_pressed(...),
+  # Asobi.on_osc(...) and Asobi.on_midi(...) make values (D15).
   #
   # Values also keeps the names of the sliders a run of a sketch makes, in
   # the order it makes them (the code read from the top): the order the
@@ -1938,11 +1977,16 @@ module Asobi
     # :osc follows the first number OSC sends to an address (0 to 1, or
     # with in:, from that range), 0 until one comes (DESIGN.md section 17).
     #   by(:osc, "/bass"), by(:osc, "/note", in: 0..127)
+    # :midi follows a MIDI controller (DESIGN.md section 19): a knob or fader
+    # (cc:, 0 until it is turned), a pad or key (note:, how hard it is held),
+    # or how high the last key was. channel: is for one channel of it alone.
+    #   by(:midi, cc: 21), by(:midi, note: 36), by(:midi, :pitch), by(:midi, cc: 21, channel: 2)
     # A block is a mistake (:by_no_block): no Ruby runs while it plays.
-    def by(source, what = nil, toggle: nil, bands: nil, start: nil, in: nil)
+    def by(source, what = nil, toggle: nil, bands: nil, start: nil, in: nil, cc: nil, note: nil, channel: nil)
       Reactions.no_toggle(:by, toggle)
       range = binding.local_variable_get(:in)
-      found = bands.nil? ? Value.by(source, what, range, start) : Value.bands(source, bands, what, range, start)
+      midi = { cc:, note:, channel: }.compact
+      found = bands.nil? ? Value.by(source, what, range, start, midi) : Value.bands(source, bands, what, range, start, midi)
       return found unless block_given?
 
       listed = "by(:#{source}, bands: #{found.size}).map { |band| star.pulse.by(band) }" if bands
@@ -1970,6 +2014,17 @@ module Asobi
     def on_osc(address = nil, toggle: nil)
       Reactions.no_toggle(:on_osc, toggle)
       Value.osc_hit(address)
+    end
+
+    # A value that is 1 each time a pad or key of a MIDI controller is hit
+    # (any, without note:), or a button that sends a CC (cc:), and back to 0 in
+    # half a second, as on_beat; with toggle: true, each hit switches it as
+    # when_pressed's does (DESIGN.md section 19).
+    #   show flower, glitch: on_midi(note: 36)
+    # on_midi(:clock) is the beat of a DAW or a drum machine, for bpm:
+    #   bpm on_midi(:clock)
+    def on_midi(what = nil, cc: nil, note: nil, channel: nil, toggle: false)
+      Value.midi_hit(what, toggle, { cc:, note:, channel: }.compact)
     end
 
     # Every word of this module, made private wherever it is included
@@ -2133,8 +2188,8 @@ module Asobi
     end
   end
 
-  # Asobi.by(...), Asobi.on_beat, Asobi.when_pressed(...), Asobi.on_osc(...):
-  # values anywhere, also inside a class that includes Asobi::Art and with
-  # require "asobi/pure".
+  # Asobi.by(...), Asobi.on_beat, Asobi.when_pressed(...), Asobi.on_osc(...),
+  # Asobi.on_midi(...): values anywhere, also inside a class that includes
+  # Asobi::Art and with require "asobi/pure".
   extend Values
 end

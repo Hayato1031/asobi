@@ -14,7 +14,7 @@
 # writes OUT_DIR/bases/NAME.json (the reels the cases come from),
 # OUT_DIR/cases.jsonl (a case's JSON on each line), OUT_DIR/moving.jsonl
 # (the same from the moving reels, with SEED + 1), OUT_DIR/values.jsonl
-# (stage 3's sliders and toggles, 0.4.1's OSC and 0.5.0's curves at random,
+# (stage 3's sliders and toggles, 0.4.1's OSC, 0.5.0's curves and 0.6.0's MIDI at random,
 # with SEED + 3: [whether the check passes it, the reel]),
 # OUT_DIR/items.jsonl (the same of 0.5.0's items and tracks, with SEED + 5) and
 # OUT_DIR/beats.jsonl (the same of 0.6.0's tempo and beats, with SEED + 7).
@@ -196,9 +196,10 @@ module CanvasFuzz
   # A react's fields by its turn, as check.js copies them.
   TURNS = { "click" => %w[toggle sound note], "hover" => %w[once sound note], "key" => %w[key toggle sound note],
             "beat" => %w[from sound note], "osc" => %w[osc sound note],
-            "value" => %w[key from slider beat what band osc lo hi hit curve toggle] }.freeze
-  ORDER = %w[turn once key from slider beat what band osc lo hi hit curve toggle sound note].freeze
-  SOURCES = %w[key from slider beat osc].freeze
+            "midi" => %w[midi toggle sound note],
+            "value" => %w[key from slider beat what band osc midi lo hi hit curve toggle] }.freeze
+  ORDER = %w[turn once key from slider beat what band osc midi lo hi hit curve toggle sound note].freeze
+  SOURCES = %w[key from slider beat osc midi].freeze
   # [good, bad] for each field.
   FIELDS = {
     "key" => [["1", "a", "ArrowUp", "Enter", " ", "😀", "F12"], ["", "ab-c", "a ", "1a", 1]],
@@ -214,6 +215,9 @@ module CanvasFuzz
     "note" => [[0, 60, 127], [128, -1]],
     "osc" => [["/bass", "/kick", "/1/fader2", "/dirt/play.1_x-Y", "/__proto__", "/constructor", "/" + ("a" * 63)],
               ["bass", "/", "/" + ("a" * 64), "/ba ss", "/a*", "/bass\n", "/bassé", "__proto__", "constructor", "", 1, nil, ["/bass"]]],
+    "midi" => [%w[cc:21 cc:0 cc:127 cc:21@2 note:36 note:36@16 note:* note:*@10 pitch pitch@1],
+               ["cc:128", "cc:-1", "cc:01", "cc:1.5", "cc:*", "cc:", "cc", "CC:21", "note:36@0", "note:36@17", "note:36@", "note:36@02", "pitch:1", "pitch@", "clock",
+                "note:36\n", " cc:21", "cc:21@2@2", "", 21, nil, ["cc:21"]]],
     "lo" => [[0, -1.5, 0.25, 127], ["0", nil, true, {}]], # (Infinity: canvas-check.js's attacks; these are parsed again in Ruby)
     "hi" => [[1, 0.5, -2, 64], ["1", nil, [1], false]],
     "hit" => [[true], [false, "true", 1, nil]],
@@ -225,15 +229,16 @@ module CanvasFuzz
   ADDRESS = %r{\A/[A-Za-z0-9_./-]{1,63}\z}
 
   # +count+ cases: [whether check.js passes it, the reel], as JSON. Now and
-  # then 14 to 18 sliders, toggles or OSC addresses (around the 16 a picture
-  # may have), or one slider of any name.
+  # then 14 to 18 sliders, toggles or OSC addresses, or 30 to 34 MIDI names
+  # (around the 16 and the 32 a picture may have), or one slider of any name.
   def values_cases(count: COUNT, seed: SEED + 3)
     random = Random.new(seed)
     Array.new(count) do
       reacts = case random.rand(16)
                when 0 then crowd(random)
                when 1 then [{ "turn" => "value", "slider" => copy(FIELDS["slider"].flatten(1).sample(random:)) }]
-               when 2, 3 then Array.new(random.rand(1..4)) { values_react(random, osc: true) }
+               when 2, 3 then Array.new(random.rand(1..4)) { values_react(random, only: "osc") }
+               when 4, 5 then Array.new(random.rand(1..2)) { values_react(random, only: "midi") }
                else Array.new(random.rand(1..(random.rand(10).zero? ? 18 : 4))) { values_react(random) }
                end
       values = values_of(reacts, random)
@@ -242,28 +247,29 @@ module CanvasFuzz
   end
 
   def crowd(random)
-    kind = random.rand(3)
-    Array.new(random.rand(14..18)) do |i|
+    kind = random.rand(4)
+    Array.new(random.rand(kind == 3 ? 30..34 : 14..18)) do |i|
       case kind
       when 0 then { "turn" => "value", "slider" => "knob #{i}" }
       when 1 then { "turn" => %w[key value].sample(random:), "key" => "F#{i + 1}", "toggle" => true }
-      else { "turn" => %w[osc value].sample(random:), "osc" => "/knob/#{i}" }
+      when 2 then { "turn" => %w[osc value].sample(random:), "osc" => "/knob/#{i}" }
+      else { "turn" => %w[midi value].sample(random:), "midi" => "cc:#{i}" }
       end
     end
   end
 
-  # A react of any turn; osc: a value of an address or a turn "osc".
-  def values_react(random, osc: false)
-    turn = osc ? %w[value osc].sample(random:) : random.rand(30).zero? ? %w[slider toggle press].sample(random:) : TURNS.keys.sample(random:)
+  # A react of any turn; only: "osc" or "midi", a value of one or that turn.
+  def values_react(random, only: nil)
+    turn = only ? ["value", only].sample(random:) : random.rand(30).zero? ? %w[slider toggle press].sample(random:) : TURNS.keys.sample(random:)
     allowed = TURNS.fetch(turn, [])
     react = { "turn" => turn }
     sources = turn == "value" ? SOURCES.sample(random.rand(12).zero? ? [0, 2].sample(random:) : 1, random:) : []
-    sources = ["osc"] if osc && turn == "value" && random.rand(12).positive?
+    sources = [only] if only && turn == "value" && random.rand(12).positive?
     sources.each { react[_1] = field(_1, random) }
     heard = %w[mic music].include?(react["from"])
-    chance = { "key" => 14, "from" => 18, "osc" => 19, "toggle" => react.key?("key") || turn == "click" ? 10 : 1, "once" => 10, "sound" => 4, "note" => 4,
+    chance = { "key" => 14, "from" => 18, "osc" => 19, "midi" => 19, "toggle" => react.key?("key") || %w[click midi].include?(turn) ? 10 : react.key?("midi") ? 6 : 1, "once" => 10, "sound" => 4, "note" => 4,
                "what" => heard ? 6 : 1, "band" => heard ? 5 : 1, "curve" => 5 } # in 20
-    ((turn == "key" ? ["key"] : []) + (turn == "beat" ? ["from"] : []) + (turn == "osc" ? ["osc"] : []) + (allowed - SOURCES - %w[lo hi hit])).each do |name|
+    ((turn == "key" ? ["key"] : []) + (turn == "beat" ? ["from"] : []) + (%w[osc midi] & [turn]) + (allowed - SOURCES - %w[lo hi hit])).each do |name|
       react[name] = field(name, random) if random.rand(20) < chance.fetch(name)
     end
     # an address's in: (lo and hi) or hit, now and then one alone, both, or on another source
@@ -272,8 +278,17 @@ module CanvasFuzz
       pick.each { react[_1] = field(_1, random) }
       react["hi"] = react["lo"] if pick.size == 2 && random.rand(16).zero?
     end
+    midi_fit(react, random) if react["midi"].is_a?(String) && random.rand(10).positive?
     react[(ORDER - allowed - ["turn"]).sample(random:)] = field(ORDER[1..].sample(random:), random) if random.rand(16).zero?
     react.sort_by { ORDER.index(_1.first) || ORDER.size }.to_h
+  end
+
+  # A MIDI name that goes with the rest of its react: any key and a switch are
+  # hits, a pitch is none.
+  def midi_fit(react, random)
+    value = react["turn"] == "value"
+    react["hit"] = true if value && (react["toggle"] || react["midi"].include?("*") || random.rand(3).zero?)
+    react["midi"] = react["midi"].sub("pitch", "note:60") if !value || react.key?("hit")
   end
 
   def field(name, random)
@@ -285,10 +300,12 @@ module CanvasFuzz
   def values_of(reacts, random)
     values = {}
     sliders = reacts.filter_map { _1["slider"] if _1.key?("slider") }.uniq
-    toggles = reacts.filter_map { _1["key"] if _1["toggle"] && _1.key?("key") }.uniq
+    toggles = reacts.filter_map { _1["key"] || _1["midi"] if _1["toggle"] }.uniq
     addresses = reacts.filter_map { _1["osc"] if _1.key?("osc") }.uniq
-    { "sliders" => [sliders, FIELDS["slider"]], "toggles" => [toggles, FIELDS["key"]], "osc" => [addresses, FIELDS["osc"]] }.each do |name, (used, (good, bad))|
-      next if used.empty? && random.rand(10).positive?
+    names = reacts.filter_map { _1["midi"] if _1.key?("midi") }.uniq
+    { "sliders" => [sliders, FIELDS["slider"]], "toggles" => [toggles, FIELDS["key"]], "osc" => [addresses, FIELDS["osc"]],
+      "midi" => [names, FIELDS["midi"]] }.each do |name, (used, (good, bad))|
+      next if used.empty? && random.rand(13).positive? # (five lists: about one case in three has one too many)
 
       list = used.shuffle(random:)
       case random.rand(20)
@@ -306,7 +323,7 @@ module CanvasFuzz
     when 0, 1 then values["starts"] = Array.new(sliders) { [0, 0.5, 1, 0.33333].sample(random:) }
     when 2 then values["starts"] = copy(ODD_STARTS.sample(random:))
     end
-    values = values.sort_by { %w[sliders starts toggles bands osc].index(_1.first) }.to_h # as Ruby writes them
+    values = values.sort_by { %w[sliders starts toggles bands osc midi].index(_1.first) }.to_h # as Ruby writes them
     values.empty? && random.rand(20).positive? ? nil : values
   end
 
@@ -343,13 +360,33 @@ module CanvasFuzz
   def address?(name) = name.is_a?(String) && name.match?(ADDRESS)
   def number?(v) = v.is_a?(Numeric) && v.finite?
 
+  # cc: and note: with 0 to 127, note:* and pitch, each with @1 to @16 or without.
+  def midi?(name)
+    return false unless name.is_a?(String)
+
+    what, channel, more = name.split("@", -1)
+    kind, number, rest = what.to_s.split(":", -1)
+    in_range = ->(text, range) { range.include?(text.to_i) && text == text.to_i.to_s }
+    return false if more || rest || !(channel.nil? || in_range.(channel, 1..16))
+
+    kind == "pitch" ? number.nil? : (kind == "note" && number == "*") || (%w[cc note].include?(kind) && in_range.(number.to_s, 0..127))
+  end
+
+  # A pitch is a value, any key a hit; only a hit is a switch.
+  def midi_pass?(react)
+    return react["turn"] != "midi" unless react.key?("midi")
+
+    hit = react["turn"] == "midi" || react.key?("hit")
+    hit ? !react["midi"].start_with?("pitch") : !react["midi"].include?("*") && !react.key?("toggle")
+  end
+
   def react_pass?(react, bands)
     turn = react["turn"]
     good = { "key" => method(:key?), "slider" => method(:slider?), "toggle" => true.method(:equal?), "once" => true.method(:equal?),
              "from" => (turn == "beat" ? %w[mic music] : %w[mouse_x mouse_y mic music]).method(:include?),
              "beat" => %w[mic music].method(:include?), "what" => %w[low mid high pitch].method(:include?),
              "band" => ->(v) { v.is_a?(Integer) && v >= 0 && v < bands }, "sound" => %w[pop kick snare hat clap bell].method(:include?),
-             "note" => ->(v) { v.is_a?(Integer) && v.between?(0, 127) }, "osc" => method(:address?),
+             "note" => ->(v) { v.is_a?(Integer) && v.between?(0, 127) }, "osc" => method(:address?), "midi" => method(:midi?),
              "lo" => method(:number?), "hi" => method(:number?), "hit" => true.method(:equal?),
              "curve" => ->(v) { v.is_a?(Array) && v.size.between?(2, 61) && v.all? { |n| number?(n) && n.between?(0, 1) } } }
     return false unless TURNS.key?(turn) && (react.keys - ["turn"] - TURNS[turn]).empty?
@@ -358,10 +395,10 @@ module CanvasFuzz
     !(react.key?("sound") && react.key?("note")) && !(react.key?("what") && react.key?("band")) &&
       (!(react.key?("what") || react.key?("band")) || %w[mic music].include?(react["from"])) &&
       (turn != "beat" || react.key?("from")) && (turn != "value" || SOURCES.count { react.key?(_1) } == 1) &&
-      (!react.key?("toggle") || react.key?("key") || turn == "click") && (turn != "osc" || react.key?("osc")) &&
+      (!react.key?("toggle") || react.key?("key") || react.key?("midi") || turn == "click") && midi_pass?(react) && (turn != "osc" || react.key?("osc")) &&
       (!(react.key?("lo") || react.key?("hi")) || (react.key?("osc") && !react.key?("hit") && number?(react["lo"]) &&
                                                    number?(react["hi"]) && react["lo"] != react["hi"])) &&
-      (!react.key?("hit") || react.key?("osc"))
+      (!react.key?("hit") || react.key?("osc") || react.key?("midi"))
   end
 
   # Where the sliders start: a number from 0 to 1 for each of them.
@@ -370,8 +407,9 @@ module CanvasFuzz
   end
 
   def values_declared?(reacts, values)
-    used = { "sliders" => reacts.filter_map { _1["slider"] }.uniq, "toggles" => reacts.filter_map { _1["key"] if _1["toggle"] }.uniq,
-             "osc" => reacts.filter_map { _1["osc"] }.uniq }
+    used = { "sliders" => reacts.filter_map { _1["slider"] }.uniq, "toggles" => reacts.filter_map { _1["key"] || _1["midi"] if _1["toggle"] }.uniq,
+             "osc" => reacts.filter_map { _1["osc"] }.uniq, "midi" => reacts.filter_map { _1["midi"] }.uniq }
+    good = { "sliders" => method(:slider?), "toggles" => ->(v) { key?(v) || midi?(v) }, "osc" => method(:address?), "midi" => method(:midi?) }
     banded = reacts.any? { _1.key?("band") }
     return used.values.all?(&:empty?) && !banded if values.nil?
     return false if values.empty? || banded != values.key?("bands")
@@ -381,7 +419,7 @@ module CanvasFuzz
       list = values[name]
       next !values.key?(name) if names.empty?
 
-      list.is_a?(Array) && list.size.between?(1, 16) && list.all? { { "sliders" => method(:slider?), "toggles" => method(:key?) }.fetch(name, method(:address?)).call(_1) } &&
+      list.is_a?(Array) && list.size.between?(1, name == "midi" ? 32 : 16) && list.all? { good[name].call(_1) } &&
         list.uniq.size == list.size && list.sort == names.sort
     end
   end
