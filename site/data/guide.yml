@@ -271,8 +271,8 @@
         planet = circle(4).colored(:skyblue).orbit(radius: 30, every: 5)
         show sun + planet, on: :black
     - text:
-        en: "To keep time with music, count in beats. `bpm 128` sets the tempo, and every motion word takes `beats:` in place of `every:`. Change that one number, and every motion follows."
-        ja: "曲に合わせるときは、拍で数えます。`bpm 128` でテンポを決めると、どの動きの言葉も `every:` の代わりに `beats:` を受け取ります。その1つの数を変えれば、動きが全部ついてきます。"
+        en: "To keep time with music, count in beats. `bpm 128` sets the tempo, and every motion word takes `beats:` in place of `every:`. Change that one number, and every motion follows. (The beat can also come from Sonic Pi, a DAW or your own finger: see “Play it by hand”.)"
+        ja: "曲に合わせるときは、拍で数えます。`bpm 128` でテンポを決めると、どの動きの言葉も `every:` の代わりに `beats:` を受け取ります。その1つの数を変えれば、動きが全部ついてきます。(Sonic Pi や DAW、自分の指からも拍を受け取れます。「手元で操る」の章にあります。)"
       code: |
         bpm 128
         flower = petal.repeat(8).in_fan.colored(:crimson, :navy)
@@ -569,6 +569,12 @@
         en: "For a projector, choose Stage window in that bar. It opens a second, clean window with the same picture and code, and no buttons. It makes no sound, so a song plays once, from your own window, while pictures that react still move on the stage."
         ja: "プロジェクターに映すときは、そのバーの「別ウィンドウ」を選びます。同じ絵とコードを映す、ボタンのないきれいなウィンドウが開きます。別ウィンドウは音を出さないので、曲は自分のウィンドウから1回だけ流れ、反応する絵も別ウィンドウでそのまま動きます。"
     - text:
+        en: "One screen is enough for a performance, too. Press `F`: the picture fills the screen, and moving the mouse brings up nothing. Press `Enter`, and write over the picture itself. `⌘+Enter` (`Ctrl+Enter` on Windows and Linux) saves what you wrote to your file and runs it. `Esc` stops writing, `C` hides the code, `Tab` shows your knobs and keys, and `F` leaves. If you make a mistake, the last picture plays on, and the error is a line or two at the bottom."
+        ja: "1つの画面だけでも本番ができます。`F` キーを押すと、絵が画面いっぱいに広がり、マウスを動かしても何も出ません。`Enter` キーで、絵の上にそのまま書けます。`⌘+Enter`(Windows と Linux は `Ctrl+Enter`)で、書いたものをファイルに保存して反映します。`Esc` で書くのをやめ、`C` でコードを隠し、`Tab` でつまみとキーを出し、`F` で終わります。間違えても前の絵が動き続け、エラーは画面の下に1〜2行だけ出ます。"
+    - text:
+        en: "Only the window that asobi opened can write, and only to the sketch you started. On Linux, or with `--no-open`, open the address that the terminal shows, with the `#` and the long key at its end. That key opens your file for writing, so keep the address to yourself. In any other window you can read the code, and a line at the bottom says why you cannot write."
+        ja: "書けるのは、asobi が開いたウィンドウだけです。書く先も、起動したスケッチだけです。Linux と `--no-open` のときは、ターミナルに出る、最後に `#` と長い合言葉の付いた住所を開きます。この合言葉があればファイルに書けるので、住所は人に見せないでください。ほかのウィンドウではコードを読むだけで、書けない理由が画面の下に1行出ます。"
+    - text:
         en: "`show` can also take a background (`on:`) and a paper size (`paper:`)."
         ja: "`show` には、背景の色(`on:`)と紙の大きさ(`paper:`)も渡せます。"
       code: |
@@ -620,8 +626,8 @@
         show flower + halo.fade(from: 0, to: 1).by(scene), on: :black,
              glitch: when_pressed("g", toggle: true)
     - text:
-        en: "Two more keys help while you play, in the live view, the playground and a saved `.html` page. `P` pauses the whole picture, its song and its sound values too, and `P` again goes on from there; the knobs still work while it waits. `L` shows a small meter of the sound the picture hears: low, mid and high, and a lamp that lights on the beat. Look at it before a show, to see that the microphone hears you."
-        ja: "演奏中に便利なキーが、あと2つあります(ライブ表示・遊び場・保存した `.html` のページで)。`P` は、曲や音の値も含めて絵ごと一時停止し、もう一度 `P` で、止めたところから続きます。止めている間も、つまみは効きます。`L` は、絵が聞いている音の小さなメーターを出します。低い音・中くらいの音・高い音の棒と、拍で灯るランプです。本番の前に、マイクが音を拾っているか確かめるのに使います。"
+        en: "Two more keys help while you play, in the live view, the playground and a saved `.html` page. `P` pauses the whole picture, its song and its sound values too, and `P` again goes on from there; the knobs still work while it waits. `L` shows a small meter of the sound the picture hears: low, mid and high, and a lamp that lights on the beat. Look at it before a show, to see that the microphone hears you. The tempo, OSC and MIDI have their lines there too (all below)."
+        ja: "演奏中に便利なキーが、あと2つあります(ライブ表示・遊び場・保存した `.html` のページで)。`P` は、曲や音の値も含めて絵ごと一時停止し、もう一度 `P` で、止めたところから続きます。止めている間も、つまみは効きます。`L` は、絵が聞いている音の小さなメーターを出します。低い音・中くらいの音・高い音の棒と、拍で灯るランプです。本番の前に、マイクが音を拾っているか確かめるのに使います。テンポ・OSC・MIDI の行も、ここに出ます(どれも下で説明します)。"
     - text:
         en: "Knobs show even with `controls: false`, which hides the record and code buttons: a knob is part of your sketch, like a key it reacts to. The Stage window shows no knobs. It follows the values of your own window, so the picture on the projector moves as you turn a knob."
         ja: "`controls: false` で録画やコードのボタンを隠しても、つまみは出ます。つまみは、反応するキーと同じく、スケッチが自分で書いたものだからです。別ウィンドウには、つまみは出ません。自分のウィンドウの値が届くので、つまみを動かすと、プロジェクターに映した絵もそのまま動きます。"
@@ -701,6 +707,47 @@
     - text:
         en: "The messages go to Sonic Pi on the same computer (port 4560). To send them elsewhere, say so in the command: `asobi sketch.rb --osc-to 9000`, or `--osc-to 192.168.1.5:9000` for another computer. A sketch cannot set this itself, so a sketch someone gave you cannot choose where to send. Only the live view sends: in the playground and a saved `.html` page, the picture moves and nothing goes out. Press `L` to see where it sends and which addresses."
         ja: "送り先は、同じパソコンの Sonic Pi(4560 番)です。ほかへ送るときは、コマンドで書きます。`asobi sketch.rb --osc-to 9000`、別のパソコンへは `--osc-to 192.168.1.5:9000`。スケッチの中からは変えられないので、もらったスケッチが勝手に送り先を選ぶことはありません。送るのはライブ表示だけです。遊び場と保存した `.html` のページでは、絵は動きますが、何も送りません。`L` キーを押すと、送り先とアドレスが出ます。"
+    - text:
+        en: "Your picture can keep the tempo of the music, too. Write where the beat comes from after `bpm`: with `bpm on_osc(\"/beat\")`, one message is one beat. What you wrote in beats follows it, and what you wrote in seconds stays as it is. In Sonic Pi, `tick` counts the beats, so the picture also knows which beat it is. Change 128 to 140 there and press Run: the picture catches up in about four beats. When Sonic Pi stops, the picture goes on at the last speed. `start:` is the tempo until the first beat comes, and 120 if you leave it out. (No beat comes to this page, so it stays at `start:`.)"
+        ja: "絵のテンポを、曲のテンポに合わせることもできます。`bpm` の後ろに、拍の出どころを書きます。`bpm on_osc(\"/beat\")` なら、メッセージ1つが1拍です。拍で書いた動きがそれについていき、秒で書いた動きは秒のままです。Sonic Pi の `tick` は拍を数えるので、何拍目かも絵に伝わります。Sonic Pi の 128 を 140 に変えて Run を押すと、絵は4拍ほどで追いつきます。Sonic Pi を止めても、絵は最後の速さで動き続けます。`start:` は、最初の拍が届くまでのテンポです。書かなければ 120 です。(このページには拍が届かないので、`start:` のままです。)"
+      code: |
+        # In Sonic Pi:
+        #   use_osc "127.0.0.1", 4568
+        #   live_loop :beat do
+        #     use_bpm 128
+        #     osc "/beat", tick
+        #     sleep 1
+        #   end
+        bpm on_osc("/beat"), start: 128
+        dots = circle(5).colored(:hotpink).repeat(16).in_ring(70)
+        middle = star(radius: 24).colored(:gold).pulse(beats: 1, to: 1.5)
+        show dots.flash(beats: 4).one_by_one + middle, on: :black
+      words: [bpm, on_osc]
+    - text:
+        en: "With no music program, tap the beat yourself. Play a song, click the picture, and tap `t` in time. The first tap says where a beat is, and from the second one the speed follows your finger."
+        ja: "音楽のソフトがなくても、自分で拍をたたけます。曲を流して、絵を1回クリックし、曲に合わせて `t` のキーをたたきます。1回目で拍の場所が決まり、2回目から、速さが指についてきます。"
+      code: |
+        bpm when_pressed("t")
+        flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold)
+        show flower.spin(beats: 8).pulse(beats: 1, to: 1.3), on: :black
+      words: [bpm, when_pressed]
+    - text:
+        en: "MIDI is how knobs, pads and keyboards talk to a computer. Plug yours in, click the picture once, and allow MIDI when the browser asks. `by(:midi, cc: 21)` follows the knob or fader with the number 21, from 0 to 1. `on_midi(note: 36)` plays a motion once each time you hit pad 36. Every controller has its own numbers. To find them, press `L` in the live view or the playground and touch a knob or a pad: its number shows, like `cc 21 0.50`. Then write it in your code. It works in Chrome, Edge and Firefox, also in a saved `.html` page. Safari has no MIDI: there the picture plays on without it."
+        ja: "MIDI は、つまみ・パッド・鍵盤がコンピューターと話すためのしくみです。機材をつないで絵を1回クリックし、ブラウザがたずねたら MIDI を許可します。`by(:midi, cc: 21)` は、21 番のつまみやフェーダーについていく 0 から 1 の値です。`on_midi(note: 36)` は、36 番のパッドをたたくたびに動きを1回再生します。番号は機材ごとに違います。ライブ表示か遊び場で `L` キーを押し、つまみやパッドに触ると、`cc 21 0.50` のように番号が出ます。それをコードに書きます。使えるブラウザは Chrome・Edge・Firefox で、保存した `.html` のページでも動きます。Safari に MIDI はありませんが、絵はそのまま動きます。"
+      code: |
+        size = by(:midi, cc: 21)
+        flower = petal(40, 16).repeat(8).in_fan.colored(:hotpink, :gold).spin(every: 8)
+        halo = ring(radius: 90, thickness: 3).colored(:cyan).flash.on_midi(note: 36)
+        show flower.scale(0.5 + size) + halo, on: :black
+      words: [by, on_midi]
+    - text:
+        en: "MIDI carries a beat as well. A DAW (music software), a drum machine or DJ software can send a MIDI clock, and `bpm on_midi(:clock)` follows it. When the music starts from the top, so does the picture. `L` shows the tempo it hears, like `126 BPM ← MIDI clock`."
+        ja: "MIDI では、拍も届きます。DAW(作曲ソフト)、ドラムマシン、DJ ソフトは、MIDI クロックという拍の合図を送れます。`bpm on_midi(:clock)` は、それについていきます。曲を頭から流すと、絵も頭から始まります。`L` キーで、`126 BPM ← MIDI clock` のように、聞こえているテンポが見えます。"
+      code: |
+        bpm on_midi(:clock)
+        dots = circle(5).colored(:cyan).repeat(16).in_ring(70)
+        show dots.flash(beats: 4).one_by_one + circle(20).colored(:hotpink).pulse(beats: 1, to: 1.6), on: :black
+      words: [bpm, on_midi]
 
 - id: own_class
   title: { en: "Make your own class a picture", ja: "自分のクラスを絵にする" }
