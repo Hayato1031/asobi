@@ -657,7 +657,7 @@ asobi version
 - 文とコマンドは `site/data/install.yml` の1か所。はじめかたの1章と、Sonic Pi のページの「準備する」に同じものを出す(Sonic Pi を入れる段は、Sonic Pi のページだけ)。
 - Mac / Windows / Linux の切り替えは、JavaScript がなくても動く(radio と CSS)。JavaScript は、見ている人の機械に合うものを最初に選ぶだけ。
 - 選んだ入れ方と理由:
-  - Mac は Homebrew。`brew install ruby` の Ruby では、gem のコマンド(`asobi`)が PATH の外(`/opt/homebrew/lib/ruby/gems/4.0.0/bin`)に入り、`command not found: asobi` になる。だから `Gem.bindir` を PATH に足す行も一緒に貼ってもらう。版の数を書かないのは、Ruby が上がっても動くように。行は `~/.zprofile` に書く(ターミナルも VS Code もログインシェルを開く)。`brew install` を最後の行に置くのは、brew が何か聞いたときに、貼った次の行が答えになってしまわないように。
+  - Mac は Homebrew。`brew install ruby` の Ruby では、gem のコマンド(`asobi`)が PATH の外に入り、`command not found: asobi` になる。だから、その場所を PATH に足す行も一緒に貼ってもらう。場所は2つとも足す:Ruby 4.1 からは使う人ごとの `Gem.user_dir` の `bin`(`~/.local/share/gem/ruby/4.1.0/bin`)、4.0 までは `Gem.bindir`(`/opt/homebrew/lib/ruby/gems/4.0.0/bin`)。Homebrew が 4.1.0 で変えた(2026-12-29 に月1回と同じ検査が見つけた)。版の数を書かないのは、Ruby が上がっても動くように。`ruby` を1回だけ動かして両方を聞くのは、ターミナルを開くたびに走る行だから。行は `~/.zprofile` に書く(ターミナルも VS Code もログインシェルを開く)。`brew install` を最後の行に置くのは、brew が何か聞いたときに、貼った次の行が答えになってしまわないように。
   - Homebrew は Intel の Mac では動かない(2026-12 の install.sh が止める)。Intel の人は Ruby の公式の案内へ。
   - Windows は winget の `RubyInstallerTeam.Ruby.4.0`(中身は RubyInstaller)。asobi は C の拡張がないので Devkit は要らない。
   - Linux は apt。Ruby 3.2 以上なのは Ubuntu 24.04 以降と Debian 13 以降。
