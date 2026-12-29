@@ -1047,10 +1047,11 @@ class LiveTest < Minitest::Test
   # counted the way 0.3.0 counted its own (it added 48,831 bytes to 0.2.2):
   # a new file whole, and a file 0.3.0 had by how much it grew since. These
   # are their sizes in 0.3.0 (git show v0.3.0:lib/asobi/web/player.js | wc -c).
-  # The everyday parts stay under 103,000 bytes (0.4.0 and 0.4.1: 85,000; 0.5.0: 98,000,
+  # The everyday parts stay under 109,000 bytes (0.4.0 and 0.4.1: 85,000; 0.5.0: 98,000,
   # with numbers as tracks, images, sums of live values and sending OSC: section 18;
   # then 99,000, for a save to know the reacts it still has by what they move; 0.5.2: 103,000,
-  # for windows, moving words and stretched effects to look as they should);
+  # for windows, moving words and stretched effects to look as they should; 0.6.0: 109,000,
+  # for the beat to come from outside: section 19);
   # the screen effects, a file of their own that only the pages using them load,
   # under 20,000 apart.
   SIZES_0_3_0 = { "player.js" => 64_788, "live.html" => 9_296, "side.js" => 8_757, "flat.css" => 7_146,
@@ -1065,10 +1066,10 @@ class LiveTest < Minitest::Test
     [added.reject { SCREEN_EFFECTS.include?(_1) }, added.slice(*SCREEN_EFFECTS)]
   end
 
-  def test_what_v040_and_v050_add_to_lib_web_stays_under_103_kb_and_screen_effects_under_20_kb
+  def test_what_v040_to_v060_add_to_lib_web_stays_under_109_kb_and_screen_effects_under_20_kb
     everyday, screen = added_since_0_3_0
     say = ->(sizes) { "#{sizes.values.sum} bytes (#{sizes.reject { _2.zero? }.map { |name, n| "#{name} #{n}" }.join(", ")})" }
-    assert_operator everyday.values.sum, :<, 103_000, "D7: ふだんの部品は 103 KB 未満 / everyday parts under 103 KB: now #{say[everyday]}"
+    assert_operator everyday.values.sum, :<, 109_000, "D7: ふだんの部品は 109 KB 未満 / everyday parts under 109 KB: now #{say[everyday]}"
     assert_operator screen.values.sum, :<, 20_000, "D7: 画面効果は別枠 20 KB 未満 / screen effects under 20 KB: now #{say[screen]}"
     assert_equal SIZES_0_3_0.keys.sort, (SIZES_0_3_0.keys & Dir.children(WEB)).sort, "every file 0.3.0 had is still there"
   end
@@ -1564,8 +1565,8 @@ class LiveTest < Minitest::Test
 
   # The windows' messages (DESIGN.md section 16, 窓どうしのメッセージ): every
   # type and its fields.
-  MESSAGES = { "hello" => %w[type], "clock" => %w[type id origin paused hidden], "values" => %w[type id sliders mouse],
-               "sound" => %w[type id mic music], "react" => %w[type id n plays hovers switches presses],
+  MESSAGES = { "hello" => %w[type], "clock" => %w[type id origin paused hidden beat], "values" => %w[type id sliders mouse],
+               "sound" => %w[type id mic music], "react" => %w[type id n plays hovers switches presses marks],
                "picture" => %w[type markup view], "bye" => %w[type id] }.freeze
 
   def test_the_live_view_side_view_and_stage_play_a_moving_canvas_reel
@@ -1907,7 +1908,8 @@ class LiveTest < Minitest::Test
 
   # A raw socket on /events that tells the events apart: next_event answers
   # [name, data] (the name is nil for a reel, "osc" for OSC); quiet? is
-  # true when nothing comes for a while.
+  # true when nothing comes for a while. A message that came just now, and
+  # no other, says when ("t"): taken out of the data, for +at+ to answer.
   def named_events
     socket = TCPSocket.new("127.0.0.1", @server.port)
     socket.write "GET /events HTTP/1.1\r\nHost: 127.0.0.1:#{@server.port}\r\nAccept: text/event-stream\r\n\r\n"
@@ -1923,10 +1925,17 @@ class LiveTest < Minitest::Test
           raise EOFError, "stream closed" if line.nil?
 
           name = line.chomp.delete_prefix("event: ") if line.start_with?("event: ")
-          return [name, JSON.parse(line.chomp.delete_prefix("data: "))] if line.start_with?("data: ")
+          next unless line.start_with?("data: ")
+
+          data = JSON.parse(line.chomp.delete_prefix("data: "))
+          @at = data.delete("t")
+          raise "a time at the wrong place: #{line}" if @at.nil? == (name == "osc" && data.key?("a") && !data.key?("was"))
+
+          return [name, data]
         end
       end
     end
+    stream.define_singleton_method(:at) { @at }
     stream.define_singleton_method(:quiet?) do |seconds = 0.4|
       next_event(seconds)
       false
@@ -1945,8 +1954,10 @@ class LiveTest < Minitest::Test
     assert_equal ["/bass", "/kick"], reel["values"]["osc"]
     port = @server.osc.port
     assert_equal ["osc", { "on" => port }], tab.next_event, "the tabs hear that OSC is open"
+    before = Time.now.to_f
     send_osc(osc_message("/bass", "f", f32(0.62)))
     assert_equal ["osc", { "a" => "/bass", "v" => 0.62 }], tab.next_event
+    assert_includes (before - 0.001)..Time.now.to_f, tab.at, "when it came, for the beat"
     send_osc(osc_message("/kick"))
     assert_equal ["osc", { "a" => "/kick" }], tab.next_event
     send_osc(bundle(1, osc_message("/kick", "i", i32(3)), osc_message("/bass", "T")))
@@ -1967,10 +1978,10 @@ class LiveTest < Minitest::Test
     seen = +""
     Timeout.timeout(5) { seen << socket.readpartial(65_536) until seen.include?("{\"on\":#{port}}\n\n") }
     send_osc(osc_message("/bass", "f", f32(0.5)))
-    Timeout.timeout(5) { seen << socket.readpartial(65_536) until seen.include?("/bass\",\"v\":0.5}\n\n") }
+    Timeout.timeout(5) { seen << socket.readpartial(65_536) until seen.match?(%r{/bass.*\n\n}) }
     assert_includes seen, "\n\ndata: {\"asobi\":\"canvas\""
     assert_includes seen, "\n\nevent: osc\ndata: {\"on\":#{port}}\n\n"
-    assert_includes seen, "\n\nevent: osc\ndata: {\"a\":\"/bass\",\"v\":0.5}\n\n"
+    assert_match(/\n\nevent: osc\ndata: \{"a":"\/bass","v":0\.5,"t":\d{10}\.\d{1,3}\}\n\n/, seen)
   end
 
   def test_an_address_the_picture_does_not_use_is_not_passed_on_and_is_told_once
@@ -2140,7 +2151,9 @@ class LiveTest < Minitest::Test
     assert_equal ["osc", { "a" => "/bass", "v" => 0.5 }], tab.next_event, "at once, before the timed ones"
     assert_equal ["osc", { "a" => "/snare" }], tab.next_event
     assert_operator Time.now.to_f - sent, :>=, 0.28
+    assert_in_delta sent + 0.3, tab.at, 0.002, "its time, as the bundle says"
     assert_equal ["osc", { "a" => "/kick" }], tab.next_event
+    assert_in_delta sent + 0.5, tab.at, 0.002
     waited = Time.now.to_f - sent
     assert_operator waited, :>=, 0.48
     assert_operator waited, :<, 1.5

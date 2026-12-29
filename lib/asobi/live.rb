@@ -494,9 +494,9 @@ module Asobi
     # UDP never says that nobody was there. A thread for each socket
     # receives (OSC.read reads each packet), and one more holds back the
     # messages a bundle times for later, until their time. Each message goes
-    # to the block, from one of these threads. At most RATE messages a
-    # second and WAITING held back, both sockets together; the rest are
-    # dropped.
+    # to the block, from one of these threads, with its time (Unix seconds:
+    # as its bundle says, else as it came in). At most RATE messages a second
+    # and WAITING held back, both sockets together; the rest are dropped.
     class OSCIn
       RATE = 2_000
       WAITING = 10_000
@@ -568,10 +568,11 @@ module Asobi
         buffer = String.new(capacity: OSC::MAX_PACKET) # one buffer for every packet
         loop do
           socket.recv(OSC::MAX_PACKET, 0, buffer)
-          OSC.read(buffer, now: Time.now.to_f).each do |message|
+          now = Time.now.to_f
+          OSC.read(buffer, now:).each do |message|
             break unless allowed?
 
-            message.at ? wait(message) : @deliver.call(message)
+            message.at ? wait(message) : @deliver.call(message, now)
           end
         rescue IOError, SystemCallError
           break # closed
@@ -606,7 +607,7 @@ module Asobi
       def hold_back
         while (due = @mutex.synchronize { take_due })
           due.each do |message|
-            @deliver.call(message)
+            @deliver.call(message, message.at)
           rescue StandardError
             next
           end
@@ -642,15 +643,18 @@ module Asobi
       TO = [HOST, 4560].freeze # Sonic Pi, on this computer
       LOOPS = File.join(__dir__, "osc_out.rb")
       NAME = /\A[a-z0-9]{1,32}\z/ # a window's name
-      FIELDS = %w[w stage used clock reel sends hit bye].freeze # of what a window tells
+      FIELDS = %w[w stage used clock beat reel sends hit bye].freeze # of what a window tells
       DRIFT = 0.005 # seconds: a clock told again within this is as it was
       SAME = 1.0    # seconds between the times of one computer; more: another computer's window
+      SPEEDS = (1e-9..1e9) # how fast the beat's clock goes, 1 as fast as the page's
 
       # +streams+: how many /events it has open. +told+: when it told how it
       # stands (its Date.now()). +zero+: when its page's clock was at 0, by this
-      # computer's (nil: it stands). +used+: larger, later; nil until it has
-      # told its clock. +follows+: number => the bytes of that send_osc there.
-      Window = Struct.new(:streams, :stage, :told, :zero, :used, :follows)
+      # computer's (nil: it stands). +beat+: [when the beat's clock was at 0,
+      # how fast it goes], nil when the beat does not come from outside.
+      # +used+: larger, later; nil until it has told its clock. +follows+:
+      # number => the bytes of that send_osc there.
+      Window = Struct.new(:streams, :stage, :told, :zero, :beat, :used, :follows)
 
       # +to+: [host, port], or nil for TO. +own+: the port asobi listens on
       # for OSC here, which it never sends to.
@@ -696,7 +700,7 @@ module Asobi
 
       # A window's /events opened, or closed. (Its browser may open it again
       # before the end of the old one shows.)
-      def open(name) = update { (@windows[name] ||= Window.new(0, false, nil, nil, nil, {})).streams += 1 }
+      def open(name) = update { (@windows[name] ||= Window.new(0, false, nil, nil, nil, nil, {})).streams += 1 }
 
       def close(name)
         update do
@@ -712,6 +716,8 @@ module Asobi
       #   stage  is it a stage window?
       #   used   is it the one in use (it has the focus)?
       #   clock  [seconds on its page's clock, Date.now() then, does it stand?]
+      #   beat   [seconds on the beat's clock then, how fast it goes (1: as the
+      #          page's)], null: no beat from outside
       #   reel   the number of the reel it shows (the SSE id)
       #   sends  [[number, value ...], ...]: what the reel sends and its values
       #          (0 to 1) as they are now
@@ -776,17 +782,21 @@ module Asobi
           return if window.told && (window.told - clock[1]).between?(1, SAME * 1000)
 
           window.told = clock[1]
-          window.zero = zero(*clock).then { |zero| near?(zero, window.zero) ? window.zero : zero }
+          now = seen(clock[1])
+          zero = now - clock[0] unless clock[2]
+          window.zero = zero unless near?(zero, window.zero)
+          beat = news["beat"]&.then { |seconds, speed| [now - seconds / speed.to_f, speed] }
+          window.beat = beat unless beat && beat[1] == window.beat&.last && near?(beat[0], window.beat[0])
         end
         window.zero = window.used = nil if news["bye"]
         window.follows.update(sends.select { |number, _| @sends[number].on == :change })
       end
 
-      # When a page's clock was at 0, by this computer's; nil when it stands.
-      def zero(seconds, milliseconds, stands)
+      # When a page's Date.now() was +milliseconds+, by this computer's clock.
+      def seen(milliseconds)
         late = Time.now.to_f - milliseconds / 1000.0
         late = 0 if late.abs > SAME
-        Process.clock_gettime(Process::CLOCK_MONOTONIC) - late - seconds unless stands
+        Process.clock_gettime(Process::CLOCK_MONOTONIC) - late
       end
 
       def near?(zero, other) = zero && other && (zero - other).abs <= DRIFT
@@ -796,13 +806,17 @@ module Asobi
         return false unless news.values_at("stage", "used", "bye").all? { [nil, true, false].include?(_1) }
         return false unless [NilClass, String].include?(news["reel"].class) && [NilClass, Integer].include?(news["hit"].class)
 
-        clock, sends = news.values_at("clock", "sends")
-        (clock.nil? || clock?(clock)) && (sends.nil? || (sends.is_a?(Array) && sends.all? { send?(_1) }))
+        clock, beat, sends = news.values_at("clock", "beat", "sends")
+        (clock.nil? || clock?(clock)) && (beat.nil? || beat?(beat)) && (sends.nil? || (sends.is_a?(Array) && sends.all? { send?(_1) }))
       end
 
       def clock?(clock)
         clock.is_a?(Array) && clock.size == 3 && clock.first(2).all? { _1.is_a?(Numeric) && _1.abs < 1e15 } &&
           [true, false].include?(clock.last)
+      end
+
+      def beat?(beat)
+        beat.is_a?(Array) && beat.size == 2 && beat.all?(Numeric) && beat[0].abs < 1e15 && SPEEDS.cover?(beat[1])
       end
 
       def send?(list)
@@ -892,8 +906,8 @@ module Asobi
       # The loops among +sends+, as osc_out.rb reads them.
       def loops_of(sends)
         sends.select { _1.on == :loop }.flat_map do |sending|
-          sending.loops.map do |every, starts|
-            [every, starts.map { |at, number| [at, [OSC.write(sending.address, [*sending.args, *number])].pack("m0")] }]
+          sending.loops.map do |every, starts, *beats|
+            [every, starts.map { |at, number| [at, [OSC.write(sending.address, [*sending.args, *number])].pack("m0")] }, *beats]
           end
         end
       end
@@ -905,7 +919,8 @@ module Asobi
         return rest if @loops.empty? || @address == false
         return if @failed
 
-        news = { "loops" => @loops, "zero" => current&.zero, "to" => @address && [@address.ip_address, @address.ip_port] }
+        news = { "loops" => @loops, "zero" => current&.zero, "beat" => current&.beat,
+                 "to" => @address && [@address.ip_address, @address.ip_port] }
         begin
           again = @child
           @child ||= start
@@ -1090,7 +1105,7 @@ module Asobi
         return nil if used.empty? || @osc || @stopped
 
         begin
-          @osc = OSCIn.new(port: @osc_want, lan: @osc_lan) { arrived(_1) }
+          @osc = OSCIn.new(port: @osc_want, lan: @osc_lan) { |message, time| arrived(message, time) }
         rescue SystemCallError
           return nil if @osc_failed
 
@@ -1107,9 +1122,9 @@ module Asobi
       end
 
       # A message from the OSC listener: on to every tab when the picture
-      # uses its address (its number kept for tabs to come), else told
-      # about once.
-      def arrived(message)
+      # uses its address (its number kept for tabs to come), with its +time+
+      # (a beat is counted by it), else told about once.
+      def arrived(message, time)
         address = message.address
         said = @mutex.synchronize do
           next if @stopped
@@ -1120,6 +1135,7 @@ module Asobi
               event["v"] = message.number
               @osc_last[address] = message.number
             end
+            event["t"] = time.round(3)
             to_all(osc_event(event))
             nil
           elsif @osc_told.size < TELL_UNUSED && @osc_told.add?(address)

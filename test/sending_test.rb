@@ -37,22 +37,30 @@ class SendingTest < Minitest::Test
   # ---- after a motion ----
 
   def test_a_loop_sends_as_it_starts
-    assert_equal [["/beat", [], [[0.5, [[0.0, nil]]]]]], loops(dot.pulse(beats: 1).sending("/beat"))
+    assert_equal [["/beat", [], [[0.5, [[0.0, nil]], true]]]], loops(dot.pulse(beats: 1).sending("/beat")), "in beats"
+    assert_equal [["/beat", [], [[0.5, [[0.0, nil]]]]]], loops(dot.pulse(every: 0.5).sending("/beat")), "in seconds"
     assert_equal [["/a", [60, 0.5, "x"], [[2.0, [[0.0, nil]]]]]], loops(dot.spin(every: 2).sending("/a", 60, 0.5, "x"))
     assert_empty loops(dot.spin)
     assert_empty loops(dot)
   end
 
   def test_one_by_one_sends_each_with_its_number_written_before_or_after
-    steps = [["/step", [], [[2.0, [[0.0, 0], [0.5, 1], [1.0, 2], [1.5, 3]]]]]]
+    steps = [["/step", [], [[2.0, [[0.0, 0], [0.5, 1], [1.0, 2], [1.5, 3]], true]]]]
     assert_equal steps, loops(row.flash(beats: 4).one_by_one.sending("/step"))
     assert_equal steps, loops(row.flash(beats: 4).sending("/step").one_by_one)
-    assert_equal [["/s", ["a"], [[2.0, [[0.0, 0], [0.25, 1], [0.5, 2], [0.75, 3]]]]]],
+    assert_equal [["/s", ["a"], [[2.0, [[0.0, 0], [0.25, 1], [0.5, 2], [0.75, 3]], true]]]],
                  loops(row.flash(beats: 4).one_by_one(gap: 0.25).sending("/s", "a"))
     assert_equal [["/s", [], [[1.0, [[0.0, 0], [0.4, 1], [0.8, 2], [0.2, 3]]]]]],
                  loops(row.pulse(every: 1).one_by_one(gap: 0.4).sending("/s")).then { |found| rounded(found) },
                  "a gap longer than the loop comes round"
     assert_equal [["/s", [], [[1.0, [[0.0, 0]]]]]], loops(dot.pulse.one_by_one.sending("/s")), "one picture is number 0"
+  end
+
+  # The same message from a loop in beats and from one in seconds, as long
+  # now: they part when the beat comes from outside, so both are kept.
+  def test_a_loop_in_beats_and_one_in_seconds_are_two
+    both = [dot.pulse(beats: 1).sending("/a"), star.spin(every: 0.5).sending("/a"), dot.sway(every: Asobi.beats(1)).sending("/a")].to_art
+    assert_equal [["/a", [], [[0.5, [[0.0, nil]], true], [0.5, [[0.0, nil]]]]]], loops(both)
   end
 
   def test_one_by_one_of_a_moving_group_and_of_your_own_motion
@@ -65,7 +73,7 @@ class SendingTest < Minitest::Test
 
   def test_the_words_after_it_keep_it
     beat = dot.pulse(beats: 1).sending("/beat")
-    want = [["/beat", [], [[0.5, [[0.0, nil]]]]]]
+    want = [["/beat", [], [[0.5, [[0.0, nil]], true]]]]
     {
       colored: beat.colored(:red), move: beat.move(right: 10), rotate: beat.rotate(20), scale: beat.scale(2),
       opacity: beat.opacity(0.5), "+": beat + star, under: star + beat, repeat: beat.repeat(6), in_row: beat.repeat(6).in_row,

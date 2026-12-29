@@ -24,7 +24,8 @@ module Asobi
   #   loops    of a :loop in a reel (Sending.loops), when it is sent:
   #            [[every, [[at, number], ...]], ...]: +at+ seconds into a loop
   #            of +every+ seconds, for copy +number+ of a one_by_one (added
-  #            to args), or nil
+  #            to args), or nil. A third element true: the loop was written
+  #            in beats, and goes by them when they come from outside
   Sending = Data.define(:on, :address, :args, :loops) do
     def initialize(on:, address:, args: [], loops: nil) = super
 
@@ -92,7 +93,7 @@ module Asobi
       # picture has them. However often the same moving part is drawn, a
       # start is sent once.
       def loops(art)
-        found = {} # [address, args] => { every => { [at, number] => true } }
+        found = {} # [address, args] => { [every, in beats?] => { [at, number] => true } }
         seen = {}.compare_by_identity
         left = [art]
         while (motion = left.pop)
@@ -101,14 +102,18 @@ module Asobi
           seen[motion] = true
           if (sent = motion.sent)
             table = (found[[sent.address, sent.args]] ||= {})
-            Motion.targets(motion).each { |word| starts(word.plan).each { (table[word.plan.every] ||= {})[_1] = true } }
+            Motion.targets(motion).each do |word|
+              times = (table[[word.plan.every, !word.plan.beats.nil?]] ||= {})
+              starts(word.plan).each { times[_1] = true }
+            end
           end
           plan = motion.plan
           left.concat(plan.parts.reverse) if plan.is_a?(Motion::Plan::Combine)
           left << plan.source if plan.respond_to?(:source)
         end
         found.map do |(address, args), table|
-          new(on: :loop, address:, args:, loops: table.map { |every, at| [every, at.keys.freeze].freeze }.freeze)
+          loops = table.map { |(every, beats), at| [every, at.keys.freeze, *(true if beats)].freeze }
+          new(on: :loop, address:, args:, loops: loops.freeze)
         end
       end
 
