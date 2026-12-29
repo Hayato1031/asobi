@@ -1987,8 +1987,8 @@ const midiChecks = async () => {
   // ---- plugged in and out: a key held on what is gone is up; back, it is heard again (once) ----
   {
     const { pg, h, drive } = await start([V("note:36"), V("cc:21"), M("note:36")], { ports: [] });
-    pg.key("l"); const row = () => (pg.frame(pg.now + 20), h.meter.children[0].textContent), rows = [row()];
-    pg.midi.plug("Pads"); rows.push(row());
+    pg.key("l"); const row = () => (pg.frame(pg.now + 20), h.meter.children[0].textContent), rows = [row()], says = [hintOf(h)];
+    pg.midi.plug("Pads"); rows.push(row()); says.push(hintOf(h));
     pg.send([0x90, 36, 127]); pg.send([0xb0, 21, 127]);
     const held = drive(pg.now + 20).slice(0, 2);
     pg.midi.unplug("Pads"); rows.push(row());
@@ -1996,7 +1996,7 @@ const midiChecks = async () => {
     pg.midi.back("Pads"); pg.midi.plug("Knobs"); rows.push(row());
     let hits = 0; pg.sb.AsobiPlayer._internals.midi.users.push({ midi: () => { hits++; } });
     pg.send([0x90, 36, 127]);
-    midi.plugs = { rows, held, gone, back: drive(pg.now + 20).slice(0, 2), hits };
+    midi.plugs = { rows, says, held, gone, back: drive(pg.now + 20).slice(0, 2), hits };
   }
   // ---- P: a knob moves the picture that stands, a pad starts nothing; the meter; a value sent ------
   {

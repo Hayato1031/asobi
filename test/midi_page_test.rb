@@ -73,6 +73,19 @@ class MidiPageTest < Minitest::Test
     end
   end
 
+  # In full screen the keys of a performance are at the bottom left, for 4 s, and
+  # why there is no MIDI at the top: neither covers the other, also on a small screen.
+  def test_the_note_and_the_keys_do_not_cover_each_other
+    open_page do |page|
+      page.("eval", "navigator.requestMIDIAccess = async () => { throw new Error('no') }; 0")
+      page.("key", "f")
+      assert page.("until", "!!document.fullscreenElement && #{HINT}.startsWith('MIDI is blocked') && !!document.querySelector('.say').textContent")
+      note, keys = page.("eval", "['.asobi-listen', '.say'].map((s) => (({ top, bottom }) => [top, bottom])(document.querySelector(s).getBoundingClientRect()))")
+      assert_operator note[1], :<, keys[0]
+      assert_operator note[0], :>=, 0
+    end
+  end
+
   private
 
   # Connected (at a click; the stage takes none, it connects when another window is

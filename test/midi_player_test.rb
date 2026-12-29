@@ -106,6 +106,7 @@ class MidiPlayerTest < Minitest::Test
     p = midi["plugs"]
     none = "no MIDI device: plug one in"
     assert_equal [none, "MIDI: Pads", none, "MIDI: Pads, Knobs"], p["rows"]
+    assert_equal [none, ""], p["says"], "the note goes as soon as one is there, not after its 6 s"
     assert_equal [[1, 1], [0, 1], [1, 1]], p.values_at("held", "gone", "back"), "its key is up, its knob where it was"
     assert_equal 1, p["hits"], "back again: heard once"
   end

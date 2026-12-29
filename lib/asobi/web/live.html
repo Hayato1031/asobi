@@ -22,6 +22,7 @@
   .idle, .idle * { cursor: none !important; }
   /* no hints on a projector; write.js says errors itself */
   .stage .asobi-wait, :fullscreen .asobi-wait, :fullscreen #bar, :has(> .write:not(.off)) .asobi-error { display: none !important; }
+  :fullscreen .asobi-listen { inset: 14px auto auto 50%; }
   .foot { position: absolute; inset: auto 0 0; pointer-events: none; color: #fff; font: 500 clamp(12px, 1vw, 18px)/1.5 var(--mono); }
   .foot > * { background: rgba(20,20,24,.8); white-space: pre-wrap; pointer-events: auto; cursor: auto; }
   .say { width: fit-content; max-width: 72vw; max-height: 3em; overflow: hidden; margin: 0 2.6vw 2.4vh; padding: .3em .8em; }

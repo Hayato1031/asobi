@@ -206,3 +206,4 @@ show (tunnel + twin + light).glowing(2), on: :black, paper: [480, 270]
 - [はじめかた：ライブで見る、録画する](guide#live)
 - [はじめかた：手元で操る](guide#controls)（つまみとキーの応用）
 - [チュートリアル：asobi × Sonic Pi 連携](integrations/sonic-pi)（音楽と一緒に演奏する）
+- [チュートリアル：asobi × MIDI コントローラ・DAW](integrations/midi)（つまみとパッドで絵を動かす）

@@ -740,6 +740,9 @@
         halo = ring(radius: 90).colored(:cyan).flash.on_midi(note: 36)
         show flower.spin(every: 8).scale(0.5 + size) + halo, on: :black
       words: [by, on_midi]
+      link:
+        page: integrations/midi
+        text: { en: "Tutorial: asobi × MIDI controllers and DAWs", ja: "チュートリアル：asobi × MIDI コントローラ・DAW" }
     - text:
         en: "MIDI carries a beat as well. A DAW (music software), a drum machine or DJ software can send a MIDI clock, and `bpm on_midi(:clock)` follows it. When the music starts from the top, so does the picture. `L` shows the tempo it hears, like `126 BPM ← MIDI clock`."
         ja: "MIDI では、拍も届きます。DAW(作曲ソフト)、ドラムマシン、DJ ソフトは、MIDI クロックという拍の合図を送れます。`bpm on_midi(:clock)` は、それについていきます。曲を頭から流すと、絵も頭から始まります。`L` キーで、`126 BPM ← MIDI clock` のように、聞こえているテンポが見えます。"
@@ -749,6 +752,9 @@
         middle = circle(20).colored(:hotpink).pulse(beats: 1, to: 1.6)
         show dots.flash(beats: 4).one_by_one + middle, on: :black
       words: [bpm, on_midi]
+      link:
+        page: integrations/midi
+        text: { en: "Tutorial: asobi × MIDI controllers and DAWs", ja: "チュートリアル：asobi × MIDI コントローラ・DAW" }
 
 - id: own_class
   title: { en: "Make your own class a picture", ja: "自分のクラスを絵にする" }

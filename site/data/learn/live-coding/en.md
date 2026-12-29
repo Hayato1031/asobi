@@ -206,3 +206,4 @@ Read next:
 - [Getting started: Show it live, and record it](guide#live)
 - [Getting started: Play it by hand](guide#controls) (more on knobs and keys)
 - [Tutorial: asobi × Sonic Pi](integrations/sonic-pi) (perform together with live-coded music)
+- [Tutorial: asobi × MIDI controllers and DAWs](integrations/midi) (play a picture with knobs and pads)
