@@ -130,6 +130,20 @@ class BeatsTest < Minitest::Test
     refute_includes seconds, "tempo"
   end
 
+  # A wave over many lines: four beats from the first to the last, at any
+  # tempo, so an outside beat hurries the gaps with the loops.
+  def test_a_gap_of_beats_shared_out_stays_in_beats
+    wave = "show line.repeat(32).in_column.animate(beats: 1) { |l, t| l.scale(1 + t) }.one_by_one(gap: beats(4) / 32)"
+    [["bpm 120", { "bpm" => 120 }], ["bpm 97", { "bpm" => 97 }],
+     ['bpm on_osc("/beat"), start: 128', { "bpm" => 128, "osc" => "/beat" }]].each do |tempo, written|
+      made = reel("#{tempo}\n#{wave}")
+      assert_equal written, made["tempo"]
+      every, delays = loops_in(made["scene"]).map { _1.first(2) }.transpose
+      assert_equal [{ "beats" => 1 }], every.uniq, tempo
+      assert_equal Array.new(32) { _1 * 0.125 }, delays.map { _1.round(9) }.sort, tempo
+    end
+  end
+
   # What the browser counts back (beats * 60 / bpm) is the very Float it was.
   def test_beats_come_back_as_the_same_seconds
     [60, 87.5, 99, 120, 128, 133.3, 140, 174, 200.1].each do |tempo|

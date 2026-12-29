@@ -78,6 +78,10 @@ there.
 
     node test/web/player-check.js lib/asobi/web/player.js [nested.json] [kept.json]
 
+Its `beat` answers (`test/beat_clock_test.rb`) are the clock of a beat from outside: made-up hits,
+late by a few ms, lost, doubled or changing tempo, and how far the line drawn through them is from
+the beat, that it does not go back, and what a hand and a stage page pass between them.
+
 It also checks the plain parts of asobi's own sound: which parts sound (the six names and notes;
 never a value part, never an unknown name) and which song a Reel plays (volume absent means 1).
 
