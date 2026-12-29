@@ -245,3 +245,7 @@
 # estimated box; before, its far side cut them off. The same places and views.
 - item: "words.yml: kaleidoscope, example 2"
   reason: "0.5.3: text(\"asobi\").kaleidoscope(5, mirror: false): the far sides of the five windows are further out (their straight sides are the same); window ids follow the path."
+
+# --- 0.6.0: MIDI -----------------------------------------------------------------
+- item: "words.yml: on_midi, example 1"
+  reason: "new in 0.6.0: on_midi(note: 36); 0.3.0 has no on_midi, and the SVG run stops at :svg_values."
