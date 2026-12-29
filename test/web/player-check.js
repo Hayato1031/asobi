@@ -1411,9 +1411,10 @@ const osc = {};
 // Its module script run with stand-ins for the page (a ghost: any field, any call): its Flat,
 // its EventSources, what it was given to play, its requests but /words, and a page to set (now,
 // Date.now(); focus, whether the window has it). framed: it is in a frame of another page.
+// Without write.js (as when it cannot be loaded): it is tried in Chrome, write-check.mjs.
 function livePage(pathname, framed) {
   const html = fs.readFileSync(path.join(path.dirname(process.argv[2]), "live.html"), "utf8");
-  const code = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import .*$/gm, "");
+  const code = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import .*$/gm, "").replace(/\(await import\(.*?null\)\)/, "null");
   const ghost = () => new Proxy(function () {}, {
     get: (t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" ? undefined : k in t ? t[k] : (t[k] = ghost())),
     apply: () => ghost(), construct: () => ghost()

@@ -178,12 +178,14 @@ class LiveWriteTest < Minitest::Test
     server
     File.write(@path, "show heart # 外で\n")
     status, body = post
-    assert_equal [409, { "code" => "show heart # 外で\n" }], [status, JSON.parse(body)]
+    news = JSON.parse(body)
+    assert_equal [409, "show heart # 外で\n", %w[code error]], [status, news["code"], news.keys.sort]
+    assert_equal Asobi::Say.text(:code_changed), news["error"], "the page says so"
     assert_equal "show heart # 外で\n", text
     assert_equal 204, post({ was: "show heart # 外で\n" }).first, "having seen that, it may"
     assert_equal CODE, text
     File.binwrite(@path, "a\r\nb")
-    assert_equal({ "code" => "a\nb" }, JSON.parse(post.last), "as a browser has it")
+    assert_equal "a\nb", JSON.parse(post.last)["code"], "as a browser has it"
   end
 
   def test_two_windows_at_once_write_once
@@ -304,7 +306,7 @@ class LiveWriteTest < Minitest::Test
     end
     File.write(@path, "elsewhere\n")
     status, body = post({ key: "0" * 32 })
-    assert_equal [403, "forbidden\n"], [status, body], "nor is anything told of what the file says"
+    assert_equal [403, { "error" => Asobi::Say.text(:code_no_key) }], [status, JSON.parse(body)], "nor is anything told of what the file says"
   end
 
   def test_what_is_not_such_a_json_is_refused
@@ -348,7 +350,9 @@ class LiveWriteTest < Minitest::Test
     code = "#" * (Asobi::Live::WRITING - empty)
     assert_equal 204, post({ code: }).first
     assert_equal code, text
-    assert_equal 413, post({ code: "#{code}#" }).first
+    status, body = post({ code: "#{code}#" })
+    assert_equal [413, { "error" => Asobi::Say.text(:code_too_big) }], [status, JSON.parse(body)]
+    assert_equal code, text
   end
 
   # Only the sketch that was started, whatever the request says: not a file
@@ -367,7 +371,8 @@ class LiveWriteTest < Minitest::Test
   def test_irb_has_no_file_to_write
     server(sketch: nil)
     assert_equal @server.url, @server.own_url
-    assert_equal 404, post({ key: "0" * 32 }).first
+    status, body = post({ key: "0" * 32 })
+    assert_equal [404, { "error" => Asobi::Say.text(:code_no_sketch) }], [status, JSON.parse(body)]
     assert_equal 403, post({ key: "0" * 32 }, { "Sec-Fetch-Site" => nil }).first
   end
 

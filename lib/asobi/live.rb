@@ -34,6 +34,14 @@ module Asobi
   Say.add(:code_not_utf8,
                en: "it isn't written in UTF-8. Save it as UTF-8 in your editor first",
                ja: "UTF-8 のファイルではありません。先にエディタで UTF-8 にして保存してください")
+  Say.add(:code_changed,
+               en: "The file was changed outside. Run this once more, and it takes its place.",
+               ja: "ファイルが外で変わっています。もう一度反映すると、こちらの内容になります。")
+  Say.add(:code_no_key,
+               en: "This window can't write. The one asobi opened can, or one at the address with a # that asobi may have said in the terminal.",
+               ja: "この窓からは書けません。asobi が開いた窓なら書けます（ターミナルに # つきの住所が出ていれば、それを開いた窓でも）。")
+  Say.add(:code_no_sketch, en: "This picture comes from irb: there is no file to write.", ja: "irb の絵なので、書けるファイルがありません。")
+  Say.add(:code_too_big, en: "This is too big to be written here. Your editor can.", ja: "大きすぎて、ここからは書けません。エディタで書いてください。")
   # OSC (DESIGN.md section 17): said once the sketch uses it.
   Say.add(:osc_ready,
                en: 'asobi: listening for OSC at 127.0.0.1:%{port} (%{used}). From Sonic Pi:  use_osc "127.0.0.1", %{port}',
@@ -133,7 +141,7 @@ module Asobi
     # the site's stage window, the check and painter of Canvas reels, and the
     # screen effects), by the address it asks for. Only these are ever served:
     # the address is a key here, never part of a path.
-    WEB_FILES = %w[flat.js flat.css grain.js code.js subtitles.js side.js tint.js check.js paint.js screen.js].to_h do |name|
+    WEB_FILES = %w[flat.js flat.css grain.js code.js subtitles.js side.js tint.js check.js paint.js screen.js write.js].to_h do |name|
       type = name.end_with?(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8"
       ["/web/#{name}", [File.join(__dir__, "web", name), type].freeze]
     end.freeze
@@ -1313,34 +1321,41 @@ module Asobi
       def write_back(socket, headers)
         ours = headers["sec-fetch-site"] == "same-origin" && headers["origin"] == "http://#{headers["host"]}"
         return forbidden(socket) unless ours
-        return not_found(socket) unless @sketch
+        return unwritten(socket, "404 Not Found", :code_no_sketch) unless @sketch
+        return unwritten(socket, "413 Content Too Large", :code_too_big) if headers["content-length"].to_i > WRITING
 
         posted(socket, headers, WRITING) do |news|
           key, was, code = news.values_at("key", "was", "code") if news.is_a?(Hash) && news.size == 3
           next refuse(socket, "400 Bad Request") unless [key, was, code].all? { _1.is_a?(String) && _1.valid_encoding? }
-          next forbidden(socket) unless same?(key, @key)
+          next unwritten(socket, "403 Forbidden", :code_no_key) unless same?(key, @key)
 
-          status, news = rewrite(was, code)
-          status ? respond(socket, status, "application/json; charset=utf-8", JSON.generate(news)) : done(socket)
+          now, why = rewrite(was, code)
+          if why then unwritten(socket, "500 Internal Server Error", :code_unwritten, file: File.basename(@sketch), why:)
+          elsif now then unwritten(socket, "409 Conflict", :code_changed, code: now)
+          else done(socket)
+          end
         end
       end
 
-      # Nil once the sketch is written; else the answer that says why not.
+      # Nil once the sketch is written; else what the file says instead, or
+      # nil and why it could not be written.
       def rewrite(was, code)
         @writing.synchronize do
           now = Live.rewrite(@sketch, was, code)
-          return ["409 Conflict", { "code" => now }] if now
-
-          @written << Live.stamp(@sketch)
+          @written << Live.stamp(@sketch) unless now
+          now
         end
-        nil
       rescue SystemCallError, EncodingError => e
-        why = case e
+        [nil, case e
               when Errno::ENOENT then Say.text(:code_no_file)
               when EncodingError then Say.text(:code_not_utf8)
               else e.class.new.message
-              end
-        ["500 Internal Server Error", { "error" => Say.text(:code_unwritten, file: File.basename(@sketch), why:) }]
+              end]
+      end
+
+      # Says why not, for the page to show (+code+: what the file says).
+      def unwritten(socket, status, why, code: nil, **more)
+        refuse(socket, status, "application/json; charset=utf-8", JSON.generate({ error: Say.text(why, **more), code: }.compact))
       end
 
       # Compared in the same time wherever they differ.
@@ -1408,8 +1423,8 @@ module Asobi
 
       # Says no. What is still coming from there is taken in (a megabyte of it
       # at most): closed with that unread, the answer could get lost.
-      def refuse(socket, status)
-        respond(socket, status, "text/plain; charset=utf-8", "#{status[4..].downcase}\n")
+      def refuse(socket, status, type = "text/plain; charset=utf-8", body = "#{status[4..].downcase}\n")
+        respond(socket, status, type, body)
         socket.close_write
         socket.timeout = 1
         256.times { socket.readpartial(4096) }

@@ -337,7 +337,7 @@ async function live(dir) {
   if (typeof WebSocket === "undefined") { console.error("this node has no WebSocket (Node 22 or later)"); return 2; }
   const web = path.resolve(dir), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const page = fs.readFileSync(path.join(web, "live.html"), "utf8").replace("/*ASOBI_PLAYER_JS*/", () => fs.readFileSync(path.join(web, "player.js"), "utf8"));
-  const FILES = ["flat.js", "flat.css", "grain.js", "code.js", "subtitles.js", "side.js", "tint.js", "check.js", "paint.js", "screen.js"];
+  const FILES = ["flat.js", "flat.css", "grain.js", "code.js", "subtitles.js", "side.js", "tint.js", "check.js", "paint.js", "screen.js", "write.js"];
   // ASOBI_CHECK_PORT=n: this server listens on n (otherwise any free port).
   const base0 = +process.env.ASOBI_CHECK_PORT || 0;
   const streams = new Set();

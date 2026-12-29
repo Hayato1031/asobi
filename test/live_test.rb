@@ -1050,26 +1050,29 @@ class LiveTest < Minitest::Test
   # The everyday parts stay under 103,000 bytes (0.4.0 and 0.4.1: 85,000; 0.5.0: 98,000,
   # with numbers as tracks, images, sums of live values and sending OSC: section 18;
   # then 99,000, for a save to know the reacts it still has by what they move; 0.5.2: 103,000,
-  # for windows, moving words and stretched effects to look as they should);
-  # the screen effects, a file of their own that only the pages using them load,
-  # under 20,000 apart.
+  # for windows, moving words and stretched effects to look as they should;
+  # 0.6.0: 104,500, for performing); the screen effects, a file of their own
+  # that only the pages using them load, under 20,000 apart; and writing over
+  # the picture, which only the live view loads, 10,000 at most.
   SIZES_0_3_0 = { "player.js" => 64_788, "live.html" => 9_296, "side.js" => 8_757, "flat.css" => 7_146,
                   "grain.js" => 6_869, "code.js" => 4_583, "flat.js" => 4_125, "subtitles.js" => 3_929,
                   "tint.js" => 2_055 }.freeze
   SCREEN_EFFECTS = %w[screen.js].freeze
+  WRITING = %w[write.js].freeze
 
   # What each browser file of lib/asobi/web adds to 0.3.0, in bytes: everyday
-  # parts and screen effects, each { name => bytes }.
+  # parts, screen effects and writing, each { name => bytes }.
   def added_since_0_3_0
     added = Dir.glob("*.{js,css,html}", base: WEB).sort.to_h { [_1, File.size(File.join(WEB, _1)) - SIZES_0_3_0.fetch(_1, 0)] }
-    [added.reject { SCREEN_EFFECTS.include?(_1) }, added.slice(*SCREEN_EFFECTS)]
+    [added.except(*SCREEN_EFFECTS, *WRITING), added.slice(*SCREEN_EFFECTS), added.slice(*WRITING)]
   end
 
-  def test_what_v040_and_v050_add_to_lib_web_stays_under_103_kb_and_screen_effects_under_20_kb
-    everyday, screen = added_since_0_3_0
+  def test_what_v040_to_v060_add_to_lib_web_stays_under_104_5_kb_screen_effects_under_20_kb_and_writing_under_10_kb
+    everyday, screen, writing = added_since_0_3_0
     say = ->(sizes) { "#{sizes.values.sum} bytes (#{sizes.reject { _2.zero? }.map { |name, n| "#{name} #{n}" }.join(", ")})" }
-    assert_operator everyday.values.sum, :<, 103_000, "D7: ふだんの部品は 103 KB 未満 / everyday parts under 103 KB: now #{say[everyday]}"
+    assert_operator everyday.values.sum, :<, 104_500, "D7: ふだんの部品は 104.5 KB 未満 / everyday parts under 104.5 KB: now #{say[everyday]}"
     assert_operator screen.values.sum, :<, 20_000, "D7: 画面効果は別枠 20 KB 未満 / screen effects under 20 KB: now #{say[screen]}"
+    assert_operator writing.values.sum, :<=, 10_000, "D7: 本番のエディタは別枠 10 KB まで / writing 10 KB at most: now #{say[writing]}"
     assert_equal SIZES_0_3_0.keys.sort, (SIZES_0_3_0.keys & Dir.children(WEB)).sort, "every file 0.3.0 had is still there"
   end
 
@@ -1080,7 +1083,7 @@ class LiveTest < Minitest::Test
     start_run
     page = get("/").force_encoding(Encoding::UTF_8)
     %w[/web/flat.css /web/tint.js /web/flat.js /web/subtitles.js /web/side.js].each { assert_includes page, _1 }
-    ["Stage window", "別ウィンドウ", "Side", "並べる", "Full screen", "全画面"].each { assert_includes page, _1 }
+    ["Stage window", "別ウィンドウ", "Side", "並べる", "Perform", "本番"].each { assert_includes page, _1 }
     assert_includes page, 'new BroadcastChannel("asobi-live")'
   end
 
@@ -1104,7 +1107,7 @@ class LiveTest < Minitest::Test
   def test_the_pages_modules_are_served_from_a_fixed_list
     write "show circle\n"
     start_run
-    assert_equal %w[check.js code.js flat.css flat.js grain.js paint.js screen.js side.js subtitles.js tint.js],
+    assert_equal %w[check.js code.js flat.css flat.js grain.js paint.js screen.js side.js subtitles.js tint.js write.js],
                  Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
     Asobi::Live::WEB_FILES.each do |address, (path, _)|
       status, headers, body = request(address)
@@ -1130,20 +1133,21 @@ class LiveTest < Minitest::Test
 
   # A Canvas reel needs its check and its painter: the page loads both as
   # classic scripts. With them, screen.js (the screen effects, which the page
-  # loads only for a reel that has "screen") are the only addresses 0.4.0 adds.
+  # loads only for a reel that has "screen") are the only addresses 0.4.0 adds;
+  # 0.6.0 adds write.js, which the page asks for unless it is a stage or in a frame.
   def test_the_page_loads_the_check_and_the_painter_and_nothing_else_is_new
     write "show circle\n"
     start_run
     page = get("/").force_encoding(Encoding::UTF_8)
     assert_includes page, %(<script src="/web/check.js"></script>\n<script src="/web/paint.js"></script>\n<script type="module">)
-    %w[check.js paint.js screen.js].each do |name|
+    %w[check.js paint.js screen.js write.js].each do |name|
       status, headers, body = request("/web/#{name}")
       assert_equal "HTTP/1.1 200 OK", status, name
       assert_equal "text/javascript; charset=utf-8", headers["Content-Type"], name
       assert_equal File.binread(File.join(WEB, name)), body, name
     end
     v030 = %w[flat.js flat.css grain.js code.js subtitles.js side.js tint.js].map { "/web/#{_1}" }
-    assert_equal %w[/web/check.js /web/paint.js /web/screen.js], Asobi::Live::WEB_FILES.keys - v030
+    assert_equal %w[/web/check.js /web/paint.js /web/screen.js /web/write.js], Asobi::Live::WEB_FILES.keys - v030
     %w[/web/screen /web/Screen.js /web/screen.js/ /web/screen.js.map /screen.js /web/paint /web/Paint.js /web/check.js/ /web/paint.js.map /check.js /paint.js].each do |address|
       assert_equal "HTTP/1.1 404 Not Found", request(address).first, address
     end
