@@ -3,9 +3,10 @@
 # Draws the picture that a link to a piece of the gallery shows on social media
 # and in search: site/cards/<id>.png, 1200 x 630, the piece alone with asobi's
 # logo at the bottom right. The tutorials have one too, learn-<name>.png, and so
-# does the Sonic Pi page, sonic_pi.png, and with it a picture of its live view,
-# site/assets/sonic-pi-live.png. Cloudflare builds the site without Chrome, so the
-# pictures are drawn here, on a Mac, and committed.
+# do the Sonic Pi page and the MIDI page, sonic_pi.png and midi.png, and with them
+# a picture of their live view, site/assets/sonic-pi-live.png and midi-live.png.
+# Cloudflare builds the site without Chrome, so the pictures are drawn here, on a
+# Mac, and committed.
 #
 #   rake site:cards           the pieces whose picture is missing or older than their code
 #   ALL=1 rake site:cards     every piece (after a change to the drawing or to this file)
@@ -29,17 +30,19 @@ Dir.mktmpdir("asobi-cards") do |dir|
   drawn = File.file?(LIST) ? JSON.parse(File.read(LIST)) : {}
   codes = builder.content.examples.to_h { [_1["id"], AsobiSite.display_code(_1["code"])] }
   builder.content.articles.each { |article| codes["learn-#{article.slug}"] = article.top }
-  pieces = codes.merge("sonic_pi" => AsobiSite.drums[:art]).map do |id, code|
+  pieces = codes.merge("sonic_pi" => AsobiSite.drums[:art], "midi" => AsobiSite.ribbon).map do |id, code|
     result = builder.result_for(code)
     r, g, b = result.reel["background"]
     { id:, sha: Digest::SHA256.hexdigest(code), key: result.key, every: result.every, file: "#{id}.png", size: [1200, 630],
       light: AsobiSite.light?(format("#%02x%02x%02x", r, g, b)), background: [r, g, b] }
   end
-  # the moment the kick and the hat play; and the same in the live view, with the L meter
-  pieces.last[:hits] = %w[/kick /hat]
-  live = pieces.last.merge(file: "../assets/sonic-pi-live.png", size: [780, 600], meter: true, id: "sonic_pi-live")
+  *, sonic_pi, midi = pieces
+  sonic_pi[:hits] = %w[/kick /hat] # the moment the kick and the hat play
   wanted = pieces.reject { |p| !ARGV.include?("--all") && drawn[p[:id]] == p[:sha] && File.file?(File.join(CARDS, p[:file])) }
-  wanted << live if wanted.include?(pieces.last)
+  # the same two in the live view, with the L meter
+  { sonic_pi => "sonic-pi-live", midi => "midi-live" }.each do |piece, name|
+    wanted << piece.merge(file: "../assets/#{name}.png", size: [780, 600], meter: true, id: name) if wanted.include?(piece)
+  end
 
   FileUtils.mkdir_p(CARDS)
   unless wanted.empty?

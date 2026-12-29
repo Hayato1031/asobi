@@ -87,13 +87,100 @@ connect:
         en: "Next, try the number in `pulse(to: 2)`. [Getting started](guide) has more shapes and screen effects."
         ja: "次は、`pulse(to: 2)` の数も変えてみてください。ほかの図形や画面の効果は、[はじめかた](guide)にあります。"
 
+# The picture keeps the music's beat. A step's `code: tempo_art` or `tempo_sound` is one of the two
+# programs below (test/docs_test.rb runs the sketch).
+tempo:
+  title: { en: "Follow the tempo, too", ja: "テンポも合わせる" }
+  lead:
+    en: "This time, Sonic Pi says every beat. Speed the music up, and the picture speeds up with it."
+    ja: "今度は、Sonic Pi から1拍ごとに合図を送ります。曲の速さを変えると、絵も同じ速さになります。"
+  programs:
+    art: |
+      require "asobi"
+
+      bpm on_osc("/beat")
+      dots = circle(5).colored(:hotpink).repeat(16).in_ring(70)
+      gold = star(5, 36).colored(:gold).flash(beats: 1, from: 0.2)
+      show dots.flash(beats: 4).one_by_one + gold, on: :black
+    sound: |
+      use_osc "127.0.0.1", 4568
+
+      live_loop :beat do
+        use_bpm 120
+        osc "/beat", tick
+        sample :bd_haus
+        sleep 0.5
+        sample :drum_cymbal_closed
+        sleep 0.5
+      end
+  steps:
+    - id: stop
+      title: { en: "Stop the drums", ja: "ドラムを止める" }
+      text:
+        en: "In Sonic Pi, press Stop. Then click the terminal where the picture is running, and press Ctrl-C."
+        ja: "Sonic Pi で Stop（停止）を押します。それから、絵を動かしているターミナルをクリックして、Ctrl-C を押します。"
+      done: { en: "It worked if the terminal takes what you type again", ja: "ターミナルに、また文字を打てるようになったら成功" }
+    - id: save
+      title: { en: "Save the new picture", ja: "新しい絵のコードを保存する" }
+      text:
+        en: "In your editor, make a new file with ⌘N (Ctrl+N), and paste this."
+        ja: "エディタで ⌘N（Windows と Linux は Ctrl+N）を押して新しいファイルを作り、これを貼ります。"
+      code: tempo_art
+      after:
+        en: "Press ⌘S (Ctrl+S), choose the desktop, and save it as `tempo.rb`."
+        ja: "⌘S（Ctrl+S）を押して、場所はデスクトップ、名前は `tempo.rb` にして保存します。"
+    - id: run
+      title: { en: "Show the picture", ja: "絵を出す" }
+      text:
+        en: "In the terminal, paste this and press return (Enter)."
+        ja: "ターミナルにこれを貼って、return（Enter）を押します。"
+      command: ruby tempo.rb
+      done: { en: "It worked if a gold star flashes in your browser", ja: "ブラウザで金色の星が点滅したら成功" }
+      note:
+        en: "Until Sonic Pi says a beat, it goes at 120 BPM (beats per minute)."
+        ja: "Sonic Pi の合図が届くまでは、120 BPM（1分あたりの拍の数）で動きます。"
+      trouble:
+        - says: { en: "How long a motion takes is settled when Ruby makes the picture", ja: "動きの1回の長さは、絵を作るとき（Ruby の側）に決まるので…" }
+          fix:
+            en: "Your asobi is older than 0.6.0. Press Ctrl-C, run `gem update asobi`, and then `ruby tempo.rb` again."
+            ja: "asobi が 0.6.0 より古い版です。Ctrl-C で止めて `gem update asobi` を実行し、もう一度 `ruby tempo.rb` を動かします。"
+        - says: "No such file or directory -- tempo.rb"
+          fix:
+            en: "The terminal is not in the folder where you saved the file. Type `cd ~/Desktop`, press return (Enter), and try again."
+            ja: "ターミナルが、保存したフォルダにいません。`cd ~/Desktop` と打って return（Enter）を押し、もう一度試します。"
+    - id: play
+      title: { en: "Play the sound", ja: "音を鳴らす" }
+      text:
+        en: "In Sonic Pi, click an empty buffer (the numbered tabs under the editor), paste this, and press Run."
+        ja: "Sonic Pi で、空いているバッファ（エディタの下の、番号のタブ）を選んで、これを貼り、Run を押します。"
+      code: tempo_sound
+      done:
+        en: "It worked if the star flashes on every low drum (the kick)"
+        ja: "低いドラムの音（キック）のたびに、星が光ったら成功"
+      trouble:
+        - says: { en: "The star flashes, but not with the drum", ja: "星は光るのに、ドラムと合わない" }
+          fix:
+            en: "The beats don't arrive. Click the picture, and press `L`. The dot next to `/beat` should light up with every drum. If it doesn't, see [If it doesn't move](integrations/sonic-pi#help)."
+            ja: "拍の合図が届いていません。絵をクリックして `L` キーを押すと、ドラムのたびに `/beat` の横の丸が ● になるはずです。ならなければ、「[動かないとき](integrations/sonic-pi#help)」を見ます。"
+    - id: change
+      title: { en: "Change the tempo while it plays", ja: "鳴らしたまま、速さを変える" }
+      text:
+        en: "In Sonic Pi, change `use_bpm 120` to `use_bpm 140`, and press Run."
+        ja: "Sonic Pi の `use_bpm 120` を `use_bpm 140` に書きかえて、Run を押します。"
+      done:
+        en: "It worked if the drum speeds up, and the star is with it again after about 4 beats"
+        ja: "ドラムが速くなり、4拍ほどで星も同じ速さになったら成功"
+      note:
+        en: "Write `use_bpm` inside the loop: above it, a new number does nothing until you press Stop. In the picture, what is written in `beats:` follows the music, and `every: 2` stays 2 seconds."
+        ja: "`use_bpm` は、ループの中に書きます。外に書くと、Stop するまで速さが変わりません。絵のほうで音についていくのは `beats:` で書いた動きで、`every: 2` は2秒のままです。"
+
 # The other way round: asobi sends, Sonic Pi listens. A step's `code: back_art` or `back_sound`
 # is one of the two programs below (test/docs_test.rb runs the sketch).
 back:
   title: { en: "Ring Sonic Pi from your picture", ja: "絵から Sonic Pi を鳴らす" }
   lead:
-    en: "This time the picture keeps time. Each dot sends a note to Sonic Pi, and every fourth one brings back a kick that moves the picture."
-    ja: "今度は、絵がテンポを刻みます。点が1つ光るたびに Sonic Pi が音を鳴らし、4つに1回、キックが返ってきて絵がゆれます。"
+    en: "Now the picture keeps time. Each dot sends a note to Sonic Pi, and every fourth one brings back a kick that moves the picture."
+    ja: "次は逆に、絵がテンポを刻みます。点が1つ光るたびに Sonic Pi が音を鳴らし、4つに1回、キックが返ってきて絵がゆれます。"
   programs:
     art: |
       require "asobi"
@@ -118,9 +205,12 @@ back:
     - id: stop
       title: { en: "Stop the drums", ja: "ドラムを止める" }
       text:
-        en: "In Sonic Pi, press Stop. Then click the terminal where `drums.rb` is running, and press Ctrl-C."
-        ja: "Sonic Pi で Stop（停止）を押します。それから、`drums.rb` を動かしているターミナルをクリックして、Ctrl-C を押します。"
+        en: "In Sonic Pi, press Stop. Then click the terminal where the picture is running, and press Ctrl-C."
+        ja: "Sonic Pi で Stop（停止）を押します。それから、絵を動かしているターミナルをクリックして、Ctrl-C を押します。"
       done: { en: "It worked if the terminal takes what you type again", ja: "ターミナルに、また文字を打てるようになったら成功" }
+      note:
+        en: "When only the music stops, the picture goes on at its last tempo."
+        ja: "音だけを止めても、絵は最後の速さで動き続けます。"
     - id: save
       title: { en: "Save the new picture", ja: "新しい絵のコードを保存する" }
       text:
@@ -172,11 +262,71 @@ back:
             en: "Check `use_osc \"127.0.0.1\", 4568`, then click the picture and press `L`. The dot next to `/kick` lights up when the kick arrives."
             ja: "`use_osc \"127.0.0.1\", 4568` を確かめます。絵をクリックして `L` キーを押すと、キックが届くたびに `/kick` の横の丸が ● になります。"
 
+# Writing on the picture itself. It goes on from whichever of the pictures above is running: each
+# has `:hotpink` in it.
+perform:
+  title: { en: "Perform on one screen", ja: "1画面で本番" }
+  lead:
+    en: "For a live show, fill the screen with the picture, and write its code right on top. Your music and the picture play on while you write."
+    ja: "ライブでは、絵を画面いっぱいにして、その上で直接コードを書けます。書いている間も、音と絵は止まりません。"
+  steps:
+    - id: full
+      title: { en: "Fill the screen", ja: "絵を画面いっぱいにする" }
+      text:
+        en: "Leave the picture and the music running. Click the picture in the browser, and press `F`."
+        ja: "絵と音は、動かしたままにします。ブラウザの絵をクリックして、`F` キーを押します。"
+      done:
+        en: "It worked if the picture fills the screen, and the keys show at the bottom left for 4 seconds"
+        ja: "絵が画面いっぱいになり、左下にキーの案内が4秒出たら成功"
+      note:
+        en: "On Linux, first open the address in the terminal, with all that comes after the `#`, and keep it to yourself: it can write your file. The page asobi opens there can only show the picture."
+        ja: "Linux では、先に、ターミナルに出ている住所を `#` の後ろまで全部コピーして開きます。ファイルに書ける住所なので、人には見せません。asobi が自分で開いたページでは、絵を見るだけです。"
+    - id: write
+      title: { en: "Show the code, to write", ja: "コードを出して、書き始める" }
+      text: { en: "Press Enter.", ja: "Enter キーを押します。" }
+      done: { en: "It worked if the code shows on the picture, with a cursor at its end", ja: "絵の上にコードが出て、終わりにカーソルが出たら成功" }
+      trouble:
+        - says: { en: "This window can't write.", ja: "この窓からは書けません。" }
+          fix:
+            en: "On a Mac or Windows, go to the page that asobi opened by itself. On Linux, open the address in the terminal, with all that comes after the `#`."
+            ja: "Mac と Windows では、asobi が自分で開いたページに移ります。Linux では、ターミナルに出ている住所を `#` の後ろまで全部コピーして開きます。"
+    - id: change
+      title: { en: "Change one word", ja: "1か所だけ書きかえる" }
+      text: { en: "Change `:hotpink` to `:lime`.", ja: "`:hotpink` を `:lime` に書きかえます。" }
+      note:
+        en: "The picture waits: nothing changes while you write."
+        ja: "書いている途中では、絵はまだ変わりません。"
+    - id: apply
+      title: { en: "Play what you wrote", ja: "絵に反映する" }
+      text:
+        en: "Press ⌘ and Enter together (Ctrl+Enter on Windows and Linux)."
+        ja: "⌘ と Enter を同時に押します（Windows と Linux は Ctrl+Enter）。"
+      done: { en: "It worked if the music keeps playing, and the pink turns green", ja: "音は止まらず、ピンクの所が緑になったら成功" }
+      note:
+        en: "The file is saved, too. If you make a mistake, the last picture plays on, and the bottom left says in which line. Correct it, and press ⌘Enter again."
+        ja: "ファイルにも保存されます。書きまちがえても、前の絵がそのまま続き、左下に何行目かが出ます。直して、もう一度 ⌘Enter です。"
+      trouble:
+        - says: { en: "The file was changed outside.", ja: "ファイルが外で変わっています。" }
+          fix:
+            en: "You saved the file in your editor in the meantime. Press ⌘Enter (Ctrl+Enter) once more, and what you wrote on the picture takes its place."
+            ja: "書いている間に、エディタのほうで保存しています。もう一度 ⌘Enter（Ctrl+Enter）を押すと、絵の上で書いたほうになります。"
+    - id: hide
+      title: { en: "Hide the code", ja: "コードを隠す" }
+      text: { en: "Press Esc to stop writing, and then `C`.", ja: "Esc で書くのをやめてから、`C` キーを押します。" }
+      done: { en: "It worked if only the picture is left", ja: "絵だけになったら成功" }
+      note:
+        en: "Ctrl+Shift+H hides it at once, even while you write. In a browser where Esc ends the full screen (Firefox, Safari), click the picture instead of pressing Esc."
+        ja: "Ctrl+Shift+H なら、書いている途中でも一度で隠れます。Esc で全画面が終わるブラウザ（Firefox・Safari）では、Esc の代わりに絵をクリックします。"
+    - id: end
+      title: { en: "End the show", ja: "本番を終える" }
+      text: { en: "Press `F` again.", ja: "もう一度 `F` キーを押します。" }
+      done: { en: "It worked if the browser is back as it was", ja: "ブラウザが元の大きさに戻ったら成功" }
+
 own:
   title: { en: "Use it with your own music", ja: "自分の曲につなぐ" }
   text:
-    en: "Names in the same colour connect the two programs above. For your own music, add these three lines."
-    ja: "上の2つのコードは、同じ色の名前でつながっています。自分の曲にも、この3行を足します。"
+    en: "Names in the same colour connect the first two programs. For your own music, add these three lines."
+    ja: "最初の2つのコードは、同じ色の名前でつながっています。自分の曲にも、この3行を足します。"
   lines:
     - where: { en: "Once, at the top of the Sonic Pi code", ja: "Sonic Pi のコードの先頭に、1回" }
       code: 'use_osc "127.0.0.1", 4568'
@@ -187,7 +337,7 @@ own:
   names:
     en: "You can choose the names: start with `/`, use plain letters and numbers, and write the same one on both sides. If the music is already playing, press Stop, then Run."
     ja: "名前は、`/` で始まる半角の英数字なら自由です。両方で同じにします。曲がもう流れているときは、Stop してから Run します。"
-  numbers: { en: "Send volume and pitch, too", ja: "音の強さや高さも送れます" }
+  numbers: { en: "Send volume, pitch and tempo, too", ja: "音の強さや高さ、テンポも送れます" }
   rows:
     - means: { en: "Volume (0 to 1)", ja: "強さ（0 から 1）" }
       sound: 'osc "/bass", 0.8'
@@ -195,6 +345,9 @@ own:
     - means: { en: "Pitch (MIDI note number)", ja: "高さ（MIDI ノート番号）" }
       sound: 'osc "/note", 64'
       art: 'by(:osc, "/note", in: 0..127)'
+    - means: { en: "Tempo (once every beat)", ja: "テンポ（1拍に1回）" }
+      sound: 'osc "/beat", tick'
+      art: 'bpm on_osc("/beat")'
   use:
     en: "`on_osc` is a hit: it is back to 0 in half a second. `by(:osc, …)` keeps its number until the next one comes. Give it to a motion with `by`, as `drums.rb` does with `kick`:"
     ja: "`on_osc` は合図なので、半秒で 0 に戻ります。`by(:osc, …)` は、次の数が届くまでそのままです。`drums.rb` の `kick` と同じように、`by` に渡して使います。"
@@ -202,8 +355,8 @@ own:
     bass = by(:osc, "/bass")
     lace.pulse(to: 2).by(bass)
   more:
-    en: "[sonic_pi.rb](https://github.com/Hayato1031/asobi/blob/main/examples/reactions/sonic_pi.rb) uses all of these. TouchOSC and TidalCycles can send OSC, too: see [Getting started](guide#controls)."
-    ja: "全部使った作例が [sonic_pi.rb](https://github.com/Hayato1031/asobi/blob/main/examples/reactions/sonic_pi.rb) です。TouchOSC や TidalCycles からも送れます（[はじめかた](guide#controls)）。"
+    en: "[sonic_pi.rb](https://github.com/Hayato1031/asobi/blob/main/examples/reactions/sonic_pi.rb) uses volume and pitch, and [ridges.rb](https://github.com/Hayato1031/asobi/blob/main/examples/reactions/ridges.rb) the tempo. TouchOSC and TidalCycles can send OSC, too: see [Getting started](guide#controls)."
+    ja: "作例は、強さと高さが [sonic_pi.rb](https://github.com/Hayato1031/asobi/blob/main/examples/reactions/sonic_pi.rb)、テンポが [ridges.rb](https://github.com/Hayato1031/asobi/blob/main/examples/reactions/ridges.rb) です。TouchOSC や TidalCycles からも送れます（[はじめかた](guide#controls)）。"
 
 help:
   title: { en: "If it doesn't move", ja: "動かないとき" }

@@ -8,7 +8,8 @@
 // middle and, when it listens to a song, a loud moment of one. The logo goes
 // on top, at the bottom right.
 // A piece with `hits` (OSC addresses) is drawn while those keep arriving; with
-// `meter` it is the live view's own look instead, with the L meter and no logo.
+// `meter` it is the live view's own look instead, with the L meter and no logo
+// (and with a pretend controller whose knobs turn, when it listens to MIDI).
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -41,15 +42,25 @@ ${["check", "paint", "player", "screen"].map((name) => `<script src="/${parts}/$
 // Runs in the page. The player follows a lead (as the stage window does), so
 // the clock, the sliders and the song are what this says they are.
 function draw(at, hits, meter) {
+  const values = window.reel.values || {}, id = "card", n = values.bands || 0;
+  const controller = { name: "My controller", state: "connected" };
+  if (meter && values.midi) {
+    navigator.permissions.query = async () => ({ state: "granted" });
+    navigator.requestMIDIAccess = async () => ({ inputs: new Map([["1", controller]]) });
+  }
   const player = AsobiPlayer.mount(document.getElementById("picture"), { controls: false, knobs: false, keys: meter, language: "en" });
   player.update(window.reel);
   if (hits) {
     player.osc({ on: 4568 });
     setInterval(() => hits.forEach((a) => player.osc({ a })), 20);
-    if (meter) document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", code: "KeyL", bubbles: true }));
-    return true;
+  } else if (meter) {
+    setInterval(() => values.midi.forEach((name, i) => {
+      const [kind, number] = name.split(":"); // the knobs at about a half, and the pad at rest
+      if (kind === "cc") controller.onmidimessage?.({ data: [0xb0, +number, 76 - i * 12], timeStamp: performance.now() });
+    }), 20);
   }
-  const values = window.reel.values || {}, id = "card", n = values.bands || 0;
+  if (meter) document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", code: "KeyL", bubbles: true }));
+  if (hits || meter) return true;
   const bands = Array.from({ length: n }, (_, i) => Math.min(1, 0.25 + 0.75 * Math.abs(Math.sin(i * 0.55 + 1)) * (1 - (i / n) * 0.45)));
   const said = [
     { type: "clock", id, origin: performance.timeOrigin, paused: at, hidden: false },

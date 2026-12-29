@@ -1,0 +1,11 @@
+<%- help["cases"].each do |trouble| -%>
+  <details class="fold">
+    <summary><%= h(t(trouble["title"])) %></summary>
+    <p><%= prose(trouble["text"], file:) %></p>
+    <ul>
+<%- trouble["tries"].each do |try| -%>
+      <li><%= prose(try, file:) %></li>
+<%- end -%>
+    </ul>
+  </details>
+<%- end -%>

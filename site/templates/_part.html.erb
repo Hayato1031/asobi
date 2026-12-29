@@ -1,0 +1,7 @@
+<section class="sp-part" id="<%= id %>" aria-labelledby="<%= id %>-title">
+  <h2 id="<%= id %>-title"><%= h(t(part["title"])) %></h2>
+<%- if part["lead"] -%>
+  <p><%= prose(part["lead"], file:, words: false) %></p>
+<%- end -%>
+<%= partial("_steps", steps: part["steps"], id:, level: 3, file:) %>
+</section>
