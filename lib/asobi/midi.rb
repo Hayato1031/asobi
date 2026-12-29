@@ -123,7 +123,7 @@ module Asobi
       shown.empty? ? "on_midi" : "on_midi(#{shown.join(", ")})"
     end
 
-    private_class_method :one!, :name, :kind, :needs_what, :number?, :meant, :example, :called, :code
+    private_class_method :one!, :named, :kind, :needs_what, :number?, :meant, :example, :called, :code
   end
 
   Messages.add(:midi_needs_what,
