@@ -1957,7 +1957,7 @@ class LiveTest < Minitest::Test
     before = Time.now.to_f
     send_osc(osc_message("/bass", "f", f32(0.62)))
     assert_equal ["osc", { "a" => "/bass", "v" => 0.62 }], tab.next_event
-    assert_includes (before - 0.001)..Time.now.to_f, tab.at, "when it came, for the beat"
+    assert_includes before.round(3)..Time.now.to_f.round(3), tab.at, "when it came, to the ms, for the beat"
     send_osc(osc_message("/kick"))
     assert_equal ["osc", { "a" => "/kick" }], tab.next_event
     send_osc(bundle(1, osc_message("/kick", "i", i32(3)), osc_message("/bass", "T")))
