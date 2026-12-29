@@ -427,3 +427,53 @@
       string.when_hovered.sounding(note)
     end
     show strings.to_art.in_row(gap: 2).glowing(1.5), on: "#07050d"
+
+- id: ridges
+  title: { en: "Ridges on the beat", ja: "拍で立つ尾根" }
+  text: { en: "Thirty-three lines, one behind the other. Each beat lifts the nearest one, and the wave runs to the far end in four beats. `bpm on_osc(\"/beat\")` takes the beat from Sonic Pi, when you run the sketch with `asobi` on your own computer. Here it keeps to `start: 120`, 120 beats a minute.", ja: "33本の線を、手前から奥へ並べます。拍のたびに手前の山が立ち、4拍で奥まで流れます。`bpm on_osc(\"/beat\")` は、Sonic Pi の拍に合わせる書き方です。自分のコンピューターで `asobi` を使って動かすと、曲の速さについていきます。ここでは `start: 120`、1分に120拍で動きます。" }
+  since: "0.6"
+  near: [ribbon, wormhole, crown]
+  try:
+    from: "seed: 5"
+    to: "seed: 8"
+    title: { en: "Another range of mountains", ja: "別の山並みにする" }
+  code: |
+    bpm on_osc("/beat"), start: 120
+    ridges = line.repeat(33).change_each do |_, far, i|
+      peaks = (0..64).map do |x|
+        hill = Math.sin(Math::PI * x / 64)**6 * noise(x * 0.19, i * 0.3, seed: 5)**1.8
+        [x * 7.5, -170 * hill]
+      end
+      near = (1 - far)**1.5
+      ridge = path(*peaks, smooth: true).outlined(hsl(190 + far * 140, 95, 64), width: 0.6)
+      ridge.move(up: ridge.height / 2).scale(0.5 + near * 0.75).move(down: near * 178 - 58)
+    end
+    wave = ridges.animate(beats: 1) do |one, t|
+      one.scale(height: 0.2 + 0.8 * (1 - t)**2, from: :bottom)
+    end
+    show wave.one_by_one(gap: beats(4) / 32).glowing(2), on: "#05060c", paper: [480, 270]
+
+- id: ribbon
+  title: { en: "A ribbon to play", ja: "弾けるリボン" }
+  text: { en: "One thread, forty-six times, each a little further on. With a MIDI controller, the knobs 21, 22 and 23 bend, twist and spread the ribbon, and the pad 36 glitches the screen. Click the picture once to connect it (in Chrome, Edge or Firefox). `bpm on_midi(:clock)` takes the beat from music software that sends MIDI clock. Until then it keeps to `start: 120`, 120 beats a minute.", ja: "1本の糸を46本に増やし、少しずつずらして重ねます。MIDI コントローラがあれば、絵を1回クリックするとつながります（Chrome・Edge・Firefox）。21・22・23番のつまみで、リボンが曲がり、ねじれ、広がります。36番のパッドをたたくと、画面が乱れます。`bpm on_midi(:clock)` は、MIDI クロックを送る音楽ソフトの拍に合わせる書き方です。届くまでは `start: 120`、1分に120拍で動きます。" }
+  since: "0.6"
+  near: [ridges, knob_flower, twist]
+  try:
+    from: "cos(3 * angle)"
+    to: "cos(5 * angle)"
+    title: { en: "Five leaves", ja: "葉を5枚にする" }
+  code: |
+    bpm on_midi(:clock), start: 120
+    bend, twist, spread = [21, 22, 23].map { |n| by(:midi, cc: n) }
+    clover = 36.times.map do |i|
+      angle = i * Math::PI / 18
+      r = 48 + 14 * Math.cos(3 * angle)
+      [r * Math.cos(angle), r * Math.sin(angle)]
+    end
+    ribbon = path(*clover, closed: true, smooth: true).repeat(46).change_each do |one, t|
+      one.outlined(hsl(315 + t * 100, 95, 62), width: 0.45)
+        .scale(1.05 + t * (0.4 + spread * 0.55)).rotate(t * (20 + twist * 110))
+        .move(right: t * (bend * 70 - 25)).scale(width: 1.4, height: 1)
+    end
+    show ribbon.pulse(beats: 1, to: 1.05).glowing(2), on: "#05060c", paper: [480, 270],
+         glitch: on_midi(note: 36)

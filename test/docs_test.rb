@@ -229,7 +229,7 @@ class DocsTest < Minitest::Test
   def test_examples_schema
     assert_kind_of Array, EXAMPLES
     assert_operator EXAMPLES.size, :>=, 8
-    assert_operator EXAMPLES.size, :<=, 25
+    assert_operator EXAMPLES.size, :<=, 27
     ids = EXAMPLES.map { _1["id"] }
     assert_equal ids.uniq, ids, "example ids must be unique"
 

@@ -36,6 +36,8 @@ With the gem installed, you can also run `asobi examples/flower.rb` or `ruby exa
 | `bloom.rb` | flat outlines that become a deep flower under the mouse; the bass opens it and the high notes twist it (sums with `by(:mouse_x)`) |
 | `marbles.rb` | a photo of glass marbles in a kaleidoscope, in six lines (`image`) |
 | `harp.rb` | a harp of light: draw the mouse across the strings, and each rings to its end (`when_hovered`, `sounding`) |
+| `ridges.rb` | ridges that rise on the beat and run to the far end; the beat can come from Sonic Pi (`bpm on_osc("/beat"), start: 120`) |
+| `ribbon.rb` | a ribbon of 46 threads to bend, twist and spread with the knobs of a MIDI controller (`by(:midi, cc: 21)`), on the beat of a DAW (`bpm on_midi(:clock)`) |
 
 `crown.rb`, `twist.rb`, `bloom.rb` and `marbles.rb` play `beat.wav`, the four-second drum loop next to them (the same file as in `reactions/`). Click the page once to let the sound start.
 
@@ -55,7 +57,7 @@ Bigger pieces live in `showcase/`. Run Silk with `ruby exe/asobi examples/showca
 
 ## Reactions and sound
 
-Pieces in `reactions/` react to clicks, keys, the pointer, sound and OSC, and some make sound. Click the page once to let sound start. Run one with `ruby exe/asobi examples/reactions/instrument.rb`.
+Pieces in `reactions/` react to clicks, keys, the pointer, sound, OSC and MIDI, and some make sound. Click the page once to let sound start. Run one with `ruby exe/asobi examples/reactions/instrument.rb`.
 
 | file | what it shows |
 |---|---|
@@ -69,5 +71,7 @@ Pieces in `reactions/` react to clicks, keys, the pointer, sound and OSC, and so
 | `reactions/marbles.rb` | a photo of glass marbles in a kaleidoscope (`image`); the mouse slides it behind the mirrors |
 | `reactions/harp.rb` | a harp of light: move the pointer across the strings (`when_hovered`), and Sonic Pi plays each one (`sending`). Run it with `asobi`, then paste the Sonic Pi code at the top of the file |
 | `reactions/sonic_pi.rb` | a lace flower that moves with Sonic Pi over OSC: the bass opens the petals, every kick jumps the beads and glitches the screen (`by(:osc, "/bass")`, `on_osc("/kick")`). Run it with `asobi`, then paste the Sonic Pi code at the top of the file |
+| `reactions/ridges.rb` | ridges on the beat of Sonic Pi, at any tempo (`bpm on_osc("/beat")`): the bass lifts them, the snare glitches the screen, and what reaches the far end rings a bell in Sonic Pi (`sending`). Run it with `asobi`, then paste the Sonic Pi code at the top of the file |
+| `reactions/ribbon.rb` | a ribbon to play with a MIDI controller: three knobs bend, twist and spread it, a pad glitches the screen, and it follows the clock of a DAW (`by(:midi, cc: 21)`, `on_midi(note: 36)`, `bpm on_midi(:clock)`). How to find the numbers of your own knobs is at the top of the file |
 
 リポジトリのルートで `ruby exe/asobi examples/flower.rb` を実行すると、ブラウザに回転する花が表示されます。コードを書き換えて保存すると、表示も更新されます。[日本語の使い方](../README.ja.md)

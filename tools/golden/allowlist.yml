@@ -249,3 +249,17 @@
 # --- 0.6.0: MIDI -----------------------------------------------------------------
 - item: "words.yml: on_midi, example 1"
   reason: "new in 0.6.0: on_midi(note: 36); 0.3.0 has no on_midi, and the SVG run stops at :svg_values."
+
+# --- 0.6.0: a beat from outside ---------------------------------------------------
+- item: "examples.yml: ridges"
+  reason: "new in 0.6.0: bpm on_osc(\"/beat\"), start: 120; 0.3.0 has no on_osc, and the SVG run stops at :svg_values."
+- item: "examples/ridges.rb"
+  reason: "new in 0.6.0: bpm on_osc(\"/beat\"), start: 120; 0.3.0 has no on_osc, and the SVG run stops at :svg_values."
+- item: "examples/reactions/ridges.rb"
+  reason: "new in 0.6.0: bpm on_osc(\"/beat\"), start: 120, by(:osc, \"/bass\") and sending(\"/far\"); 0.3.0 has none of them, and the SVG run stops at :svg_values."
+- item: "examples.yml: ribbon"
+  reason: "new in 0.6.0: bpm on_midi(:clock), start: 120, and by(:midi, cc: n) in sums; 0.3.0 has none of them, and the SVG run stops at :svg_values."
+- item: "examples/ribbon.rb"
+  reason: "new in 0.6.0: bpm on_midi(:clock), start: 120, and by(:midi, cc: n) in sums; 0.3.0 has none of them, and the SVG run stops at :svg_values."
+- item: "examples/reactions/ribbon.rb"
+  reason: "new in 0.6.0: bpm on_midi(:clock), start: 120, and by(:midi, cc: n) in sums; 0.3.0 has none of them, and the SVG run stops at :svg_values."

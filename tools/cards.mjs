@@ -4,8 +4,9 @@
 //   node tools/cards.mjs LIST.json
 //
 // Each piece is drawn by the site's own player, stopped a third of the way
-// into its loop, with its sliders in the middle and, when it listens to a
-// song, a loud moment of one. The logo goes on top, at the bottom right.
+// into its loop, with its sliders (and the knobs of a MIDI controller) in the
+// middle and, when it listens to a song, a loud moment of one. The logo goes
+// on top, at the bottom right.
 // A piece with `hits` (OSC addresses) is drawn while those keep arriving; with
 // `meter` it is the live view's own look instead, with the L meter and no logo.
 import fs from "node:fs";
@@ -52,7 +53,8 @@ function draw(at, hits, meter) {
   const bands = Array.from({ length: n }, (_, i) => Math.min(1, 0.25 + 0.75 * Math.abs(Math.sin(i * 0.55 + 1)) * (1 - (i / n) * 0.45)));
   const said = [
     { type: "clock", id, origin: performance.timeOrigin, paused: at, hidden: false },
-    { type: "values", id, sliders: Object.fromEntries((values.sliders || []).map((name) => [name, 0.5])), mouse: null }
+    { type: "values", id, sliders: Object.fromEntries((values.sliders || []).map((name) => [name, 0.5])), mouse: null,
+      midi: (values.midi || []).map((name) => [name, name.startsWith("cc:") ? 0.5 : 0]) }
   ];
   if (window.reel.song) said.push({ type: "sound", id, mic: null, music: { beat: at - 0.06, volume: 0.8, low: 0.9, mid: 0.6, high: 0.6, pitch: 0.5, bands } });
   return said.every((message) => player.follow(message));
