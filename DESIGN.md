@@ -1880,7 +1880,7 @@ react の欄(太字が ③ で足すもの):
 |---|---|---|---|
 | `hello` | 別ウィンドウ → 手元 | なし | 開いたとき・2 秒ごと(0.3 のまま) |
 | `clock` | 手元 → 別ウィンドウ | `id`、`origin`、`paused`、`hidden` | hello への答え・`P`・見える / 隠れるが変わったとき |
-| `values` | 手元 → 別ウィンドウ | `id`、`sliders`(`{名前: 0〜1}`)、`mouse`(`[x, y]` か null) | 変わったとき(1フレームに1回まで)・hello への答え |
+| `values` | 手元 → 別ウィンドウ | `id`、`sliders`(`{名前: 0〜1}`)、`mouse`(`[x, y]` か null)、`midi`(0.6.0 から。`[[名前, 0〜1], …]`、使わない絵では空) | 変わったとき(1フレームに1回まで)・hello への答え |
 | `sound` | 手元 → 別ウィンドウ | `id`、`mic` と `music`(それぞれ null か `{ volume, low, mid, high, pitch, bands: [...], beat: 拍の時刻 }`) | 聞いている間、毎フレーム |
 | `react` | 手元 → 別ウィンドウ | `id`、`n`、`plays`、`hovers`、`switches`、`presses`(下) | 変わったとき(1フレームに1回まで)・hello への答え |
 | `picture` | 手元 → 別ウィンドウ | `markup`、`view` | SVG のリールの部品だけ(0.3 のまま) |

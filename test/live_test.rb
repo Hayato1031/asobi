@@ -1569,7 +1569,7 @@ class LiveTest < Minitest::Test
 
   # The windows' messages (DESIGN.md section 16, 窓どうしのメッセージ): every
   # type and its fields.
-  MESSAGES = { "hello" => %w[type], "clock" => %w[type id origin paused hidden beat], "values" => %w[type id sliders mouse],
+  MESSAGES = { "hello" => %w[type], "clock" => %w[type id origin paused hidden beat], "values" => %w[type id sliders mouse midi],
                "sound" => %w[type id mic music], "react" => %w[type id n plays hovers switches presses marks],
                "picture" => %w[type markup view], "bye" => %w[type id] }.freeze
 

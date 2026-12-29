@@ -133,7 +133,8 @@ class BeatClockTest < Minitest::Test
     assert_equal "○ 120 BPM ← /beat", meter["dark"].first
     assert_equal "○ 150 BPM ← /beat", meter["row"]
     assert_equal [["1", true], ["k", nil]], meter["keys"], "a switch: on or off"
-    assert_equal [["● 128 BPM ← t"], ["● 128 BPM"], ["● 128 BPM ← clock"]], meter.values_at("tap", "plain", "clock")
+    assert_equal [["● 128 BPM ← t"], ["● 128 BPM"], ["● 128 BPM ← MIDI clock", "MIDI needs https and Chrome, Edge or Firefox"]],
+                 meter.values_at("tap", "plain", "clock"), "(this page has no MIDI: midi_player_test.rb)"
     states = beat["states"]
     assert_equal({ "beat" => nil, "keys" => [] }, states["nothing"], "no picture yet")
     assert_equal({ "bpm" => 100, "beat" => 0, "from" => "t", "keys" => [["t", nil]] }, states["tap"])
