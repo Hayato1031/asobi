@@ -105,11 +105,12 @@ module Asobi
       # The other fields are those of Asobi::Reaction (slider, toggle and
       # beat too: flower.spin.pulse.when_pressed("1", toggle: true); band
       # and bands: flower.spin.pulse.by(by(:music, bands: 8)[3]); osc, lo,
-      # hi and hit: flower.spin.pulse.on_osc("/kick"); sent:
+      # hi and hit: flower.spin.pulse.on_osc("/kick"); midi:
+      # flower.spin.pulse.on_midi(note: 36); sent:
       # flower.spin.pulse.when_clicked.sending("/note", 60); and once:
       # flower.spin.pulse.when_hovered).
       React = Data.define(:source, :targets, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands,
-                          :osc, :lo, :hi, :hit, :sent, :once, :curve)
+                          :osc, :midi, :lo, :hi, :hit, :sent, :once, :curve)
     end
 
     # The plan of this motion (a Plan::...). Internal: for a canvas build.
@@ -1044,7 +1045,7 @@ module Asobi
       # A reaction word on +motion+ (when_clicked ...): a Reaction when
       # nothing is left on the page clock, else a Motion (D1).
       def react(motion, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil,
-                bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil)
+                bands: nil, osc: nil, midi: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil)
         word = Reactions.word(turn, once)
         early = sent_by(motion) and raise sent_early(early, word)
 
@@ -1055,12 +1056,12 @@ module Asobi
 
         moving = moved.to_h { [_1, true] }.compare_by_identity
         unless page_clock?(motion, moving)
-          return Reaction.new(motion:, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:, band:, bands:, osc:, lo:, hi:,
-                              hit:, sent:, once:, curve:)
+          return Reaction.new(motion:, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:, band:, bands:, osc:, midi:, lo:,
+                              hi:, hit:, sent:, once:, curve:)
         end
 
         plan = Plan::React.new(source: motion, targets: moved.freeze, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:,
-                               band:, bands:, osc:, lo:, hi:, hit:, sent:, once:, curve:)
+                               band:, bands:, osc:, midi:, lo:, hi:, hit:, sent:, once:, curve:)
         build(lcm_period(page_loops(motion, moving)), plan:, seed: motion.seed) { |t| motion.moment(t, resting(plan)) }
       end
 

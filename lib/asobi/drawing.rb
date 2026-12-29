@@ -440,14 +440,16 @@ module Asobi
     # sound (sound:) or a MIDI note number (note:), never both, nothing
     # when it is silent (see "Reacting parts" above). A value has one source:
     # from: (with what:), slider: (a slider's name), key:, beat: ("mic" or
-    # "music") or osc: (an OSC address, with lo: and hi:, the ends of its
-    # in:, or with hit: true for on_osc); toggle: true is a switch (a
-    # click's, a key's, or a value of a key's). turn "osc" has its osc:.
+    # "music"), osc: (an OSC address, with lo: and hi:, the ends of its
+    # in:, or with hit: true for on_osc) or midi: (a knob or a pad, "cc:21",
+    # with hit: true for on_midi); toggle: true is a switch (a click's, a
+    # key's, a pad's, or a value of a key's or a pad's). turn "osc" has its
+    # osc:, turn "midi" its midi:.
     # once: true is a hover that plays once (when_hovered). curve: is what a
     # sum makes of a value, by(low * 0.5) (Value#curve).
     # Only the fields it has, in this order (the order the browser's check
     # copies a react in: DESIGN.md section 16, "Canvas リール v1", and
-    # section 17); none of once:, slider:, beat:, osc:, curve: and toggle: is
+    # section 17); none of once:, slider:, beat:, osc:, midi:, curve: and toggle: is
     # in a reel of SVG frames (it cannot play them: Reel.svg_values!).
     def turn(reaction)
       out = { turn: reaction.turn }
@@ -463,8 +465,9 @@ module Asobi
         out[:osc] = reaction.osc
         out[:lo] = reaction.lo unless reaction.lo.nil?
         out[:hi] = reaction.hi unless reaction.hi.nil?
-        out[:hit] = true if reaction.hit
       end
+      out[:midi] = reaction.midi if reaction.midi
+      out[:hit] = true if reaction.hit
       out[:curve] = reaction.curve if reaction.curve
       out[:toggle] = true if reaction.toggle
       case reaction.sound

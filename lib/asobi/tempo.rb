@@ -17,6 +17,7 @@ module Asobi
   # everything written in beats follows it in the browser.
   #
   #   bpm on_osc("/beat")                 one message, one beat (its number: which beat)
+  #   bpm on_midi(:clock)                 the clock of a DAW or a drum machine
   #   bpm when_pressed("t")               tapped by hand
   #   bpm on_osc("/beat"), start: 128     the tempo until a beat comes (else 120)
   #
@@ -32,8 +33,8 @@ module Asobi
 
     # What can say the beats from outside: the source of its value (Value)
     # => its field in the reel's "tempo". Its name there is the value's
-    # first argument ("/beat", "t").
-    SIGNALS = { "osc_hit" => "osc", "key" => "key" }.freeze
+    # first argument ("/beat", "clock", "t").
+    SIGNALS = { "osc_hit" => "osc", "midi_clock" => "midi", "key" => "key" }.freeze
 
     # A tempo: beats per minute, and what says the beats from outside,
     # [field, name] (["osc", "/beat"]), or nil.

@@ -133,7 +133,7 @@ module Asobi
       # nil when it cannot be.
       def one(given)
         case given
-        when Value then given unless given.color?
+        when Value then given unless given.color? || !given.reaction # (on_midi(:clock) has none, and says so)
         when Integer then given if WHOLE.cover?(given)
         when Numeric
           number = given.to_f if given.real?
