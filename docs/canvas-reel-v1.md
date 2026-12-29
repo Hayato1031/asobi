@@ -1,6 +1,6 @@
 # Canvas Reel v1
 
-A Canvas Reel is a picture written as JSON. It can move, react to clicks, keys and sound, listen to OSC, and send it. asobi's Ruby writes one for every sketch, and asobi's player draws it in the browser. No Ruby runs while it plays.
+A Canvas Reel is a picture written as JSON. It can move, react to clicks, keys, sound and MIDI, listen to OSC, and send it. asobi's Ruby writes one for every sketch, and asobi's player draws it in the browser. No Ruby runs while it plays.
 
 This page is for people who want to write Reels themselves: a port to another language, an editor, an exporter. It says what the player accepts, what each part means, and which parts you can depend on.
 
@@ -15,6 +15,7 @@ This page is for people who want to write Reels themselves: a port to another la
 - [Motion](#motion)
 - [Reactions](#reactions)
 - [OSC](#osc)
+- [MIDI](#midi)
 - [Screen effects, grain and song](#screen-effects-grain-and-song)
 - [Limits](#limits)
 - [When a Reel is refused](#when-a-reel-is-refused)
@@ -163,7 +164,7 @@ A Reel holds these fields and no others. An unknown field is an error, never ign
 | `tracks` | no | table of [tracks](#tracks): numbers that change from frame to frame. Since 0.5.0 | no tracks |
 | `images` | no | table of [photos and logos](#photos). 1 to 16. Since 0.5.0 | no photos |
 | `tempo` | no | how fast [beats](#beats) go, and what they follow. Since 0.6.0 | no motion is in beats |
-| `values` | no | what the reactions use: [sliders, switches, bands and OSC addresses](#values) | none are used |
+| `values` | no | what the reactions use: [sliders, switches, bands, OSC addresses and MIDI names](#values) | none are used |
 | `sends` | no | the [OSC messages it sends](#sending). 1 to 16. Since 0.5.0 | it sends nothing |
 | `grain` | no | film grain, 0 to 1. asobi's `grain: true` is 0.12 | no grain |
 | `screen` | no | [screen effects](#screen-effects) | none |
@@ -379,7 +380,7 @@ Since asobi 0.6.0. A loop can be some beats long instead of some seconds, and th
 |---|---|
 | `"osc": "/beat"` | a message to this [OSC](#osc) address. It has to be in `values.osc` too |
 | `"key": "t"` | a press of this key, to tap the tempo by hand |
-| `"midi": "clock"` | 24 messages of MIDI Clock |
+| `"midi": "clock"` | 24 messages of MIDI Clock, from any [MIDI](#midi) input. It is not in `values.midi` |
 
 A player that follows has two clocks. Motions in seconds stay on the page's clock. For a motion in beats, `t` is the place in the music, counted in beats: `phase = the fractional part of (t − delay) / every`, all three in beats. Every motion in beats reads the same place, so they stay together, and a picture opened later is where the others are. A `later` of `s` seconds takes `s × bpm / 60` beats from it.
 
@@ -388,6 +389,7 @@ How asobi's player finds that place:
 - Until the first beat comes, it goes at `bpm`.
 - The last 4 beats (24 messages of MIDI Clock) give the speed, from 20 to 400 beats a minute. A beat that is lost does not matter much.
 - A whole number sent with an OSC message says which beat it is. `0 1 2 3 0 1 2 3` is fine: it goes on counting. After a rest, it starts again at the number that comes.
+- MIDI Clock says where the music is, too: Start is beat 0, Song Position goes to its place, and Continue goes on from where it was stopped. After Stop, the picture keeps moving.
 - A small difference is made good over one beat, so nothing jumps or goes back. More than a quarter of a beat is put right at once.
 - When the beats stop coming, it goes on at the last speed.
 - While the picture is paused, its beat stands. When it goes on, it is where the music is by then.
@@ -591,12 +593,13 @@ To write a track, take any way: it changes the length of the string and not the 
 | `key` | | `key`, `toggle`, `sound`, `note`, `send` | plays once when the key goes down. Without `key`, any key |
 | `beat` | `from` | `sound`, `note`, `send` | plays once on each beat of `"mic"` or `"music"` |
 | `osc` | `osc` | `sound`, `note`, `send` | plays once for each message to this [OSC](#osc) address. Since 0.4.1 |
+| `midi` | `midi` | `toggle`, `sound`, `note`, `send` | plays once each time this pad, key or button is hit, over [MIDI](#midi). Since 0.6.0 |
 | `value` | one source | see [Values](#values) | follows a value from 0 to 1 |
 
 - Before and after it plays, the node rests as it is at time 0.
 - A click hits what is drawn: the fill or the line of the topmost shape, or the box of a text or a photo. Being see-through does not matter.
 - `key` is one character (`"a"`, `" "`) or a name from `KeyboardEvent.key` (`"Enter"`, `"ArrowUp"`). Capitals do not matter. `"space"` is the space bar.
-- `"toggle": true` is a switch: on with one press, off with the next. On, the motion loops. Off, it finishes its loop and rests. A toggle on `key` needs its `key`, and the key must be in `values.toggles`. `false` is refused, leave it out.
+- `"toggle": true` is a switch: on with one press, off with the next. On, the motion loops. Off, it finishes its loop and rests. A toggle on `key` needs its `key`, and the key must be in `values.toggles`, as must the name of a toggle on `midi`. `false` is refused, leave it out.
 - `"once": true` is for `hover` only. The motion plays to its end when the pointer leaves, and starts again when the pointer comes back, also while it plays (but not within 0.06 s, so a bundle of thin lines plays once). The pointer has to be over the node as it is at rest, wherever its motion has brought it: a string that swings does not play itself. A fast pointer plays all it passes: the player looks at every pixel of its way, at up to 32 places a frame, so only a very fast pointer can miss a thin line. `false` is refused, leave it out. Since 0.5.0.
 - `sound` is `"pop"`, `"kick"`, `"snare"`, `"hat"`, `"clap"` or `"bell"`. `note` is a MIDI number from 0 to 127. Use one or the other. Browsers allow sound and the microphone only after a first click or key.
 - `send` is the place of a message in [`sends`](#sending), from 0. The message goes out at the moment the sound would play. Since 0.5.0.
@@ -625,6 +628,7 @@ Exactly one source:
 | `key` | 1 when the key goes down, back to 0 in half a second | `toggle`: 0 and 1 in turn, gliding for half a second |
 | `beat` | `"mic"` or `"music"`: 1 on each beat, back to 0 in half a second | |
 | `osc` | the last number sent to this [OSC](#osc) address. Since 0.4.1 | `lo` and `hi`, or `hit` |
+| `midi` | a knob, or how hard a key is held, over [MIDI](#midi). Since 0.6.0 | `hit`, and with it `toggle` |
 | any of these | | `curve` |
 
 - `what` listens to one side of the sound: `"low"`, `"mid"`, `"high"` or `"pitch"`.
@@ -637,9 +641,10 @@ Exactly one source:
 |---|---|
 | `sliders` | the names of all sliders in use, in the order to show them. 1 to 16 |
 | `starts` | where each of these sliders starts, from 0 to 1, in the same order: one number for each. Only with `sliders`; leave it out when all start at 0. A slider follows it until someone moves it. Since 0.5.0 |
-| `toggles` | the keys of all switches in use. 1 to 16 |
+| `toggles` | the keys and the [MIDI](#midi) names of all switches in use. 1 to 16 |
 | `bands` | how many bands the sound is split into, 1 to 64. Exactly when a `band` is in use |
 | `osc` | the OSC addresses in use, that of [`tempo`](#beats) too. 1 to 16. Since 0.4.1 |
+| `midi` | the [MIDI](#midi) names in use. 1 to 32. Since 0.6.0 |
 
 A slider's name starts with a letter, then has letters, digits, spaces, `_` and `-`, up to 32 characters. Letters of any language will do.
 
@@ -712,6 +717,42 @@ Since asobi 0.5.0. `sends` lists the messages a picture sends, 1 to 16 of them. 
 ```
 
 A browser cannot send OSC either. In asobi's live view the page tells Ruby the place in `sends` and the values, each from 0 to 1, and Ruby sends the message. The rest is not in the Reel: the numbers and texts that go with it, the sums done with the values, and where it goes. Everywhere else the picture plays as it is and nothing is sent.
+
+## MIDI
+
+Since asobi 0.6.0. A picture can follow the knobs, pads and keys of a MIDI controller. The browser listens to it (Web MIDI), so this works wherever the player runs, also in a saved page. A Reel names what it follows, in `values.midi`:
+
+| Name | What it is |
+|---|---|
+| `"cc:21"` | the knob, fader or button that sends control change 21. 0 to 127 |
+| `"note:36"` | the pad or key 36. 0 to 127 |
+| `"note:*"` | any pad or key |
+| `"pitch"` | how high the last key was |
+
+A name hears every channel. To hear one of the 16, put it at the end: `"cc:21@2"`, `"note:*@10"`. Numbers are written without zeros in front.
+
+| Reaction | What it does |
+|---|---|
+| `{ "turn": "midi", "midi": "note:36" }` | plays the motion once for each hit |
+| `{ "turn": "value", "midi": "cc:21" }` | follows the knob: 0 to 127 becomes 0 to 1. It is 0 until someone turns it |
+| `{ "turn": "value", "midi": "note:36" }` | how hard the key is held, and 0 when it is let go |
+| `{ "turn": "value", "midi": "pitch" }` | the number of the last key: 0 to 127 becomes 0 to 1 |
+| `{ "turn": "value", "midi": "note:36", "hit": true }` | 1 at each hit, back to 0 in half a second. With `toggle`, 0 and 1 in turn, as with a `key` |
+
+A hit is a key going down. For a `cc:` name, it is the number going up past the middle, from 63 or less to 64 or more. `pitch` has no hits, and `note:*` has nothing but hits: without `hit`, it is refused in a `value`.
+
+```json
+{
+  "scene": ["group", [
+    ["react", { "turn": "midi", "midi": "note:36", "sound": "kick" },
+      ["word", { "is": "pulse", "every": 0.6, "to": 1.6 }, ["draw", 0, 0], [-32, -32, 64, 64]]],
+    ["react", { "turn": "value", "midi": "cc:21" },
+      ["word", { "is": "drift", "every": 2, "peak": 1, "dx": 30, "dy": 0 }, ["draw", 0, 0], [-20, -20, 70, 40]]]]],
+  "values": { "midi": ["note:36", "cc:21"] }
+}
+```
+
+asobi's player asks the browser for MIDI only when a Reel uses it, and never for SysEx. Where the page is allowed already, it connects by itself. Otherwise it says "click to connect MIDI", and asks at the first click or key. It hears every input that is plugged in, now or later. The page has to be on `https`, on `127.0.0.1` or `localhost`, or a file on the computer, and Safari has no Web MIDI. Where MIDI cannot be used, the picture plays on, its MIDI values stay 0, and the player says why, once. The key `L` shows the reason too, and the number of the last knob that was turned.
 
 ## Screen effects, grain and song
 
@@ -814,7 +855,7 @@ The messages are short and do not say where. When a big Reel is refused, try its
 | `a track out of place` | `{ "tracks": ["1!!"], "scene": ["move", [0], 0, ["draw", 0, 0]] }` | tracks go in items, each exactly as long as its item |
 | `bad frames node` | `{ "frames": [[[["hole"]]]], "scene": ["frames", 0, 1, 0, [0, 0, 9, 9]] }` | the part is not in the table, or a node is given without holes, or the other way round |
 | `bad hole` | `{ "scene": ["hole"] }` | holes go inside frames |
-| `bad react` | `{ "scene": ["react", { "turn": "value" }, ["draw", 0, 0]] }` | a value has exactly one source, and a `curve` 2 to 61 numbers. `sound` and `note`, or `what` and `band`, do not go together |
+| `bad react` | `{ "scene": ["react", { "turn": "value" }, ["draw", 0, 0]] }` | a value has exactly one source, and a `curve` 2 to 61 numbers. `sound` and `note`, or `what` and `band`, do not go together. A [MIDI](#midi) name is a value, a hit or both |
 | `an unknown field in a react` | `{ "scene": ["react", { "turn": "hover", "key": "a" }, ["draw", 0, 0]] }` | that `turn` does not take the field, or `check.js` is older than the field |
 | `bad values` | `{ "scene": ["react", { "turn": "value", "slider": "size" }, ["draw", 0, 0]] }` | declare what the reactions use in `values`, and only that |
 | `bad starts` | `{ "values": { "starts": [0.5] } }` | `starts` has one number for each of the `sliders` |
@@ -863,6 +904,7 @@ The letter in `bad value (…)`:
 | `v` | an ease |
 | `&` | a message: its place in `sends` |
 | `/` | an OSC address |
+| `~` | a [MIDI](#midi) name |
 | `#` | a [track](#tracks) |
 
 ## What you can depend on
@@ -898,6 +940,6 @@ asobi's Ruby writes Reels too, but how it writes them is not covered: which shap
 | 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
 | 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover`; `curve` in a `value`; `values.starts`; photos: `images`, the shape `image`, `own` in a look, and the player's option `image` |
 | 0.5.3 | a `group` with one node |
-| 0.6.0 | beats: `tempo`, and `{ "beats": n }` as the `every` of a word or a `frames` node |
+| 0.6.0 | beats: `tempo`, and `{ "beats": n }` as the `every` of a word or a `frames` node; MIDI: `"turn": "midi"`; the `midi` source of a `value`, with `hit` and `toggle`; `values.midi` |
 
 The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.
