@@ -247,6 +247,30 @@ class LiveWritePageTest < Minitest::Test
     end
   end
 
+  # Someone reads the middle of a long sketch: a line in view that changes does
+  # not move it, one out of view is brought there.
+  def test_a_save_from_outside_while_reading
+    long = "#{(1..150).map { "a#{_1} = #{_1}\n" }.join}#{PICTURE}"
+    box = "document.querySelector('.write .lines')"
+    open_page(long) do |page|
+      page.("key", "1")
+      assert page.("until", "#{SHOWN} && #{box}.scrollHeight > 2 * #{box}.clientHeight")
+      page.("eval", "#{box}.scrollTop = #{box}.scrollHeight / 2; 0")
+      at = page.("eval", "#{box}.scrollTop")
+      middle = "const b = #{box}, m = b.getBoundingClientRect(), y = m.y + m.height / 2"
+      seen = page.("eval", "(() => { #{middle}; return [...b.querySelectorAll('.line')].find((l) => l.getBoundingClientRect().bottom > y).innerText.trim(); })()")
+      near = long.sub(/^#{Regexp.escape(seen)}$/, "#{seen}0")
+      File.write(@path, near)
+      assert page.("until", "#{VALUE} === #{near.to_json}")
+      assert_equal at, page.("eval", "#{box}.scrollTop"), "#{seen} was in view"
+      far = near.sub("a2 = 2\n", "a2 = 22\n")
+      File.write(@path, far)
+      assert page.("until", "#{VALUE} === #{far.to_json}")
+      assert_operator page.("eval", "#{box}.scrollTop"), :<, at / 2, "a2 was not"
+      assert_equal [], page.("errors")
+    end
+  end
+
   # Runs one after the other of a sketch that takes its time: the pictures come
   # later than the code, and none of them puts back what it was made from.
   def test_quick_runs_of_a_slow_sketch
