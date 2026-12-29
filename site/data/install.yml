@@ -84,8 +84,8 @@ systems:
           ja: "Mac の古い Ruby が動いています。ターミナルを開き直して、もう一度試します。同じなら、「Ruby を入れる」の3行を貼り直します。`sudo` は付けません。"
       - says: "command not found: asobi"
         fix:
-          en: "Open the terminal again. If it says the same, paste the three lines of “Install Ruby” again."
-          ja: "ターミナルを開き直します。同じなら、「Ruby を入れる」の3行を貼り直します。"
+          en: "Open the terminal again. If it says the same, paste the three lines of “Install Ruby” again, and open the terminal again. If it still says the same, type `gem install asobi` again."
+          ja: "ターミナルを開き直します。同じなら、「Ruby を入れる」の3行を貼り直して、ターミナルを開き直します。それでも同じなら、`gem install asobi` をもう一度打ちます。"
       - says: "command not found: brew"
         only: sonic_pi
         fix:
