@@ -33,6 +33,8 @@ module Asobi
       # A motion word on +source+ (a picture, or a Motion).
       #   is        :spin :pulse :sway :orbit :fade :flash :bounce :drift :shift_color
       #   every     its own loop in seconds (Float; beats already seconds)
+      #   beats     the Beats its loop was written in, or nil (seconds): the
+      #             whole word is in beats then, one_by_one's gap too
       #   params    its numbers (Symbol keys): clockwise (false only), to, by,
       #             radius, from, height, dx, dy; shift_color from/to (CSS
       #             colours), more (the third colour on, when there are)
@@ -51,15 +53,19 @@ module Asobi
       #   effect    ->(picture, phase, alone) { picture }: the word on one
       #             picture at one point of its loop (+alone+: one picture
       #             of a one_by_one group, moved to the origin)
-      Word = Data.define(:is, :every, :params, :farthest, :source, :stagger, :step, :effect)
+      Word = Data.define(:is, :every, :params, :farthest, :source, :stagger, :step, :effect, :beats) do
+        def initialize(is:, every:, params:, farthest:, source:, stagger:, step:, effect:, beats: nil) = super
+      end
 
       # A block that draws every moment:
       #   kind :animate  block(picture, t) over +every+ (t from 0.0 to 1.0);
       #                  +source+ is the picture or Motion it gets
       #   kind :motion   Asobi.motion's block(seconds); no source
-      #   step, stagger, effect  as for Word (for :motion, step is
+      #   step, stagger, effect, beats  as for Word (for :motion, step is
       #                  ->(seconds) { ... } and effect is nil)
-      Frames = Data.define(:kind, :every, :source, :stagger, :step, :effect)
+      Frames = Data.define(:kind, :every, :source, :stagger, :step, :effect, :beats) do
+        def initialize(kind:, every:, source:, stagger:, step:, effect:, beats: nil) = super
+      end
 
       # Pictures put together (a picture word, an arranging word, +, to_art
       # ...): +block+ gets the parts' pictures (Rooms for the moving ones)
@@ -129,9 +135,10 @@ module Asobi
                                                          example: "Asobi.motion(2) { |seconds| circle.rotate(seconds * 180) }")
       end
 
-      seconds = Motion.seconds(every, :motion, :every, "Asobi.motion(2) { |seconds| ... }")
-      setup(seconds, block, nil,
-            Plan::Frames.new(kind: :motion, every: seconds, source: nil, stagger: nil, step: block, effect: nil))
+      loop = Motion.length(every, :motion, :every, "Asobi.motion(2) { |seconds| ... }")
+      seconds = loop.to_f
+      setup(seconds, block, nil, Plan::Frames.new(kind: :motion, every: seconds, source: nil, stagger: nil, step: block,
+                                                  effect: nil, beats: (loop if loop.is_a?(Beats))))
     end
 
     # Seconds until the motion is back where it started (a positive Float).
@@ -593,9 +600,10 @@ module Asobi
       # or nil for one that goes one way round. +is+ and +params+ name the
       # word and its numbers for the plan; without +is+ it is your own block
       # (animate), which gets a moving picture as a Room (a hole:
-      # Asobi::Room).
+      # Asobi::Room). +period+ is its loop: seconds, or Beats (Motion.period).
       def word(receiver, period, farthest: nil, is: nil, params: {}, &effect)
         source = reach(receiver)
+        beats = period if period.is_a?(Beats)
         period = period.to_f
         every = source.is_a?(Motion) ? lcm_period([source.every, period]) : period
         live = is.nil? && source.is_a?(Motion)
@@ -617,9 +625,9 @@ module Asobi
           plan =
             if is
               Plan::Word.new(is:, every: period, params: params.freeze, farthest:, source: given, stagger: gap, step:,
-                             effect:)
+                             effect:, beats:)
             else
-              Plan::Frames.new(kind: :animate, every: period, source: given, stagger: gap, step:, effect:)
+              Plan::Frames.new(kind: :animate, every: period, source: given, stagger: gap, step:, effect:, beats:)
             end
           build(every, stagger: gap ? nil : make, plan:) do |t|
             node = given.is_a?(Motion) ? given.at(t) : given
@@ -1097,6 +1105,30 @@ module Asobi
         lcm > LONGEST ? periods.max.to_f : lcm.to_f
       end
 
+      # The loops of the words and blocks of +motion+, each once: their
+      # Plan::Words and Plan::Frames.
+      def loops(motion)
+        found = {}.compare_by_identity
+        left = [motion]
+        while (one = left.pop)
+          next if !one.is_a?(Motion) || found.key?(one)
+
+          found[one] = plan = one.plan
+          plan.is_a?(Plan::Combine) ? left.concat(plan.parts) : left << plan.source
+        end
+        found.values.select { _1.is_a?(Plan::Word) || _1.is_a?(Plan::Frames) }
+      end
+
+      # The whole loop of +motion+ as Beats when everything in it is written
+      # in beats, else nil.
+      def whole_beats(motion)
+        found = loops(motion).map(&:beats)
+        return if found.empty? || found.any?(&:nil?)
+
+        tempo = found.first.bpm
+        Beats.new(motion.every * tempo / 60, tempo, motion.every)
+      end
+
       # A number of seconds (more than 0), or a teaching error.
       def seconds(value, word, name, example)
         Check.number(value, word:, name:, example:, min: 0, of: :time)
@@ -1107,18 +1139,25 @@ module Asobi
         value.to_f
       end
 
-      # The loop of a motion word in seconds: +every+ (seconds; the word's
-      # +default+ when nil), or +beats+ at the tempo now (see Asobi::Tempo),
-      # never both. +example+ shows every:, +in_beats+ shows beats:.
-      #   Motion.period(:spin, nil, 8, 4, "spin(every: 4)", "spin(beats: 8)")   # 4.0 at 120 bpm
+      # A loop, checked: a Float of seconds, or the Beats it was given as.
+      def length(value, word, name, example)
+        found = seconds(value, word, name, example)
+        value.is_a?(Beats) ? value : found
+      end
+
+      # The loop of a motion word: +every+ (seconds, a Float, or Beats, as
+      # they are; the word's +default+ when nil), or +beats+ at the tempo now
+      # (Beats, see Asobi::Tempo), never both. +example+ shows every:,
+      # +in_beats+ shows beats:.
+      #   Motion.period(:spin, nil, 8, 4, "spin(every: 4)", "spin(beats: 8)")   # 4.0 seconds at 120 bpm
       def period(word, every, beats, default, example, in_beats)
-        return seconds(every.nil? ? default : every, word, :every, example) if beats.nil?
+        return length(every.nil? ? default : every, word, :every, example) if beats.nil?
         unless every.nil?
           raise Messages.error(ArgumentError, :every_and_beats, word:, every: Check.shown(every), beats: Check.shown(beats),
                                                                  example: in_beats)
         end
 
-        Tempo.seconds(beats, word:, name: :beats, example: in_beats)
+        Tempo.beats(beats, word:, name: :beats, example: in_beats)
       end
 
       # The size of a picture or motion, as a Box (nil when empty).
@@ -1258,7 +1297,8 @@ module Asobi
   # Each takes its loop in seconds (every:, or the first number where that
   # is the loop) or in beats at the tempo (beats:, see Asobi::Tempo), not
   # both:  flower.spin(every: 4), flower.spin(4), flower.spin(beats: 8).
-  # Beats become seconds when the word is called, so write bpm first.
+  # Beats become seconds when the word is called, so write bpm first. (Only
+  # a loop in beats follows beats that come from outside: Asobi::Tempo.)
   #
   # Each takes ease: too, how it goes along its way (Asobi::Ease: :smooth,
   # :linear, :snap, :bounce):  flower.spin(beats: 4, ease: :snap) turns

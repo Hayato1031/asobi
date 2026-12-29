@@ -108,7 +108,9 @@ class TempoTest < Minitest::Test
     a = flower.spin(beats: 8)
     b = flower.spin(every: 4)
     same_motion a, b
-    assert_equal JSON.generate(Asobi::Reel.of(b)), JSON.generate(Asobi::Reel.of(a))
+    # (the reel says that they are beats, and of which tempo: section 19)
+    reel = JSON.generate(Asobi::Reel.of(a)).sub('"tempo":{"bpm":120},', "").sub('{"beats":8}', "4")
+    assert_equal JSON.generate(Asobi::Reel.of(b)), reel
     assert_equal flower.spin(4).at(1), a.at(1)
   end
 
@@ -210,7 +212,7 @@ class TempoTest < Minitest::Test
       first = Asobi::Sketch.evaluate(plain, preview: true)
       assert_nil first["error"]
       assert_equal 0.5, Asobi::Sketch.shown.thing.every
-      assert_includes Asobi::Reel.json(first), '["word",{"is":"pulse","every":0.5,' # words only: the whole reel at once
+      assert_includes Asobi::Reel.json(first), '["word",{"is":"pulse","every":{"beats":1},' # words only: the whole reel at once
       assert_nil Asobi::Sketch.finish
     end
   end

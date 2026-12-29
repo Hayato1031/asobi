@@ -185,6 +185,16 @@ module Asobi
       seconds.negative? ? seconds % every.to_f : seconds
     end
 
+    # +seconds+ as beats of a tempo of +bpm+ a minute, as the reel writes
+    # them (DESIGN.md section 19). The browser counts them back into seconds,
+    # beats * 60 / bpm: written so that they are the very same ones, where
+    # there is such a number.
+    def beats(seconds, bpm)
+      count = seconds * bpm / 60
+      near = count.round(9)
+      exact(near * 60 / bpm == seconds ? near : count)
+    end
+
     # The largest share of their frames the frames +parts+ keep (the same
     # for all: each floor(natural * share), but at least its least) so that
     # the whole table has at most MAX_ALL_FRAMES; nil when it needs no less.
@@ -294,6 +304,7 @@ module Asobi
         @preview = preview
         @screen = screen
         @sends = sends
+        @tempo = Tempo.now # what its beats are counted in, whatever a block says later
         @whole = whole || preview
         @guesses = preview ? {}.compare_by_identity : nil # the frames parts whose rooms it guessed (see unguess)
         @keeping = Clock::Keeping.new(preview ? Clock::Keeping::FEW : Clock::Keeping::ALL, staying: preview)
@@ -361,7 +372,8 @@ module Asobi
 
       def make_scene
         @tree ||= @clock ? Clock.of(@art, guesses: @guesses) : Asobi.art(@art)
-        @builder = Builder.new(fps: @rates.first, share: @share, first_only: @preview, guesses: @guesses, whole: @whole)
+        @builder = Builder.new(fps: @rates.first, share: @share, first_only: @preview, guesses: @guesses, whole: @whole,
+                               bpm: @tempo.bpm)
         scene = catch(REACTS) { [@builder.scene(@tree)] }
         if scene
           @scene = scene.first
@@ -384,11 +396,13 @@ module Asobi
         @view ||= SVG.view(@tree.box(IDENTITY), paper: @paper) # (last: the frames have told their rooms by now)
         reel = { "asobi" => "canvas", "v" => VERSION, "view" => @view.map { Canvas.num(_1) },
                  "background" => Canvas.rgba(@background) || NOWHERE, "fps" => FPS }
+        field, name = @tempo.signal
+        reel["tempo"] = { "bpm" => Canvas.exact(@tempo.bpm), field => name }.compact if field || @builder.beats?
         reel.merge!(@builder.tables)
         reel["scene"] = scene
         sends = Sending.table(@builder.sends, @art, @sends)
         reel["sends"] = sends unless sends.empty?
-        values = Screen.values(@screen, @builder.values, @builder.declared_bands, sends)
+        values = Screen.values(@screen, @builder.values, @builder.declared_bands, sends, field == "osc" ? [name] : [])
         reel["values"] = values if values
         reel["grain"] = Canvas.num(@grain) if @grain
         reel["screen"] = Screen.field(@screen) unless @screen.empty?
@@ -541,7 +555,9 @@ module Asobi
         def self.blank = new({}.compare_by_identity, {}.compare_by_identity, {}, {}.compare_by_identity, {})
       end
 
-      def initialize(fps: FPS, share: nil, first_only: false, guesses: nil, whole: false)
+      def initialize(fps: FPS, share: nil, first_only: false, guesses: nil, whole: false, bpm: Tempo.bpm)
+        @bpm = bpm # the reel's tempo
+        @beats = false # a part in it is in beats (see finish)
         @colors = []
         @color_index = {}
         @gradients = []
@@ -690,6 +706,10 @@ module Asobi
         out["osc"] = @osc.keys unless @osc.empty?
         out.empty? ? nil : out
       end
+
+      # Whether something in it is written in beats (once finished): the
+      # reel says its tempo then.
+      def beats? = @beats
 
       # What the reacts send, each different message once (once finished):
       # the first of the reel's sends (Sending.table).
@@ -853,7 +873,7 @@ module Asobi
         context = lasting_context
         child = node.child && lastingly { within_frame(context, false, nil) { build(node.child) } }
         part = part_for(node, context, node.child.nil?)
-        out = ["frames", part, Canvas.exact(node.every), Canvas.exact(Canvas.delay(node.delay, node.every)), nil]
+        out = ["frames", part, every_of(node), timed(node, Canvas.delay(node.delay, node.every)), nil]
         # (a node in a frame is told from the others there by its room too: see Reader#read_frames)
         if @making.nil? && node.measured.is_a?(Clock::Pending) then @roomless << [out, node]
         else out[4] = room_of(node.room)
@@ -982,6 +1002,7 @@ module Asobi
         @toggles = {}
         @osc = {}
         @sends = []
+        @beats = false
         nodes, depth, work, = visit(scene)
         within_limits(nodes, depth, work)
         raise Messages.error(ArgumentError, :too_many_sliders, count: @sliders.size) if @sliders.size > MAX_SLIDERS
@@ -1328,11 +1349,11 @@ module Asobi
         is = node.is.to_s
         names = WORD_PARAMS.fetch(is) { raise ArgumentError, "asobi has no motion word #{node.is.inspect} for a canvas" }
         every = node.every.to_f
-        fields = { "is" => is, "every" => Canvas.exact(every) }
+        fields = { "is" => is, "every" => every_of(node) }
         delay = Canvas.delay(node.delay, every)
-        fields["delay"] = Canvas.exact(delay) if delay.positive?
+        fields["delay"] = timed(node, delay) if delay.positive?
         peak = node.peak&.to_f
-        fields["peak"] = Canvas.exact([peak, every].min) if peak&.positive?
+        fields["peak"] = peak < every ? timed(node, peak) : beats_of(node) || Canvas.exact(every) if peak&.positive?
         params = node.params || {}
         fields["ease"] = params[:ease].to_s if params[:ease]
         names.each do |name|
@@ -1349,6 +1370,22 @@ module Asobi
         end
         fields
       end
+
+      # How long the loop of a word or of frames is: seconds, or
+      # { "beats" => 8 } of the reel's tempo (DESIGN.md section 19).
+      def every_of(node) = (beats = beats_of(node)) ? { "beats" => beats } : Canvas.exact(node.every)
+
+      # The beats as they were written, or when the sketch changed its tempo
+      # after that, those that last as long at the reel's. nil: in seconds.
+      def beats_of(node)
+        return unless (beats = node.beats)
+
+        beats.bpm == @bpm ? Canvas.exact(beats.count) : Canvas.beats(node.every, @bpm)
+      end
+
+      # +seconds+ in the loop of +node+ (its delay, its peak), in the unit
+      # that is in.
+      def timed(node, seconds) = node.beats && !seconds.zero? ? Canvas.beats(seconds, @bpm) : Canvas.exact(seconds)
 
       # A react's fields (Canvas.react_fields).
       def react_fields(fields) = Canvas.react_fields(fields)
@@ -1695,7 +1732,10 @@ module Asobi
           case node[0]
           when "draw" then [1, 1, @shape_work[node[1]], 0, 0]
           when "move" then under(visit(node[3]))
-          when "place", "word", "later" then under(visit(node[2]))
+          when "word"
+            @beats = true if node[1]["every"].is_a?(Hash)
+            under(visit(node[2]))
+          when "place", "later" then under(visit(node[2]))
           when "react"
             listens(node) if node[1].key?("band")
             uses(node[1])
@@ -1799,6 +1839,7 @@ module Asobi
       end
 
       def frames_stats(node)
+        @beats = true if node[2].is_a?(Hash)
         part = node[1]
         frames, deepest, hole_depth = table_of(part)
         node.pop while node.size > 5 && hole_depth.zero? # no hole is left to draw the child

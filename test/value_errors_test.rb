@@ -45,7 +45,7 @@ class ValueErrorsTest < Minitest::Test
     "show Asobi.motion(N) { circle }" => %w[motion every], "show star.spin(every: beats(N))" => %w[beats count],
     "show dots.pulse.one_by_one(N)" => %w[one_by_one gap], "show dots.pulse.one_by_one(gap: N)" => %w[one_by_one gap],
     "show star.trail(gap: N)" => %w[trail gap], "show star.spin.trail(3, gap: N)" => %w[trail gap],
-    "show star.spin.at(N)" => %w[at seconds], "star.spin.frames(fps: N)" => %w[frames fps], "bpm N" => %w[bpm tempo]
+    "show star.spin.at(N)" => %w[at seconds], "star.spin.frames(fps: N)" => %w[frames fps]
   }.freeze
 
   # The numbers that stay the same: of the motion words, of the words that

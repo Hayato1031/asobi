@@ -378,6 +378,8 @@ module Asobi
     # or of the beat, or when_hovered (svg_values!): when one of those is such a
     # word, its own error is raised (leaving out renderer: :svg is the way for all).
     def svg_draws!(motion)
+      raise Messages.error(ArgumentError, :svg_values) if outside_beats?(motion)
+
       found = []
       clock_reactions(motion, {}.compare_by_identity, found)
       return if found.empty?
@@ -430,10 +432,14 @@ module Asobi
     # a word that was given a value, circle(10 + low * 40), or a sum in by
     # (section 18)?
     def svg_values?(reaction)
-      reaction.is_a?(ValuePart) ||
+      reaction.is_a?(ValuePart) || (reaction.is_a?(Reaction) && outside_beats?(reaction.motion)) ||
         !reaction.slider.nil? || !reaction.band.nil? || reaction.toggle == true || !reaction.beat.nil? ||
         !reaction.osc.nil? || !reaction.curve.nil? || (reaction.turn == "value" && !reaction.key.nil?)
     end
+
+    # Does something in +motion+ follow beats from outside (bpm on_osc(...),
+    # DESIGN.md section 19)?
+    def outside_beats?(motion) = !Tempo.signal.nil? && motion.is_a?(Motion) && Motion.loops(motion).any?(&:beats)
 
     # D13: nor a reaction (a click, a key, a beat or a value) that moves
     # parts each in its own loop (D12: (a.spin(every: 2) + b.pulse(every:

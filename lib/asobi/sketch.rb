@@ -156,7 +156,7 @@ module Asobi
     @sends = [].freeze # what send_osc asked for (Asobi::Sendings), one for each address
     @playground = false
     @evaluating = false
-    @waiting = nil # what finish will make: { shown:, song:, sends:, code:, path:, bpm: } (and steps: once finish_some began), or nil
+    @waiting = nil # what finish will make: { shown:, song:, sends:, code:, path:, tempo: } (and steps: once finish_some began), or nil
     @exit_hook = false
     @server = nil
 
@@ -181,8 +181,9 @@ module Asobi
       attr_accessor :playground
 
       # Drop what the last sketch showed, played and sent, the whole Reel
-      # still waiting to be made, its tempo (back to 120 bpm) and the
-      # sliders it made (Values.sliders).
+      # still waiting to be made, its tempo (back to 120 bpm, with nothing
+      # that says the beats from outside) and the sliders it made
+      # (Values.sliders).
       def forget
         @shown = nil
         @song = nil
@@ -318,7 +319,7 @@ module Asobi
           next nil unless waiting
 
           shown = waiting[:shown]
-          Tempo.during(waiting[:bpm]) do
+          Tempo.during(waiting[:tempo]) do
             guarded(waiting[:path], waiting[:code]) do
               Reel.of(shown.thing, **shown.options, **waiting.slice(:code, :song, :sends))
             end
@@ -347,7 +348,7 @@ module Asobi
 
           shown = waiting[:shown]
           made = Clock.unless_stopped(stop) do
-            Tempo.during(waiting[:bpm]) do
+            Tempo.during(waiting[:tempo]) do
               guarded(waiting[:path], waiting[:code]) do
                 waiting[:steps] ||= Reel.steps(shown.thing, **shown.options, **waiting.slice(:code, :song, :sends))
                 waiting[:steps].step(seconds)
@@ -422,7 +423,7 @@ module Asobi
         first = guarded(path, code) do
           Reel.preview(shown.thing, **shown.options, code:, song:, sends:)
         end
-        @waiting = { shown:, song:, sends:, code:, path:, bpm: Tempo.bpm } if first["pending"]
+        @waiting = { shown:, song:, sends:, code:, path:, tempo: Tempo.now } if first["pending"]
         first
       end
 

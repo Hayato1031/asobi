@@ -226,12 +226,17 @@ module Asobi
     # work is done in tempo.rb and noise.rb.
 
     # The tempo in beats per minute. bpm 128 sets it (and answers 128.0);
-    # bpm alone answers it: 120.0 until a sketch sets one.
-    def bpm(tempo = nil) = tempo.nil? ? Tempo.bpm : Tempo.set(tempo)
+    # bpm alone answers it: 120.0 until a sketch sets one. The beats can
+    # also come from outside while the picture plays (0.6.0, Asobi::Tempo):
+    #   bpm on_osc("/beat")                one message, one beat
+    #   bpm when_pressed("t")              tapped by hand
+    #   bpm on_osc("/beat"), start: 128    the tempo until a beat comes (else 120)
+    def bpm(tempo = nil, start: nil) = tempo.nil? && start.nil? ? Tempo.bpm : Tempo.set(tempo, start)
 
-    # Seconds in +count+ beats at the tempo: beats(4) is 2.0 at 120 bpm.
+    # +count+ beats at the tempo, in seconds: beats(4) is 2.0 at 120 bpm.
+    # They still know that they are beats (Asobi::Beats).
     #   flower.spin(every: beats(8)), dots.pulse.one_by_one(gap: beats(0.25))
-    def beats(count = 1) = Tempo.seconds(count)
+    def beats(count = 1) = Tempo.beats(count)
     alias beat beats
 
     # A number from 0.0 to 1.0 that changes smoothly with x, y and z. With

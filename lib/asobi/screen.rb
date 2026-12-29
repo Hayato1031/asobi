@@ -83,8 +83,9 @@ module Asobi
     # listens to as many as they say.
     #
     # The values that go with what the picture sends (+sends+: Asobi::Sendings)
-    # are used as those of the effects are, and come after them.
-    def values(read, base, declared = nil, sends = [])
+    # are used as those of the effects are, and come after them; then the
+    # OSC address that says the beats (+heard+: bpm on_osc("/beat")).
+    def values(read, base, declared = nil, sends = [], heard = [])
       sliders = []
       toggles = []
       osc = []
@@ -102,6 +103,7 @@ module Asobi
 
         bands = n
       end
+      osc.concat(heard)
       return base if sliders.empty? && toggles.empty? && osc.empty? && bands == declared
 
       base ||= {}
