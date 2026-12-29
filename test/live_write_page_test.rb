@@ -23,6 +23,7 @@ class LiveWritePageTest < Minitest::Test
   VALUE = "#{TA}.value"
   WRITING = "document.activeElement === #{TA}"
   SHOWN = 'getComputedStyle(document.querySelector(".write")).opacity === "1"'
+  LEAVE = 'dispatchEvent(new Event("beforeunload", { cancelable: true }))' # may the page be left?
   FULL = "!!document.fullscreenElement"
   RED = 'getComputedStyle(document.querySelector(".asobi-error")).display !== "none" && document.querySelector(".asobi-error").classList.contains("asobi-on")'
   # What is on the window besides the picture: the bar, the player's buttons and sliders.
@@ -147,7 +148,9 @@ class LiveWritePageTest < Minitest::Test
       page.("click", x, y)
       assert page.("eval", WRITING), "a click on the code"
       assert_equal PICTURE.size, page.("eval", "#{TA}.selectionStart")
+      assert page.("eval", LEAVE), "nothing is lost by leaving"
       page.("type", "x")
+      refute page.("eval", LEAVE), "what is written only here: the browser asks first"
       page.("click", 1000, 400)
       refute page.("eval", WRITING), "a click on the picture"
       assert page.("eval", SHOWN)
