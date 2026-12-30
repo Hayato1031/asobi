@@ -15,6 +15,17 @@ module Asobi
   Messages.add(:sketch_no_show,
                en: "%{file} never calls show, so there is nothing to see yet. Add a line at the end, like:  show circle",
                ja: "%{file} に show がありません。最後に1行足してください。例：show circle")
+  Messages.add(:sketch_endless,
+               en: "%{word} calls itself and never stops. To draw something inside itself, like a tree, count down and stop at 0, " \
+                   "like return line(20) if n == 0",
+               ja: "%{word} が自分自身を呼び続けて、終わりません。木のように自分の中に自分を描くときは、数を減らしていって 0 で止めてください。" \
+                   "例：return line(20) if n == 0")
+  Say.add(:sketch_this_line, en: "This line", ja: "この行")
+  Messages.add(:sketch_exit,
+               en: "exit stops everything, so the picture could not be finished. To leave a block early, " \
+                   "use next with a picture, like next circle if t > 0.5",
+               ja: "exit は全部を終わらせるので、絵を最後まで作れませんでした。ブロックを途中で抜けるには、next に絵を渡してください。" \
+                   "例：next circle if t > 0.5")
   Say.add(:sketch_did_you_mean,
                en: " Did you mean: %{words}?",
                ja: " もしかして：%{words}")
@@ -175,6 +186,7 @@ module Asobi
     @evaluating = false
     @waiting = nil # what finish will make: { shown:, song:, sends:, code:, path:, tempo: } (and steps: once finish_some began), or nil
     @exit_hook = false
+    @live = false
     @server = nil
 
     class << self
@@ -212,6 +224,11 @@ module Asobi
 
       def evaluating? = @evaluating
 
+      # Does the live view run already (Live.run)? Then a show that comes late,
+      # from a Thread or from inside a block, does not start it once more (nor
+      # when it ends: a Thread may show until the very last moment).
+      attr_writer :live
+
       # Is +thing+ what the last sketch ran on, its self at the top?
       def main?(thing) = !@main.nil? && @main.equal?(thing)
 
@@ -227,7 +244,7 @@ module Asobi
         thing = Reel.motion?(seen) ? seen : picture # (one motion for the first look and the whole reel)
         @shown = Shown.new(thing, on, paper, grain, controls, renderer, screen.select { effects.key?(_1) })
 
-        if ENV["ASOBI_LIVE"] == "0" || @evaluating
+        if ENV["ASOBI_LIVE"] == "0" || @evaluating || @live
           # only remember
         elsif (path = script_file)
           register_exit_hook(path)
@@ -417,7 +434,7 @@ module Asobi
           run_on(main, code, path)
         rescue SystemExit
           # a sketch that says exit still gets to show what it showed
-        rescue ScriptError, StandardError => e
+        rescue *MISTAKES => e
           return Reel.error(describe(e, path, code), code:)
         ensure
           @evaluating = false
@@ -451,17 +468,26 @@ module Asobi
       # while the pictures are being made.
       def guarded(path, code)
         yield
-      rescue ScriptError, StandardError => e
+      rescue SystemExit, *MISTAKES => e
         Reel.error(describe(e, path, code), code:)
       end
 
+      # What a sketch can get wrong. Not Ctrl-C, nor what Live raises to stop it.
+      # (Plain is `raise Exception` itself, not the other kinds of it.)
+      Plain = Module.new { def self.===(error) = error.instance_of?(Exception) }
+      MISTAKES = [ScriptError, StandardError, SystemStackError, SecurityError, NoMemoryError, Plain].freeze
+      private_constant :Plain, :MISTAKES
+
       # "flower.rb:4  undefined local variable or method 'petl' ..."
+      # (parts.rb:2, when it is in a file the sketch requires.)
       def describe(error, path, code = nil)
+        part = part_of(error, path)
+        path, code = part, File.read(part, encoding: "UTF-8") if part
         name = File.basename(path)
-        message = error.message.to_s.gsub(path, name).gsub(/#<Class:0x\h+>::/, "") # (a class of the sketch)
+        message = readable(error.message.to_s).gsub(path, name).gsub(/#<Class:0x\h+>::/, "") # (a class of the sketch)
         # the sketch's own "main" reads as main, like the top level of a file
         message = message.sub(/ for (?:an instance of Object|main:Object|#<Object:0x\h+>)/, " for main") if error.respond_to?(:receiver) && (error.receiver.equal?(@main) rescue false)
-        hint = Retired.hint(error) || InMath.hint(error) || Writing.hint(error, code)
+        hint = Retired.hint(error) || InMath.hint(error) || Writing.hint(error, code) || without_end(error, path)
         if error.is_a?(SyntaxError) && !hint
           lines = message.lines.map(&:rstrip).reject(&:empty?).first(4)
           lines[0] = "#{name}: #{lines[0]}" unless lines[0].to_s.start_with?("#{name}:")
@@ -472,6 +498,38 @@ module Asobi
         head = hint || message.lines.first.to_s.strip
         text = line ? "#{name}:#{line}  #{head}" : head
         hint ? text : text + suggestion(error)
+      end
+
+      # Text of any encoding (what a file or another program said) as UTF-8.
+      def readable(text)
+        text = text.dup.force_encoding(Encoding::UTF_8) if [Encoding::BINARY, Encoding::US_ASCII].include?(text.encoding)
+        text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace).scrub
+      end
+
+      # The sketch's own file +error+ is in, when that is not the sketch.
+      def part_of(error, path)
+        return unless path.start_with?("/") && File.file?(path) && !error.instance_variable_defined?(:@asobi_at)
+
+        places = error.is_a?(SyntaxError) ? [error.path] : (error.backtrace_locations || []).map(&:absolute_path)
+        own = [path, File.realpath(path)]
+        folders = own.map { File.join(File.dirname(_1), "") }
+        place = places.find { _1 && (own.include?(_1) || (_1.start_with?(*folders) && !_1.start_with?(__dir__) && !_1.include?("/gems/") && File.file?(_1))) }
+        place unless own.include?(place)
+      rescue SystemCallError, NoMethodError
+        nil
+      end
+
+      # tree(n - 1) in tree(n), and nothing that stops it; exit in a block.
+      def without_end(error, path)
+        return Messages.text(:sketch_exit) if error.is_a?(SystemExit)
+        return unless error.is_a?(SystemStackError)
+
+        inside = (error.backtrace_locations || []).select { _1.absolute_path == path || _1.path == path }
+        word, times = inside.map(&:base_label).tally.max_by(&:last)
+        return unless times.to_i > 50
+
+        # (a lambda that calls itself has no name: it is in run_on, below)
+        Messages.text(:sketch_endless, word: word == "run_on" ? Say.text(:sketch_this_line) : word)
       end
 
       def line_in(error, path)

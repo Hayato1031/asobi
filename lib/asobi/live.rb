@@ -186,6 +186,7 @@ module Asobi
     def run(path, port: DEFAULT_PORT, open: true, initial: nil, out: $stdout,
             timeout: EVAL_TIMEOUT, finish_timeout: FINISH_TIMEOUT, osc_port: DEFAULT_OSC_PORT, osc_lan: false, osc_to: nil)
       path = Sketch.expand_path(path)
+      Sketch.live = true
       server = Server.new(port:, osc_port:, osc_lan:, osc_to:, out:, sketch: path)
       main_stamp = stamp(path)
       initial ||= evaluate(path, timeout:)

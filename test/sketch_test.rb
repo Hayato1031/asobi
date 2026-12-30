@@ -233,6 +233,61 @@ class SketchTest < Minitest::Test
     assert_nil Asobi::Sketch.evaluate(path)["error"]
   end
 
+  # Each of these ended the live view, and saving again changed nothing.
+  def test_whatever_a_sketch_raises_comes_back_as_an_error
+    tell = ->(source) { Asobi::Sketch.evaluate(sketch(source))["error"] }
+    assert_equal "sketch.rb:2  tree calls itself and never stops. To draw something inside itself, like a tree, " \
+                 "count down and stop at 0, like return line(20) if n == 0", tell["def tree(n)\n  [line(10), tree(n - 1)].to_art\nend\nshow tree(5)\n"]
+    assert_match(/\Asketch.rb:2  grow calls itself/, tell["show circle.animate { |c, t|\n  def grow(n) = grow(n)\n  grow(t) }\n"])
+    assert_match(/\Asketch.rb:1  This line calls itself/, tell["f = -> { f.() }\nf.()\n"])
+    assert_equal "sketch.rb:1  not here", tell["raise SecurityError, 'not here'\n"]
+    assert_equal "sketch.rb:1  not here", tell["raise Exception, 'not here'\n"]
+    assert_equal "sketch.rb:2  exit stops everything, so the picture could not be finished. To leave a block early, " \
+                 "use next with a picture, like next circle if t > 0.5",
+                 tell["show circle.animate { |c, t|\n  exit }\n"]
+    in_language(:ja) do
+      assert_match(/\Asketch.rb:1  a が自分自身を呼び続けて/, tell["def a = a()\na\n"])
+      assert_match(/\Asketch.rb:1  この行 が自分自身を/, tell["f = -> { f.() }\nf.()\n"])
+      assert_match(/next に絵を/, tell["show circle.animate { |c, t| exit }\n"])
+    end
+    assert_raises(Interrupt) { tell["raise Interrupt\n"] }
+  end
+
+  # (a name read from a file of another program)
+  def test_an_error_in_another_encoding_can_be_read
+    tell = ->(source) { Asobi::Sketch.evaluate(sketch(source))["error"] }
+    File.binwrite(File.join(@dir, "name.txt"), "\x89\xD4".b)
+    assert_equal "sketch.rb:1  no \uFFFD\uFFFD", tell["raise \"no \#{File.read(\"\#{__dir__}/name.txt\", encoding: 'UTF-8')}\""]
+    assert_equal "sketch.rb:1  花", tell["raise '花'.encode('Shift_JIS')"]
+    assert_equal "sketch.rb:1  花", tell["raise '花'.b"]
+  end
+
+  # It was "sketch.rb:3  asobi has no circl": there is no circl on that line.
+  def test_a_mistake_in_a_file_of_the_sketch_names_that_file
+    require "asobi/live"
+    { "def speck(n)\n  circl(n)\nend\n" => "parts.rb:2  asobi has no circl (did you mean circle?). Write it like circle(20)",
+      "def speck(n) = circle(\"10\")\n" => "parts.rb:1  circle needs a number for radius, like circle(radius: 10). You gave \"10\".",
+      "def speck(n)\n  circle(n）\nend\n" => /\Aparts\.rb:\d  circle\(n） has full-width/,
+      "def speck(n)\n  circle(n\nend\n" => /\Aparts\.rb:\d+: / }.each do |parts, want|
+      File.write(File.join(@dir, "parts.rb"), parts)
+      said = Asobi::Sketch.evaluate(sketch("require_relative \"parts\"\n\nshow speck(3)\n"))["error"]
+      assert_operator want, :===, said, said
+      refute_includes said, @dir
+      Asobi::Live.unload(Asobi::Live.local_requires(File.join(@dir, "sketch.rb")))
+    end
+  end
+
+  # From a Thread, or in a block: Ctrl-C then started a second asobi.
+  def test_a_show_that_comes_late_starts_nothing_while_the_live_view_runs
+    ENV["ASOBI_LIVE"] = "1"
+    Asobi::Sketch.live = true
+    show circle
+    refute Asobi::Sketch.instance_variable_get(:@exit_hook)
+  ensure
+    Asobi::Sketch.live = false
+    ENV["ASOBI_LIVE"] = "0"
+  end
+
   def test_evaluating_does_not_start_anything_even_without_the_switch
     ENV["ASOBI_LIVE"] = "1"
     path = sketch("show circle\n")
