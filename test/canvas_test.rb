@@ -2053,6 +2053,13 @@ class CanvasTest < Minitest::Test
     end
   end
 
+  # Clock.at asks for the frames of a tree when the build that made it is over.
+  def test_frames_are_changed_outside_a_build_too
+    moving = Asobi::Clock.of(star.spin(every: 2).animate(1) { |s, t| s.scale(1 + t) })
+    changed = Asobi::Clock.each_frame(moving) { |frame| Asobi.transform(frame, Asobi::Affine.scale(2)) }
+    assert_equal moving.count, changed.count
+  end
+
   # Where it cannot be kept, a reaction would be a picture at rest: a key that
   # does nothing on stage. That is said, with what to write.
   def test_a_reaction_that_would_never_play_teaches

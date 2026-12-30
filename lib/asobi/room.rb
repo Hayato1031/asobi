@@ -1590,6 +1590,7 @@ module Asobi
       #             (Builder#one_part) => that picture
       #   :holed    what Clock.holes made of a reacting picture or a
       #             ValuePart: one met in every frame stays one part
+      #   :split    a Word => its pictures, each with what moves it (Clock.split)
       #   (values.rb: :live_parts, :dressed, :value_keys, :known)
       # Outside Clock.of, a new empty Hash (nothing is kept).
       def note(kind) = Thread.current[NOTE]&.[](kind) || {}.compare_by_identity
@@ -1893,14 +1894,17 @@ module Asobi
       # and the group's style: [items, style], or nil. A motion word on a
       # group moves each of its pictures alike (0.3's transform went into
       # every picture); a shift_color paints the group, so each picture
-      # takes the colour in a group of its own.
+      # takes the colour in a group of its own. (A word that a value moves is
+      # the same one at every place of it, and asked at each: it is split once.)
       def split(node)
         case node
         when Many then [node.items, node.style]
         when Transformed
           inner = split(node.art)
           inner && [inner.first.map { Asobi.transform(_1, node.matrix) }, Style.transform(inner.last, node.matrix)]
-        when Word then split_word(node)
+        when Word
+          known = note(:split)
+          known.fetch(node) { known[node] = split_word(node) }
         when ValuePart then node.group? ? split(node.many) : nil
         end
       end
@@ -1947,7 +1951,7 @@ module Asobi
         key = node.key && same && same_key(node.key, same)
         film = film_of(key) { Changed.new(node, measure, &change) }
         made = node.with(frame: film, key:, **changes)
-        note(:builder)[:now].tried_as(film, node.frame.fails) if (made.child || node.frame.fails) && film.fails.nil?
+        note(:builder)[:now]&.tried_as(film, node.frame.fails) if (made.child || node.frame.fails) && film.fails.nil?
         return made unless measure
 
         film.run if film.looks? && Room.watched? # (see Builder#told)

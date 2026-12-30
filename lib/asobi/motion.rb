@@ -1046,6 +1046,7 @@ module Asobi
 
         found, baked = Room.watching_bakes do
           picture = source.roomy(0.0)
+          picture = Value.many(picture) || picture
           next unless picture.is_a?(Many)
 
           boxes = picture.items.map { _1.box(IDENTITY) }
@@ -1325,13 +1326,14 @@ module Asobi
     # point of the ring's room then, as it did up to 0.5.3 and as a still size
     # does (Value.by_room): each picture has a room of its own so. With +nested+
     # (for the words that leave the pictures in their places) only where there
-    # is another value, around the pulse or in the ring: every place of one
-    # would have all the places of the other again. Internal.
+    # is another value, around the pulse or in the ring, or a block of yours or
+    # a trail around it: every place of one (each frame of the block) would
+    # have all the places of the other again. Internal.
     def by_room(nested: false)
       return self unless held?
 
       node = roomy(0.0)
-      if nested
+      if nested && !framed?
         root, (step,) = Value.whole(node)&.motion&.chain
         node = root unless step.is_a?(ValuePart::Follow) && step.part.motion.inner
       end
@@ -1377,6 +1379,13 @@ module Asobi
 
     # Is there a pulse in this motion that has another way (with_room)? Internal.
     def held? = defined?(@held) ? @held : (@held = !@rooms_way.nil? || made_of.any? { _1.is_a?(Motion) && _1.held? })
+
+    # Is there a block of yours (animate), or a trail, around such a pulse?
+    # Internal.
+    def framed?
+      whole = @plan.is_a?(Plan::Frames) || @plan.is_a?(Plan::Trail)
+      made_of.any? { _1.is_a?(Motion) && _1.held? && (whole || _1.framed?) }
+    end
 
     # This motion with +pulse+ in it (Motion.pulse_at_value) as it is around
     # the point of the room; itself when that is not in it. Internal.

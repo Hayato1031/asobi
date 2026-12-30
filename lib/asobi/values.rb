@@ -993,9 +993,15 @@ module Asobi
       def with(**changes) = self.class.new(**to_h, **changes)
 
       # What the word makes of +picture+ (nil: the word is a shape's) where
-      # the value is at +v+.
+      # the value is at +v+. (Around a named point of what follows another
+      # value it goes as ValuePart.on has it: around that of its room. A clock
+      # part takes no word by itself: a scale(1 + low) leaves it bare at 0.)
       def call(picture, v)
-        (picture || Asobi).public_send(word, *args.map { Value.now(_1, v) }, **options.transform_values { Value.now(_1, v) })
+        return around(picture).call(picture, v) if named? && picture && ValuePart.in?(picture)
+
+        held = picture && Clock.worded(picture)
+        made = (held || Asobi).public_send(word, *args.map { Value.now(_1, v) }, **options.transform_values { Value.now(_1, v) })
+        held.equal?(picture) ? made : made.art
       end
 
       # Does it put the same around whatever picture it is given (a move, a
@@ -1275,7 +1281,7 @@ module Asobi
         inside.many if inside.is_a?(Clock::Held) # (none to pick from a group held in a look: Unexpressible)
         raise Clock::Unexpressible if inside.is_a?(Clock::HoleArt) && Clock.many?(inside)
 
-        group = Many.of(picture)
+        group = ValuePart.group_in(picture)
         item = group.items[index]
         style && !group.style.empty? ? Styled.new(item, group.style) : item
       end
@@ -1381,6 +1387,10 @@ module Asobi
         @kept ||= {}
         @most = KEPT / [size, 1].max
       end
+
+      # Its pictures as a group of parts, made by the block the first time
+      # (ValuePart#many).
+      def group_of = @group_of ||= yield
 
       # The one where it is 0. What kind of picture it is (a shape, a group,
       # what look it has) is the same at every place. A big one is made
@@ -1492,9 +1502,8 @@ module Asobi
         when Transformed, Styled then group(art.art)
         when ValuePart then art.group?
         when Room then art.art.is_a?(Many) || Clock.many?(art.art)
-        # (What a Room had in it: Resolve. With one more value in there it
-        # stays one picture: 61 x 61 x 61 of them would be made.)
-        when Clock::Ticking then Clock.many?(art) && !Clock.valued?(art)
+        # (What a Room had in it: Resolve.)
+        when Clock::Ticking then Clock.many?(art)
         else false
         end
       end
@@ -1586,13 +1595,14 @@ module Asobi
           inside = into(art.art, step, deep)
           inside && Transformed.new(inside, art.matrix)
         when Room
-          inside = into(art.art, step, deep)
+          inside = into(art.art, step, deep) unless step.swells? && one_group?(art)
           inside ? art.valued(inside, step) : of(step.value, art, step)
         when ValuePart
           base = art.motion.base
           mine = art.motion.step
           framed = deep && framed?(base)
-          if mine.respond_to?(:outside?) && mine.outside?(step) && (framed || !art.value.same_source?(step.value))
+          around = mine.is_a?(Around) && art.motion.chained # (a point of what follows the value: nothing comes between)
+          if !around && mine.respond_to?(:outside?) && mine.outside?(step) && (framed || !art.value.same_source?(step.value))
             inside = into(base, step, deep)
             return of(art.value, inside, mine) if inside
           end
@@ -1610,6 +1620,19 @@ module Asobi
           inside = into(art.art, step, deep)
           inside && Styled.made(inside, art.style)
         end
+      end
+
+      # Is +room+ a group that a motion word moves as one? The reel has a line
+      # by a value around that word (a clock part takes none), so a row of its
+      # pictures is by the line at each place of the value. (A group that
+      # fades is made of frames there, with the line in each of its pictures.)
+      def one_group?(room)
+        part = room.part
+        return false unless part.is_a?(Motion) && part.plan.is_a?(Motion::Plan::Word) && !part.plan.stagger
+
+        art = room.art
+        art = art.art while art.is_a?(Transformed)
+        art.is_a?(Many) && !Clock::SEE_THROUGH.include?(part.plan.is.to_s)
       end
 
       # The line of +step+ takes the place of the one +before+ it on +art+
@@ -1668,6 +1691,12 @@ module Asobi
         [inside.equal?(base) ? part : ValuePart.of(part.value, inside, step), place]
       end
 
+      # Is +art+ a part, with moves and looks around it?
+      def in?(art)
+        art = art.art while art.is_a?(Transformed) || art.is_a?(Styled)
+        art.is_a?(ValuePart)
+      end
+
       # Does +step+ only move a picture?
       def moving?(step) = step.is_a?(Follow) || (step.is_a?(Step) && step.word == :move)
 
@@ -1678,6 +1707,23 @@ module Asobi
       def carried?(art)
         art = art.art while art.is_a?(Transformed)
         art.is_a?(ValuePart) && moving?(art.motion.step) && !Clock.valued?(art.motion.chain.first)
+      end
+
+      # The group a +picture+ of a part is. One that a clock part moves (what a
+      # Room had in it: Resolve) is one still when each of its pictures can be
+      # moved so on its own. The size of a group that follows another value goes
+      # around its pictures: they are the same parts then at every place.
+      def group_in(picture)
+        inside = picture
+        inside = inside.art while inside.is_a?(Transformed)
+        if inside.is_a?(Clock::Word)
+          items, style = Clock.split(picture)
+          return items ? Many.new(items, style) : raise(Clock::Unexpressible)
+        end
+        return Many.of(picture) unless picture.is_a?(Transformed) && in?(inside) && picture.matrix.b.zero? && picture.matrix.c.zero?
+
+        group = group_in(picture.art)
+        Many.new(group.items.map { Asobi.transform(_1, picture.matrix) }, Style.transform(group.style, picture.matrix))
       end
 
       # The matrix that does before +matrix+ what +turn+ (around a point of the
@@ -1760,8 +1806,39 @@ module Asobi
     def group? = motion.group?
 
     # The part with the moving parts in its pictures as they are now, for
-    # the picture of one moment (Room.resolve).
-    def resolved = Room.resolve(motion.sample).equal?(motion.sample) ? self : also(Resolve.new)
+    # the picture of one moment (Room.resolve). A line that was left around a
+    # group that moves as one (ValuePart.one_group?) goes into its pictures.
+    def resolved
+      return self if Room.resolve(motion.sample).equal?(motion.sample)
+
+      base = motion.base
+      step = motion.step
+      return ValuePart.on(Room.resolve(base), step) if base.is_a?(Room) && step.is_a?(Step) && step.swells? && ValuePart.one_group?(base)
+
+      of_now || also(Resolve.new)
+    end
+
+    # A moving group that follows a value, with more of the same value around it
+    # (ring.fade(2).scale(1 + low), the ring of low too): as one part, with the
+    # words after the motion on the group as it is now. Else each of its 61
+    # pictures would have a part of 61 in it, which are always at the same
+    # place. nil for any other, and where a word needs the room of the motion.
+    def of_now
+      room, steps = motion.chain
+      return unless room.is_a?(Room) && group?
+
+      now = Room.resolve(room)
+      return unless Value.whole(now)&.value&.same_source?(value)
+
+      steps.each_with_index.reduce(now) do |art, (step, i)|
+        next (ValuePart::STILL.include?(step.class) ? Value.whole(art).also(step) : (return)) unless step.is_a?(Step)
+
+        step = step.around(room) if i.zero? && step.named?
+        return unless step.wraps? || step.look?
+
+        ValuePart.of(value, art, step)
+      end
+    end
 
     # --- the building blocks of art.rb --------------------------------------
 
@@ -1849,14 +1926,9 @@ module Asobi
       end
     end
 
-    # Its groups' pictures, each a part: a group of parts.
-    def many
-      group = Many.of(motion.sample)
-      motion.keep(group.size)
-      changing = motion.moments.any? { Many.of(motion.picture(_1)).style != group.style }
-      items = Array.new(group.size) { also(Pick.new(index: _1, style: changing)) }
-      Many.made(items.freeze, changing ? Style::NONE : group.style)
-    end
+    # Its groups' pictures, each a part: a group of parts. (Made once: every
+    # word of a group asks, and so does each picture of a part around it.)
+    def many = motion.group_of { grouped }
 
     def method_missing(name, ...)
       return super unless Many.method_defined?(name) && group?
@@ -1865,6 +1937,16 @@ module Asobi
     end
 
     def respond_to_missing?(name, all = false) = (Many.method_defined?(name) && group?) || super
+
+    private
+
+    def grouped
+      group = ValuePart.group_in(motion.sample)
+      motion.keep(group.size)
+      changing = motion.moments.any? { ValuePart.group_in(motion.picture(_1)).style != group.style }
+      items = Array.new(group.size) { also(Pick.new(index: _1, style: changing)) }
+      Many.made(items.freeze, changing ? Style::NONE : group.style)
+    end
   end
 
   module Clock
@@ -1888,8 +1970,8 @@ module Asobi
       def outside(k, m)
         return super if k.positive? || part.is_a?(Motion) || part.is_a?(Room::Piece)
 
-        box = part.box(m)
-        box && widen.positive? ? box.grow_under(m, widen) : box
+        # (a line is wider around what gets bigger in it, as in the box of a group)
+        widen.positive? ? Style.around([part], { stroke: "line", stroke_width: widen * 2 }, m) : part.box(m)
       end
     end
 
