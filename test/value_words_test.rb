@@ -851,6 +851,50 @@ class ValueWordsTest < Minitest::Test
     end
   end
 
+  # A ring that follows one value grows from its own foot, and another value
+  # comes on top. A word that takes the ring apart had the whole ring in each
+  # of its pictures for every place of both: two circles took more than
+  # 1.5 GB. Now each circle has a room of its own, as with a still size.
+  def test_a_pulse_from_the_foot_of_a_ring_that_is_taken_apart
+    x = by(:mouse_x)
+    y = by(:mouse_y)
+    ring = circle(4).repeat(2).in_ring(10 + x * 20)
+    pulse = ring.pulse(every: 1, height: 2, from: :bottom)
+    { "a row" => pulse.glowing(y * 2).in_row, "a column" => pulse.move(right: y * 20).in_column(gap: 3), "one of them" => pulse.move(right: y * 20).first,
+      "some of them" => pulse.move(right: y * 20).select.with_index { |_, i| i == 1 }, "a fan" => pulse.move(right: y * 20).in_fan,
+      "a turn" => pulse.spin(every: 2).in_row, "twice" => pulse.pulse(every: 1, height: 2, from: :bottom).one_by_one,
+      "a trail" => pulse.trail(count: 2).move(right: y * 20).in_row,
+      "your block" => pulse.animate(1) { |g, t| g.move(right: t * 9) }.move(up: y * 20).in_row,
+      "a ring of two values" => ring.rotate(y * 60).pulse(every: 1, height: 2, from: :bottom).first }.each do |name, picture|
+      scene = Timeout.timeout(20) { Clock.of(picture) }
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture at(picture.at(t), v), Clock.at(scene, t, Drives["mouse_x" => v, "mouse_y" => v]), "#{name} at #{v}, #{t} s"
+      end
+    end
+    assert_operator JSON.generate(canvas(pulse.move(right: y * 20).in_row)).bytesize, :<, 1_500
+  end
+
+  # A column puts each picture by its room, wherever the ring was.
+  def test_a_column_of_a_ring_that_grew_from_its_foot
+    ring = circle(5).repeat(2).in_ring(10 + low * 100).pulse(to: 2, from: :bottom).one_by_one
+    { 0.0 => [-5, 10], 1.0 => [-105, 110] }.each do |v, middles|
+      assert_equal middles, at(ring.in_column.at(0), v).items.map { _1.box(Asobi::IDENTITY).cy.round }
+    end
+    assert_equal [-125, -5], [ring.first.bounds.y0, ring.first.bounds.y1].map(&:round)
+  end
+
+  # A motion on a group under a value is still a group for a second value: it
+  # was arranged as one picture.
+  def test_a_moving_group_with_two_values_is_taken_apart
+    moving = circle(4).repeat(2).pulse(every: 1).scale(1 + by(:mouse_x)).move(right: by(:mouse_y) * 20)
+    { "a row" => moving.in_row, "a fan" => moving.in_fan, "one of them" => moving.first }.each do |name, picture|
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture at(picture.at(t), v), Clock.at(scene, t, Drives["mouse_x" => v, "mouse_y" => v]), "#{name} at #{v}, #{t} s"
+      end
+    end
+  end
+
   # One by one, a beat turns each picture that follows a value by itself,
   # where the reel had every frame of the group again for each place of the
   # value (bars on a beat: 320 KB and seconds for each save).

@@ -1471,6 +1471,9 @@ module Asobi
         when Transformed, Styled then group(art.art)
         when ValuePart then art.group?
         when Room then art.art.is_a?(Many) || Clock.many?(art.art)
+        # (What a Room had in it: Resolve. With one more value in there it
+        # stays one picture: 61 x 61 x 61 of them would be made.)
+        when Clock::Ticking then Clock.many?(art) && !Clock.valued?(art)
         else false
         end
       end
@@ -1788,7 +1791,7 @@ module Asobi
 
     # An arranging word without a value.
     Arrange = Data.define(:word, :args, :options) do
-      def call(picture, _v) = Many.of(picture).public_send(word, *args, **options)
+      def call(picture, _v) = Many.of(picture, !%i[in_fan change_each].include?(word)).public_send(word, *args, **options)
     end
 
     # (one picture of a group comes without the group's look, as many[0] does)
@@ -1828,7 +1831,7 @@ module Asobi
       def self.of(node) = new(part: node, art: node)
       def painted(colors, all) = colors.any?(Gradient) ? raise(Unexpressible) : super
 
-      def many
+      def many(_by_room = false)
         inside = art
         inside = inside.art while inside.is_a?(Transformed) || inside.is_a?(Styled)
         Clock.many?(inside) ? raise(Unexpressible) : Many.new([self])

@@ -151,8 +151,10 @@ module Asobi
     # on a Many) is split into one Room per picture, each with its own
     # room, so arranging them is the same at every moment (D11). Any other
     # part answers its picture at this moment, as 0.3 did, and a canvas
-    # build draws that step as frames (Room.baked!).
-    def many
+    # build draws that step as frames (Room.baked!). +by_room+: see Many.of.
+    def many(by_room = false)
+      art = self.art
+      art = Asobi::Value.by_room(art) if by_room && !(part.is_a?(Motion) && part.item_rooms)
       group = art.is_a?(Many) ? art : Asobi::Value.group(art)&.many
       return Many.new([self]) unless group
 
@@ -1344,7 +1346,7 @@ module Asobi
         super
       end
 
-      def many
+      def many(_by_room = false)
         return Many.new([self]) unless Clock.many?(art)
 
         split = Clock.split(art)
@@ -1808,6 +1810,18 @@ module Asobi
         when HoleArt then node.children.any? { many?(_1) } # a hole cannot be split
         when ValuePart then node.group?
         else false
+        end
+      end
+
+      # Is there a part in +node+ that follows a value? (Of frames: in the first.)
+      def valued?(node)
+        case node
+        when Many then node.items.any? { valued?(_1) }
+        when HoleArt then node.children.any? { valued?(_1) }
+        when Transformed, Styled, Room then valued?(node.art)
+        when Word, Later, React then valued?(node.child)
+        when Frames then valued?(node.frame.call(0, node.count))
+        else node.is_a?(ValuePart)
         end
       end
 
