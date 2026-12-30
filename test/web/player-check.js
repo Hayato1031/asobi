@@ -1664,6 +1664,7 @@ const beatOut = {};
     lost: bars([...count(500, ...four, 0, 1, 2), [1000, 0], ...count(500, 1, 2, 3, 0, 1, 2), [1000, 0], ...count(500, 1, 2, 3)]),
     again: bars(count(500, ...four, 0, 1, ...four, ...four, ...four)), seven: bars(count(500, ...four, 0, 1, 2, ...four, 0, 1, 2, ...four)), three: bars(count(500, ...four, ...four, 0, 1, 2, 0, 1, 2, 0, 1, 2))
   };
+  beatOut.seeks = { second: [2, 3, 4].map((n) => bars(count(500, 0, 32, 33, 34).slice(0, n))), third: bars(count(500, 0, 1, 32, 33)), fast: bars(count(1000, 0, 4, 8)) };
 }
 // ---- a player, its hits arriving late (by their time, "t"), the page's Date going its own way by +ahead+ ms --
 const beatPage = (timeOrigin = 1e12, ahead = 0) => {

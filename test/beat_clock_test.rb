@@ -69,6 +69,13 @@ class BeatClockTest < Minitest::Test
     assert_equal [60, 60, 120, 120, 120, 120], bars.values_at("half", "first", "lost", "again", "seven", "three").map { _1["bpm"].round(3) }
   end
 
+  def test_a_number_far_ahead_is_another_place_in_the_music_not_a_tempo
+    seeks = beat["seeks"]
+    seeks["second"].each { |x| assert_equal [[0, 32, 33, 34].first(x["beats"].size), 120], [x["beats"], x["bpm"].round(3)], "the second hit" }
+    assert_equal [[0, 1, 32, 33], 120], [seeks["third"]["beats"], seeks["third"]["bpm"].round(3)]
+    assert_equal 240, seeks["fast"]["bpm"].round(3), "four beats a message, at twice the picture's own tempo"
+  end
+
   # 150 BPM from outside, after a second at the 120 the picture starts with.
   def test_a_picture_is_on_the_beat_its_messages_say
     follow = beat["follow"]
