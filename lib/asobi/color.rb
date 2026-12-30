@@ -168,8 +168,11 @@ module Asobi
     # 0.0 to 255.0; an end as rgba gives it). Internal: the browser's
     # painter mixes the same way, and test/formula_test.rb compares the two.
     def mix_rgba(from, to, t)
-      a = rgba(css(from)) || raise(Messages.error(ArgumentError, :bad_color, got: from.inspect, hint: ""))
-      b = rgba(css(to)) || raise(Messages.error(ArgumentError, :bad_color, got: to.inspect, hint: ""))
+      a, b = [from, to].map do |color|
+        css = css(color)
+        rgba(css == "currentcolor" ? "black" : css) || # as the reel has it (Canvas.rgba)
+          raise(Messages.error(ArgumentError, :bad_color, got: color.inspect, hint: ""))
+      end
       t = t.to_f
       return a if t <= 0.0
       return b if t >= 1.0

@@ -1173,12 +1173,12 @@ module Asobi
 
       # A number of seconds (more than 0), or a teaching error.
       def seconds(value, word, name, example)
-        Check.number(value, word:, name:, example:, of: :time)
-        unless value.positive?
+        found = Check.number(value, word:, name:, example:, of: :time)
+        unless found.positive? # (1r / 10**400 is 0 as a Float)
           raise Messages.error(ArgumentError, :need_positive, word:, name:, example:, got: value.inspect)
         end
 
-        value.to_f
+        found
       end
 
       # A loop, checked: a Float of seconds, or the Beats it was given as.

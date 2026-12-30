@@ -2,6 +2,7 @@
 
 require_relative "test_helper"
 require "json"
+require "rbconfig"
 require "tmpdir"
 
 # Beats that know they are beats, and a tempo that comes from outside
@@ -62,9 +63,71 @@ class BeatsTest < Minitest::Test
       20.times { assert_equal floats.rand(seconds), ours.rand(range).to_f }
       assert_operator Array.new(20) { rand(range).to_f }.uniq.size, :>, 10
     end
-    assert_equal 1.5, (beats(4) - beats(1)).to_f
-    assert_equal "beats(3)", (beats(4) - beats(1)).inspect
+    ours, floats = Random.new(7), Random.new(7)
+    assert_equal Random.random_number(1.0..1.0), Random.random_number(beats(2)..beats(2))
+    assert_equal floats.random_number(0.5..2.0), ours.random_number(beats(1)..beats(4))
+  end
+
+  # From one to another is a number like any other.
+  def test_the_difference_of_two_lengths
+    three = beats(4) - beats(1)
+    assert_equal [1.5, "beats(3)", 1], [three.to_f, three.inspect, three.to_i]
     assert_equal 3, reel("show circle.spin(every: beats(4) - beats(1))").dig("scene", 1, "every", "beats")
+    assert_equal Time.at(1.5), Time.at(0) + three
+    assert_equal Time.at(8.5), Time.at(10) - three
+    assert_equal [20, "abab", [1], 1], [[10, 20, 30][three], "ab" * (beats(6) - beats(2)), [1, 2].first(three), Integer(three)]
+    assert_equal three, Marshal.load(Marshal.dump(three))
+  end
+
+  # The same beats are the same number, however they were counted.
+  def test_counting_beats_loses_nothing
+    [90, 97, 100, 133.3].each do |tempo|
+      bpm tempo
+      assert_equal beats(1), Array.new(10) { beats(0.1) }.sum
+      assert_equal beats(1), beats(1) / 3 * 3
+      assert_equal beats(1), beats(1 / 3.0) * 3
+      assert_equal beats(3), beats(1) * 3
+      assert_equal 0, beats(3) - beats(2) - beats(1)
+      assert_equal 0, beats(3) - 3 * beats(1)
+      assert_equal 0, beats(0.3) - beats(0.2) - beats(0.1)
+      assert_equal [3.0, 40.0, 16.0], [beats(3) / beats(1), beats(4) / beats(0.1), beats(4).to_f / beats(0.25)]
+    end
+    walk = (1..2000).reduce(beats(1)) { |beat, i| beat * (1 + 0.1 / i) }
+    assert_operator walk.count.to_r.denominator.bit_length, :<, 1100, "and the fractions do not grow"
+  end
+
+  # A sequence of beats has its last one, at any tempo, as with Floats.
+  def test_steps_of_beats_reach_the_end
+    [60, 90, 97, 100, 110, 125, 128, 140, 150, 174, 133.3].each do |tempo|
+      bpm tempo
+      { 0.25 => 17, 1 => 5, 1 / 3.0 => 13, 0.1 => 41, 1 / 6r => 25 }.each do |count, size|
+        step = beats(count)
+        want = Array.new(size) { _1 * step.to_f }
+        block = []
+        (0..beats(4)).step(step) { block << _1 }
+        [(0..beats(4)).step(step).to_a, 0.step(beats(4), step).to_a, block].each do |steps|
+          assert_equal size, steps.size, "#{count} at #{tempo}"
+          steps.zip(want) { |made, seconds| assert_in_delta seconds, made, 1e-12 }
+        end
+        assert_equal size, (0..beats(4)).step(step).size
+        assert_equal size - 1, (0...beats(4)).step(step).to_a.size
+        assert_equal beats(4), (0..beats(4)).step(step).last
+        assert_equal size, (beats(1)..beats(5)).step(step).to_a.size
+        assert_equal size, (0..beats(4).to_f.rationalize(Rational(1, 10**12))).step(step).to_a.size
+      end
+    end
+  end
+
+  # What Ruby hands to another Ractor works there too.
+  def test_beats_in_another_ractor
+    script = <<~RUBY
+      Warning[:experimental] = false
+      ractor = Ractor.new(Asobi.beats(4)) { |four| [four.real?, four < 3, four + 1, 2 * four, four / four, four - four / 4, four.round, four % 0.75] }
+      print (ractor.respond_to?(:value) ? ractor.value : ractor.take).inspect
+    RUBY
+    out, err, status = capture3_utf8(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-r", "asobi/pure", "-e", script)
+    assert status.success?, err
+    assert_equal "[true, true, 3.0, beats(8), 1.0, beats(3), 2, 0.5]", out
   end
 
   def test_beats_as_the_ends_of_what_a_message_carries
@@ -275,6 +338,27 @@ class BeatsTest < Minitest::Test
       assert_includes error, "start: needs a tempo above 0", start
       in_language(:ja) { assert_includes told("bpm on_osc(\"/beat\"), start: #{start}\nshow star"), "start: には 0 より大きいテンポ" }
     end
+  end
+
+  # A number that is above 0, and 0 as the Float that the reel would write
+  # (or beats that take each other away): the browser refuses such a picture.
+  def test_a_length_that_is_nothing_teaches
+    nothing = { "beats(3) - beats(2) - beats(1)" => "beats(0)", "beats(3) - 3 * beat" => "beats(0)", "beats(0.3) - beats(0.2) - beats(0.1)" => "beats(0)",
+                "1r / 10**400" => "(1/1000" }
+    nothing.each do |every, got|
+      ["star.spin(every: #{every})", "star.animate(#{every}) { |s, _t| s }", "Asobi.motion(#{every}) { star }"].each do |code|
+        error = told("bpm 90\nshow #{code}")
+        assert_includes error, "more than 0 seconds", code
+        assert_includes error, "You gave #{got}", code
+      end
+      assert_nil told("bpm 90\nshow star.repeat(3).in_row.pulse(beats: 1).one_by_one(gap: #{every})"), "a gap may be nothing"
+    end
+    assert_includes told("show star.spin(beats: 1r / 10**400)"), "spin needs beats to be more than 0 beats"
+    assert_includes told("show star.spin(every: beats(1r / 10**400))"), "beats needs count to be more than 0 beats"
+    assert_includes told("bpm 1r / 10**400"), "bpm needs a tempo above 0"
+    assert_includes told("bpm 10**400"), "bpm needs a tempo above 0"
+    assert_includes told("bpm on_midi(:clock), start: 1r / 10**400"), "start: needs a tempo above 0"
+    in_language(:ja) { assert_includes told("show star.spin(every: beats(2) - beats(1) * 2)"), "beats(0)" }
   end
 
   def test_beats_from_outside_play_on_the_canvas_only

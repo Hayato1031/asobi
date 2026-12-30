@@ -133,6 +133,34 @@ class ImageTest < Minitest::Test
     Object.send(:remove_method, :asobi_test_dog) if Object.private_method_defined?(:asobi_test_dog)
   end
 
+  # An editor takes the file away and puts the new one there: a block that
+  # runs in between looks where the file was, never next to asobi.
+  def test_the_folder_of_a_file_that_is_gone_for_a_moment
+    in_folder("cat.png" => png(WIDE)) do |dir|
+      Dir.mkdir(File.join(dir, "parts"))
+      File.binwrite(File.join(dir, "parts", "cat.png"), png(WIDE.transpose))
+      path = sketch(File.join(dir, "parts"), "def asobi_test_cat = image(\"cat.png\")\n", name: "cat.rb")
+      Dir.chdir(dir) do
+        load path
+        assert_equal 25.0, asobi_test_cat.width
+        File.rename(path, "#{path}~")
+        assert_equal 25.0, asobi_test_cat.width
+      end
+    end
+  ensure
+    Object.send(:remove_method, :asobi_test_cat) if Object.private_method_defined?(:asobi_test_cat)
+  end
+
+  def test_code_that_names_no_real_place_looks_in_the_current_folder
+    in_folder("cat.png" => png(WIDE)) do |dir|
+      Dir.chdir(dir) do
+        ["play.rb", "(irb)", "-e", "/no/such/folder/a.rb"].each do |name|
+          assert_equal 100.0, eval("image(\"cat.png\")", binding, name).width, name # rubocop:disable Style/EvalWithLocation
+        end
+      end
+    end
+  end
+
   def test_without_a_sketch_file_it_looks_in_the_current_folder
     in_folder("cat.png" => png(WIDE)) do |dir|
       Dir.chdir(dir) do

@@ -65,10 +65,10 @@ module Asobi
         # (bpm "/beat", bpm :clock: what brings the beats, without its word)
         raise Messages.error(ArgumentError, :bpm_needs_hits, got: "bpm #{value.inspect}") if %i[clock midi osc].include?(value) || (value.is_a?(String) && value.start_with?("/"))
 
-        Check.number(value, word: :bpm, name: :tempo, example: "bpm 128", of: :time)
-        raise Messages.error(ArgumentError, :bad_bpm, got: value.inspect) unless value.positive?
+        tempo = Check.number(value, word: :bpm, name: :tempo, example: "bpm 128", of: :time)
+        raise Messages.error(ArgumentError, :bad_bpm, got: value.inspect) unless tempo.positive? && tempo.finite?
 
-        change(value.to_f, nil)
+        change(tempo, nil)
       end
 
       # Back to 120, as at the start of every run of a sketch.
@@ -92,9 +92,10 @@ module Asobi
       # the teaching error.
       def beats(count, word: :beats, name: :count, example: "beats(4)")
         Check.number(count, word:, name:, example:, of: :time)
-        raise Messages.error(ArgumentError, :need_beats, word:, name:, example:, got: count.inspect) unless count.positive?
+        found = Beats.new(Beats.plain(count), bpm)
+        return found if count.positive? && found.to_f.positive? # (1r / 10**400 is 0 as a Float)
 
-        Beats.new(count.is_a?(Beats) ? count.to_f : count, bpm)
+        raise Messages.error(ArgumentError, :need_beats, word:, name:, example:, got: count.inspect)
       end
 
       private
@@ -108,7 +109,7 @@ module Asobi
         field = SIGNALS[value.source] unless value.sum
         raise Messages.error(ArgumentError, :bpm_needs_hits, got: "bpm #{value.code}") unless field
 
-        unless start.nil? || (Check.number?(start) && start.positive?)
+        unless start.nil? || (Check.number?(start) && start.to_f.positive? && start.to_f.finite?)
           raise Messages.error(ArgumentError, :bad_bpm_start, got: Check.shown(start))
         end
 
@@ -133,26 +134,48 @@ module Asobi
   #   beats(1) + 0.5                                    seconds, a Float
   class Beats < Numeric
     # Everything else is asked of the seconds (+to_f+), with other Beats as
-    # their seconds: all that Ruby's own numbers can do.
+    # their seconds: all that Ruby's own numbers can do. (Written out, as a
+    # block would not go into another Ractor with them.)
     module Seconds
       ((Float.instance_methods(false) | Numeric.instance_methods(false)) - %i[to_f inspect dup clone singleton_method_added])
         .each do |word|
-          define_method(word) do |*given, **ways, &block|
-            to_f.public_send(word, *given.map { Beats.plain(_1) }, **ways.transform_values { Beats.plain(_1) }, &block)
-          end
+          module_eval <<~RUBY, __FILE__, __LINE__ + 1
+            def #{word}(*given, **ways, &block)
+              to_f.public_send(:#{word}, *given.map { Beats.plain(_1) }, **ways.transform_values { Beats.plain(_1) }, &block)
+            end
+          RUBY
         end
     end
     include Seconds
 
+    FINEST = 10**9 # the largest denominator of a count that is kept as a fraction
+    RANDOM = %w[rand random_number].freeze # what picks a number of a Range
+
     # +thing+, but Beats as their seconds.
     def self.plain(thing) = thing.is_a?(Beats) ? thing.to_f : thing
 
-    # A number of Ruby's own that counts beats, else +number+ as a Float.
+    # +number+ as beats are counted: a fraction where it is one (0.1 is 1/10,
+    # 1 / 3.0 is 1/3), else a Float. So nothing is lost by counting: ten times
+    # 0.1 is 1, and beats(3) - beats(2) - beats(1) is nothing at all.
     def self.counted(number)
-      case number
-      when Integer, Float, Rational then number
-      else number.to_f
-      end
+      return number if number.is_a?(Integer) || (number.is_a?(Rational) && number.denominator <= FINEST)
+
+      number = number.to_f
+      return number unless number.finite?
+
+      near = number.rationalize
+      near.denominator <= FINEST && near.to_f == number ? near : number
+    end
+
+    # How many times +other+ goes into +seconds+ (both Floats): a whole number
+    # where only their rounding is between, so that 4 beats are 16 quarters of
+    # one at every tempo, also in a (0..beats(4)).step(beats(0.25)).
+    def self.times(seconds, other)
+      found = seconds / other
+      return found unless found.finite?
+
+      near = found.round
+      (found - near).abs <= found.abs * 4 * Float::EPSILON ? near.to_f : found
     end
 
     # How many beats, and at how many a minute they were written.
@@ -169,14 +192,31 @@ module Asobi
       freeze
     end
 
-    def *(other) = scales?(other) ? changed(count * Beats.counted(other), to_f * other) : to_f * Beats.plain(other)
-    def /(other) = scales?(other) ? changed(count.to_f / other, to_f / other) : to_f / Beats.plain(other)
+    def *(other) = scales?(other) ? changed(count * Beats.counted(other)) : to_f * Beats.plain(other)
+
+    def /(other)
+      return Beats.times(to_f, other.to_f) if other.is_a?(Beats)
+      return to_f / other unless scales?(other)
+
+      by = Beats.counted(other)
+      changed(by.zero? ? count.to_f / other : count.quo(by))
+    end
     alias fdiv /
     alias quo /
 
-    def +(other) = other.is_a?(Beats) ? changed(count + other.at(bpm), to_f + other.to_f) : to_f + other
-    def -(other) = other.is_a?(Beats) ? Between.new(count - other.at(bpm), bpm, to_f - other.to_f) : to_f - other
-    def -@ = changed(-count, -to_f)
+    def div(other) = other.is_a?(Beats) && !other.zero? ? (self / other).floor : to_f.div(Beats.plain(other))
+
+    def +(other) = other.is_a?(Beats) ? changed(count + other.at(bpm)) : to_f + other
+
+    # From one to another. (rand(beats(1)..beats(4)) asks this too, and picks
+    # whole numbers only for all but a Float.)
+    def -(other)
+      return to_f - Beats.plain(other) if !other.is_a?(Beats) || RANDOM.include?(caller_locations(1, 1).first&.base_label)
+
+      changed(count - other.at(bpm))
+    end
+
+    def -@ = changed(-count)
     def +@ = self
     def abs = to_f.negative? ? -self : self
     alias magnitude abs
@@ -195,7 +235,7 @@ module Asobi
     def to_int = to_f.to_int
 
     # How many beats of a tempo of +tempo+ a minute it lasts.
-    def at(tempo) = bpm == tempo ? count : to_f * tempo / 60
+    def at(tempo) = bpm == tempo ? count : Beats.counted(to_f * tempo / 60)
 
     # (beats(4) / 0 is Infinity, as the seconds are.)
     def inspect = count.finite? ? "beats(#{Asobi.fmt(count)})" : to_f.inspect
@@ -204,14 +244,7 @@ module Asobi
     private
 
     def scales?(other) = other.is_a?(Numeric) && !other.is_a?(Beats) && other.real?
-    def changed(count, seconds) = Beats.new(count, bpm, seconds)
-
-    # From one to another (beats(4) - beats(1)). Without to_int, which is
-    # how rand(beats(1)..beats(4)) asks whether to pick whole numbers only.
-    class Between < Beats
-      undef_method :to_int
-    end
-    private_constant :Between
+    def changed(count) = Beats.new(count, bpm)
 
     # The number on the left of beats (2 * beats(1), 0.5 + beats(1)).
     class Left < Numeric
@@ -225,6 +258,8 @@ module Asobi
 
       def to_f = @number.to_f
       def *(other) = other * @number
+      def /(other) = Beats.times(to_f, other.to_f)
+      def div(other) = other.zero? ? to_f.div(other.to_f) : (self / other).floor
       # (0 + beats(1): how [beats(1), beats(2)].sum begins)
       def +(other) = 0.equal?(@number) ? other : to_f + other.to_f
       def inspect = @number.inspect

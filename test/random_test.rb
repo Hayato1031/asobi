@@ -46,4 +46,39 @@ class RandomTest < Minitest::Test
     Asobi::Random.reset_calls!
     assert_equal 0, Asobi::Random.calls
   end
+
+  # Two threads (of a web server, say) each draw a motion.
+  def test_a_moment_belongs_to_the_thread_that_draws_it
+    gate = Queue.new
+    inside = Queue.new
+    wait = false
+    motion = Asobi.motion do
+      inside.push(1)
+      gate.pop if wait
+      circle(2).repeat(8).scattered
+    end
+    want = motion.at(0)
+    inside.pop
+    wait = true
+    worker = Thread.new { motion.at(0) }
+    inside.pop # it is in its block now
+    refute_predicate Asobi::Random, :drawing?
+    before = Asobi::Random.calls
+    mine = circle(2).repeat(8).scattered
+    assert_equal before + 1, Asobi::Random.calls
+    gate.push(1)
+    assert_equal want, worker.value
+    refute_equal want, mine
+    assert_equal before + 1, Asobi::Random.calls, "what the worker drew does not count here"
+  end
+
+  # An Enumerator runs its block in a fiber of its own: the same moment.
+  def test_a_fiber_draws_from_the_moment_too
+    motion = Asobi.motion do
+      dots = Enumerator.new { |list| loop { list << circle(2).repeat(8).scattered } }
+      [dots.next, dots.next].to_art
+    end
+    assert_equal motion.at(0), motion.at(0)
+    assert_equal motion.at(0), motion.at(1)
+  end
 end

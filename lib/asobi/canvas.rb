@@ -1814,9 +1814,10 @@ module Asobi
       end
 
       # A react's message gets its number: its place in the reel's sends.
+      # (By eql?: 1 and 1.0 are two messages.)
       def numbered(fields)
         sending = fields["send"].sending
-        fields["send"] = @sends.index(sending) || @sends.push(sending).size - 1
+        fields["send"] = @sends.index { _1.eql?(sending) } || @sends.push(sending).size - 1
       end
 
       def under(counts)

@@ -149,6 +149,40 @@ class TextTest < Minitest::Test
     assert_equal [left], anchors(column.at(0.5)).map { _1[2] }.uniq
   end
 
+  # ---- words that are not in UTF-8 ----
+
+  # Whatever Ruby has them in, the picture is the one of the same words.
+  def test_words_in_another_encoding_are_the_same_words
+    words = text("日本 é", size: 20, font: "明朝")
+    %w[Windows-31J EUC-JP UTF-16LE UTF-16 UTF-32BE GB18030].each do |encoding|
+      string, font = ["日本 é", "明朝"].map { encoding =~ /31J|EUC/ ? _1.delete("é") : _1 }.map { _1.encode(encoding) }
+      same = text(string.encode("UTF-8"), size: 20, font: "明朝")
+      made = text(string, size: 20, font:)
+      assert_equal same, made, encoding
+      assert_equal same.to_svg, made.to_svg, encoding
+      assert_equal JSON.generate(Asobi::Reel.of(same)), JSON.generate(Asobi::Reel.of(made)), encoding
+      assert_equal string.encoding, Encoding.find(encoding), "yours stays as it is"
+    end
+    ["日本 é".b, "日本 é".dup.force_encoding("US-ASCII")].each do |bytes| # File.binread, or no locale (LANG=C)
+      assert_equal words, text(bytes, size: 20, font: "明朝".b)
+      assert_equal words.to_svg, text(bytes, size: 20, font: "明朝".b).to_svg
+    end
+    assert_equal text("é"), text("é".encode("ISO-8859-1"))
+    assert_equal "日本".to_art, "日本".encode("Windows-31J").to_art
+    assert_equal text("12"), text(12)
+  end
+
+  def test_words_that_nobody_can_read_teach
+    { "a\xFF".b => "UTF-8", "a\x82".dup.force_encoding("Windows-31J") => "Windows-31J", "a\0b".dup.force_encoding("UTF-16LE") => "UTF-16LE" }
+      .each do |bytes, encoding|
+        [-> { text(bytes) }, -> { text("a", font: bytes) }].each do |words|
+          assert_equal "asobi can't read these words: they are no good #{encoding}. When they come from a file, say what it is written " \
+                       'in, like text(File.read("words.txt", encoding: "Shift_JIS:UTF-8"))', assert_raises(ArgumentError, &words).message
+        end
+      end
+    in_language(:ja) { assert_includes assert_raises(ArgumentError) { text("\xFF".b) }.message, "この文字を読めません" }
+  end
+
   def test_pure_words_line_up_too
     words = [Asobi.text("a"), Asobi.text("longer")]
     column = Asobi.art(words).in_column(align: :right)

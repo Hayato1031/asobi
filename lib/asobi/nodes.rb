@@ -62,11 +62,11 @@ module Asobi
         raise ArgumentError, "a Text's align is one of #{Asobi::Text::ALIGNS.map(&:inspect).join(", ")} (got #{align.inspect})"
       end
 
-      string = string.to_s.dup.freeze
+      string = Asobi::Text.utf8(string).dup.freeze
       size = size.to_f
       @estimated_width = string.each_char.sum { |ch| ch.ascii_only? ? 0.6 : 1.0 } * size
       @reach = Asobi::Text.reach(string, size, align, @estimated_width)
-      super(string:, size:, font: font&.to_s&.dup&.freeze, align:)
+      super(string:, size:, font: font && Asobi::Text.utf8(font).dup.freeze, align:)
     end
 
     attr_reader :estimated_width
@@ -137,6 +137,22 @@ module Asobi
     ABOVE = 0.2
     BELOW = 0.3
     LEAN = 0.1
+
+    # +given+ as an SVG and a reel have their words: in UTF-8. Words in another
+    # encoding are written in it, and where Ruby was not told what the bytes
+    # are (File.binread, no locale) they are UTF-8 already.
+    def self.utf8(given)
+      string = given.to_s
+      return string if string.encoding == Encoding::UTF_8 || string.ascii_only?
+
+      from = [Encoding::BINARY, Encoding::US_ASCII].include?(string.encoding) ? Encoding::UTF_8 : string.encoding
+      words = string.dup.force_encoding(from).encode(Encoding::UTF_8)
+      raise EncodingError unless words.valid_encoding?
+
+      words
+    rescue EncodingError
+      raise Messages.error(ArgumentError, :text_unreadable, encoding: from)
+    end
 
     # Where the letters may be when their box is +width+ wide, as the middle
     # of that and half of its size (x, y, w, h): half of what they may be
@@ -390,4 +406,10 @@ module Asobi
   Transformed = Picture.define(:art, :matrix) do
     def box(m) = art.box(m * matrix)
   end
+
+  Messages.add(:text_unreadable,
+               en: "asobi can't read these words: they are no good %{encoding}. When they come from a file, say what it is " \
+                   "written in, like text(File.read(\"words.txt\", encoding: \"Shift_JIS:UTF-8\"))",
+               ja: "この文字を読めません（%{encoding} として正しくありません）。ファイルから読んだ文字なら、何で書かれているかを" \
+                   "伝えてください。例：text(File.read(\"words.txt\", encoding: \"Shift_JIS:UTF-8\"))")
 end

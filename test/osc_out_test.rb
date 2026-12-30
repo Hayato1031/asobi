@@ -90,6 +90,18 @@ class OscOutTest < Minitest::Test
     end
   end
 
+  # The clock goes back a little, then the sketch is saved.
+  def test_a_timetable_changed_after_a_clock_put_back_sends_no_start_twice
+    times = table(row(1.0, [[0.0, "a"]]), row(1.0, [[0.0, "b"]], true))
+    times.due(100.0)
+    assert_equal %w[a b], times.due(101.001)
+    times.change({ "zero" => 100.02, "beat" => [100.02, 1.0] }, 101.001)
+    assert_empty times.due(101.01)
+    times.change({ "loops" => [row(1.0, [[0.0, "a"]]), row(1.0, [[0.0, "b"]], true), row(1.0, [[0.5, "c"]])] }, 101.01)
+    assert_empty times.due(101.03)
+    assert_equal %w[c a b], heard(times, 101.04, 102.05)
+  end
+
   def test_another_pages_clock_goes_on_from_now
     [40.0, 160.0].each do |zero| # behind and ahead
       times = table(row(0.5, [[0.0, "a"]]))
@@ -175,6 +187,32 @@ class OscOutTest < Minitest::Test
     end
     assert_in_delta 1200, seen.size, 4
     assert_empty seen.drop(8).each_cons(2).reject { |a, b| (b.to_i - a.to_i) % 4 == 1 }, "0 1 2 3 0 1: none twice, none lost"
+  end
+
+  # The tenth of a second is the page's, however fast the beat goes.
+  def test_what_is_too_late_is_the_same_at_every_tempo
+    [0.5, 1.0, 2.0, 4.0].each do |speed|
+      times = OSC::Timetable.new
+      times.change({ "loops" => [row(1.0, [[0.0, "a"]], true)], "zero" => 100.0, "beat" => [100.0, speed] }, 100.0)
+      assert_equal %w[a], times.due(100.0)
+      assert_equal %w[a], times.due(100.0 + 1 / speed + 0.09), "90 ms late at #{speed}"
+      assert_empty times.due(100.0 + 2 / speed + 0.11), "110 ms late at #{speed}"
+    end
+  end
+
+  def test_a_small_step_of_the_beat_is_the_pages_at_every_tempo
+    [0.5, 1.0, 4.0].each do |speed|
+      times = table(row(1.0, [[0.0, "a"]], true))
+      times.due(100.0)
+      times.change({ "beat" => [100.0, speed] }, 100.0)
+      after = 1 / speed
+      assert_equal %w[a], times.due(100.0 + after + 0.001)
+      times.change({ "beat" => [100.09, speed] }, 100.0 + after + 0.001) # 90 ms back: not another place in the song
+      assert_empty times.due(100.0 + after + 0.099), "at #{speed}"
+      young = OSC::Timetable.new
+      young.change({ "loops" => [row(1.0, [[0.0, "a"]], true)], "zero" => 99.91, "beat" => [99.91, speed] }, 100.0)
+      assert_equal %w[a], young.due(100.0), "90 ms ago at #{speed}"
+    end
   end
 
   def test_a_beat_that_jumps_goes_on_from_there

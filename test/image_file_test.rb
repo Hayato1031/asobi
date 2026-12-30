@@ -266,6 +266,25 @@ class ImageFileTest < Minitest::Test
     end
   end
 
+  # As long, and as old by its time stamp (cp -p, a tool that keeps it).
+  def test_another_file_in_its_place_is_read
+    old = Time.at(1_800_000_000)
+    files = %w[a b].to_h { |name| ["#{name}.png", png(before: chunk("tEXt", name))] }
+    in_folder(files) do |dir|
+      a, b = files.keys.map { |name| File.join(dir, name).tap { File.utime(old, old, _1) } }
+      ids = files.values.map { Digest::SHA256.hexdigest(_1)[0, 12] }
+      now = File.join(dir, "now.png")
+      File.symlink(a, now)
+      assert_equal ids[0], ImageFile.open(now).id
+      File.unlink(now)
+      File.symlink(b, now)
+      assert_equal ids[1], ImageFile.open(now).id, "a link that leads somewhere else"
+      assert_equal ids[0], ImageFile.open(a).id
+      File.rename(b, a)
+      assert_equal ids[1], ImageFile.open(a).id, "one put in its place"
+    end
+  end
+
   def test_only_what_a_sketch_opened_is_found
     in_folder("cat.png" => png(before: chunk("tEXt", "found"))) do |dir|
       file = ImageFile.open("cat.png", from: dir)

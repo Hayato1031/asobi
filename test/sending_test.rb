@@ -106,6 +106,53 @@ class SendingTest < Minitest::Test
     assert_equal [["/a", [2], [[1.0, [[0.0, nil]]]]]], loops(dot.pulse.sending("/a", 1).sending("/a", 2)), "the last one counts"
   end
 
+  # (a group that a number empties while you play: nothing of it starts)
+  def test_an_empty_group_one_by_one_sends_nothing
+    assert_equal [["/star", [], [[2.0, [[0.0, nil]]]]]], loops(row(0).pulse.one_by_one.sending("/x") + star.spin(2).sending("/star"))
+    assert_equal [["/a", [], [[1.0, [[0.0, 0], [0.5, 1]]]]]], loops(row(0).spin(2).sending("/a").one_by_one + row(2).pulse.one_by_one.sending("/a"))
+    refute Asobi::Reel.of(row(0).pulse.one_by_one.sending("/x")).key?("sends")
+  end
+
+  def test_a_motion_without_a_source_hides_no_other
+    own = Asobi.motion(1) { star }
+    beat = dot.pulse.sending("/beat")
+    [own + beat, beat + own, [own, own.spin, beat].to_art, own.pulse.sending("/own") + beat].each do |thing|
+      assert_includes loops(thing), ["/beat", [], [[1.0, [[0.0, nil]]]]]
+    end
+  end
+
+  # The second one counts also with picture words between the two.
+  def test_a_second_sending_replaces_the_first_through_picture_words
+    spin = star.spin(2).sending("/a", 1)
+    second = [["/a", [2], [[2.0, [[0.0, nil]]]]]]
+    { colored: spin.colored(:red), trail: spin.trail(1), repeat: spin.repeat(3).in_row, "+": spin + dot, twice: spin.colored(:red) + spin,
+      both: spin.move(up: 3).trail(2).rotate(9), again: spin.colored(:red).sending("/z").move(up: 3) }.each do |word, moving|
+      assert_equal second, loops(moving.sending("/a", 2)), word
+    end
+  end
+
+  def test_a_second_sending_leaves_what_others_send
+    spin = star.spin(2).sending("/turn")
+    beat = [["/beat", [], [[1.0, [[0.0, nil]]]]], ["/turn", [], [[2.0, [[0.0, nil]]]]]]
+    assert_equal beat, loops(spin.colored(:red).pulse.colored(:navy).sending("/beat")), "another motion word's"
+    alone = [spin.colored(:red).sending("/b"), spin]
+    [alone, alone.reverse].each do |pictures| # the first is shown on its own too
+      assert_equal %w[/b /turn], loops(pictures.to_art).map(&:first).sort
+    end
+    drums = (dot.pulse.sending("/kick") + star.pulse.sending("/snare")).sending("/any")
+    assert_equal %w[/any /kick /snare], loops(drums).map(&:first)
+  end
+
+  # OSC has two kinds of numbers, and Ruby's == does not tell them apart.
+  def test_a_whole_number_and_a_float_are_two_messages
+    keys = [1, 1.0].map.with_index { |number, i| star.pulse.when_pressed("ab"[i]).sending("/n", number) }
+    reel = Asobi::Reel.of(keys.to_art)
+    assert_equal [0, 1], reacts(reel).map { _1["send"] }
+    assert_equal [Integer, Float], reel["sends"].map { _1.args.first.class }
+    values = Array.new(2) { star.pulse.when_clicked.sending("/v", by(:slider, :size) * 2 + 1, by(:osc, "/in", in: 0..127), on_midi(note: 1)) }
+    assert_equal 1, Asobi::Reel.of(values.to_art)["sends"].size, "the same values, written twice"
+  end
+
   def test_sending_leaves_the_picture_and_the_random_order_alone
     draw = lambda do |sends|
       Asobi::Random.session_seed = 7

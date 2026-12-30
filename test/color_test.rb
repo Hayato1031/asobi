@@ -176,4 +176,15 @@ class ColorTest < Minitest::Test
       assert_includes assert_raises(ArgumentError) { Asobi::Color.mix(:red, :nocolour, 0.5) }.message, "知らない色"
     end
   end
+
+  # currentcolor is black in the browser too (Canvas.rgba).
+  def test_currentcolor_mixes_as_black
+    [0, 0.3, 1].each do |t|
+      assert_equal Asobi::Color.mix(:black, :red, t), Asobi::Color.mix(:currentcolor, :red, t)
+      assert_equal Asobi::Color.mix(:red, :black, t), Asobi::Color.mix(:red, "CurrentColor", t)
+    end
+    [[:red], [:red, :blue]].each do |others|
+      assert_equal Asobi.circle.shift_color(:black, *others).at(1), Asobi.circle.shift_color(:currentcolor, *others).at(1)
+    end
+  end
 end
