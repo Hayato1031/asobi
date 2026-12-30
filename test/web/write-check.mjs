@@ -66,11 +66,12 @@ const COMMANDS = { z: ["undo"], a: ["selectAll"] };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mouse = (type, x, y, more = {}) => chrome.send("Input.dispatchMouseEvent", { type, x, y, ...more });
 
-async function key(k, held = "") {
+async function key(k, held = "", again = 0) { // again: how often it repeats, held down
   const modifiers = held.split(" ").reduce((all, name) => all | (BITS[name] || 0), 0), plain = !(modifiers & 7);
   const code = CODES[k] || (/[a-z0-9]/i.test(k) ? k.toUpperCase().charCodeAt(0) : 0), text = !plain ? "" : k === "Enter" ? "\r" : k.length === 1 ? k : "";
   const p = { key: k, code: k.length === 1 && /[a-z]/i.test(k) ? "Key" + k.toUpperCase() : k, windowsVirtualKeyCode: code, modifiers };
   await chrome.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...p, ...(text && { text }), commands: modifiers & 6 ? COMMANDS[k] || [] : [] });
+  while (again-- > 0) await chrome.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...p, ...(text && { text }), autoRepeat: true });
   await chrome.send("Input.dispatchKeyEvent", { type: "keyUp", ...p });
 }
 

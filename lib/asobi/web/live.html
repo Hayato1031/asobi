@@ -92,7 +92,7 @@
 
   const source = new EventSource("/events?w=" + w); // it reconnects by itself
   source.onopen = () => { offline.hidden = true; };
-  source.onerror = () => { offline.hidden = stage; };
+  source.onerror = () => { offline.hidden = stage || source.readyState > 1; }; // (2: refused, it says why itself)
   source.onmessage = (e) => {
     const r = JSON.parse(e.data), error = r.error;
     if (typeof r.code === "string") { views.forEach((v) => v.setCode(r.code, fresh)); fresh = false; }

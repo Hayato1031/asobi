@@ -1447,11 +1447,20 @@ class LiveTest < Minitest::Test
 
     rec = m["recording"]
     assert_equal({ "fps" => 60, "state" => "inactive", "startedAt" => 1, "same" => true, "size" => ["1080x1080"], "grain" => true,
-                   "clicked" => true, "prepared" => 1, "afterStop" => 0, "still" => 30, "reacting" => 60 },
-                 rec.except("frames", "fast", "renewed"), "its own picture and canvas, the screen's t and drive, with grain")
+                   "clicked" => true, "prepared" => 1, "afterStop" => 0, "reacting" => 60 },
+                 rec.except("frames", "fast", "renewed", "still"), "its own picture and canvas, the screen's t and drive, with grain")
     assert_in_delta 61, rec["frames"], 1, "a frame when it starts, then 60 a second"
     assert_in_delta 60, rec["fast"], 1, "60 a second at 120 Hz too"
     assert_equal({ "frames" => 30, "prepared" => 2 }, rec["renewed"], "a new reel while recording: its own picture again")
+    # A still: drawn once, then copied over itself for the film's frames. It
+    # was all the film had, whatever was saved while it ran.
+    still = rec["still"]
+    assert_equal [60, 1, 0], [still["fps"], still["first"], still["going"][0]]
+    assert_in_delta 30, still["going"][1], 1
+    assert_equal 1, still["saved"][0], "the new still, once"
+    assert_in_delta 29, still["saved"][1], 1
+    assert_in_delta 30, still["moves"][0], 1, "and one that moves, 60 times a second"
+    assert_equal 0, still["moves"][1]
   end
 
   # Photos in the same pretend page, with pictures that come when told

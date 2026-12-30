@@ -258,6 +258,48 @@ class LiveWritePageTest < Minitest::Test
     end
   end
 
+  # F, while that question is there: it stays (the keys of F took its place,
+  # and one more run then wrote over the other text unasked).
+  def test_a_question_stays_in_full_screen
+    open_page do |page|
+      page.("key", "Enter")
+      page.("type", "# mine\n")
+      File.write(@path, PICTURE.sub("12", "14"))
+      page.("key", "Enter", "meta")
+      assert page.("until", "!!#{SAY}.querySelector('button')")
+      page.("key", "Escape")
+      page.("key", "f")
+      assert page.("until", FULL)
+      page.("sleep", 300)
+      assert_includes page.("eval", "#{SAY}.innerText"), Asobi::Say.text(:code_changed)
+      page.("key", "f")
+      assert page.("until", "!(#{FULL})")
+      page.("sleep", 300)
+      assert_equal true, page.("eval", "!!#{SAY}.querySelector('button')")
+    end
+  end
+
+  # A button that was clicked keeps no keys: Space and Enter are the picture's
+  # and the code's (Enter stopped the recording that the click had begun).
+  def test_a_clicked_button_takes_no_keys
+    open_page do |page|
+      recording = 'document.querySelector(".asobi-recdot").classList.contains("asobi-on")'
+      page.("move", 300, 300)
+      page.("move", 310, 300)
+      page.("sleep", 400)
+      page.("click", *page.("eval", "(() => { const r = document.querySelector('.asobi-controls .asobi-btn').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()"))
+      assert_equal true, page.("eval", recording)
+      page.("key", " ")
+      assert_equal [true, "BODY"], page.("eval", "[#{recording}, document.activeElement.tagName]")
+      page.("key", "Shift")
+      page.("key", "Enter", "", 4) # (held down: it begins to write, and writes no lines)
+      assert_equal [true, true, PICTURE], page.("eval", "[#{recording}, #{WRITING}, #{VALUE}]")
+      page.("key", "Enter", "", 2)
+      assert_equal PICTURE.count("\n") + 3, page.("eval", VALUE).count("\n"), "from then on it does"
+      page.("eval", "document.querySelector('.asobi-controls .asobi-btn').click()")
+    end
+  end
+
   # Someone reads the middle of a long sketch: a line in view that changes does
   # not move it, one out of view is brought there.
   def test_a_save_from_outside_while_reading
@@ -392,6 +434,29 @@ class LiveWritePageTest < Minitest::Test
     end
   end
 
+  # The fourth tab of earlier runs rests, and says why: nothing over that, and
+  # nothing about waiting, for it asks no more.
+  def test_a_window_too_many
+    open_page do |page|
+      agent = page.("eval", "navigator.userAgent")
+      port = @server.port
+      @server.stop
+      @run.join(10)
+      ready = Queue.new
+      @run = Thread.new { Asobi::Live.run(@path, port:, open: false, out: StringIO.new) { ready << _1 } }
+      @server = Timeout.timeout(20) { ready.pop }
+      others = Array.new(Asobi::Live::OLD) do
+        TCPSocket.new("127.0.0.1", port).tap { _1.write "GET /events HTTP/1.1\r\nHost: 127.0.0.1:#{port}\r\nUser-Agent: #{agent}\r\n\r\n" }
+      end
+      assert page.("until", RED)
+      page.("sleep", 2500)
+      assert_equal [Asobi::Say.text(:old_window), true],
+                   page.("eval", "[document.querySelector('.asobi-error').textContent, document.querySelector('#offline').hidden]")
+    ensure
+      others&.each(&:close)
+    end
+  end
+
   # A long error is there to its end, also in a narrow window.
   def test_a_long_error_is_not_cut
     open_page do |page|
@@ -405,7 +470,11 @@ class LiveWritePageTest < Minitest::Test
 
   # controls: false: the code is only shown, and the keys go on working.
   def test_a_picture_without_controls
-    open_page(PICTURE.sub(/(show.*)/, '\\1, controls: false')) do |page|
+    without = PICTURE.sub(/(show.*)/, '\\1, controls: false')
+    open_page(without) do |page|
+      File.write(@path, without.sub("12", "11"))
+      assert page.("until", "#{VALUE}.includes('circle(11)')")
+      assert_equal true, page.("eval", "document.hasFocus() && #{SAY}.hidden"), "a save says nothing"
       page.("key", "Enter")
       assert page.("until", SHOWN)
       refute page.("eval", WRITING)
