@@ -55,6 +55,7 @@ class LiveWritePageTest < Minitest::Test
         0
       JS
       refute page.("eval", SHOWN), "as it was so far, the code is hidden at first"
+      refute page.("eval", "__faded"), "from the start: it does not fade out as the page opens"
       page.("key", "f")
       assert page.("until", FULL), "F is full screen"
       assert page.("until", "asked.length === 2")
