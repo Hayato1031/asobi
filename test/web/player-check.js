@@ -1211,6 +1211,11 @@ AudioStub.prototype.createMediaElementSource = function () { return new NodeStub
   }
   out.lostSong = lost;
 }
+// ---- a button that was clicked (detail: how often) keeps no focus, so Space does not press it again; one pressed by a key does
+{
+  const { controls } = page(1e12).mount();
+  out.focus = [1, 2, 0].map((detail) => { let kept = true; if (controls.onclick) controls.onclick({ detail, target: { blur() { kept = false; } } }); return kept; });
+}
 // ---- the microphone: asked for by a click, refused once the picture on it is one with a song ---------
 {
   const pg = page(1e12), h = pg.mount(), I = pg.sb.AsobiPlayer._internals, still = { frames: ["<g/>"], fps: 1, view: [0, 0, 9, 9] };

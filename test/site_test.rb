@@ -2644,6 +2644,11 @@ class SiteTest < Minitest::Test
     end
   end
 
+  def test_player_a_button_that_was_clicked_keeps_no_keys
+    assert_equal [false, false, true], node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__))["focus"],
+                 "Space after ● Record is the picture's; to a button pressed by a key it is the button's"
+  end
+
   # The microphone on a pretend page (test/web/player-check.js).
   def test_player_a_microphone_refused_late_leaves_the_song_of_the_next_picture
     state, song, played = node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__))["mic"]["refused"]
