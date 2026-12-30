@@ -126,6 +126,9 @@ module Asobi
     BATCH = 256      # events written to a tab at once
     TELLING = 4_096  # bytes of JSON in one POST /send, at most
     WRITING = 524_288 # and in one POST /code: the sketch, as it was and as it is now
+    # The first half of a character in JSON ("\ud83d") without the second: a
+    # json from before 2.10 makes another character of it and what follows.
+    HALF = /(?<!\\)(?:\\\\)*\\u[dD][89abAB]\h\h(?!\\u[dD][c-fC-F]\h\h)/
     LINE = 65_536    # bytes in one header of a request, at most (cookies of others on this computer come too)
     HEARTBEAT = 15    # seconds between keep-alive comments
     POLL = 0.05       # seconds between looks at the sketch files
@@ -1394,6 +1397,7 @@ module Asobi
       # What a body of +length+ bytes says, or nil.
       def json(body, length)
         return unless body && body.bytesize == length && body.force_encoding(Encoding::UTF_8).valid_encoding?
+        return if body.match?(HALF)
 
         JSON.parse(body, max_nesting: 4)
       rescue JSON::ParserError, EncodingError

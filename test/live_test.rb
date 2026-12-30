@@ -1895,6 +1895,18 @@ class LiveTest < Minitest::Test
     skip "this machine has no ::1"
   end
 
+  # An OSCIn on ::1 too. The port it gets over IPv4 may be somebody else's
+  # there (another test at the same time), so it tries a few.
+  def osc_on_both(**ways, &deliver)
+    5.times do
+      osc = Asobi::Live::OSCIn.new(port: 0, **ways, &deliver)
+      return osc if osc_hosts(osc).size == 2
+
+      osc.stop
+    end
+    flunk "no port that is free over IPv4 and on ::1"
+  end
+
   # Where an OSCIn listens, IPv4 first.
   def osc_hosts(osc) = osc.instance_variable_get(:@sockets).map { _1.local_address.ip_address }
 
@@ -2234,7 +2246,7 @@ class LiveTest < Minitest::Test
   def test_osc_lan_keeps_ipv6_to_this_computer
     needs_ipv6
     got = Queue.new
-    osc = Asobi::Live::OSCIn.new(port: 0, lan: true) { got << _1.address }
+    osc = osc_on_both(lan: true) { got << _1.address }
     assert_equal ["0.0.0.0", "::1"], osc_hosts(osc)
     ["::1", "127.0.0.1"].each do |host|
       send_osc(osc_message("/from#{host.delete(":")}"), osc.port, host:)

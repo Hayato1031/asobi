@@ -318,7 +318,7 @@ class LiveWriteTest < Minitest::Test
       JSON.generate(good.merge("code" => nil)), JSON.generate(good.merge("code" => ["a"])), JSON.generate(good.merge("was" => 1)),
       JSON.generate(good.merge("path" => "/etc/hosts")), JSON.generate(good.merge("file" => "other.rb")),
       JSON.generate(good).b.sub(CODE.chomp.b, "show \xFF".b), # not UTF-8
-      JSON.generate(good).sub("show star", '\ud800'),          # half a character
+      *['\ud800', 'x\ud800\ud800y', '\ud83d\u0041', '\\\\\ud83d', '\udc00z'].map { |half| JSON.generate(good).sub("show star") { half } },
       "#{"[" * 100}#{"]" * 100}"
     ]
     bodies.each do |body|
