@@ -1387,6 +1387,10 @@ module Asobi
       # again when it is asked for: a run may have thousands of parts.
       def sample = @sample || picture(0.0).tap { @sample = _1 if small?(_1) }
 
+      # How many times thicker a line around it gets in it (Style.thickest):
+      # at one of the ends.
+      def widest = @widest ||= [sample, picture(1.0)].compact.map { Style.thickest(_1) }.max || 1.0
+
       # Is each of its pictures a shape and nothing more?
       def bare? = defined?(@bare) ? @bare : (@bare = base.nil? && sample.is_a?(Bare))
 

@@ -725,9 +725,7 @@ module Asobi
       when Shared then Memo.recall(:thickest, node) { thickest(node.art) }
       when Reaction
         m = node.motion
-        return m.scale_bound(node.room_range) unless m.respond_to?(:moments)
-
-        m.moments.values_at(0, -1).filter_map { m.picture(_1) }.map { thickest(_1) }.max || 1.0
+        m.respond_to?(:widest) ? m.widest : m.scale_bound(node.room_range)
       when Clock::Word
         inner = thickest(node.child)
         node.is == "pulse" ? inner * Motion.pulse_times(node.params) : inner
