@@ -1111,11 +1111,12 @@ module Asobi
       end
 
       # The second of its own loop at which each motion that +plan+ (a
-      # Plan::React) moves waits for it: 0, or for a value where that starts
-      # (a hair before the end of a loop, which is its start again).
-      def resting(plan)
+      # Plan::React, or a Reaction with its +targets+) moves waits for it: 0,
+      # or for a value where that starts (a hair before the end of a loop,
+      # which is its start again).
+      def resting(plan, targets = plan.targets)
         place = plan.turn == "value" ? Value.resting(plan) : 0.0
-        plan.targets.to_h { |motion| [motion, place * (motion.peak || (motion.every * (1 - 1e-8)))] }.compare_by_identity
+        targets.to_h { |motion| [motion, place * (motion.peak || (motion.every * (1 - 1e-8)))] }.compare_by_identity
       end
 
       # Where in its loop a motion of +period+ is at time +t+: 0.0 up to 1.0.

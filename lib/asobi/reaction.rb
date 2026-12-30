@@ -108,8 +108,16 @@ module Asobi
     end
 
     # The picture it shows at rest: its first frame, or for a value the one
-    # where that starts.
-    def rest = picture_at(turn == "value" ? Value.resting(self) * (motion.peak || motion.every) : 0)
+    # where that starts (pictures put together are each there on their own
+    # way out, or in their own loop, as the player has them).
+    def rest
+      return picture_at(0) unless turn == "value"
+
+      place = Value.resting(self)
+      return picture_at(place * (motion.peak || motion.every)) if motion.peak || place.zero? || Motion.targets(motion).one?
+
+      Asobi.art(Room.resolve(motion.moment(0.0, Motion.resting(self, Motion.targets(motion)))))
+    end
 
     # The picture of the motion at +seconds+. At the end of the loop (the
     # last frame of a value that goes the whole loop) it is the loop's end
