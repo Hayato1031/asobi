@@ -375,6 +375,13 @@ class ValueWordsTest < Minitest::Test
     "each of the ring changed" => ->(n) { dots.in_ring(40 + n * 40).change_each { |one, t| one.opacity(1 - t * 0.5) } },
     "clipped" => ->(n) { star(5, 40).clipped_by(circle(5 + n * 30)) },
     "a window on it" => ->(n) { star(5, 10 + n * 30).clipped_by(circle(20)) },
+    "grown from its own foot" => ->(n) { bar(n).scale(height: 2, from: :bottom) },
+    "turned around its own foot" => ->(n) { bar(n).move(right: 9).colored(:red).rotate(30, around: :bottom).glowing(3) },
+    "around one point of its own, then another" => ->(n) { bar(n).rotate(30, around: :bottom).scale(2, from: :right) },
+    "grown from its own foot, then spread" => ->(n) { bar(n).scale(height: 2, from: :bottom).colored(from: :red, to: :blue) },
+    "grown from its own foot, then in a row" => ->(n) { bar(n).scale(height: 2, from: :bottom).repeat(3).in_row(gap: 2) },
+    "grown from its own foot, then in a ring" => ->(n) { bar(n).rotate(30, around: :bottom).repeat(3).in_ring(60) },
+    "a ring that grows, from its own foot" => ->(n) { dots.in_ring(40 + n * 40).scale(height: 2, from: :bottom) },
     "with other pictures" => ->(n) { circle(5 + n).beside(star, gap: 3) + heart(3 + n) }
   }.freeze
 
@@ -429,6 +436,15 @@ class ValueWordsTest < Minitest::Test
     [0.0, 1.0].each do |v|
       same_picture petal(10 + v * 5).repeat(5).in_fan.move(up: v * 9), at(flower.new.move(up: low * 9), v)
     end
+  end
+
+  # A bar around the origin: where its foot is follows the value, too.
+  def bar(n) = rect(4, 10 + n * 40)
+
+  # Bars side by side, each around the middle of the line, or +stood+ on it.
+  def bars(n, stood: false)
+    one = stood ? bar(n).move(up: 5 + n * 20) : bar(n)
+    Asobi::Many.new(Array.new(3) { |i| one.move(right: i * 9) })
   end
 
   # --- moving pictures ----------------------------------------------------------------
@@ -486,7 +502,21 @@ class ValueWordsTest < Minitest::Test
     "frames that no rule keeps after a while, in a ring" => lambda do |n|
       dots.in_row.spin.animate(1) { |s, t| t > 0.5 ? s.change_each { |dot| dot.scale(2) } : s.move(up: t * 9) }.repeat(2).in_ring(40 + n * 20)
     end,
-    "a trail" => ->(n) { star.orbit(30).scale(1 + n).trail(count: 3, gap: 0.1) }
+    "a trail" => ->(n) { star.orbit(30).scale(1 + n).trail(count: 3, gap: 0.1) },
+    "a bar grows from its own foot" => ->(n) { bar(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) } },
+    "bars grow from their own feet, one by one" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) }.one_by_one },
+    "... and stand on a line" => ->(n) { bars(n, stood: true).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) }.one_by_one },
+    "... and turn around their feet" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom).rotate(t * 90, around: :bottom) }.one_by_one },
+    "... and turn around their tops" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom).rotate(t * 90, around: :top) }.one_by_one },
+    "... and move and change colour" => lambda do |n|
+      bars(n).animate(1) { |b, t| b.move(right: t * 9).scale(height: 1 + t, from: :bottom).colored(hsl(t * 300, 90, 60)).glowing(2) }.one_by_one
+    end,
+    "... and turn around the origin" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom).rotate(t * 40) }.one_by_one },
+    "... with another picture" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) + circle(2).move(up: t * 9) }.one_by_one },
+    "a pulse from its own foot" => ->(n) { bar(n).move(right: 7).pulse(height: 2, from: :bottom) },
+    "a pulse from their own feet, one by one" => ->(n) { bars(n).pulse(height: 2, from: :bottom).one_by_one },
+    "a pulse from the foot of a ring that grows" => ->(n) { circle(4).repeat(4).in_ring(20 + n * 30).pulse(height: 2, from: :bottom) },
+    "... from the foot of each, one by one" => ->(n) { circle(4).repeat(4).in_ring(20 + n * 30).pulse(height: 2, from: :bottom).one_by_one }
   }.freeze
 
   # Another value that is where +n+ is (a number stands for both).
@@ -502,6 +532,47 @@ class ValueWordsTest < Minitest::Test
         end
       end
       same_picture instance_exec(0.0, &make).at(0.3), rest(picture.at(0.3)), "#{name}: a moment, the value at rest"
+    end
+  end
+
+  # The same, said by the feet: a bar that is low stands still on its own.
+  # (They were held by the foot of the highest one, and slid.)
+  def test_a_bar_grows_from_its_own_foot
+    grow = { "your block" => bars(low).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) }.one_by_one,
+             "a pulse" => bars(low).pulse(height: 2, from: :bottom).one_by_one }
+    grow.each do |name, picture|
+      scene = Clock.of(picture)
+      { 0.0 => 5, 0.5 => 15, 1.0 => 25 }.each do |v, foot|
+        [0.0, 0.2, 0.5, 0.9].each do |t|
+          assert_in_delta foot, Clock.at(scene, t, v).box(Asobi::IDENTITY).y1, 1e-6, "#{name}, at #{t} s and #{v}"
+        end
+      end
+    end
+  end
+
+  # Each bar plays the same frames of your block, and its foot follows the
+  # value once, around them.
+  def test_bars_that_grow_from_their_feet_stay_light
+    nine = Asobi::Many.new(Array.new(9) { |i| bar(low).move(right: i * 9) })
+    stood = nine.change_each { |b| b.move(up: 5 + low * 20) } # (their feet stay where they are)
+    grow = ->(b, t) { b.scale(height: 1 + t, from: :bottom) }
+    { "your block" => [nine.animate(1, &grow), 3_000], "your block, on a line" => [stood.animate(1, &grow), 2_000],
+      "a pulse, on a line" => [stood.pulse(height: 2, from: :bottom), 3_000] }.each do |name, (picture, most)|
+      assert_operator JSON.generate(canvas(picture.one_by_one)).bytesize, :<, most, name
+    end
+    # a size by another value, or with the clock: around the foot of its room, not a table of feet for each place of it
+    x = by(:mouse_x)
+    twice = canvas(bar(low).animate(1) { |b, t| b.scale(1 + x * t, from: :bottom) })
+    assert_operator JSON.generate(twice).bytesize, :<, 20_000
+  end
+
+  # The page is as big as the highest bar needs, no bigger.
+  def test_the_room_of_a_bar_that_grows_from_its_own_foot
+    { "a pulse" => ->(b) { b.pulse(height: 2, from: :bottom) },
+      "your block" => ->(b) { b.animate(1) { |one, t| one.scale(height: 1 + t, from: :bottom) } } }.each do |name, make|
+      assert_equal canvas(make.call(bar(1.0)))["view"], canvas(make.call(bar(low)))["view"], name
+      row = ->(n) { Asobi::Many.new([bar(n), bar(n).move(right: 9)]) }
+      assert_equal canvas(make.call(row.call(1.0)).one_by_one)["view"], canvas(make.call(row.call(low)).one_by_one)["view"], "#{name}, one by one"
     end
   end
 
@@ -856,12 +927,13 @@ class ValueWordsTest < Minitest::Test
   LAYERED = ["a shape outlined, then glowing", "clipped", "with other pictures", "opacity after a motion", "a fade after opacity",
              "a flash after opacity", "a trail", "a colour under a shift of colours", "the same effect again, after a line in the block",
              "a fade after an opacity in the block", "an opacity in place of the block's", "the clock and two values in a move",
-             "frames that no rule keeps after a while, in a ring"].freeze
+             "frames that no rule keeps after a while, in a ring", "turned around its own foot", "... and move and change colour"].freeze
 
   # Also where the value is between two of the places its pictures were made
   # for, the browser draws what the number of that place would. Words that grow
   # have their middle where the font has it, and words that stay where the lines
-  # of the font are in whole pixels: up to half a pixel (here 1) apart.
+  # of the font are in whole pixels: up to half a pixel (here 1) apart. The
+  # reel rounds a turn, which a bar of 100 pixels shows a little more of.
   def test_the_browser_draws_the_places_between
     node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
     skip("node is not installed") unless node
@@ -879,7 +951,8 @@ class ValueWordsTest < Minitest::Test
     JSON.parse(out).each do |name, apart|
       apart.zip(places) do |far, v|
         assert_kind_of Numeric, far, "#{name} at #{v} draws something else"
-        assert_operator far, :<, name.start_with?("text(size:)") ? 0.5 : 0.02, "#{name} at #{v}"
+        most = { "text(size:)" => 0.5, "... and turn around their tops" => 0.03 }.find { |start, _| name.start_with?(start) }&.last || 0.02
+        assert_operator far, :<, most, "#{name} at #{v}"
       end
     end
   end

@@ -616,7 +616,7 @@ module Asobi
             if gap && node.is_a?(Many) && node.size > 1
               unit = gap == :even ? period / node.size : gap
               items = node.items.each_with_index.map do |item, i|
-                on_its_own(item, t) { |alone| effect.call(alone, phase(own - i * unit, period), true) }
+                on_its_own(item, t, pivot(params)) { |alone| effect.call(alone, phase(own - i * unit, period), true) }
               end
               Many.new(items, node.style)
             else
@@ -641,17 +641,31 @@ module Asobi
 
       # +item+ moved so the centre of its box is at the origin, changed by
       # the block, then moved back: the change happens around its own centre.
-      def on_its_own(item, t)
+      # +home+: the point of a part that follows a value that is at the
+      # origin instead (pivot).
+      def on_its_own(item, t, home = :center)
         box = item.box(IDENTITY)
         return node_at(yield(item), t) unless box
 
-        homed, back = Value.alone(item, box)
+        homed, back = Value.alone(item, home)
         return back.call(node_at(yield(homed), t)) if back
 
         x = box.cx
         y = box.cy
         alone = Asobi.transform(item, Affine.translate(-x, -y))
         Asobi.transform(node_at(yield(alone), t), Affine.translate(x, y))
+      end
+
+      # The point of a picture that a word with +params+ goes around after
+      # one_by_one, when that is a named one (pulse(from: :bottom)).
+      def pivot(params) = params[:from].is_a?(Symbol) ? params[:from] : :center
+
+      # The room of a pulse to +w+ times the width and +h+ times the height
+      # from the +anchor+ of +art+, a part each of whose pictures has its own.
+      def pulsed_room(art, anchor, w, h)
+        boxes = Value.whole(art).motion.boxes.compact
+        grown = ValuePart::Around.new(matrix: Affine.scale(w, h || w), anchor:)
+        Box.union(boxes + boxes.map { grown.moved(_1, nil) })
       end
 
       # --- the words' formulas, shared with the clock parts (Clock.at) ----
@@ -908,7 +922,8 @@ module Asobi
           box = item.box(IDENTITY)
           next nil unless box
 
-          homed, back = Value.alone(item, box)
+          homed, back = Value.alone(item, pivot(plan.params))
+          next pulsed_room(item, *plan.params.values_at(:from, :to, :height)) if back && pivot(plan.params) != :center
           if back
             r = (local = homed.box(IDENTITY)) && word_room(plan.is, alone_params(plan.params, local), local, homed)
             next r&.alike { back.call(Asobi.transform(Space.new(_1.width, _1.height), Affine.translate(_1.cx, _1.cy))).box(IDENTITY) }
@@ -987,7 +1002,7 @@ module Asobi
           elsif plan.stagger && source.is_a?(Many) && source.size > 1
             source.items.each_with_index.map do |item, i|
               box = item.box(IDENTITY)
-              next nil unless box && rooms[i] && !Value.alone(item, box)
+              next nil unless box && rooms[i] && !Value.alone(item, pivot(plan.params))
 
               home = ->(b) { b.moved(-box.cx, -box.cy) }
               word_reach(plan.is, alone_params(plan.params, home.call(box)), home.call(box), reach_about(item, box),
@@ -1318,8 +1333,8 @@ module Asobi
 
     # Grow to +to+ times the size and back. With width: or height:, grow
     # one way more than the other (as scale does: what is not given is
-    # +to+, or 1); with from:, from that point of the picture (its box, or
-    # for a picture in motion its room), not the origin:
+    # +to+, or 1); with from:, from that point of the picture (its box, where
+    # its value is; for a picture in motion its room), not the origin:
     #   bar.pulse(height: 4, from: :bottom)   grows up from its foot
     # After one_by_one, each picture grows from its own point.
     def pulse(every_ = nil, every: nil, beats: nil, to: nil, width: nil, height: nil, from: :origin, ease: nil)
@@ -1333,6 +1348,14 @@ module Asobi
       eased = Ease.check(ease, word: :pulse, default: :smooth)
       w = width || to || 1
       h = height || to || 1
+      homed, back = Value.alone(Motion.reach(self), anchor) if anchor.is_a?(Symbol) && anchor != :origin
+      if back
+        return Asobi.change(homed.pulse(every: period, width: w, height: h, from:, ease:)) do |art|
+          each = Value.many(Motion.reach(self))&.items if art.is_a?(Room) && art.part.plan.stagger # (one_by_one: each from its own)
+          back.call(art, Box.union((each || [Motion.reach(self)]).filter_map { Motion.pulsed_room(_1, anchor, w, h) }))
+        end
+      end
+
       params = Motion.eased({ to: w.to_f }, eased)
       params[:height] = h.to_f unless h.to_f == w.to_f
       point = Motion.anchor_point(anchor) { Motion.extent(self) }

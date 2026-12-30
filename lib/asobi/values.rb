@@ -859,16 +859,65 @@ module Asobi
       def many(art) = group(art)&.many
 
       # +item+ of a one_by_one group as the word gets it, on its own with the
-      # middle of its box at the origin, and what puts the answer back where
-      # it was: for a part whose middle moves with its value. nil for any
-      # other (a part around one middle too), whose +box+ has the middle.
-      def alone(item, box)
+      # middle of its box (or another +anchor+) at the origin, and what puts
+      # the answer back where it was: for a part whose middle moves with its
+      # value. nil for any other (a part around one middle too), whose box
+      # has the middle.
+      def alone(item, anchor = :center)
         return unless (part = whole(item))
-        return if part.motion.steady?(box)
+        return if part.motion.steady?(anchor)
 
-        back = ValuePart::PutBack.new(part:)
-        [part.also(ValuePart::Homed.new), ->(node) { ValuePart.of(part.value, node, back) }]
+        back = ValuePart::Follow.new(part:, anchor:, way: 1)
+        [ValuePart.unplaced(part).first.also(ValuePart::Homed.new(anchor:)), # (the same one wherever it stands)
+         ->(node, room = nil) { ValuePart.at_home(node, item) || ValuePart.of(part.value, node, back).fit(room) }]
       end
+
+      # +art+ changed by +matrix+ around its own +anchor+ (a name): for a part
+      # whose anchor moves with its value (the foot of a bar around the
+      # origin that grows), each of its pictures around its own. nil for any
+      # other, which has the point its box has; so has one that gets its size
+      # from two values (a table of the places of one for each of the other's).
+      def around(art, matrix, anchor)
+        return if matrix.identity?
+
+        if art.is_a?(Transformed) && (inside = ValuePart.before(matrix, art.matrix))
+          turned = around(art.art, inside, anchor)
+          return turned && Asobi.transform(turned, art.matrix)
+        end
+        part = whole(art)
+        return if part.nil? || part.motion.steady?(anchor, matrix)
+
+        step = part.motion.step
+        return ValuePart.of(part.value, Anchor.around(part.motion.base, matrix, anchor), step) if ValuePart.moving?(step)
+
+        part.also(ValuePart::Around.new(matrix:, anchor:)) unless part.motion.inner
+      end
+
+      # +art+ as a row or a ring takes it. That puts a part by its room, so
+      # what turned or grew each of its pictures around a point of its own
+      # (around) does it around that of the room: the pictures stay together
+      # in the place they get.
+      def by_room(art)
+        case art
+        when Transformed
+          inside = by_room(art.art)
+          inside.equal?(art.art) ? art : Asobi.transform(inside, art.matrix)
+        when Styled
+          inside = by_room(art.art)
+          inside.equal?(art.art) ? art : Styled.made(inside, art.style)
+        when ValuePart
+          base, step = art.motion.base, art.motion.step
+          inside = by_room(base)
+          return Asobi.transform(inside, Anchor.apply(step.matrix, inside, step.anchor)) if step.is_a?(ValuePart::Around)
+
+          inside.equal?(base) ? art : ValuePart.of(art.value, inside, step)
+        else art
+        end
+      end
+
+      # +part+ with its +anchor+ at the origin wherever that is, to be changed
+      # there and put back (alone).
+      def held(part, anchor) = part.also(ValuePart::Follow.new(part:, anchor:, way: -1))
 
       private
 
@@ -959,6 +1008,23 @@ module Asobi
         else false
         end
       end
+
+      # Is it a turn or a size around a named point of the picture?
+      def named?
+        return false unless word == :rotate || word == :scale
+
+        point = options.fetch(word == :rotate ? :around : :from, :origin)
+        !point.is_a?(Array) && point.to_s != "origin"
+      end
+
+      # That, around the place of that point on +art+.
+      def around(art)
+        name = word == :rotate ? :around : :from
+        with(options: { **options, name => Anchor.point(art, Anchor.check(options[name], word:, name:, example: nil)).freeze }.freeze)
+      end
+
+      # Does it do the same to a picture wherever that is?
+      def anywhere? = named? || (word != :rotate && word != :scale && (wraps? || look? || word == :colored))
 
       # call, for the line the word is written on: what it can't take there
       # is said of the value (explained).
@@ -1229,22 +1295,48 @@ module Asobi
       def flat? = Clock.building? # (a clock part has the room of the motion it is of)
     end
 
-    # The middle of each picture's own box at the origin, and a picture put
-    # back where the middle of +part+'s picture is (Value.alone).
-    Homed = Data.define do
+    # The +anchor+ of each picture's own box (:center, :bottom ...) at the
+    # origin (Value.alone).
+    Homed = Data.define(:anchor) do
       def call(picture, _v)
-        box = picture.box(IDENTITY)
-        box ? Asobi.transform(picture, Affine.translate(-box.cx, -box.cy)) : picture
+        x, y = Anchor.point(picture, anchor)
+        Asobi.transform(picture, Affine.translate(-x, -y))
       end
-    end
-    PutBack = Data.define(:part) do
-      def call(picture, v)
-        box = part.motion.picture(v).box(IDENTITY)
-        box ? Asobi.transform(picture, Affine.translate(box.cx, box.cy)) : picture
+
+      # The room of a picture that has the box +box+ without the step, and
+      # whether that is as exact as measuring it (Strip#boxes).
+      def moved(box, _v)
+        x, y = Anchor.point(Motion::Spot.new(box), anchor)
+        box.moved(-x, -y)
       end
+      def upright? = true
     end
 
-    SAME = [Placed, Resolve].freeze # as Step#wraps?
+    # A move by where the +anchor+ of +part+'s picture is (+way+: 1), or as
+    # far the other way (-1): what is around the origin to that point, and back.
+    Follow = Data.define(:part, :anchor, :way) do
+      def call(picture, v)
+        x, y = part.motion.point(anchor, v)
+        Asobi.transform(picture, Affine.translate(x * way, y * way))
+      end
+
+      def moved(box, v)
+        x, y = part.motion.point(anchor, v)
+        box.moved(x * way, y * way)
+      end
+      def upright? = true
+    end
+
+    # A turn or a size around the +anchor+ of each picture (Value.around).
+    Around = Data.define(:matrix, :anchor) do
+      def call(picture, _v) = Anchor.around(picture, matrix, anchor)
+      def outside?(look) = look.flat? # (a line would move the point)
+
+      def moved(box, _v) = Clock.room_box(box, Anchor.apply(matrix, Motion::Spot.new(box), anchor))
+      def upright? = matrix.b.zero? && matrix.c.zero?
+    end
+
+    SAME = [Placed, Resolve, Follow].freeze # as Step#wraps?
     STILL = [Edit, Paint, Clear, Affect, Without, Placed, Looked, Resolve].freeze # the same at every place of the value
 
     # The pictures of a part, as a motion of one second: at 0 the picture
@@ -1315,13 +1407,44 @@ module Asobi
       def room(_range = nil) = defined?(@room) ? @room : (@room = room_of(step, base))
       alias_method :measured, :room
 
-      # Is the middle of every one of its pictures that of +box+?
-      def steady?(box)
-        moments.all? do |v|
-          Memo.turn
-          now = picture(v).box(IDENTITY)
-          now.nil? || ((now.cx - box.cx).abs < 1e-6 && (now.cy - box.cy).abs < 1e-6)
+      def fit(room) = @room = room
+
+      # Where the +anchor+ of its picture is, where the value is at +v+.
+      def point(anchor, v)
+        i = (v * (places - 1)).round
+        Anchor.point(i / (places - 1.0) == v ? Spot.new(boxes[i]) : picture(v), anchor)
+      end
+
+      # Is the +anchor+ of every one of its pictures where that of its room is?
+      # With a +matrix+: as far as that asks (a height grows from the bottom,
+      # however far to the right that is).
+      def steady?(anchor, matrix = nil)
+        across, along = still(anchor)
+        (across || (matrix && matrix.a == 1 && matrix.b.zero?)) && (along || (matrix && matrix.c.zero? && matrix.d == 1))
+      end
+
+      # [does it stay there across?, and up and down?]
+      def still(anchor)
+        (@still ||= {})[anchor] ||= begin
+          at = Anchor.point(Spot.new(room), anchor)
+          points = boxes.compact.map { Anchor.point(Spot.new(_1), anchor) }
+          inside = inner ? inner.motion.still(anchor) : [true, true]
+          [0, 1].map { |i| inside[i] && points.all? { |point| (point[i] - at[i]).abs < 1e-6 } }
         end
+      end
+
+      # The part that follows another value in its pictures, if they are one.
+      def inner = defined?(@inner) ? @inner : (@inner = Value.whole(sample))
+
+      # The box of each of its pictures, for the words that go around a point
+      # of them: every frame of a block asks. A step that only moves or
+      # stretches them says it from those of the base.
+      def boxes
+        @boxes ||= if chained && step.respond_to?(:moved) && step.upright?
+                     base.motion.boxes.zip(moments).map { |box, v| box && step.moved(box, v) }
+                   else
+                     Memo.during { moments.map { |v| Memo.turn.then { picture(v).box(IDENTITY) } } }
+                   end
       end
 
       # How far they get from the middle of the room: exactly for shapes that
@@ -1360,6 +1483,10 @@ module Asobi
       def room_of(step, base)
         return base.box(IDENTITY) if step.respond_to?(:flat?) && step.flat?
         return step.spread(base.box(IDENTITY)) if step.is_a?(Affect) && step.on_top?(base)
+        # (turned, a box is as big as its corners sweep: a shape that is quick to measure is measured)
+        if chained && step.respond_to?(:moved) && (step.upright? || !plain?(sample))
+          return Box.union(base.motion.boxes.zip(moments).filter_map { |box, v| box && step.moved(box, v) })
+        end
 
         if step.is_a?(Edit) && (under = base.motion).step.respond_to?(:flat?) && under.step.flat? # (a line, on colours)
           return step.call(under.base, 0.0).box(IDENTITY)
@@ -1412,7 +1539,12 @@ module Asobi
       # already. The reel says each shape's look in full: a part around all of
       # a picture would have everything in it again for each of 61 colours. So
       # a look goes in as far as it can, to what is painted.
-      def on(art, step) = (step.look? && into(art, step)) || of(step.value, art, step)
+      # A turn or a size around a named point of what follows another value
+      # goes around that point of its room (as Value.around has it).
+      def on(art, step)
+        step = step.around(art) if step.named? && (part = Value.whole(art)) && !part.value.same_source?(step.value)
+        (step.look? && into(art, step)) || of(step.value, art, step)
+      end
 
       # +art+ with the look +step+ in it; nil for a clock part, which takes no
       # words (the Room it is in does). Only the frames of an animate block
@@ -1466,6 +1598,68 @@ module Asobi
         end
       end
 
+      # +node+, what a word or a block made of +item+ on its own with its
+      # middle at the origin (Value.alone), made of +item+ where that is: the
+      # same picture when nothing in it went around the origin, and then the
+      # part has no way there and back to follow. nil when something did.
+      def at_home(node, item)
+        case node
+        when Transformed then anywhere(Placed.new(matrix: node.matrix), at_home(node.art, item))
+        when Styled then (inside = at_home(node.art, item)) && Styled.made(inside, node.style)
+        when ValuePart
+          step = node.motion.step
+          step.is_a?(Homed) ? item : anywhere(step, at_home(node.motion.base, item))
+        end
+      end
+
+      # [+part+ without the plain moves around it, those as one matrix]: the
+      # same part for all the bars of a row, each at its place.
+      def unplaced(part)
+        base, step = part.motion.base, part.motion.step
+        plain = step.is_a?(Placed) && step.matrix == Affine.translate(step.matrix.e, step.matrix.f)
+        return [part, IDENTITY] unless part.motion.chained && (plain || moving?(step))
+
+        inside, place = unplaced(base)
+        return [inside, place * step.matrix] if plain
+
+        [inside.equal?(base) ? part : ValuePart.of(part.value, inside, step), place]
+      end
+
+      # Does +step+ only move a picture?
+      def moving?(step) = step.is_a?(Follow) || (step.is_a?(Step) && step.word == :move)
+
+      # The matrix that does before +matrix+ what +turn+ (around a point of the
+      # picture) does after it, when that stretches the picture upright, so the
+      # points of its box are where they were: grown and then turned around the
+      # top is turned and then grown, and the first is the same part in every
+      # frame. nil for any other.
+      def before(turn, matrix)
+        return unless matrix.b.zero? && matrix.c.zero? && matrix.a.positive? && matrix.d.positive?
+
+        Affine.new(turn.a, turn.b * matrix.a / matrix.d, turn.c * matrix.d / matrix.a, turn.d, 0.0, 0.0)
+      end
+
+      # The point that a block's answer +node+ goes around (Around), the first
+      # when there are more, or nil.
+      def anchor_in(node)
+        case node
+        when Transformed, Styled then anchor_in(node.art)
+        when ValuePart then anchor_in(node.motion.base) || (node.motion.step.anchor if node.motion.step.is_a?(Around))
+        end
+      end
+
+      # What +step+ makes of +art+, when it does that wherever +art+ is.
+      def anywhere(step, art)
+        return if art.nil?
+
+        case step
+        when Step then of(step.value, art, step) if step.anywhere?
+        when Around then Anchor.around(art, step.matrix, step.anchor)
+        when Placed then step.call(art, 0.0) if step.matrix == Affine.translate(step.matrix.e, step.matrix.f)
+        else step.call(art, 0.0) if STILL.include?(step.class)
+        end
+      end
+
       # Does +step+ do the same to a picture wherever that is? (Most of these
       # paint it.)
       def painting?(step)
@@ -1489,6 +1683,14 @@ module Asobi
 
     # What it follows, without a sum.
     def value = motion.value
+
+    # The part of a moving part (a Room), whose own room is +room+: the box of
+    # all the moving part takes, where each place of the value puts it, has
+    # more in it (the highest bar where the lowest one's foot is).
+    def fit(room)
+      motion.fit(room) if room && motion.base.is_a?(Room)
+      self
+    end
 
     # One more step for each of its pictures.
     def also(step) = ValuePart.of(value, self, step)
@@ -1735,6 +1937,9 @@ module Asobi
           shifted = root && shifting(part, root, steps)
           next shifted if shifted
 
+          turned = Clock.framing? && around(part, root, steps)
+          next turned if turned
+
           key = shared_key(part.value, steps) if root && Clock.framing?
           one_more(part) unless key
           frames = held_frames(part, root, steps, key) if key || held?(root)
@@ -1756,6 +1961,30 @@ module Asobi
         return if @value_parts <= MOST_VALUE_PARTS
 
         raise Messages.error(ArgumentError, :value_many_parts, most: Check.commas(MOST_VALUE_PARTS), value: part.value.code)
+      end
+
+      # In a frame, a part each of whose pictures turns or grows around a point
+      # of its own (ValuePart::Around), as three: its pictures with that point
+      # at the origin, the turn, and the way back to where the point is. Only
+      # the turn is another in every frame, and all of them share the rest.
+      # nil when there is none, or a word after it can't be shared.
+      def around(part, root, steps)
+        return unless (last = steps.rindex { _1.is_a?(ValuePart::Around) })
+
+        turn = steps[last]
+        after = steps.drop(last + 1)
+        looks = after.all? { ValuePart::STILL.include?(_1.class) } ? after : []
+        under = steps.take(last).reduce(root) { |art, step| ValuePart.of(part.value, art, step) }
+        back = [ValuePart::Follow.new(part: under, anchor: turn.anchor, way: 1), *(after if looks.empty?)]
+        return unless (key = shared_key(part.value, back))
+
+        turned = Asobi.transform(Value.held(under, turn.anchor), turn.matrix)
+        frames = held_frames(part, turned, back, key) or return
+        frames = frames.with(room: roomy(frames.room))
+        node = React.new(turn: "value", fields: fields_of(part), child: frames)
+        looks.empty? ? node : unholed(still(looks.reduce(Held.of(node)) { |art, look| look.call(art, 0.0) }))
+      rescue Unexpressible
+        nil
       end
 
       # In your animate block a part is made anew for each frame, often of

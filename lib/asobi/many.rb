@@ -234,13 +234,15 @@ module Asobi
       return Asobi::Value.part(self, :in_grid, columns, gap:) if gap.is_a?(Asobi::Value)
 
       Asobi::Check.number(gap, word: :in_grid, name: :gap, example: "in_grid(columns: 3, gap: 4)")
-      boxes = items.map { _1.box(IDENTITY) }
+      pictures = items.map { Asobi::Value.by_room(_1) }
+      boxes = pictures.map { _1.box(IDENTITY) }
       found = boxes.compact
       cell_w = found.map(&:width).max.to_f + gap
       cell_h = found.map(&:height).max.to_f + gap
       used = [columns, size].min
       rows = (size / columns.to_f).ceil
-      place do |art, _t, i|
+      place do |_art, _t, i|
+        art = pictures[i]
         b = boxes[i]
         x = (i % columns - (used - 1) / 2.0) * cell_w
         y = (i / columns - (rows - 1) / 2.0) * cell_h
@@ -359,7 +361,10 @@ module Asobi
     # is an estimate, but the side they keep to is exact, so lines of words
     # really do line up.
     def line_up(gap, axis, side = :center)
-      flushed = items.map { axis == :x ? Asobi::Text.flush(_1, y: side) : Asobi::Text.flush(_1, x: side) }
+      flushed = items.map do |item|
+        art = Asobi::Value.by_room(item)
+        axis == :x ? Asobi::Text.flush(art, y: side) : Asobi::Text.flush(art, x: side)
+      end
       boxes = flushed.map { _1.box(IDENTITY) }
       across = side == :center ? 0.0 : boxes.compact.map { axis == :x ? _1.height : _1.width }.max.to_f / 2.0
       cursor = 0.0
@@ -401,6 +406,7 @@ module Asobi
     # already arranged (a row made by to_art, say) gives the new arrangement
     # and not a mix of the two.
     def home(art)
+      art = Asobi::Value.by_room(art)
       b = art.box(IDENTITY)
       return art unless b && (b.cx.abs > 1e-9 || b.cy.abs > 1e-9)
 

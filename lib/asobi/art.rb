@@ -106,7 +106,7 @@ module Asobi
         around = Anchor.check(around, word: :rotate, name: :around, example: "rotate(30, around: :bottom)")
       end
       turn = Affine.rotate(degrees)
-      Asobi.change(self) { |art| Asobi.transform(art, Anchor.apply(turn, art, around)) }
+      Asobi.change(self) { |art| Anchor.around(art, turn, around) }
     end
 
     # scale(2), or scale(width: 2, height: 1) to stretch one way only.
@@ -127,7 +127,7 @@ module Asobi
         from = Anchor.check(from, word: :scale, name: :from, example: "scale(height: 2, from: :bottom)")
       end
       stretch = Affine.scale(w, h)
-      Asobi.change(self) { |art| Asobi.transform(art, Anchor.apply(stretch, art, from)) }
+      Asobi.change(self) { |art| Anchor.around(art, stretch, from) }
     end
 
     # Left becomes right.
@@ -703,8 +703,9 @@ module Asobi
   # A named point is a point of the picture's own box, as bounds gives it
   # (glow and shadow included); y grows downwards, so :top is the top edge.
   # :origin is the origin whatever the picture, and an empty picture has
-  # every point there. A picture in motion uses the box of each moment:
-  # the word does the same to the picture at every moment.
+  # every point there. A picture in motion uses its room, so the point stays
+  # put while it plays; one that follows a value (rect(8, 10 + low * 40))
+  # its box where the value is, as if it was written with that number.
   module Anchor
     POINTS = %i[origin center top bottom left right top_left top_right bottom_left bottom_right].freeze
     # Where pictures meet across a row, and across a column.
@@ -761,6 +762,12 @@ module Asobi
       return matrix if x.zero? && y.zero?
 
       Affine.translate(x, y) * matrix * Affine.translate(-x, -y)
+    end
+
+    # +art+ changed by +matrix+ around its +anchor+.
+    def around(art, matrix, anchor)
+      (Value.around(art, matrix, anchor) if anchor.is_a?(Symbol) && anchor != :origin) ||
+        Asobi.transform(art, apply(matrix, art, anchor))
     end
 
     # The align: of a row (:top, :center, :bottom) or of a column (:left,

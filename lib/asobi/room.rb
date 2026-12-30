@@ -2236,6 +2236,10 @@ module Asobi
         @values = {}.compare_by_identity # a ValuePart => its react (value_part)
         @baked = {}.compare_by_identity # the motions a frame of which could not be kept (see tried)
         @apart = {}.compare_by_identity # and the one_by_ones that share no table for that
+        @away = {}.compare_by_identity # and the ones whose blocks go around the origin, too (see frames_around)
+        @anchors = {}.compare_by_identity # the point such a block goes around, or nil
+        @around = {}.compare_by_identity # and its film for each part, wherever that stands
+        @own = {}.compare_by_identity # the films of own_frames, for each part
         @holes = {}.compare_by_identity # a hole that can be filled => its motion
         @filled = {}.compare_by_identity # the motions whose frames have the picture itself, not a hole (see live_frames)
         @known = {}.compare_by_identity # was the room of a motion known when this build met it?
@@ -2311,7 +2315,7 @@ module Asobi
 
       private
 
-      def given_up = @baked.size + @apart.size + @filled.size
+      def given_up = @baked.size + @apart.size + @away.size + @filled.size
 
       # (When it cannot be, that may be for a part of it that cannot be kept
       # itself, as a later frame of that part says: Unkept then. A preview
@@ -2440,8 +2444,9 @@ module Asobi
           box = item.box(IDENTITY)
           next word_on(motion, plan, still(item), i * unit, alone: true) unless box
 
-          homed, back = Value.alone(item, box)
-          next back.call(Held.of(word_on(motion, plan, homed, i * unit, alone: true))) if back
+          homed, back = Value.alone(item, Motion.pivot(plan.params))
+          room = Motion.pulsed_room(item, *plan.params.values_at(:from, :to, :height)) if back && Motion.pivot(plan.params) != :center
+          next back.call(Held.of(word_on(motion, plan, homed, i * unit, alone: true)), room) if back
 
           alone = still(Asobi.transform(item, Affine.translate(-box.cx, -box.cy)))
           Asobi.transform(word_on(motion, plan, alone, i * unit, alone: true), Affine.translate(box.cx, box.cy))
@@ -2479,7 +2484,7 @@ module Asobi
         return staggered_frames(motion, plan) if plan.stagger
         return live_frames(motion, plan) if plan.kind == :animate && plan.source.is_a?(Motion)
 
-        shown(motion, plan.every, beats: plan.beats)
+        (frames_around(motion, plan, plan.source, :origin) if plan.kind == :animate) || shown(motion, plan.every, beats: plan.beats)
       end
 
       # 0.3's pictures of +motion+ over +every+ seconds, their reacting parts
@@ -2599,11 +2604,14 @@ module Asobi
         alone = source.items.each_with_index.map do |item, i|
           next item unless boxes[i]
 
-          homed, backs[i] = Value.alone(item, boxes[i])
+          homed, backs[i] = Value.alone(item)
           homed || Asobi.transform(item, Affine.translate(-boxes[i].cx, -boxes[i].cy))
         end
         shared = template(motion, plan, alone.map { still(_1) }) unless @apart.key?(motion)
         made = alone.each_with_index.map do |item, i|
+          node = frames_around(motion, plan, source.items[i], :center, i * unit) unless shared
+          next node if node
+
           node = shared ? shared.call(still(item), i * unit) : own_frames(motion, plan, item, i * unit)
           next backs[i].call(Held.of(node)) if backs[i]
 
@@ -2629,14 +2637,76 @@ module Asobi
         nil
       end
 
-      # One picture's frames of your block, drawn whole (no hole).
+      # One picture's frames of your block, drawn whole (no hole): the same
+      # ones for a part of a value that is there again.
       def own_frames(motion, plan, item, delay)
+        return part(motion, film = own_film(motion, plan, item), plan.every, beats: plan.beats, room: film, delay:) unless item.is_a?(ValuePart)
+
+        film, key = (@own[motion] ||= {}.compare_by_identity)[item] ||= [own_film(motion, plan, item), Object.new]
+        part(motion, film, plan.every, beats: plan.beats, room: film, delay:, key:)
+      end
+
+      # The film of them. The block given to it, if any, changes the picture of each.
+      def own_film(motion, plan, item, otherwise = @otherwise)
         film = Film.new(plan.every, Clock.count_for(plan.every)) do |t, at_end|
           phase = at_end ? 1.0 : Motion.phase(t, plan.every)
-          still(drawn(motion, alone: true) { Motion.node_at(plan.effect.call(item, phase), t) })
+          made = drawn(motion, alone: true) { Motion.node_at(plan.effect.call(item, phase), t) }
+          still(block_given? ? yield(made) : made)
         end
-        tried(film)
-        part(motion, film, plan.every, beats: plan.beats, room: film, delay:)
+        tried(film, otherwise)
+        film
+      end
+
+      # The frames of your block on a part that follows a value (+item+), when
+      # the block goes around a point of it that moves with the value
+      # (one.scale(height: 1 + t, from: :bottom) of bars that get higher): the
+      # part is held by that point, so only what the block does is in the
+      # frames, and the point follows the value once, around them. When the
+      # point stays put (the foot of bars that stand in a row), nothing has to
+      # follow it. +home+: the point of the part that is at the origin for the
+      # block. nil when the block goes around no such point, or around the
+      # origin too.
+      def frames_around(motion, plan, item, home, delay = 0.0)
+        return if @away.key?(motion) || (part = Value.whole(item)).nil?
+
+        given = part.also(ValuePart::Homed.new(anchor: home))
+        anchor = @anchors.fetch(motion) { @anchors[motion] = anchor_of(motion, plan, given) } or return
+        part, place = ValuePart.unplaced(part)
+        film, rooms, key = (@around[motion] ||= {}.compare_by_identity)[part] ||= film_around(motion, plan, part, given, anchor)
+        node = part(motion, film, plan.every, beats: plan.beats, room: film, delay:, key:)
+        unless part.motion.steady?(anchor)
+          node.room # (every frame is made for it)
+          node = ValuePart.of(part.value, Held.of(node), ValuePart::Follow.new(part:, anchor:, way: 1)).fit(Box.union(rooms))
+        end
+        Asobi.transform(node, place)
+      rescue Unexpressible
+        @away[motion] = true
+        nil
+      end
+
+      # The film of frames_around for +part+, the room each frame of it takes,
+      # and the key all that play it share their frames by.
+      def film_around(motion, plan, part, given, anchor)
+        rooms = []
+        steady = part.motion.steady?(anchor)
+        held = steady ? part : Value.held(part, anchor)
+        film = own_film(motion, plan, given, -> { @away[motion] = true }) do |made|
+          rooms << ValuePart.at_home(made, part)&.box(IDENTITY) unless steady
+          ValuePart.at_home(made, held) || raise(Unexpressible)
+        end
+        [film, rooms, Object.new]
+      end
+
+      # The first point your block goes around that moves with the value of
+      # the part it is +given+, in any frame; nil when there is none.
+      def anchor_of(motion, plan, given)
+        count = Clock.count_for(plan.every)
+        count.times do |i|
+          made = drawn(motion, alone: true) { Motion.node_at(plan.effect.call(given, i / count.to_f), i * plan.every / count) }
+          anchor = ValuePart.anchor_in(made)
+          return anchor if anchor
+        end
+        nil
       end
 
       # --- pictures put together, trails, reactions ------------------------------
@@ -2736,7 +2806,8 @@ module Asobi
           return nil unless root && Clock.moving?(root) && held_frames(top, root, steps)
 
           inner = driven(react.with(child: still(root)), targets, value)
-          inner && steps.reduce(Held.of(inner)) { |base, step| ValuePart.of(top.value, base, step) }
+          made = inner && steps.reduce(Held.of(inner)) { |base, step| ValuePart.of(top.value, base, step) }
+          made && steps.last.is_a?(ValuePart::Follow) ? made.fit(top.motion.room) : made
         when Transformed, Styled
           inner = driven_in_part(react.with(child: top.art), targets, value)
           return nil unless inner
