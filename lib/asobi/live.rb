@@ -367,11 +367,12 @@ module Asobi
     # stay. So do its line ends (between the page and here they are "\n").
     # Raises a SystemCallError when it cannot be written, and an EncodingError
     # when it isn't UTF-8: nobody has seen then what is in it.
-    def rewrite(path, was, code)
+    def rewrite(path, was, code, again: true)
       raise Errno::ENOENT unless File.file?(path)
 
       File.open(path, "r+b") do |file|
         file.sync = true
+        wait_for_others(file)
         before = file.read
         text = before.dup.force_encoding(Encoding::UTF_8)
         raise EncodingError unless text.valid_encoding?
@@ -383,11 +384,23 @@ module Asobi
         code = code.gsub("\n", "\r\n") if text.scan("\r\n").size * 2 > now.count("\n")
         begin
           fill(file, code.b)
+          raise Errno::ESTALE unless File.identical?(file, path) || File.binread(path) == code.b
         rescue SystemCallError
-          fill(file, before) rescue nil # the disk is full: as it was
+          fill(file, before) rescue nil # the disk is full, or this is not the sketch any more: as it was
           raise
         end
       end
+      nil
+    rescue Errno::ESTALE # an editor has put its own file there meanwhile: what does that one say?
+      again ? rewrite(path, was, code, again: false) : raise
+    end
+
+    # Until no other asobi with the same sketch is writing it: from here on
+    # they wait for this one. Two seconds at most, and where a file cannot be
+    # locked, not at all.
+    def wait_for_others(file)
+      40.times { file.flock(File::LOCK_EX | File::LOCK_NB) ? break : sleep(0.05) }
+    rescue SystemCallError, NotImplementedError
       nil
     end
 
@@ -1123,6 +1136,7 @@ module Asobi
         return if @stopped
 
         @stopped = true
+        @writing.synchronize {} # half a sketch would be left: this waits for its end, and rewrite begins no other
         @listener.close unless @listener.closed?
         @thread.kill
         osc = @mutex.synchronize do
@@ -1366,6 +1380,8 @@ module Asobi
       # nil and why it could not be written.
       def rewrite(was, code)
         @writing.synchronize do
+          raise IOError if @stopped
+
           now = Live.rewrite(@sketch, was, code)
           @written << Live.stamp(@sketch) unless now
           now
