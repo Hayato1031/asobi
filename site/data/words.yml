@@ -1441,13 +1441,13 @@
     en: |-
       Write it right after a motion word (`spin`, `pulse`, `bounce` and so on) on a group of pictures. Each picture does the motion a little after the one before. By default, the loop is shared out evenly, and that makes a wave.
 
-      `gap` is the seconds between one picture and the next (`gap: beats(0.25)` counts in beats of the tempo). Each picture does the motion around its own centre, so a ring of dots that pulses one by one stays a ring.
+      `gap` is the seconds between one picture and the next. It goes by the clock of the motion before it, so for a gap in beats write both in beats: `dots.pulse(beats: 2).one_by_one(gap: beats(0.25))`. Each picture does the motion around its own centre, so a ring of dots that pulses one by one stays a ring.
 
       `one_by_one` belongs right after the motion word it staggers. If you stagger two motions, write it after each of them, as in the hearts example below: one for the colour, one for the bounce.
     ja: |-
       並んだ絵(絵の集まり)に付けた動きの言葉(`spin`、`pulse`、`bounce` など)の、すぐあとに書きます。1つ前の絵から少し遅れて、同じ動きをします。何も書かなければ、1周をちょうど等分した時間差になり、波のように見えます。
 
-      `gap` は、隣の絵との時間差(秒)です(`gap: beats(0.25)` と書けばテンポの拍で数えます)。それぞれの絵は、自分の中心で動きます。だから、丸が並んだ輪を1つずつ脈打たせても、輪の形はそのままです。
+      `gap` は、隣の絵との時間差(秒)です。すぐ前の動きと同じ時計で進むので、拍でずらすときは両方を拍で書きます。`dots.pulse(beats: 2).one_by_one(gap: beats(0.25))`。それぞれの絵は、自分の中心で動きます。だから、丸が並んだ輪を1つずつ脈打たせても、輪の形はそのままです。
 
       `one_by_one` は、ずらしたい動きの言葉のすぐあとに書きます。2つの動きをずらしたいときは、それぞれのあとに書きます。下のハートの例では、色の動きのあとと、弾みのあとに1回ずつ書いています。
   examples:
@@ -1467,11 +1467,11 @@
   summary: { en: "Leave fading copies of earlier moments behind a moving picture.", ja: "動く絵のうしろに、少し前の姿を薄く残す(残像)。" }
   details:
     en: |-
-      The copies come from `gap` seconds earlier, then twice that, and so on, each fainter than the last, drawn underneath. Without `gap` it is a short moment, which looks good. `count` is how many copies. You can write it without its name: `trail(10)`. `gap: beats(0.125)` sets the gap in beats of the tempo.
+      The copies come from `gap` seconds earlier, then twice that, and so on, each fainter than the last, drawn underneath. Without `gap` it is a short moment, which looks good. `count` is how many copies. You can write it without its name: `trail(10)`. The gap goes by the clock of the motion, so for a gap in beats write both in beats: `dot.orbit(30, beats: 4).trail(gap: beats(0.125))`.
 
       On a still picture it does nothing: there is no earlier moment. Each copy is a whole picture, so a big picture with a long trail makes a heavy animation.
     ja: |-
-      `gap` 秒前の姿、その2倍前の姿、と続けて、だんだん薄くして下に重ねます。`gap` を省くと、見た目のよい短い間隔になります。`count` はコピーの数で、名前なしでも書けます。`trail(10)`。`gap: beats(0.125)` と書けば、間隔をテンポの拍で決められます。
+      `gap` 秒前の姿、その2倍前の姿、と続けて、だんだん薄くして下に重ねます。`gap` を省くと、見た目のよい短い間隔になります。`count` はコピーの数で、名前なしでも書けます。`trail(10)`。間隔は動きと同じ時計で進むので、拍で決めるときは両方を拍で書きます。`dot.orbit(30, beats: 4).trail(gap: beats(0.125))`。
 
       止まった絵に付けても何も変わりません(少し前、というものがないからです)。コピーはそれぞれ1枚の絵なので、大きな絵に長い残像を付けると、重いアニメーションになります。
   examples:

@@ -174,6 +174,28 @@ class DocsTest < Minitest::Test
     end
   end
 
+  # A gap follows a beat from outside only where its motion does.
+  def test_a_gap_in_beats_is_shown_with_a_motion_in_beats
+    %w[one_by_one trail].each do |word|
+      WORDS.find { _1["word"] == word }["details"].each do |lang, text|
+        line = text[/`(dots?\.[^`]*gap: beats[^`]*)`/, 1]
+        refute_nil line, "#{word} (#{lang})"
+        reel = JSON.generate(DocsHelper.run("bpm when_pressed(\"t\")\ndot = circle(5)\ndots = dot.repeat(3).in_row\nshow #{line}"))
+        assert_equal ['"every":{"beats"'], reel.scan(/"every":(?:\{"beats"|[\d.]+)/).uniq, "#{word} (#{lang})"
+      end
+    end
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # Until Esc is pressed, the keys C and F are letters in the sketch.
+  def test_the_tutorial_stops_writing_before_it_presses_other_keys
+    %w[en ja].each do |lang|
+      text = File.read(File.expand_path("../site/data/learn/live-coding/#{lang}.md", __dir__), encoding: "UTF-8")
+      assert_match(/`Ctrl\+Enter`.*`Esc`.*`C`.*`F`/, text.lines.find { _1.include?("`⌘+Enter`") }, lang)
+    end
+  end
+
   def test_guide_schema
     assert_kind_of Array, GUIDE
     assert_operator GUIDE.size, :>=, 8
