@@ -1023,6 +1023,21 @@ class ValueWordsTest < Minitest::Test
     end
   end
 
+  # The line of a group is wider around a picture that was made bigger, or that
+  # a pulse makes bigger: the foot of the group is under that, in the reel too.
+  def test_the_foot_of_a_group_with_a_line_by_a_value_is_under_its_thicker_lines
+    { "made bigger" => circle(4).repeat(3).in_ring(14).scale(2), "a pulse in it" => circle(4).pulse(1).beside(square(4)),
+      "your block in it" => circle(4).animate(1) { |c, t| c.scale(1 + t) }.beside(square(4)) }.each do |name, group|
+      made = ->(v) { group.outlined(:navy, width: 1 + v * 4).scale(height: 1 + v, from: :bottom).spin(2) }
+      picture = made.call(low)
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture made.call(v).at(t), at(picture.at(t), v), "#{name} at #{v}, #{t} s"
+        same_picture made.call(v).at(t), Clock.at(scene, t, Drives["music" => v]), "#{name} at #{v}, #{t} s, in the reel"
+      end
+    end
+  end
+
   # A motion on a group under a value is still a group for a second value: it
   # was arranged as one picture.
   def test_a_moving_group_with_two_values_is_taken_apart

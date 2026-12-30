@@ -1966,8 +1966,8 @@ module Asobi
       def outside(k, m)
         return super if k.positive? || part.is_a?(Motion) || part.is_a?(Room::Piece)
 
-        box = part.box(m)
-        box && widen.positive? ? box.grow_under(m, widen) : box
+        # (a line is wider around what gets bigger in it, as in the box of a group)
+        widen.positive? ? Style.around([part], { stroke: "line", stroke_width: widen * 2 }, m) : part.box(m)
       end
     end
 
