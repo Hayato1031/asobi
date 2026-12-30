@@ -107,10 +107,12 @@ module Asobi
       nil
     end
 
-    # A line that works (a number that is nil: the usual one).
+    # A line that works (a number that is nil: the usual one). The clock is
+    # on_midi's alone, whichever word it was given to.
     def example(word, what, given)
-      line = code(word, what, given.to_h { |name, number| [name, number || USUAL.fetch(name)] })
-      clock?(what) ? "bpm #{line}" : line
+      return "bpm on_midi(:clock)" if clock?(what)
+
+      code(word, what, given.to_h { |name, number| [name, number || USUAL.fetch(name)] })
     end
 
     def called(word) = word == :by ? "by(:midi)" : "on_midi"

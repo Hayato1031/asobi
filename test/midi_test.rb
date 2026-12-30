@@ -178,6 +178,17 @@ class MidiTest < Minitest::Test
     assert_raises(ArgumentError) { on_midi(note: 1, toggle: 1) }
   end
 
+  # The line it says to write works.
+  def test_a_clock_with_something_else_is_told_the_line_for_a_clock
+    [-> { by(:midi, :clock, cc: 1) }, -> { by(:midi, "clock", channel: 2) }, -> { on_midi(:clock, note: 1) }].each do |write|
+      %i[en ja].each do |language|
+        message = in_language(language) { assert_raises(ArgumentError) { instance_exec(&write) }.message }
+        assert_equal "bpm on_midi(:clock)", message[/bpm .*\z/]
+      end
+    end
+    assert_equal 120, instance_eval("bpm on_midi(:clock)")
+  end
+
   def test_the_clock_is_for_bpm
     [-> { circle(on_midi(:clock)) }, -> { circle(on_midi(:clock) * 40) }, -> { DOT.pulse.by(on_midi(:clock)) }, -> { DOT.pulse.on_midi(:clock) },
      -> { Asobi::Reel.of(DOT.to_art, glitch: on_midi(:clock)) }].each do |write|
