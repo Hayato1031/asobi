@@ -381,8 +381,7 @@ module Asobi
     def eql?(other) = super && Asobi::Effects.same_order?(style[:effects], other.style[:effects])
 
     def box(m)
-      inner = art.box(m)
-      inner = inner.grow_under(m, Asobi::Style.stroke_width(style) / 2.0) if inner && Asobi::Style.stroked?(style)
+      inner = Asobi::Style.stroked?(style) ? Asobi::Style.around([art], style, m) : art.box(m)
       Asobi::Effects.grow(inner, style[:effects], m)
     end
   end

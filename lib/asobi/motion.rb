@@ -216,7 +216,7 @@ module Asobi
     # their farthest point). Worked out once.
     def room(range = nil)
       found = measured(range)
-      found.is_a?(Clock::Pending) ? @rooms[range] = Memo.during { found.box } : found
+      found.is_a?(Clock::Pending) ? @rooms[range] = Memo.during { told(found, range) } : found
     rescue Clock::Unkept # its frames another way (measured_by) will not do
       @rooms.delete(range)
       raise if Clock.again? # nor what a room around it was about to be measured from
@@ -230,7 +230,7 @@ module Asobi
     def measured(range = nil)
       @rooms ||= {}
       found = @rooms[range]
-      return @rooms[range] = found.box if found.is_a?(Clock::Pending) && found.done?
+      return @rooms[range] = told(found, range) if found.is_a?(Clock::Pending) && found.done?
       return found if @rooms.key?(range)
 
       found = Memo.during { Motion.room_of(self, range) }
@@ -241,6 +241,13 @@ module Asobi
 
     # Is room(+range+) worked out already? Internal.
     def room_known?(range = nil) = !@rooms.nil? && @rooms.key?(range) && !measured(range).is_a?(Clock::Pending)
+
+    # How many times thicker a line gets in the frames the room is measured
+    # from (all of them: the room is). Internal.
+    def frames_times(range)
+      room(range)
+      (@times && @times[range]) || (film.done? ? film.times : 1.0)
+    end
 
     # The room is measured by +film+ from now on, which makes the motion's
     # frames another way (Clock::Builder#live_frames); nil: as it was at
@@ -254,7 +261,7 @@ module Asobi
     # What was worked out about the room goes: it may come from frames that
     # could not be kept after all (Clock::Builder#tree). Internal.
     def forget_room
-      @rooms = @room_reaches = nil
+      @rooms = @room_reaches = @scale_bounds = @times = nil
       %i[@item_rooms @item_reaches].each { remove_instance_variable(_1) if instance_variable_defined?(_1) }
     end
 
@@ -849,6 +856,25 @@ module Asobi
         capped_reach(found, room)
       end
 
+      # Motion#scale_bound.
+      def scale_of(motion, range)
+        case (plan = motion.plan)
+        when Plan::Word
+          source = plan.source
+          inner = source.is_a?(Motion) ? source.scale_bound : Style.thickest(Asobi.art(source))
+          return plan.is == :pulse ? inner * pulse_times(plan.params) : inner
+        when Plan::Combine
+          found, baked = Room.watching_bakes { Style.thickest(motion.roomy(0.0, range)) }
+          return found unless baked
+        when Plan::Trail then return plan.source.scale_bound(range)
+        when Plan::React then return plan.source.scale_bound(plan.turn == "value" ? :peak : nil)
+        end
+        motion.frames_times(range)
+      end
+
+      # How many times bigger a pulse (+p+: its params) makes its picture.
+      def pulse_times(p) = [1.0, p[:to], p[:height]].compact.max
+
       # How far +picture+ reaches from the centre of the box +b+.
       def reach_about(picture, b) = Room.reach(picture, Affine.translate(-b.cx, -b.cy))
 
@@ -1255,20 +1281,13 @@ module Asobi
       @item_reaches = Memo.during { Motion.item_reaches_of(self) }
     end
 
-    # How many times thicker a line put on the motion may get in it: what it
-    # moves was made bigger (Style.thickest), and a pulse to 2 doubles it (one
-    # to 2 across and 4 down: 4). What frames and pictures put together show is
-    # not asked for (a block runs once a frame): the block here answers how
-    # much bigger the picture at hand is, the first time (the same is said at
-    # every moment).
-    def scale_bound(&at_hand)
-      @scale_bound ||=
-        if @plan.is_a?(Plan::Word)
-          source = @plan.source
-          inner = source.is_a?(Motion) ? source.scale_bound(&at_hand) : Style.thickest(Asobi.art(source))
-          @plan.is == :pulse ? inner * [1.0, @plan.params[:to], @plan.params[:height]].compact.max : inner
-        else yield
-        end
+    # How many times thicker a line put on the motion may get in it at any
+    # moment of its loop: what it moves was made bigger (Style.thickest), and
+    # a pulse to 2 doubles it (one to 2 across and 4 down: 4). For your own
+    # block it is what its frames said as they were measured for the room
+    # (Clock::Film#times), so no block runs again. +range+: as for room.
+    def scale_bound(range = nil)
+      (@scale_bounds ||= {})[range] ||= Memo.during { Motion.scale_of(self, range) }
     end
 
     def staggerable? = !@stagger.nil?
@@ -1282,6 +1301,14 @@ module Asobi
       return moment(t, rest, react) if @plan.is_a?(Plan::Combine)
 
       Room.make(self, Room.resolve(moment(t, rest, react)))
+    end
+
+    # The room that +film+ measured; how much bigger its pictures got stays
+    # with the motion too (frames_times).
+    def told(film, range)
+      box = film.box
+      (@times ||= {})[range] = film.times if film.is_a?(Clock::Film)
+      box
     end
 
     # The picture at +t+ (+at_end+: the end of the loop) with its Rooms as

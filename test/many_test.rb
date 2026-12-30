@@ -383,6 +383,34 @@ class ManyTest < Minitest::Test
     end
   end
 
+  # The same where the motion, the value or the click makes it bigger: the
+  # whole loop counts, whichever frame was looked at first.
+  def test_the_line_around_what_grows_has_room
+    grow = ->(c, t) { c.scale(1 + (3 * t)) }
+    a, b = [0, 0.9].map do |first|
+      picture = circle(4).animate(1, &grow).outlined(:navy, width: 6)
+      picture.at(first)
+      picture.beside(square(10)).at(0.95).svg
+    end
+    assert_equal a, b
+    last = 1 + (3 * 59 / 60.0)
+    { circle(4).animate(1, &grow) => last, circle(4).pulse(to: 4) => 4, circle(4).pulse(to: 4).when_clicked => 4, circle(4).scale(1 + (3 * by(:mouse_x))) => 4,
+      (circle(4) + circle(1)).pulse(to: 2).animate(1) { |c, t| c.scale(1 + t) } => 2 * (1 + (59 / 60.0)) }.each do |picture, times|
+      [picture.outlined(:navy, width: 6), picture.repeat(2).outlined(:navy, width: 6)].each_with_index do |lined, i|
+        view = Asobi::Reel.of(lined, renderer: :canvas)["view"]
+        assert_operator view[2], :>=, 14 * times, "#{picture.inspect} #{i}"
+        assert_operator view[2], :<, 14 * times * 1.2, "#{picture.inspect} #{i}: no more than it needs"
+      end
+    end
+  end
+
+  def test_an_animate_block_runs_once_a_frame_with_a_line_around_it
+    runs = 0
+    dots = circle(3) + circle(2)
+    Asobi::Reel.of(dots.animate(1) { |c, t| (runs += 1) && c.scale(1 + t) }.outlined(:navy, width: 5).beside(circle(4)), renderer: :canvas)
+    assert_equal 60, runs
+  end
+
   def assert_size(box, width, height = width)
     assert_in_delta width, box.width, 1e-6
     assert_in_delta height, box.height, 1e-6

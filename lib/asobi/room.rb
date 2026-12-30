@@ -54,7 +54,18 @@ module Asobi
     # nil for its whole loop, :peak for a value's way out (Motion#room).
     def room
       base = place.is_a?(Asobi::Box) || !part.is_a?(Asobi::Motion) ? place : part.room(place)
-      base && widen.positive? ? base.grow(widen) : base
+      base && widen.positive? ? base.grow(wider) : base
+    end
+
+    # How many times thicker a line around the Room gets in it, with the words
+    # used on it (Style.thickest). Has its picture a line of its own?
+    def times
+      ops.reduce(Asobi::Room.scale_of(part, place)) { |all, (name, m)| name == :transform ? all * Asobi::Room.most_stretch(m) : all }
+    end
+
+    def lined?(node = art)
+      node = node.art while node.is_a?(Asobi::Transformed)
+      node.is_a?(Asobi::Styled) && node.style.key?(:stroke)
     end
 
     # How far the part's pictures get from the centre of its room (see
@@ -67,7 +78,7 @@ module Asobi
         elsif part.is_a?(Asobi::Motion) && !place.is_a?(Asobi::Box)
           part.room_reach(place)
         end
-      reach && reach + widen
+      reach && (widen.positive? ? reach + wider : reach)
     end
 
     def inspect = "#<Asobi::Room #{part.inspect}#{ops.empty? ? "" : " #{ops.map(&:first).join(" ")}"}>"
@@ -93,13 +104,13 @@ module Asobi
 
     def restyled(&edit)
       probe = edit.call({})
-      widen = Asobi::Style.stroked?(probe) ? Asobi::Style.stroke_width(probe) / 2.0 * thicker : 0.0
+      widen = Asobi::Style.stroked?(probe) ? Asobi::Style.stroke_width(probe) / 2.0 : 0.0
       grown(Asobi.restyle(art, &edit), [:restyle, edit], widen:)
     end
 
     # The word +step+ with a value (values.rb) went into the picture of this
     # moment, which is now +art+.
-    def valued(art, step) = grown(art, [:value, step], widen: step.width / 2.0 * thicker)
+    def valued(art, step) = grown(art, [:value, step], widen: step.width / 2.0)
 
     # A gradient is one sheet spread over the room (DESIGN: "ほかに場所を
     # 使う決まり"): the group of this moment (or the picture as a group of
@@ -177,14 +188,10 @@ module Asobi
 
     private
 
-    # How much the part can grow a line inside it (see Room.scale_of). What
-    # was done to the part since (ops) grows its room already.
-    def thicker
-      Asobi::Room.scale_of(part) do
-        since = ops.reduce(1.0) { |times, (name, matrix)| name == :transform ? times * Asobi::Room.most_stretch(matrix) : times }
-        since.positive? ? [Asobi::Style.thickest(art) / since, 1.0].max : 1.0
-      end
-    end
+    # What a line put on it from outside grows the room by: the part makes it
+    # thicker where it is bigger (known once the room is: see
+    # Motion#scale_bound).
+    def wider = widen * [Asobi::Room.scale_of(part, place), 1.0].max
 
     # The box a gradient on +group+ spreads over without a spread: its
     # pictures' boxes together (see Drawing.style).
@@ -263,9 +270,9 @@ module Asobi
       end
 
       # How much a part can grow a line inside it (a pulse to 2 doubles it).
-      def scale_of(part, &)
+      def scale_of(part, place = nil)
         part = part.part while part.is_a?(Piece)
-        part.is_a?(Motion) ? part.scale_bound(&) : 1.0
+        part.is_a?(Motion) ? part.scale_bound(place.is_a?(Box) ? nil : place) : 1.0
       end
 
       # Room#many: one Room per picture of the +group+ it shows, or nil when
@@ -651,7 +658,12 @@ module Asobi
       attr_accessor :fails
       attr_reader :every, :count, :value, :to
 
+      # How many times thicker a line around the pictures made so far gets in
+      # them (Style.thickest).
+      attr_reader :times
+
       def initialize(every, count, value: false, to: every, &at)
+        @times = 1.0
         @notes = Thread.current[NOTE]
         @at = at
         roll(every, count, value, to)
@@ -786,6 +798,7 @@ module Asobi
         end
         rolls = @rolls
         picture, box = draw(i, count)
+        thicken(picture, i)
         return [picture, nil] unless k && same?(k, rolls)
 
         waits = @left.positive? && !(@frames && @frames[k])
@@ -827,10 +840,19 @@ module Asobi
         Memo.turn
         rolls = @rolls
         picture, box = draw(k, @count)
+        thicken(picture, k)
         return unless same?(k, rolls)
 
         tell(k, box == :own ? picture.box(IDENTITY) : box)
         keep(k, picture)
+      end
+
+      # (Of a big crowd every fourth frame, and the last: it takes time.)
+      def thicken(picture, k = 0)
+        return if k % 4 != 0 && k != @count - 1 && picture.is_a?(Many) && picture.items.size > 50
+
+        times = Style.thickest(picture)
+        @times = times if times > @times
       end
 
       # Frame +i+ of +count+, made now: its picture, and its box, or :own
@@ -912,6 +934,7 @@ module Asobi
           next at(t, at_end) if whole && !(@roomy && @sampled && t < @motion.plan.every)
 
           roomed = @motion.send(:roomed, t, at_end)
+          thicken(roomed) # (by the rooms of the parts in it: all their loop)
           # (the room of a part in it may be measured now, from pictures that look)
           whole ? Room.watching_bakes { roomed.box(IDENTITY) } : box = roomed.box(IDENTITY)
           Room.resolve(roomed)
@@ -955,6 +978,7 @@ module Asobi
         checked do
           Clock.framed(@notes) do
             picture = @at.call(*moment(i, count))
+            thicken(picture)
             [@builder.still(picture), picture.box(IDENTITY)]
           end
         end
@@ -973,6 +997,7 @@ module Asobi
       end
 
       def at(t, at_end) = checked { Clock.framed(@notes) { @change.call(@film.at(t, at_end)) } }
+      def times = [super, @film.core.times].max
       def looks? = @film.looks?
       def looked?(k = nil) = @film.looked?(k)
 
@@ -1041,6 +1066,7 @@ module Asobi
       end
 
       def core = self
+      def times = 1.0
       def call(i, count) = Many.new(@pictures.call { |part| part.frame.call(i, count) })
       def loose(i, count) = [@pictures.call { |part| part.frame.core.call(i, count) }, nil]
       def settle(picture, seen) = Clock.framed(@notes) { Clock.settle(picture, seen) }
@@ -1271,6 +1297,8 @@ module Asobi
     Hole = Data.define do
       include Node
       include Ticking
+
+      attr_reader :children
 
       def initialize(children: [])
         @children = children

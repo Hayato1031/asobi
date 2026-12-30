@@ -707,16 +707,31 @@ module Asobi
     # How many times thicker than itself the line of a group gets in +node+.
     def thickest(node)
       case node
-      when Transformed then thickest(node.art) * [Room.most_stretch(node.matrix), 1.0].max
+      when Transformed
+        inner = thickest(node.art)
+        times = Room.most_stretch(node.matrix)
+        times > 1.0 ? inner * times : inner
       when Styled then node.style.key?(:stroke) ? 1.0 : thickest(node.art)
-      when Room then thickest(node.art)
+      when Many
+        most = 1.0
+        return most if node.style.key?(:stroke) || node.deep?
+
+        node.layers.each { |layer| most = times if (times = thickest(layer)) > most }
+        most
+      when Circle, Path, Rect, Ellipse, Text then 1.0 # (most of what there is)
+      when Room then node.lined? ? 1.0 : node.times
       when Shared then Memo.recall(:thickest, node) { thickest(node.art) }
       when Reaction
         m = node.motion
-        (m.respond_to?(:moments) ? m.moments.values_at(0, -1).map { m.picture(_1) } : [m.at(0)]).compact.map { thickest(_1) }.max || 1.0
-      when Clock::Word, Clock::Frames, Clock::React, Clock::Later then node.child ? thickest(node.child) : 1.0
+        return m.scale_bound(node.room_range) unless m.respond_to?(:moments)
+
+        m.moments.values_at(0, -1).filter_map { m.picture(_1) }.map { thickest(_1) }.max || 1.0
+      when Clock::Word
+        inner = thickest(node.child)
+        node.is == "pulse" ? inner * Motion.pulse_times(node.params) : inner
+      when Clock::Frames then [node.child ? thickest(node.child) : 1.0, node.frame.core.times].max
+      when Clock::React, Clock::Later then thickest(node.child)
       when Clock::Ticking then node.respond_to?(:children) ? node.children.map { thickest(_1) }.max || 1.0 : 1.0 # (holes)
-      when Many then node.style.key?(:stroke) || node.deep? ? 1.0 : node.layers.map { thickest(_1) }.max || 1.0
       else 1.0
       end
     end
@@ -1044,7 +1059,8 @@ module Asobi
         when Text then found << [art, m] unless art.string.strip.empty?
         when Transformed then waiting << [art.art, m * art.matrix]
         when Styled, Many
-          if !Style.plain?(art.style) then found << [art, m]
+          if art.style[:opacity]&.zero? then next
+          elsif !Style.plain?(art.style) then found << [art, m]
           elsif art.is_a?(Styled) then waiting << [art.art, m]
           else waiting.concat(art.items.map { [_1, m] })
           end
@@ -1070,7 +1086,8 @@ module Asobi
         next corners if corners.size < 3
 
         turn = Affine.rotate(-degrees)
-        b = piece.(turn)
+        next [] unless (b = piece.(turn)) # (a window that leaves nothing of it)
+
         [[turn.a, turn.c, b.x1], [-turn.a, -turn.c, -b.x0], [turn.b, turn.d, b.y1], [-turn.b, -turn.d, -b.y0]]
           .reduce(corners) { |polygon, (nx, ny, c)| keep(polygon, nx, ny, c) }
       end.then { |corners| corners.size < 3 ? 0 : area(corners) }

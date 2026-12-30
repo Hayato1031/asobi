@@ -427,6 +427,17 @@ class KaleidoscopeTest < Minitest::Test
     assert_equal dot.kaleidoscope(8).size, dots.move(right: 30).kaleidoscope(8).size
   end
 
+  # What is not to be seen does not count: a gap, a clear picture, a window
+  # that leaves nothing of it.
+  def test_a_slice_does_not_look_at_what_is_not_there
+    far = circle(4).move(right: 50)
+    [space(10) + far, square.opacity(0) + far].each_with_index do |picture, i|
+      refute_equal ["group", []], Asobi::Reel.of(picture.kaleidoscope(6), renderer: :canvas)["scene"], "picture #{i} is blank"
+    end
+    nothing = circle.clipped_by(circle.move(right: 16, up: 16))
+    assert_box (square + nothing).kaleidoscope(4).bounds, *square.kaleidoscope(4).bounds.then { [_1.x0, _1.y0, _1.x1, _1.y1] }
+  end
+
   def test_the_facing_slice_shows_the_picture_where_it_is
     pic = star(5, 20).move(down: 40, left: 6)
     k = pic.kaleidoscope(6)
