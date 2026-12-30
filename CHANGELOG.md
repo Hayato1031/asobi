@@ -18,7 +18,12 @@ For playing live. A picture keeps the beat of the music outside, follows the kno
 - Fixed: some mistakes ended the live view, and saving again changed nothing: a method that calls itself without an end, `exit` in a block, `raise SecurityError`, an error with text in another encoding. They are errors like any other now, and the first two say what to write.
 - Fixed: a mistake in a file your sketch requires is told with the name and the line of that file (`parts.rb:2`). It was the line of the sketch that called it.
 - Fixed: a recording shows every picture you save while it runs. One that began with a still picture kept that picture to its end.
-- Fixed: `Space` after a click on ● Record stopped the recording. A button you click keeps no keys now.
+- Fixed: `Space` after a click on ● Record stopped the recording, also in a saved `.html` and on the site. A button you click keeps no keys now.
+- Fixed: a recording of a see-through picture is see-through. A still one, and one drawn as SVG, was solid after a few frames.
+- Fixed: `grain` was not to be seen on a canvas 540, 270 or 135 pixels long.
+- Fixed: your own `animate` with `one_by_one` or `trail` after it, and then a value (`dots.animate(2) { ... }.one_by_one.by(:mouse_x)`), goes one by one in the browser too. All went together there, and only the `.svg` was right.
+- Fixed: the microphone closes 30 seconds after the last picture that hears it, however often you save meanwhile. And refusing it no longer stops the song of the picture you show next.
+- Fixed: a Stage window goes on playing `on_osc(...)` motions while the tab of the live view is hidden.
 - Fixed: `show` in a `Thread`, or inside a block, started a second asobi after `Ctrl-C`.
 - Fixed: a picture that follows one value, with an effect, and then gets a colour or a line from another (`wave(80, 10 + by(:mouse_y) * 20).glowing.colored(hsl(by(:mouse_x) * 300))`) is drawn. It was "stack level too deep".
 - Fixed: `kaleidoscope` shows a picture away from the middle whose size or place follows a value (`circle(6 + by(:slider, :size) * 14).move(right: 20).kaleidoscope(8)`). It was blank at most of the values.
