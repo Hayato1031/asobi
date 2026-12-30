@@ -549,6 +549,7 @@ module Asobi
 
     MOVING = %w[spin pulse sway orbit bounce drift].freeze # move, turn or resize
     TURNING = %w[spin sway].freeze # turn
+    SHIFTING = %w[orbit bounce drift].freeze # move, all of it alike
     SEE_THROUGH = %w[fade flash].freeze # set the opacity
     # Clock.respread?: the turns (degrees) a group with a radial gradient is
     # tried at, and how much they may change the gradient (its radius, or
@@ -1721,6 +1722,15 @@ module Asobi
         plan.is == :pulse && (plan.params.key?(:height) || (plan.params.key?(:from) && plan.params[:from] != :center))
       end
 
+      # Is the look +style+ of a group the same while the words +plans+ move
+      # it? (A gradient or a shadow turns with it, a glow grows with it.)
+      def stays?(style, plans)
+        return false if style.key?(:spread) || style.values.any?(Gradient)
+
+        effects = style.fetch(:effects, {})
+        effects.empty? || (plans.none? { _1.is == :pulse } && (effects.map(&:first) - %i[glow blur]).empty?)
+      end
+
       # A gradient on +group+ that a turn spreads again: a linear one always
       # stretches (its length goes across the turned box), a radial one
       # unless the pictures are still and round. Stretched more one way
@@ -2551,7 +2561,8 @@ module Asobi
       # picture's box at rest (DESIGN: the same picture unless the inside
       # turns and is not symmetric about its centre). A reaction among them
       # (spin.pulse.when_pressed("a").bounce.one_by_one) stays around the
-      # words it moves.
+      # words it moves. A word that only moves its picture (bounce) goes
+      # above those that turn or resize it, which would turn its way too.
       def swapped(motion, plan)
         chain = []
         bottom = plan.source
@@ -2569,11 +2580,31 @@ module Asobi
         turning = chain.any? { _1.plan.is_a?(Motion::Plan::Word) && TURNING.include?(_1.plan.is.to_s) }
         raise Unexpressible if turning && Clock.off_centre?(plan)
 
+        if chain.none? { _1.plan.is_a?(Motion::Plan::React) }
+          pulses = chain.map(&:plan).select { _1.is == :pulse }
+          return moved_last(motion, plan, chain, bottom) if SHIFTING.include?(plan.is.to_s) && (turning || pulses.any?)
+          raise Unexpressible if TURNING.include?(plan.is.to_s) && pulses.any? { _1.params.key?(:height) } # turned, then stretched
+        end
+
         node = Many.new(staggered_items(motion, plan, bottom), bottom.style)
         chain.reverse_each do |m|
           node = m.plan.is_a?(Motion::Plan::React) ? reacting(m.plan, node) || (raise Unexpressible) : word_on(m, m.plan, node, 0.0)
         end
         node
+      end
+
+      # Each picture of the group +bottom+ does the words of +chain+ (the last
+      # first) that move it, then the staggered word of +plan+; the others, and
+      # the look of the group, stay around them all.
+      def moved_last(motion, plan, chain, bottom)
+        moves, looks = chain.reverse.partition { MOVING.include?(_1.plan.is.to_s) }
+        raise Unexpressible unless Clock.stays?(bottom.style, moves.map(&:plan))
+
+        unit = plan.stagger == :even ? plan.every / bottom.size : plan.stagger
+        items = bottom.items.each_with_index.map do |item, i|
+          word_on(motion, plan, moves.reduce(still(item)) { |node, m| word_on(m, m.plan, node, 0.0) }, i * unit)
+        end
+        looks.reduce(Many.new(items, bottom.style)) { |node, m| word_on(m, m.plan, node, 0.0) }
       end
 
       # --- frames --------------------------------------------------------------

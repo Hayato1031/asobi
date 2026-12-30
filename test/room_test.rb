@@ -312,6 +312,28 @@ class RoomTest < Minitest::Test
     assert_equal({ fill: "blue", stroke: "white", stroke_width: 1.0 }, tree.frame.call(0, 60).style)
   end
 
+  # A bounce goes up, whatever the ring that it is on does. (Until 0.6.0 Canvas
+  # turned the way it goes with the ring, and made it longer in a pulse.)
+  def test_one_by_one_moves_the_same_way_on_a_group_that_turns_or_grows
+    ring = circle(3).repeat(5).in_ring(20)
+    bars = rect(4, 16).repeat(3).in_row(gap: 9)
+    {
+      "bounce" => ring.spin.bounce, "drift" => ring.sway.drift(right: 9), "orbit" => ring.pulse(to: 2).orbit(9),
+      "stretched" => bars.pulse(height: 2, from: :bottom).bounce, "glow" => ring.glowing(4).spin.bounce,
+      "glow that grows" => ring.glowing(4).pulse.bounce, "shadow" => ring.shadowed(4).spin.bounce,
+      "gradient" => ring.colored(from: :red, to: :blue).pulse.bounce, "colours" => ring.shift_color(:red, :blue).spin.bounce,
+      "fade between" => ring.spin.fade.pulse.bounce, "turned after a stretch" => bars.pulse(height: 2).spin
+    }.each do |name, motion|
+      motion = motion.one_by_one
+      tree = Asobi::Clock.of(motion)
+      [0.0, 0.3, 0.7, 1.9].each { |t| assert_same_drawing motion.at(t), Asobi::Clock.at(tree, t), "#{name} at #{t}" }
+    end
+    # a click plays the bounce, and the ring turns on
+    tree = Asobi::Clock.of(ring.spin.bounce.one_by_one.when_clicked)
+    assert_equal ["click", 5], [tree.turn, tree.child.size]
+    assert_equal %w[bounce spin], [tree.child.items[0].is, tree.child.items[0].child.is]
+  end
+
   # (Until 0.5.0 Canvas drew both stars in red.)
   def test_one_animated_picture_in_two_colours_each_with_a_glow
     turning = star.animate(1) { |s, t| s.rotate(t * 72) }
