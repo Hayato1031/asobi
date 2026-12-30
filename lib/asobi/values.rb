@@ -1530,11 +1530,13 @@ module Asobi
 
     class << self
       # The part of +step+ on +base+ (nil: a shape), which follows +value+.
-      # The same step on the same picture is the same part (Values.part).
+      # The same step on the same picture, after the same value, is the same
+      # part (Values.part). (A look says nothing of a value: a Paint may go
+      # with the size of a picture, or with the colour somebody gave it.)
       def of(value, base, step)
         inner = Value.whole(base) unless base.nil?
         base = inner if inner&.value&.same_source?(value)
-        Values.part(base, step) { new(motion: Strip.new(value, base, step)) }
+        Values.part(base, step.is_a?(Step) ? step : [value, step]) { new(motion: Strip.new(value, base, step)) }
       end
 
       # What +step+ (a word with a value) makes of +art+, which may be a part

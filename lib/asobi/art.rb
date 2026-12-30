@@ -930,6 +930,8 @@ module Asobi
       middle = ((Math.atan2(box.cx, -box.cy) * 180 / Math::PI) - first) % 360
       start = (middle / width).floor % count
       first_sees = sees?(box, width, first)
+      j = at_every_value(thing, count, width, first)
+      return seen(extent(thing, undo(j, slices, mirror)), mirror, width, first, j) if j
       return seen(box, mirror, width, first, 0) if first_sees && !crumbs?(box, start, width, first)
 
       nearest = (0...count).flat_map { [start + _1, start - _1] }.map { _1 % count }.uniq - [0]
@@ -940,12 +942,32 @@ module Asobi
       first_sees ? seen(box, mirror, width, first, 0) : nil
     end
 
+    # A picture that follows a value: the box above is that of all it can be,
+    # and where the first slice sees that, there may be nothing at a value
+    # (circle(6 + by(:slider, :size) * 14).move(right: 20)). Then the slice
+    # that sees the picture at the most of its values; nil when that is the
+    # first one, and for any other picture.
+    def at_every_value(thing, count, width, first)
+      return unless defined?(Value) && (part = Value.whole(thing))
+
+      boxes = part.motion.boxes.compact
+      starts = boxes.map { |box| ((((Math.atan2(box.cx, -box.cy) * 180 / Math::PI) - first) % 360) / width).floor % count }
+      sees = lambda do |j|
+        boxes.zip(starts).count { |box, start| sees?(box, width, first + (j * width)) && !crumbs?(box, start, width, first, j) }
+      end
+      return if boxes.empty? || sees[0] == boxes.size
+
+      best = [0, *starts.tally.sort_by { -_2 }.map(&:first)].max_by.with_index { |j, i| [sees[j], -i] }
+      best unless best.zero?
+    end
+
     # Is there next to nothing of this box, away from the origin, in the first
-    # slice's wedge, beside what slice +j+ sees, which faces the middle of it?
-    def crumbs?(box, j, width, first)
+    # slice's wedge (or in that of slice +own+), beside what slice +j+ sees,
+    # which faces the middle of it?
+    def crumbs?(box, j, width, first, own = 0)
       return false if box.x0 <= 0 && box.x1 >= 0 && box.y0 <= 0 && box.y1 >= 0
 
-      here, there = [0, j].map { |k| area(window(box, first + (k * width), first + ((k + 1) * width))) }
+      here, there = [own, j].map { |k| area(window(box, first + (k * width), first + ((k + 1) * width))) }
       here < there * CRUMBS
     end
 

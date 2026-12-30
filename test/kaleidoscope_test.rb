@@ -116,6 +116,23 @@ class KaleidoscopeTest < Minitest::Test
     assert_equal 20, both.scan(%(<use href="##{id}"/>)).size
   end
 
+  # The box of all it can be reaches the first slice, and the picture itself
+  # does not: it was blank for most of the slider.
+  def test_a_picture_that_follows_a_value_is_seen_at_its_values
+    size = by(:slider, :size)
+    facing = ->(picture, n = 8, mirror = true) do
+      count = mirror ? n * 2 : n
+      Asobi::Kaleidoscope.facing(picture, n, mirror, count, 360.0 / count, mirror ? 0.0 : -180.0 / count).first
+    end
+    assert_equal facing[circle(6).move(right: 20)], facing[circle(6 + size * 14).move(right: 20)]
+    refute_equal 0, facing[circle(6 + size * 14).move(right: 20)]
+    assert_equal facing[circle(6).move(right: 20), 6, false], facing[circle(6 + size * 14).move(right: 20), 6, false]
+    assert_includes 4..7, facing[circle(8).move(right: 20).rotate(size * 90)]
+    # where the first slice sees it at every value, it stays that one
+    assert_equal 0, facing[circle(6 + size * 14).move(up: 25, right: 5)]
+    assert_equal 0, facing[circle(6 + size * 14)]
+  end
+
   def test_every_frame_of_a_moving_kaleidoscope_writes_its_picture_once
     reel = Asobi::Reel.of(petal.repeat(8).in_fan.colored(:crimson, :navy).spin(every: 2).kaleidoscope(6), renderer: :svg)
     reel["frames"].each do |frame|

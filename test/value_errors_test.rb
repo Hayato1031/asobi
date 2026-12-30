@@ -265,11 +265,11 @@ class ValueErrorsTest < Minitest::Test
         assert_nil told(use.match?(/show/) ? use : "show #{use}"), key.to_s
       end
     end
-    # (:value_many_parts needs a big picture: test/value_words_test.rb)
+    # (:value_many_parts and :canvas_too_many_value_parts need a big picture: test/value_words_test.rb)
     assert_nil told("show star.animate(2) { |s, t| s.rotate(t * 72).scale(1 + low) }")
     all = Asobi::Messages::TEXTS.keys.grep(/value|by_no_block|bad_start|start_differs|in_math/)
     before = %i[value_in_class value_needs_key svg_values bad_value_source value_in_loop send_osc_needs_value] # 0.4 and sending OSC
-    assert_equal %i[value_many_parts], all - before - EXAMPLES.values.map(&:first), "every error of the values is here"
+    assert_equal %i[canvas_too_many_value_parts value_many_parts], (all - before - EXAMPLES.values.map(&:first)).sort, "every error of the values is here"
   end
 
   # --- Ruby's own words -----------------------------------------------------------------

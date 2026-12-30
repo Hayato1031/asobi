@@ -206,7 +206,10 @@ module Asobi
       return nil if parts.sum(&:natural) <= MAX_ALL_FRAMES
 
       fewest = parts.sum(&:least)
-      raise Messages.error(ArgumentError, :canvas_too_many_parts, count: fewest) if fewest > MAX_ALL_FRAMES
+      if fewest > MAX_ALL_FRAMES
+        by_value = parts.count { _1.node.value } > parts.size / 2 # (most often: in the frames of a click)
+        raise Messages.error(ArgumentError, by_value ? :canvas_too_many_value_parts : :canvas_too_many_parts, count: fewest)
+      end
 
       low = 0.0
       high = 1.0
@@ -2087,6 +2090,13 @@ module Asobi
                ja: "この絵には自分のコマを持つ部品（animate、change_each）が %{count} 個あり、Canvas で流せる 7,200 を超えます。" \
                    "部品ごとに animate を書く代わりに、まとめて1つの動きにするか（例：row.animate(2) { |r, t| ... }）、" \
                    "SVG で描いてください。例：show flower, renderer: :svg")
+  Messages.add(:canvas_too_many_value_parts,
+               en: "The pictures that follow a value come to %{count} frames here, more than the 7,200 the Canvas renderer can play. " \
+                   "Write their colours and lines before the motion, like bar.outlined(:red, width: 1 + low * 3).pulse.one_by_one, " \
+                   "or react to a key instead of a click, like when_pressed(\"a\")",
+               ja: "値で変わる絵のコマが %{count} 枚になり、Canvas で流せる 7,200 を超えます。" \
+                   "色や線は動きより先に書くか（例：bar.outlined(:red, width: 1 + low * 3).pulse.one_by_one）、" \
+                   "クリックの代わりにキーで動かしてください。例：when_pressed(\"a\")")
   Messages.add(:canvas_too_many_frames,
                en: "This picture's motions inside motions make more than 7,200 frames for the Canvas renderer, even " \
                    "with fewer frames for each. Use fewer animate blocks inside each other, or the SVG renderer, like " \

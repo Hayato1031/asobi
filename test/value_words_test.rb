@@ -1121,6 +1121,36 @@ class ValueWordsTest < Minitest::Test
     assert_equal star.move(right: low * 50).svg, star.svg
   end
 
+  # A look says nothing of the value it goes with: the part of the one was
+  # taken for that of the other, and was in itself (stack level too deep).
+  def test_an_effect_between_two_values
+    other = by(:mouse_x)
+    { "a wave" => wave(80, 10 + low * 20, 3), "a line" => line(10 + low * 40), "a ring" => circle(4).repeat(6).in_ring(20 + low * 30),
+      "an outline" => circle(9).outlined(:red, width: 1 + low) }.each do |name, picture|
+      [picture.glowing(3), picture.blurred(2), picture.shadowed(3), picture.blended(:screen), picture.clipped_by(circle(20))].each do |soft|
+        [soft.colored(hsl(other * 300)), soft.outlined(:navy, width: 1 + other * 4), soft.stroke(hsl(other * 300))].each do |both|
+          assert_equal %w[mouse_x music], JSON.generate(canvas(both)).scan(/"(mouse_x|music)"/).flatten.uniq.sort, name
+        end
+      end
+    end
+  end
+
+  def test_a_click_on_more_than_can_be_says_what_to_write
+    dots = ->(line_first) do
+      dot = line_first ? circle(5).outlined(:green, width: 1 + low * 5) : circle(5)
+      moving = dot.repeat(2).in_row(gap: low * 12).pulse(to: 2, every: 4).one_by_one
+      (line_first ? moving : moving.outlined(:green, width: 1 + low * 5)).when_clicked
+    end
+    e = assert_raises(ArgumentError) { canvas(dots[false]) }
+    assert_includes e.message, "The pictures that follow a value come to"
+    assert_includes e.message, "before the motion"
+    refute_includes e.message, "animate"
+    bar = rect(8, 10 + low * 40)
+    example = e.message[/like (bar\..*?one_by_one),/, 1]
+    assert canvas(eval(example, binding).when_clicked), example
+    assert canvas(dots[true])
+  end
+
   def test_too_many_parts_teach
     many = star.animate(20) { |_, t| (0...4).map { circle(1 + low * (_1 + t)) }.to_art }
     e = assert_raises(ArgumentError) { canvas(many) }
