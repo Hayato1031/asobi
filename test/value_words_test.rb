@@ -814,6 +814,96 @@ class ValueWordsTest < Minitest::Test
     assert_equal %w[mouse_x music], reacts(Clock.of(both)).map { _1.fields[:from] }.sort
   end
 
+  # The words that nobody can tell from one for each picture: how each is
+  # written, and what turns it.
+  AT_ONCE = {
+    "osc" => ->(motion) { motion.on_osc("/beat") },
+    "midi" => ->(motion) { motion.on_midi(note: 36) },
+    "beat" => ->(motion) { motion.on_beat },
+    "key" => ->(motion) { motion.when_pressed("a") },
+    "mouse_y" => ->(motion) { motion.by(:mouse_y) }
+  }.freeze
+
+  # One by one, a beat turns each picture that follows a value by itself,
+  # where the reel had every frame of the group again for each place of the
+  # value (bars on a beat: 320 KB and seconds for each save).
+  def test_a_reaction_on_a_group_one_by_one
+    groups = {
+      "bars" => ->(n) { bars(n).pulse(height: 2, from: :bottom).one_by_one },
+      "a ring" => ->(n) { circle(4).repeat(6).in_ring(20 + n * 40).pulse(to: 2).one_by_one },
+      "bars, some of which stay" => ->(n) { [rect(8, 30), *bars(n).items, square(5).move(right: 90)].to_art.pulse(height: 2, from: :bottom).one_by_one },
+      "your block" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) }.one_by_one },
+      "moved and painted" => ->(n) { bars(n).pulse(height: 2, from: :bottom).one_by_one.move(right: 5).colored(:gold) },
+      "moved by the value" => ->(n) { bars(n).pulse(height: 2, from: :bottom).one_by_one.move(right: n * 30) }
+    }
+    groups.to_a.product(AT_ONCE.to_a) do |(name, make), (turn, word)|
+      scene = Clock.of(word.call(make.call(low)))
+      each = reacts(scene).reject { _1.fields[:from] == "music" }
+      waits = name == "your block" && turn == "mouse_y" # (a value has no way to turn frames later: all is frames then)
+      assert_operator each.size, waits ? :== : :>, 1, "#{name}, #{turn}"
+      [0.0, 0.5, 1.0].product([0.0, 0.35, 0.8]) do |v, t|
+        drives = Drives["music" => v, "mic" => t, "osc" => t, "midi" => t, "key" => t, "mouse_y" => t]
+        same_picture make.call(v).at(t), Clock.at(scene, 9.0, drives), "#{name}, #{turn} at #{v}, #{t}"
+      end
+      assert_operator JSON.generate(canvas(word.call(make.call(low)))).bytesize, :<, 9_000, "#{name}, #{turn}" unless waits
+    end
+  end
+
+  # The words after it take the reacting picture as the one part it is.
+  def test_words_around_a_reaction_on_a_group
+    { "two colours" => ->(p) { p.colored(:red, :blue) }, "a copy" => ->(p) { p.repeat(2).in_row(gap: 5) },
+      "a glow" => ->(p) { p.glowing(3).glowing(5) }, "a move by the value" => ->(p) { p.move(up: low * 20) } }.each do |name, words|
+      osc, clicked = %i[on_osc when_clicked].map { |w| words.call(bars(low).pulse(height: 2, from: :bottom).one_by_one.then { |m| w == :on_osc ? m.on_osc("/beat") : m.when_clicked }) }
+      [[0.0, 0.3], [0.5, 0.8]].each do |v, t|
+        drives = Drives["music" => v, "osc" => t, "click" => t]
+        same_picture Clock.at(Clock.of(clicked), 0.0, drives), Clock.at(Clock.of(osc), 0.0, drives), "#{name} at #{v}, #{t}"
+      end
+    end
+  end
+
+  # What would be another thing with a reaction for each picture has one: a
+  # click finds the group, a sound is played and a message sent once, and
+  # motions with loops of their own end together.
+  def test_a_reaction_that_stays_one
+    group = bars(low).pulse(height: 2, from: :bottom).one_by_one
+    { "click" => group.when_clicked, "hover" => group.when_hovered, "sound" => group.on_beat.sounding(:pop), "send" => group.on_beat.sending("/hit"),
+      "loops" => (group + bars(low).move(up: 90).pulse(height: 2, from: :bottom, every: 2).one_by_one).on_osc("/beat") }.each do |name, picture|
+      assert_equal 1, reacts(Clock.of(picture)).count { _1.fields[:from] != "music" }, name
+    end
+  end
+
+  # Those that follow a value went on by themselves, and only the others waited.
+  def test_a_reaction_on_a_group_some_of_which_follow_a_value
+    make = ->(n) { Asobi::Many.new([circle(3).move(right: 90), *(0..3).map { |i| circle(3).move(right: 20 + n * 30).rotate(i * 90) }]).pulse(to: 2).one_by_one }
+    [->(p) { p.when_clicked }, ->(p) { p.on_osc("/beat") }].each do |word|
+      scene = Clock.of(word.call(make.call(low)))
+      [[0.0, 0.0, 9.3], [0.5, 0.35, 9.0], [0.5, 0.35, 9.6]].each do |v, t, page|
+        same_picture make.call(v).at(t), Clock.at(scene, page, Drives["music" => v, "click" => t, "osc" => t])
+      end
+    end
+  end
+
+  # What a reacting picture has on already stays under what goes around it.
+  def test_a_glow_around_a_reacting_picture_with_a_glow
+    [circle(5), rect(8, 10 + low * 40), bars(low)].each do |picture|
+      scene = Clock.of(picture.pulse(height: 2, from: :bottom).glowing(3).when_pressed("a").glowing(high * 4))
+      drawn = Clock.at(scene, 0.0, Class.new(Hash) { def fetch(*) = 0.5 }.new)
+      assert_equal [2.0, 3.0], glows(drawn).uniq.sort, picture.class
+    end
+  end
+
+  # A click on many bars was an error, or took seconds for each save: there
+  # each grows from the foot of its room, as it did up to 0.5.3.
+  def test_a_click_on_a_big_group
+    row = ->(count, every) { Array.new(count) { rect(8, 10 + low * 40).move(right: _1 * 12) }.to_art.pulse(height: 2, from: :bottom, every:).one_by_one }
+    [[80, 1], [40, 2], [12, 6]].each do |count, every|
+      assert_operator JSON.generate(canvas(row.call(count, every).when_clicked)).bytesize, :<, 20_000, "#{count} bars, #{every} s"
+    end
+    few = Clock.of(row.call(4, 1).when_clicked)
+    same_picture Array.new(4) { rect(8, 30).move(right: _1 * 12) }.to_art.pulse(height: 2, from: :bottom).one_by_one.at(0.35),
+                 Clock.at(few, 0.0, Drives["music" => 0.5, "click" => 0.35])
+  end
+
   def test_a_turn_has_as_many_pictures_as_it_takes
     { 90 => 61, 360 => 61, 361 => 121, 720 => 121, 3_600 => 961, -720 => 121, 100_000 => 1_921 }.each do |degrees, count|
       assert_equal [count], frame_counts(canvas(star.rotate(low * degrees))), "#{degrees} degrees"
@@ -1066,6 +1156,16 @@ class ValueWordsTest < Minitest::Test
     when Asobi::Transformed, Asobi::Styled, Asobi::Shared then reacts(node.art, found)
     end
     found.keys
+  end
+
+  # How strong each glow in +node+ is.
+  def glows(node)
+    case node
+    when Asobi::Many then node.style.dig(:effects, :glow, :size).then { [*_1] } + node.items.flat_map { glows(_1) }
+    when Asobi::Styled then node.style.dig(:effects, :glow, :size).then { [*_1] } + glows(node.art)
+    when Asobi::Transformed, Asobi::Shared then glows(node.art)
+    else []
+    end
   end
 
   def with_photo

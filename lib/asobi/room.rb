@@ -1524,6 +1524,8 @@ module Asobi
       #   :films    such a key => the Film of the parts that share it
       #   :builder  under :now, the Builder at work: it makes a ValuePart met
       #             in a frame (see Clock.holes)
+      #   :apart    a reacting picture whose reacts are further in
+      #             (Builder#one_part) => that picture
       #   :holed    what Clock.holes made of a reacting picture or a
       #             ValuePart: one met in every frame stays one part
       #   (values.rb: :live_parts, :dressed, :value_keys, :known)
@@ -1901,7 +1903,7 @@ module Asobi
             when ValuePart
               note(:holed)[node] ||= holes(note(:builder)[:now].value_part(node), seen)
             when React
-              note(:holed)[node] ||= node.with(child: holes(node.child, seen))
+              note(:holed)[node] ||= note(:apart).key?(node) ? holes(note(:apart)[node], seen) : node.with(child: holes(node.child, seen))
             when Frames
               check(node)
               node.with(child: node.child && holes(node.child, seen), frame: Settled.holed(node.frame))
@@ -2230,6 +2232,10 @@ module Asobi
 
     # Clock.of's work: each motion of a picture made into clock parts once.
     class Builder
+      # The most parts that follow a value in the frames of a group that is
+      # clicked (by_room): sixteen bars, for a second; they take about that long.
+      MOST_CLICKED_PARTS = 1_000
+
       def initialize
         @trees = {}.compare_by_identity
         @stills = {}.compare_by_identity
@@ -2237,6 +2243,7 @@ module Asobi
         @baked = {}.compare_by_identity # the motions a frame of which could not be kept (see tried)
         @apart = {}.compare_by_identity # and the one_by_ones that share no table for that
         @away = {}.compare_by_identity # and the ones whose blocks go around the origin, too (see frames_around)
+        @roomed = {}.compare_by_identity # and the one_by_ones that grow from the points of their rooms (see by_room)
         @anchors = {}.compare_by_identity # the point such a block goes around, or nil
         @around = {}.compare_by_identity # and its film for each part, wherever that stands
         @own = {}.compare_by_identity # the films of own_frames, for each part
@@ -2315,7 +2322,7 @@ module Asobi
 
       private
 
-      def given_up = @baked.size + @apart.size + @away.size + @filled.size
+      def given_up = @baked.size + @apart.size + @away.size + @filled.size + @roomed.size
 
       # (When it cannot be, that may be for a part of it that cannot be kept
       # itself, as a later frame of that part says: Unkept then. A preview
@@ -2444,7 +2451,7 @@ module Asobi
           box = item.box(IDENTITY)
           next word_on(motion, plan, still(item), i * unit, alone: true) unless box
 
-          homed, back = Value.alone(item, Motion.pivot(plan.params))
+          homed, back = Value.alone(item, Motion.pivot(plan.params)) unless @roomed.key?(motion)
           room = Motion.pulsed_room(item, *plan.params.values_at(:from, :to, :height)) if back && Motion.pivot(plan.params) != :center
           next back.call(Held.of(word_on(motion, plan, homed, i * unit, alone: true)), room) if back
 
@@ -2752,15 +2759,20 @@ module Asobi
         node = React.new(turn: plan.turn, fields: fields_of(plan), child: motion(plan.source))
         Clock.note(:d1)[node] = true
         value = plan.turn == "value"
-        driven(node, plan.targets, value) || driven(node.with(child: bake(plan.source)), [plan.source], value)
+        driven(node, plan.targets, value) || begin
+          by_room(node, plan.targets, plan.source)
+          driven(node.with(child: bake(plan.source)), [plan.source], value)
+        end
       end
 
       # 0.3's reacting picture: it moves all of its motion.
       def react_of(reaction)
         node = React.new(turn: reaction.turn, fields: fields_of(reaction), child: motion(reaction.motion))
         value = reaction.turn == "value"
-        driven(node, Motion.targets(reaction.motion), value) ||
-          driven(node.with(child: bake(reaction.motion)), [reaction.motion], value)
+        targets = Motion.targets(reaction.motion)
+        made = driven(node, targets, value) and return one_part(node, made)
+        by_room(node, targets, reaction.motion)
+        driven(node.with(child: bake(reaction.motion)), [reaction.motion], value)
       end
 
       # Who turns a React, and what it sends (an Asobi::Sending), if anything.
@@ -2771,20 +2783,22 @@ module Asobi
       # at the top (the words a one_by_one on a moving group went under)
       # goes outside the React, which then meets the targets below it.
       def driven(react, targets, value)
-        inside = driven_in_part(react, targets, value)
-        return inside if inside
-
         wanted = targets.to_h { [_1, true] }.compare_by_identity
         owners = Clock.note(:owners)
-        met = {}.compare_by_identity
-        fine = true
-        child = Clock.first_met(react.child) do |part|
-          owner = owners[part]
-          fine &&= !owner.nil? && wanted.key?(owner)
-          met[owner] = true unless owner.nil?
-          value ? by_value(part) : part
+        if in_value_part?(react.child)
+          inside = driven_in_part(react, targets, value)
+          return inside if inside
+        else
+          met = {}.compare_by_identity
+          fine = true
+          child = Clock.first_met(react.child) do |part|
+            owner = owners[part]
+            fine &&= !owner.nil? && wanted.key?(owner)
+            met[owner] = true unless owner.nil?
+            value ? by_value(part) : part
+          end
+          return react.with(child:) if fine && met.size == wanted.size
         end
-        return react.with(child:) if fine && met.size == wanted.size
 
         top = react.child
         return nil unless top.is_a?(Word) && !wanted.key?(owners[top])
@@ -2793,11 +2807,13 @@ module Asobi
         inner && top.with(child: inner)
       end
 
-      # driven, when what +react+ shows is one part that follows a value
+      # driven, when what +react+ is to move is in parts that follow a value
       # (star.pulse.move(right: x * 50).when_clicked), moved and looked at or
       # not: the react goes into the part, around what the part's words were
-      # given, as one inside the other each has its own clock. nil when there
-      # is none, or its words do more than go around it.
+      # given, as one inside the other each has its own clock. A group with
+      # such parts (bars that grow with a sound, one by one) has a react for
+      # each of its pictures, when nobody can tell (alike?). nil when it
+      # can't be, or the words of a part do more than go around it.
       def driven_in_part(react, targets, value)
         top = react.child
         case top
@@ -2805,14 +2821,107 @@ module Asobi
           root, steps = top.motion.chain
           return nil unless root && Clock.moving?(root) && held_frames(top, root, steps)
 
-          inner = driven(react.with(child: still(root)), targets, value)
-          made = inner && steps.reduce(Held.of(inner)) { |base, step| ValuePart.of(top.value, base, step) }
+          within = react.with(child: still(root))
+          inner = driven(within, targets, value)
+          made = inner && steps.reduce(Held.of(one_part(within, inner))) { |base, step| ValuePart.of(top.value, base, step) }
           made && steps.last.is_a?(ValuePart::Follow) ? made.fit(top.motion.room) : made
         when Transformed, Styled
-          inner = driven_in_part(react.with(child: top.art), targets, value)
+          inner = driven_in_part(react.with(child: top.art), targets, value) unless top.is_a?(Styled) && moving_window?(top.style)
           return nil unless inner
 
           top.is_a?(Styled) ? Styled.new(inner, top.style) : Transformed.new(inner, top.matrix)
+        when Many
+          driven_each(react, targets, value) if alike?(react, targets) && !top.deep? && !moving_window?(top.style)
+        end
+      end
+
+      # A window that moves has parts of its own for the react.
+      def moving_window?(style)
+        window = style[:effects]&.[](:clip)
+        window.is_a?(Node) && Clock.moving?(window)
+      end
+
+      # A click on a group whose pictures each grow from a point of their own
+      # that follows a value (bars.pulse(height: 2, from: :bottom).one_by_one)
+      # is one click, so there the group is frames, with each picture's places
+      # of the value again in every one. With many of those a save would take
+      # seconds (and more than MOST_VALUE_PARTS are an error): then each
+      # picture grows from that point of its room, as up to 0.5.3, and the
+      # tree is made again (Unkept).
+      def by_room(react, targets, motion)
+        grows = targets.reject { @roomed.key?(_1) }.select do |target|
+          plan = target.plan
+          plan.is_a?(Motion::Plan::Word) && plan.stagger && plan.is == :pulse && Motion.pivot(plan.params) != :center
+        end
+        return if grows.empty?
+
+        parts = 0
+        each_met(react.child) { |_, inside| parts += 1 if inside }
+        return if parts * Clock.count_for(motion.every) <= MOST_CLICKED_PARTS
+
+        grows.each { @roomed[_1] = true }
+        raise Unkept
+      end
+
+      # A react like +react+ for each picture of the group it is around.
+      def driven_each(react, targets, value)
+        group = react.child
+        wanted = targets.to_h { [_1, false] }.compare_by_identity
+
+        items = group.items.map do |item|
+          own = {}.compare_by_identity
+          each_met(item) { |part, _| own[Clock.note(:owners)[part]] = true }
+          next item if own.empty? # stands still
+
+          return nil unless own.each_key.all? { wanted.key?(_1) }
+
+          own.each_key { wanted[_1] = true }
+          driven(react.with(child: item), own.keys, value) || (return nil)
+        end
+        Many.new(items, group.style) if wanted.each_value.all?
+      end
+
+      # A reacting picture (0.3's Reaction) is one part for the words around
+      # it, also when +made+ has its reacts further in (driven_in_part): they
+      # get +react+, and Clock.holes puts +made+ there in the end.
+      def one_part(react, made)
+        return made if made.is_a?(React) || Clock.d1?(react)
+
+        React.new(**react.to_h).tap { Clock.note(:apart)[_1] = made }
+      end
+
+      # Are many reacts like +react+, one for each picture, the same as the
+      # one around them all? Not when the pointer has to find them (each is
+      # touched by itself then), when each would play a sound or send a
+      # message, or when they would not end at the same time. Nor for a value
+      # that turns frames one by one: it has no way to wait (by_value).
+      def alike?(react, targets)
+        return false if %w[click hover].include?(react.turn) || react.fields.keys.intersect?(%i[sound note sent])
+
+        return targets.uniq { [_1.every, Motion.whole_beats(_1)] }.size == 1 unless react.turn == "value"
+
+        each_met(react.child) { |part, _| return false if part.is_a?(Frames) && part.delay.positive? }
+        true
+      end
+
+      # Is one of the parts a react around +node+ moves inside a part that
+      # follows a value?
+      def in_value_part?(node)
+        each_met(node) { |_, inside| return true if inside }
+        false
+      end
+
+      # The parts that Clock.first_met meets in +node+, and those in what the
+      # words of a part that follows a value were given (+inside+: true).
+      def each_met(node, inside = false, &found)
+        case node
+        when Word, Frames then found.call(node, inside)
+        when ValuePart
+          root = node.motion.chain.first
+          each_met(still(root), true, &found) if root && Clock.moving?(root)
+        when Later then each_met(node.child, inside, &found)
+        when Many then node.layers.each { each_met(_1, inside, &found) }
+        when Transformed, Styled, Shared, Tiling then each_met(node.art, inside, &found)
         end
       end
 
