@@ -565,6 +565,8 @@ class ValueWordsTest < Minitest::Test
       "a pulse, on a line" => [stood.pulse(height: 2, from: :bottom), 3_000] }.each do |name, (picture, most)|
       assert_operator JSON.generate(canvas(picture.one_by_one)).bytesize, :<, most, name
     end
+    fading = canvas(bar(low).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom).opacity(1 - t * 0.5) })
+    assert_operator JSON.generate(fading).bytesize, :<, 2_000
     # a size by another value, or with the clock: around the foot of its room, not a table of feet for each place of it
     x = by(:mouse_x)
     twice = canvas(bar(low).animate(1) { |b, t| b.scale(1 + x * t, from: :bottom) })
@@ -578,6 +580,21 @@ class ValueWordsTest < Minitest::Test
       assert_equal canvas(make.call(bar(1.0)))["view"], canvas(make.call(bar(low)))["view"], name
       row = ->(n) { Asobi::Many.new([bar(n), bar(n).move(right: 9)]) }
       assert_equal canvas(make.call(row.call(1.0)).one_by_one)["view"], canvas(make.call(row.call(low)).one_by_one)["view"], "#{name}, one by one"
+    end
+  end
+
+  # What goes straight from one size or place to another is measured by its two
+  # ends: as big as all its pictures (and turned, not smaller).
+  def test_the_room_of_what_is_turned_around_a_point_of_its_own
+    [bar(low), bar(low).move(right: 9), circle(4).move(up: low * 30), dots.in_ring(20 + low * 30), rect(8, 30).rotate(low * 90), text("Ruby", size: 10 + low * 20),
+     triangle(9).scale(1 + low * low), rect(8, 10)].each_with_index do |picture, i|
+      { "turned" => ->(p) { p.rotate(40, around: :bottom) }, "grown" => ->(p) { p.scale(2, from: :left) } }.each do |name, word|
+        want = Asobi::Box.union((0..60).map { word.call(at(picture, _1 / 60.0)).box(Asobi::IDENTITY) })
+        got = word.call(picture).box(Asobi::IDENTITY)
+        too_big = [want.x0 - got.x0, want.y0 - got.y0, got.x1 - want.x1, got.y1 - want.y1]
+        assert_operator too_big.min, :>, -1e-6, "#{name}, #{i}"
+        assert_operator too_big.max, :<, 1e-6, "#{name}, #{i}" if name == "grown"
+      end
     end
   end
 
@@ -745,6 +762,31 @@ class ValueWordsTest < Minitest::Test
         assert_equal 60, runs, "#{name}, #{where}"
       end
     end
+  end
+
+  # A block on a picture that follows a value may go around a point that moves
+  # with it (the foot of a bar). Looking for that ran the block for every frame
+  # once more: 120 times.
+  def test_your_block_runs_once_a_frame_on_what_follows_a_value
+    blocks = {
+      "a move" => [circle(5 + low * 10), ->(c, t) { c.move(right: t * 40) }], "a colour" => [star.scale(1 + low), ->(c, t) { c.colored(hsl(t * 300)) }],
+      "a turn around the origin" => [circle(5 + low * 10).move(up: 9), ->(c, t) { c.rotate(t * 90) }],
+      "its foot" => [bar(low), ->(b, t) { b.scale(height: 1 + t, from: :bottom) }],
+      "its foot, after a while" => [bar(low), ->(b, t) { t > 0.5 ? b.rotate(t * 40, around: :bottom) : b }],
+      "its foot, moved and painted" => [bar(low).move(right: 9), ->(b, t) { b.rotate(t * 40, around: :bottom).colored(:red) }],
+      "a circle on it" => [bar(low), ->(b, t) { b.scale(height: 1 + t, from: :bottom) + circle(2).move(up: t * 9) }]
+    }
+    { "alone" => ->(m) { m }, "with a spin" => ->(m) { m.spin(every: 1) }, "clicked" => ->(m) { m.when_clicked } }.each do |where, around|
+      blocks.each { |name, (picture, block)| assert_equal 60, runs_of(picture, block, around), "#{name}, #{where}" }
+    end
+    assert_equal 61, runs_of(*blocks["a move"], ->(m) { m.by(:mouse_x) }), "by a value (both ends)"
+  end
+
+  # How often +block+ runs on +picture+ while its whole reel is made.
+  def runs_of(picture, block, around)
+    runs = 0
+    canvas(around.call(picture.animate(1) { |part, t| (runs += 1) && block.call(part, t) }))
+    runs
   end
 
   # A row lines its pictures up by a side, which matters to words only: the

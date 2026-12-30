@@ -1449,6 +1449,23 @@ module Asobi
                    end
       end
 
+      # The first and the last of the boxes when the others are on the straight
+      # way from one to the other (a bar that gets higher), or nil. Turned or
+      # stretched around a point of theirs, they are so still: the room is that
+      # of these two, for each frame of a block that does so.
+      def ends
+        return @ends if defined?(@ends)
+
+        sides = boxes.map { |box| box && box.words.nil? && [box.x0, box.y0, box.x1, box.y1] }
+        way = sides.first.zip(sides.last).map { |from, to| to - from } if sides.all?
+        far = way&.max_by(&:abs)
+        straight = way && sides.all? do |side|
+          went = far.zero? ? 0.0 : (side[way.index(far)] - sides.first[way.index(far)]) / far
+          went.between?(0.0, 1.0) && way.each_with_index.all? { |w, i| (sides.first[i] + w * went - side[i]).abs < 1e-9 }
+        end
+        @ends = (boxes.values_at(0, -1) if straight)
+      end
+
       # How far they get from the middle of the room: exactly for shapes that
       # are quick to measure so, else to its corners (Motion#room_reach).
       def room_reach(_range = nil)
@@ -1490,6 +1507,8 @@ module Asobi
         return step.spread(base.box(IDENTITY)) if step.is_a?(Affect) && step.on_top?(base)
         # (turned, a box is as big as its corners sweep: a shape that is quick to measure is measured)
         if chained && step.respond_to?(:moved) && (step.upright? || !plain?(sample))
+          return Box.union(base.motion.ends.map { step.moved(_1, 0.0) }) if step.is_a?(Around) && base.motion.ends
+
           return Box.union(base.motion.boxes.zip(moments).filter_map { |box, v| box && step.moved(box, v) })
         end
 
@@ -1609,14 +1628,26 @@ module Asobi
       # middle at the origin (Value.alone), made of +item+ where that is: the
       # same picture when nothing in it went around the origin, and then the
       # part has no way there and back to follow. nil when something did.
-      def at_home(node, item)
+      # +from+: +node+ was made of that instead, where it is.
+      def at_home(node, item, from = nil)
+        return item if from && node.equal?(from)
+
         case node
-        when Transformed then anywhere(Placed.new(matrix: node.matrix), at_home(node.art, item))
-        when Styled then (inside = at_home(node.art, item)) && Styled.made(inside, node.style)
+        when Transformed then anywhere(Placed.new(matrix: node.matrix), at_home(node.art, item, from))
+        when Styled then (inside = at_home(node.art, item, from)) && Styled.made(inside, node.style)
         when ValuePart
           step = node.motion.step
-          step.is_a?(Homed) ? item : anywhere(step, at_home(node.motion.base, item))
+          step.is_a?(Homed) ? item : anywhere(step, at_home(node.motion.base, item, from))
         end
+      end
+
+      # +node+, what a block made of +item+, as if it had got +part+ (which
+      # shows the same) instead; nil when that cannot be told.
+      def instead(node, item, part)
+        return at_home(node, part, item) unless item.is_a?(Transformed) && item.matrix.translation?
+
+        made = at_home(node, part, item.art) # (moved once too often)
+        made && Asobi.transform(made, Affine.translate(-item.matrix.e, -item.matrix.f))
       end
 
       # [+part+ without the plain moves around it, those as one matrix]: the

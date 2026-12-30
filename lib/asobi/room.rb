@@ -985,6 +985,23 @@ module Asobi
       end
     end
 
+    # The frames of +film+ over +every+ seconds, which the block sees as they
+    # are made (Builder#watched). They stay with +film+, and so does the room.
+    class Watched < Film
+      def initialize(film, every, &look)
+        super(every, Clock.count_for(every))
+        @film = film
+        @look = look
+      end
+
+      def at(t, at_end) = @film.at(t, at_end).tap { |picture| checked { @look.call(picture) } }
+      def worth?(*) = false
+
+      private
+
+      def draw(i, count) = [@film.call(i, count).tap { |picture| checked { @look.call(picture) } }, nil]
+    end
+
     # The frames a value turns, from 0 to 1 (Builder#by_value), of the part
     # +node+, up to +to+ seconds of its loop.
     class Valued < Film
@@ -2273,6 +2290,8 @@ module Asobi
         @anchors = {}.compare_by_identity # the point such a block goes around, or nil
         @around = {}.compare_by_identity # and its film for each part, wherever that stands
         @own = {}.compare_by_identity # the films of own_frames, for each part
+        @looked_at = {}.compare_by_identity # the pictures made to find such a point, for the part
+        @looking = false # is there such a point in this picture? (see watched)
         @holes = {}.compare_by_identity # a hole that can be filled => its motion
         @filled = {}.compare_by_identity # the motions whose frames have the picture itself, not a hole (see live_frames)
         @known = {}.compare_by_identity # was the room of a motion known when this build met it?
@@ -2348,7 +2367,7 @@ module Asobi
 
       private
 
-      def given_up = @baked.size + @apart.size + @away.size + @filled.size + @roomed.size
+      def given_up = @baked.size + @apart.size + @away.size + @filled.size + @roomed.size + (@looking ? 1 : 0)
 
       # (When it cannot be, that may be for a part of it that cannot be kept
       # itself, as a later frame of that part says: Unkept then. A preview
@@ -2517,7 +2536,22 @@ module Asobi
         return staggered_frames(motion, plan) if plan.stagger
         return live_frames(motion, plan) if plan.kind == :animate && plan.source.is_a?(Motion)
 
-        (frames_around(motion, plan, plan.source, :origin) if plan.kind == :animate) || shown(motion, plan.every, beats: plan.beats)
+        return shown(motion, plan.every, beats: plan.beats) unless plan.kind == :animate && Value.whole(plan.source)
+        return watched(motion, plan) unless @looking || @otherwise.nil? || Clock.framing?
+
+        frames_around(motion, plan, plan.source, :origin) || shown(motion, plan.every, beats: plan.beats)
+      end
+
+      # As shown, until a frame of your block goes around a point that moves
+      # with a value: then the tree is made again, and such points are looked
+      # for before the frames are made (frames_around). Most blocks have
+      # none, and run once for each frame that is shown.
+      def watched(motion, plan)
+        film = Watched.new(motion.film(plan.every), plan.every) do |picture|
+          raise Unexpressible if Clock.building? && ValuePart.anchor_in(picture)
+        end
+        tried(film, -> { @looking = true })
+        part(motion, Settled.new(film), plan.every, beats: plan.beats)
       end
 
       # 0.3's pictures of +motion+ over +every+ seconds, their reacting parts
@@ -2681,13 +2715,19 @@ module Asobi
 
       # The film of them. The block given to it, if any, changes the picture of each.
       def own_film(motion, plan, item, otherwise = @otherwise)
+        looked = @looked_at.delete(item)
         film = Film.new(plan.every, Clock.count_for(plan.every)) do |t, at_end|
-          phase = at_end ? 1.0 : Motion.phase(t, plan.every)
-          made = drawn(motion, alone: true) { Motion.node_at(plan.effect.call(item, phase), t) }
+          made = (looked&.delete(t) unless at_end) || answer(motion, plan, item, t, at_end)
           still(block_given? ? yield(made) : made)
         end
         tried(film, otherwise)
         film
+      end
+
+      # What your block answers for one picture, +item+, at +t+.
+      def answer(motion, plan, item, t, at_end = false)
+        phase = at_end ? 1.0 : Motion.phase(t, plan.every)
+        drawn(motion, alone: true) { Motion.node_at(plan.effect.call(item, phase), t) }
       end
 
       # The frames of your block on a part that follows a value (+item+), when
@@ -2703,7 +2743,7 @@ module Asobi
         return if @away.key?(motion) || (part = Value.whole(item)).nil?
 
         given = part.also(ValuePart::Homed.new(anchor: home))
-        anchor = @anchors.fetch(motion) { @anchors[motion] = anchor_of(motion, plan, given) } or return
+        anchor = @anchors.fetch(motion) { @anchors[motion] = anchor_of(motion, plan, given, (item if home == :origin)) } or return
         part, place = ValuePart.unplaced(part)
         film, rooms, key = (@around[motion] ||= {}.compare_by_identity)[part] ||= film_around(motion, plan, part, given, anchor)
         node = part(motion, film, plan.every, beats: plan.beats, room: film, delay:, key:)
@@ -2731,15 +2771,28 @@ module Asobi
       end
 
       # The first point your block goes around that moves with the value of
-      # the part it is +given+, in any frame; nil when there is none.
-      def anchor_of(motion, plan, given)
+      # the part it is +given+, in any frame; nil when there is none. The
+      # pictures looked at are those of the frames (own_film), so your block
+      # runs once for each. On its +own+ (no one_by_one) it has what it got,
+      # not the part it is given: those are the pictures of the motion, each
+      # as if that part had been there instead, where that can be told.
+      def anchor_of(motion, plan, given, own)
+        film = motion.film(plan.every) if own
+        looked = {}
+        left = Keeping::FEW
+        anchor = nil
         count = Clock.count_for(plan.every)
         count.times do |i|
-          made = drawn(motion, alone: true) { Motion.node_at(plan.effect.call(given, i / count.to_f), i * plan.every / count) }
-          anchor = ValuePart.anchor_in(made)
-          return anchor if anchor
+          t = plan.every * i / count
+          made = film ? film.call(i, count) : answer(motion, plan, given, t)
+          left -= Keeping.weight(made)
+          anchor ||= ValuePart.anchor_in(made)
+          made = ValuePart.instead(made, own, given) if film
+          looked[t] = made if left.positive?
+          break if anchor && (film.nil? || made.nil?)
         end
-        nil
+        @looked_at[given] = looked if anchor || film.nil?
+        anchor
       end
 
       # --- pictures put together, trails, reactions ------------------------------
