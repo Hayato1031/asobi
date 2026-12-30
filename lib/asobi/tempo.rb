@@ -63,7 +63,7 @@ module Asobi
           raise Messages.error(ArgumentError, :start_needs_hits, got:)
         end
         # (bpm "/beat", bpm :clock: what brings the beats, without its word)
-        raise Messages.error(ArgumentError, :bpm_needs_hits, got: "bpm #{value.inspect}") if value.is_a?(Symbol) || (value.is_a?(String) && value.start_with?("/"))
+        raise Messages.error(ArgumentError, :bpm_needs_hits, got: "bpm #{value.inspect}") if %i[clock midi osc].include?(value) || (value.is_a?(String) && value.start_with?("/"))
 
         Check.number(value, word: :bpm, name: :tempo, example: "bpm 128", of: :time)
         raise Messages.error(ArgumentError, :bad_bpm, got: value.inspect) unless value.positive?
