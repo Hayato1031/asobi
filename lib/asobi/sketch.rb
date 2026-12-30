@@ -244,10 +244,10 @@ module Asobi
         thing = Reel.motion?(seen) ? seen : picture # (one motion for the first look and the whole reel)
         @shown = Shown.new(thing, on, paper, grain, controls, renderer, screen.select { effects.key?(_1) })
 
-        if ENV["ASOBI_LIVE"] == "0" || @evaluating || @live
+        if ENV["ASOBI_LIVE"] == "0" || @evaluating
           # only remember
         elsif (path = script_file)
-          register_exit_hook(path)
+          register_exit_hook(path) unless @live
         else
           push_to_server
         end
