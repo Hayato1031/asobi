@@ -428,12 +428,13 @@ module Asobi
       when Transformed then Transformed.new(restyle(node.art, &edit), node.matrix)
       when Styled
         # Effects put around a moved picture stay outside; colours go in.
-        return Styled.made(restyle(node.art, &edit), node.style) if Style.effects_only?(node.style)
+        return Styled.made(restyle(node.art, &edit), node.style) if Style.effects_only?(node.style) ||
+                                                                    (Clock::Traced.copy?(node) && Clock.opacity_kind(edit) == :keep)
         return node.art.restyled(node.style, &edit) if node.art.is_a?(Clock::HoleArt) # (what is in it has a look too)
 
         Styled.made(node.art, Style.clean(edit.call(node.style)))
       when Many then Many.made(node.items, Style.clean(edit.call(node.style)), node.nesting)
-      when Clock::Ticking then node.restyled(&edit)
+      when Clock::Ticking, Clock::Traced then node.restyled(&edit)
       else Styled.made(node, Style.clean(edit.call({})))
       end
     end
@@ -463,7 +464,7 @@ module Asobi
         end
         Transformed.new(paint(node.art, colors), node.matrix)
       when Styled
-        return Styled.made(paint(node.art, colors), node.style) if Style.effects_only?(node.style)
+        return Styled.made(paint(node.art, colors), node.style) if Style.effects_only?(node.style) || Clock::Traced.copy?(node)
         return node.art.painted(colors, false, worn: node.style) if node.art.is_a?(Clock::HoleArt)
 
         Styled.made(node.art, Style.clean(Style.paint(node.style, colors.first)))
@@ -474,6 +475,7 @@ module Asobi
 
         items = node.items.each_with_index.map { |item, i| paint(item, [colors[i % colors.size]]) }
         Many.made(items.freeze, node.style)
+      when Clock::Traced then node.painted(colors)
       else
         restyle(node) { |s| Style.paint(s, colors.first) }
       end
@@ -532,7 +534,7 @@ module Asobi
           art.equal?(node.art) ? node : Transformed.new(art, node.matrix)
         when Shared # still one picture for every slice (seen keeps the answer)
           art = clear_paint(node.art, color, seen)
-          art.equal?(node.art) ? node : Shared.new(art)
+          art.equal?(node.art) ? node : node.class.new(art)
         when Styled
           art = clear_paint(node.art, color, seen)
           style = Style.clear_paint(node.style, color)

@@ -229,7 +229,7 @@ class RoomTest < Minitest::Test
   def test_a_trail_draws_its_picture_once_and_copies_it_earlier
     tree = Asobi::Clock.of(dot.orbit(radius: 20).trail(count: 3, gap: 0.1))
     *copies, shared = tree.items
-    assert_instance_of Asobi::Shared, shared
+    assert_kind_of Asobi::Shared, shared
     assert_equal [0.1, 0.3, 0.5], copies.map { _1.style[:opacity] }
     copies.zip([0.3, 0.2, 0.1]).each do |copy, seconds|
       assert_instance_of Asobi::Clock::Later, copy.art
@@ -332,6 +332,23 @@ class RoomTest < Minitest::Test
     tree = Asobi::Clock.of(ring.spin.bounce.one_by_one.when_clicked)
     assert_equal ["click", 5], [tree.turn, tree.child.size]
     assert_equal %w[bounce spin], [tree.child.items[0].is, tree.child.items[0].child.is]
+  end
+
+  # A colour for each copy of a trail, on a picture that has one already. (Until
+  # 0.6.0 Canvas kept the first: the .svg was red and blue, the browser gold.)
+  def test_a_colour_for_each_copy_of_a_trail_takes_the_place_of_its_own
+    gold = star.colored(:gold)
+    {
+      "turning" => gold.spin, "a line" => star.outlined(:navy, width: 3).spin, "a group" => star.repeat(3).in_row.colored(:gold).spin,
+      "a colour that goes round" => gold.shift_color(:red, :blue), "a block" => gold.animate(1) { |s, t| s.rotate(t * 72) },
+      "a trail of a trail" => gold.spin.trail(count: 2).colored(:navy, :green)
+    }.each do |name, motion|
+      copies = motion.trail(count: 4).colored(:red, :blue)
+      tree = Asobi::Clock.of(copies)
+      [0.0, 0.3].each { |t| assert_same_drawing copies.at(t), Asobi::Clock.at(tree, t), "#{name} at #{t}" }
+    end
+    # two colours, two pictures: the copies in one colour share theirs
+    assert_equal 2, Asobi::Reel.of(gold.spin.trail(count: 8).colored(:red, :blue), renderer: :canvas)["shared"].size
   end
 
   # (Until 0.5.0 Canvas drew both stars in red.)

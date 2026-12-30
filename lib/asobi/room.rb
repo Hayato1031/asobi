@@ -352,7 +352,7 @@ module Asobi
           Styled.new(art, over_rooms(style) { node.art.box(IDENTITY) })
         when Shared
           art = resolve(node.art, seen)
-          art.equal?(node.art) ? node : Shared.new(art)
+          art.equal?(node.art) ? node : node.class.new(art)
         when Tiling
           art = resolve(node.art, seen)
           art.equal?(node.art) ? node : Tiling.new(art)
@@ -1314,6 +1314,21 @@ module Asobi
       def stripped(key) = with(child: Clock.strip(child, key))
     end
 
+    # The moving picture of a trail, written once for all its copies. A colour
+    # or a line that one copy gets goes into the picture, as on a picture that
+    # stands alone: around it, the picture's own would win. (Copies that get the
+    # same are drawn from one picture still.)
+    class Traced < Shared
+      # Is +node+ a copy of a trail, fainter?
+      def self.copy?(node)
+        art = node.art
+        node.style.keys == [:opacity] && (art.is_a?(Traced) || (art.is_a?(Later) && art.child.is_a?(Traced)))
+      end
+
+      def restyled(&edit) = Traced.new(Asobi.restyle(art, &edit))
+      def painted(colors) = (Clock.note(:traced)[self] ||= {})[colors] ||= Traced.new(Asobi.paint(art, colors))
+    end
+
     # ["hole"]: inside a frame only, where the frames part's child is drawn.
     # It takes the room of what it stands for (HoleArt's +children+), or an
     # effect around it would have nothing to paint on. All holes are ==.
@@ -1592,6 +1607,7 @@ module Asobi
       #   :holed    what Clock.holes made of a reacting picture or a
       #             ValuePart: one met in every frame stays one part
       #   :split    a Word => its pictures, each with what moves it (Clock.split)
+      #   :traced   the picture of a trail => colours => it in them
       #   (values.rb: :live_parts, :dressed, :value_keys, :known)
       # Outside Clock.of, a new empty Hash (nothing is kept).
       def note(kind) = Thread.current[NOTE]&.[](kind) || {}.compare_by_identity
@@ -2095,7 +2111,7 @@ module Asobi
           art.equal?(node.art) && style.equal?(node.style) ? node : Styled.new(art, style)
         when Shared
           art = yield node.art
-          art.equal?(node.art) ? node : Shared.new(art)
+          art.equal?(node.art) ? node : node.class.new(art)
         when Tiling
           art = yield node.art
           art.equal?(node.art) ? node : Tiling.new(art)
@@ -2910,7 +2926,7 @@ module Asobi
       # The copies of a trail: the moving picture written once (shared) and
       # drawn again k gaps earlier on its clocks, fainter (0.3's formula).
       def trail(_motion, plan)
-        shared = Shared.new(motion(plan.source))
+        shared = Traced.new(motion(plan.source))
         layers = plan.count.downto(1).map do |k|
           copy = plan.gap.positive? ? Later.new(seconds: k * plan.gap, child: shared) : shared
           Styled.new(copy, { opacity: Motion.trail_fade(plan.count, k) })
@@ -3175,7 +3191,7 @@ module Asobi
           inner = at(node.art, t, react)
           inner.equal?(node.art) ? node : Asobi.transform(inner, node.matrix)
         when Styled
-          return copy(node, t, react) if node.style.keys == [:opacity] && [Later, Shared].include?(node.art.class)
+          return copy(node, t, react) if Traced.copy?(node)
 
           Clock.map(node) { at(_1, t, react) }
         else Clock.map(node) { at(_1, t, react) }
