@@ -255,6 +255,12 @@ class BeatsTest < Minitest::Test
     assert_equal({ "bpm" => 120 }, both["tempo"])
     over = reel("show star.spin(beats: 4).pulse(every: 2)")
     assert_equal [{ "beats" => 4 }, 2].to_set, loops_in(over["scene"]).to_set(&:first)
+    # (one row of frames has one clock, whichever was drawn first)
+    pair = ["star.spin(every: 2)", "Asobi.motion(beats(2)) { circle }"]
+    [pair, pair.reverse].each do |parts|
+      baked = reel("show (#{parts.join(" + ")}).pulse(beats: 4).one_by_one")
+      assert_equal [2], loops_in(baked["scene"]).map(&:first), parts.first
+    end
   end
 
   # --- a tempo from outside -----------------------------------------------------

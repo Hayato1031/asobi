@@ -41,6 +41,15 @@ class ManyTest < Minitest::Test
     assert_equal col, square(10).repeat(3).in_column(2)
   end
 
+  # With a gap so far below 0 that the next picture starts before this one,
+  # the line still stands around the origin.
+  def test_a_row_of_pictures_that_overlap_stays_centred
+    assert_box circle(10).repeat(3).in_row(gap: -40).bounds, -30, -10, 30, 10
+    assert_equal [20.0, 0.0, -20.0], circle(10).repeat(3).in_column(gap: -40).map { _1.bounds.cy.round(9) }
+    assert_box Asobi::Many.new([square(40), square(5)]).in_row(gap: -10).bounds, -20, -20, 20, 20
+    assert_box [[square(40)], [square(5)]].to_art(gap: -10).bounds, -20, -20, 20, 20
+  end
+
   def test_in_grid_auto_columns
     grid = square(10).repeat(5).in_grid
     xs = grid.map { _1.bounds.cx.round(6) }.uniq

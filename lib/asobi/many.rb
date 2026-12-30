@@ -141,11 +141,14 @@ module Asobi
     end
 
     # A Many as it is; any other picture as a group of one. A moving part
-    # (Asobi::Room) is its group at this moment (see Room#many).
-    def self.of(art)
+    # (Asobi::Room) is its group at this moment (see Room#many). +by_room+: for
+    # a word that puts each picture by its room (Value.by_room). Done to the
+    # whole group here, that is there once, and not again in every picture.
+    def self.of(art, by_room = false)
       return art if art.is_a?(Asobi::Many)
+      return art.many(by_room) if art.is_a?(Asobi::Room)
 
-      art.is_a?(Asobi::Room) ? art.many : Asobi::Value.group(art) || new([art])
+      Asobi::Value.group(by_room ? Asobi::Value.by_room(art) : art) || new([art])
     end
 
     def each(&) = items.each(&)
@@ -366,6 +369,7 @@ module Asobi
       boxes = flushed.map { _1.box(IDENTITY) }
       across = side == :center ? 0.0 : boxes.compact.map { axis == :x ? _1.height : _1.width }.max.to_f / 2.0
       cursor = 0.0
+      starts = ends = nil # the line, from its first edge to its last
       placed = flushed.each_with_index.map do |art, i|
         b = boxes[i]
         next [art, false] unless b
@@ -376,10 +380,12 @@ module Asobi
           else
             art.move(right: side == :center ? -b.cx : edge(b, side, across), down: cursor - b.y0)
           end
+        starts = [starts, cursor].compact.min # (with a gap below 0 the next picture may start before this one)
         cursor += (axis == :x ? b.width : b.height) + gap
+        ends = [ends, cursor - gap].compact.max
         [moved, true]
       end
-      half = [cursor - gap, 0.0].max / 2.0
+      half = (starts.to_f + ends.to_f) / 2.0
       shifted = placed.map do |art, measured|
         next art unless measured
 

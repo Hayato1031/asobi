@@ -1449,6 +1449,23 @@ module Asobi
                    end
       end
 
+      # The first and the last of the boxes when the others are on the straight
+      # way from one to the other (a bar that gets higher), or nil. Turned or
+      # stretched around a point of theirs, they are so still: the room is that
+      # of these two, for each frame of a block that does so.
+      def ends
+        return @ends if defined?(@ends)
+
+        sides = boxes.map { |box| box && box.words.nil? && [box.x0, box.y0, box.x1, box.y1] }
+        way = sides.first.zip(sides.last).map { |from, to| to - from } if sides.all?
+        far = way&.max_by(&:abs)
+        straight = way && sides.all? do |side|
+          went = far.zero? ? 0.0 : (side[way.index(far)] - sides.first[way.index(far)]) / far
+          went.between?(0.0, 1.0) && way.each_with_index.all? { |w, i| (sides.first[i] + w * went - side[i]).abs < 1e-9 }
+        end
+        @ends = (boxes.values_at(0, -1) if straight)
+      end
+
       # How far they get from the middle of the room: exactly for shapes that
       # are quick to measure so, else to its corners (Motion#room_reach).
       def room_reach(_range = nil)
@@ -1471,6 +1488,9 @@ module Asobi
         when Transformed, Styled then group(art.art)
         when ValuePart then art.group?
         when Room then art.art.is_a?(Many) || Clock.many?(art.art)
+        # (What a Room had in it: Resolve. With one more value in there it
+        # stays one picture: 61 x 61 x 61 of them would be made.)
+        when Clock::Ticking then Clock.many?(art) && !Clock.valued?(art)
         else false
         end
       end
@@ -1487,6 +1507,8 @@ module Asobi
         return step.spread(base.box(IDENTITY)) if step.is_a?(Affect) && step.on_top?(base)
         # (turned, a box is as big as its corners sweep: a shape that is quick to measure is measured)
         if chained && step.respond_to?(:moved) && (step.upright? || !plain?(sample))
+          return Box.union(base.motion.ends.map { step.moved(_1, 0.0) }) if step.is_a?(Around) && base.motion.ends
+
           return Box.union(base.motion.boxes.zip(moments).filter_map { |box, v| box && step.moved(box, v) })
         end
 
@@ -1606,14 +1628,27 @@ module Asobi
       # middle at the origin (Value.alone), made of +item+ where that is: the
       # same picture when nothing in it went around the origin, and then the
       # part has no way there and back to follow. nil when something did.
-      def at_home(node, item)
+      # +from+: +node+ was made of that instead, where it is; +same+: which
+      # is where +item+ is, so what goes around the origin does the same.
+      def at_home(node, item, from = nil, same: false)
+        return item if from && node.equal?(from)
+
         case node
-        when Transformed then anywhere(Placed.new(matrix: node.matrix), at_home(node.art, item))
-        when Styled then (inside = at_home(node.art, item)) && Styled.made(inside, node.style)
+        when Transformed then anywhere(Placed.new(matrix: node.matrix), at_home(node.art, item, from, same:), same)
+        when Styled then (inside = at_home(node.art, item, from, same:)) && Styled.made(inside, node.style)
         when ValuePart
           step = node.motion.step
-          step.is_a?(Homed) ? item : anywhere(step, at_home(node.motion.base, item))
+          step.is_a?(Homed) ? item : anywhere(step, at_home(node.motion.base, item, from, same:), same)
         end
+      end
+
+      # +node+, what a block made of +item+, as if it had got +part+ (which
+      # shows the same) instead; nil when that cannot be told.
+      def instead(node, item, part)
+        return at_home(node, part, item, same: true) unless item.is_a?(Transformed) && item.matrix.translation?
+
+        made = at_home(node, part, item.art) # (moved once too often)
+        made && Asobi.transform(made, Affine.translate(-item.matrix.e, -item.matrix.f))
       end
 
       # [+part+ without the plain moves around it, those as one matrix]: the
@@ -1631,6 +1666,15 @@ module Asobi
 
       # Does +step+ only move a picture?
       def moving?(step) = step.is_a?(Follow) || (step.is_a?(Step) && step.word == :move)
+
+      # Is the last word of a value on +art+ a move (circle.move(up: low * 30))?
+      # What turns or grows it around a point of its own goes under that, and
+      # may not say so then (Around). (Not of what a second value moves too:
+      # its room is told better from its pictures.)
+      def carried?(art)
+        art = art.art while art.is_a?(Transformed)
+        art.is_a?(ValuePart) && moving?(art.motion.step) && !Clock.valued?(art.motion.chain.first)
+      end
 
       # The matrix that does before +matrix+ what +turn+ (around a point of the
       # picture) does after it, when that stretches the picture upright, so the
@@ -1652,14 +1696,15 @@ module Asobi
         end
       end
 
-      # What +step+ makes of +art+, when it does that wherever +art+ is.
-      def anywhere(step, art)
+      # What +step+ makes of +art+, when it does that wherever +art+ is (or
+      # +here+: where it is).
+      def anywhere(step, art, here = false)
         return if art.nil?
 
         case step
-        when Step then of(step.value, art, step) if step.anywhere?
+        when Step then of(step.value, art, step) if here || step.anywhere?
         when Around then Anchor.around(art, step.matrix, step.anchor)
-        when Placed then step.call(art, 0.0) if step.matrix == Affine.translate(step.matrix.e, step.matrix.f)
+        when Placed then step.call(art, 0.0) if here || step.matrix.translation?
         else step.call(art, 0.0) if STILL.include?(step.class)
         end
       end
@@ -1781,14 +1826,14 @@ module Asobi
         options[:seed] ||= Asobi::Random.next_seed if word == :scattered
         next Value.part(self, word, *args, **options) if Value.any?(*args, *options.values)
 
-        arranged = also(Arrange.new(word:, args: args.dup.freeze, options: options.freeze))
+        arranged = also(Arrange.new(word:, args: Motion.own(args), options: options.transform_values { Motion.own(_1) }.freeze))
         arranged.tap { _1.motion.sample } # (what is wrong with it is said now)
       end
     end
 
     # An arranging word without a value.
     Arrange = Data.define(:word, :args, :options) do
-      def call(picture, _v) = Many.of(picture).public_send(word, *args, **options)
+      def call(picture, _v) = Many.of(picture, !%i[in_fan change_each].include?(word)).public_send(word, *args, **options)
     end
 
     # (one picture of a group comes without the group's look, as many[0] does)
@@ -1828,7 +1873,7 @@ module Asobi
       def self.of(node) = new(part: node, art: node)
       def painted(colors, all) = colors.any?(Gradient) ? raise(Unexpressible) : super
 
-      def many
+      def many(_by_room = false)
         inside = art
         inside = inside.art while inside.is_a?(Transformed) || inside.is_a?(Styled)
         Clock.many?(inside) ? raise(Unexpressible) : Many.new([self])

@@ -2042,6 +2042,33 @@ class CanvasTest < Minitest::Test
     Asobi::Sketch.forget
   end
 
+  # one_by_one on a moving group goes below its words, and a reaction among
+  # them stays around the motion it plays: written the other way round, it is
+  # the same picture. The reaction, and what it sends, were gone from the reel.
+  def test_one_by_one_after_a_reaction_keeps_it
+    stars = star.repeat(2).in_row
+    { "pad" => ->(m) { m.on_midi(note: 36).sending("/n") }, "key" => ->(m) { m.when_pressed("a") }, "osc" => ->(m) { m.on_osc("/a") },
+      "click" => ->(m) { m.when_clicked }, "value" => ->(m) { m.by(:mouse_x) } }.each do |name, react|
+      assert_equal reel(react.call(stars.bounce.one_by_one.spin.pulse)), reel(react.call(stars.spin.pulse).bounce.one_by_one), name
+    end
+  end
+
+  # Where it cannot be kept, a reaction would be a picture at rest: a key that
+  # does nothing on stage. That is said, with what to write.
+  def test_a_reaction_that_would_never_play_teaches
+    stars = star.repeat(2).in_row
+    pressed = stars.spin.pulse.when_pressed("a")
+    { "another one_by_one" => stars.spin.pulse.one_by_one.when_pressed("a").bounce.one_by_one, "in_grid" => pressed.in_grid.bounce.one_by_one,
+      "your block" => pressed.animate(1) { |s, t| s.rotate(t * 90) }.one_by_one, "in a row" => [pressed, circle].to_art.in_row.bounce.one_by_one }.each do |name, picture|
+      error = assert_raises(ArgumentError, name) { reel(picture) }
+      assert_includes error.message, "when_pressed would never play here", name
+      assert_includes error.message, 'stars.bounce.one_by_one.spin.pulse.when_pressed("a")', name
+    end
+    in_language(:ja) { assert_includes assert_raises(ArgumentError) { reel(pressed.in_grid.bounce.one_by_one) }.message, "ここでは when_pressed が動きません" }
+    # what it says to write
+    assert_includes JSON.generate(reel(stars.bounce.one_by_one.spin.pulse.when_pressed("a"))), '"turn":"key"'
+  end
+
   # D13: what an SVG reel cannot draw is a teaching error, not a different motion.
   def test_svg_reels_teach_about_reactions_they_cannot_draw
     d1 = heart.spin.pulse.when_clicked

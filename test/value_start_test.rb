@@ -68,6 +68,16 @@ class ValueStartTest < Minitest::Test
     assert_equal svg(circle(10)), svg(circle(10 + by(:mouse_x) * 40)), "the pointer starts at 0"
   end
 
+  # Pictures put together follow a value each on its own way out, or in its own
+  # loop (D12), and so they wait: this pulse was drawn small at its biggest.
+  def test_pictures_put_together_wait_each_at_its_own_place
+    both = star.pulse(to: 3) + square(3).spin(every: 4).move(right: 9)
+    size(start: 0.5)
+    assert_equal svg(star.pulse(to: 3, every: 1).at(0.25) + square(3).rotate(180).move(right: 9)), svg(both.by(size))
+    Asobi::Sketch.forget
+    assert_includes svg(both.by(size(start: 1))), "matrix(3 0 0 3 0 0)"
+  end
+
   def test_a_saved_svg_shows_the_start
     Dir.mktmpdir do |dir|
       picture = circle(10 + size(start: 1) * 40)
