@@ -273,6 +273,77 @@ class WritingErrorsTest < Minitest::Test
     assert_operator Asobi::Check.shown([circle] * 1000).size, :<, 120
   end
 
+  # The block has it right, or has the two the other way round, or takes only one.
+  def test_a_block_that_takes_both
+    turned = "The block of animate gets the picture first and t"
+    ["|t, c| c.move(right: t * 100)", "|c| c.scale(t)", "|c, t| t.move(right: 5)"].each do |block|
+      assert told("show circle.animate { #{block} }").start_with?(turned), block
+    end
+    assert_nil told("show circle.animate { |t| t.move(right: 5) }")
+    assert_match(/\Arepeat needs a whole number/, told("show circle.animate { |c, t| c * t }"))
+    assert_match(/\Acircle needs a number for radius/, told("ball = circle(3); show circle.animate { |c, t| circle(ball) }"))
+    assert_equal "a.rb:2  Nothing is called tt yet. Put a text in quotes, and give a picture its name first, like text(\"tt\") or tt = circle(10)",
+                 told("show circle\nshow circle.animate { |c, t| c.scale(tt) }")
+  end
+
+  # --- a name the sketch has elsewhere ------------------------------------------------
+
+  def test_a_forgotten_at_sign
+    %w[color size width scale gold].each do |name|
+      said = told("class Eye; def initialize = @#{name} = 3; def to_art = circle(#{name}); end; show Eye.new")
+      assert_match(/\Aundefined local variable or method .#{name}. for an instance of Eye.*@#{name}/, said)
+    end
+  end
+
+  def test_a_name_from_outside_a_def
+    assert_told "a.rb:2  size は def の外で付けた名前なので、def の中からは見えません。def の ( ) で受け取ってください。例：def dot(size) = circle(size)",
+                "a.rb:2  size has its name outside the def, and a def does not see that. Let it take it in its ( ), like def dot(size) = circle(size)",
+                "size = 20\ndef dot = circle(size)\nshow dot"
+    assert_match(/\Aa.rb:4  coral has its name outside the def/, told("coral = '#ff7f50'\ndef fish\n  c = circle\n  c.colored(coral)\nend\nshow fish"))
+    # not there yet, or only in another block: Ruby's own text
+    ["show circle(red)\nred = 5", "3.times { |red| circle(red) }\nshow circle(red)", "[[1, 2]].each { |red, n| n }\nshow circle(red)"].each do |code|
+      assert_match(/undefined local variable or method .red. for main/, told(code), code)
+    end
+    assert_match(/red is the name of a colour/, told("x = 5\nshow circle(x).colored(red)"))
+  end
+
+  def test_a_name_of_one_or_two_letters_is_near_nothing
+    %w[a b o xy].each { |name| assert_match(/\ANothing is called #{name} yet/, told("show circle(#{name})")) }
+  end
+
+  def test_a_hash_and_a_list_of_your_own
+    assert_match(/\Aundefined method .width. for /, told("size = { width: 40 }; show rect(size.width, 5)"))
+    assert_match(/\Awidth is a word for pictures/, told("size = { a: 40 }; show rect(size.width, 5)"))
+    assert_match(/\Aundefined local variable or method .width. for an instance of Grid/, told("class Grid < Array; def draw = width * 2; end; Grid.new.draw"))
+  end
+
+  # --- numbers and names in the wrong place -------------------------------------------
+
+  def test_a_number_that_has_no_name
+    assert_told "rotate に angle: はありません。数は、名前を付けずにそのまま書きます。例：star.rotate(45)",
+                "rotate has no angle:. Write the number without a name, like star.rotate(45)", "show star.rotate(angle: 45)"
+    assert_equal "bpm has no tempo:. Write the number without a name, like bpm 120", told("bpm(tempo: 120)")
+  end
+
+  def test_a_comma_forgotten_after_the_picture
+    assert_told "circle に on: はありません。これは show の行に、カンマ（,）のあとに書きます。例：show circle, on: :black",
+                "circle has no on:. It goes on the show line, after a comma, like show circle, on: :black", "show circle on: :black"
+    { "show circle.spin paper: [800, 800]" => "paper: [800, 800]", "show circle(10, crt: true)" => "crt: true", "show circle glitch: true" => "glitch: true" }.each do |code, way|
+      assert told(code).end_with?("like show circle, #{way}"), told(code)
+      assert_nil told("show circle, #{way}")
+    end
+    assert_equal "line has no width:. How thick it is comes after it, with stroke, like line(40).stroke(width: 3)", told("show line(40, width: 3)")
+  end
+
+  # A text of several lines may be Japanese: something else is wrong.
+  def test_full_width_characters_that_are_right
+    assert_match(/\Aa.rb:2  Nothing is called nam yet/, told("show text(<<~END)\n  これは、\#{nam}の絵です。\nEND"))
+    refute_match(/full-width/, told("show text(<<~END).colored(:red\n  こんにちは、世界。\nEND"))
+    refute_match(/full-width/, told("show text('一、\n二、\n三').colored(:red"))
+    assert_match(/\Aa.rb:2  circle\(10） has full-width/, told("show text('赤、まる')\nshow circle(10）"))
+    assert_match(/\A＃ has full-width/, told("＃ 赤い まる を描く"))
+  end
+
   # --- what stays as it is -----------------------------------------------------------
 
   def test_your_own_methods_and_other_libraries_are_left_alone
@@ -412,6 +483,24 @@ class WritingErrorsTest < Minitest::Test
         end
       end
     end
+  end
+
+  # irb shows all of it in the encoding of the message, and Ruby's own words
+  # are in plain ASCII: the hint in Japanese was \xE3\x81....
+  def test_the_message_is_in_utf_8_for_irb
+    error = assert_raises(NoMethodError) { circle.fill(:red) }
+    text = error.message
+    in_language(:ja) do
+      assert_equal [text, Encoding::UTF_8, text.bytes], [error.message, error.message.encoding, error.message.bytes]
+      assert_includes error.detailed_message.dup.force_encoding(error.message.encoding), "色は後ろに colored で付けます"
+      assert_equal Encoding::BINARY, NameError.new("\xff".b).message.encoding
+    end
+  end
+
+  # What cannot stand beside the hint (a file in Shift_JIS) stands alone.
+  def test_an_error_in_another_encoding_keeps_its_text
+    error = NameError.new("undefined local variable or method '（10）'".encode(Encoding::Shift_JIS), :"circle（10）", receiver: TOPLEVEL_BINDING.receiver)
+    in_language(:ja) { assert_includes error.detailed_message(highlight: false).b, error.message.b }
   end
 
   def test_did_you_mean_stays_where_it_helps

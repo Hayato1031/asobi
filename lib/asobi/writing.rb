@@ -115,6 +115,8 @@ module Asobi
       color: ["Its colour comes after it, with colored", "色は後ろに colored で付けます。"],
       bare_color: ["Write the colour without a name", "色は、名前を付けずにそのまま書きます。"],
       bare_times: ["Write how many times bigger without a name", "何倍かは、名前を付けずにそのまま書きます。"],
+      bare_number: ["Write the number without a name", "数は、名前を付けずにそのまま書きます。"],
+      on_show: ["It goes on the show line, after a comma", "これは show の行に、カンマ（,）のあとに書きます。"],
       ground: ["The colour behind the picture goes on the show line, with on:", "背景の色は show の行に on: で書きます。"],
       clear: ["To see through it, write opacity after it", "透け具合は後ろに opacity で付けます。"],
       outline: ["Its line comes after it, with outlined", "線は後ろに outlined で付けます。"],
@@ -133,6 +135,7 @@ module Asobi
       points: ["To join points, use path", "点と点を結ぶなら path を使います。"],
       stack: ["Put one on the other with +, or side by side with beside", "重ねるなら +、横に並べるなら beside でつなぎます。"],
       thickness: ["How thick the line is goes with width:", "線の太さは width: で書きます。"],
+      thick_line: ["How thick it is comes after it, with stroke", "線の太さは後ろに stroke で付けます。"],
       text: ["Its size has a name, and where it goes comes after it, with move", "大きさは size: で、場所は後ろに move で書きます。"],
       named: ["The other numbers have names", "ほかの数には名前を付けます。"],
       fits: ["The picture fits the screen by itself. To set the size of the paper, write paper: on the show line",
@@ -342,6 +345,8 @@ module Asobi
     USEFUL = %i[puts print p pp rand srand sleep loop require require_relative format printf lambda proc raise
                 Integer Float String Array].freeze
 
+    ON_SHOW = (%i[on paper grain controls] + Screen::EFFECTS).freeze # what show takes by name
+
     HERE = [__FILE__, "#{__dir__}/"].freeze
     MAIN = TOPLEVEL_BINDING.receiver # what is self at the top of a script, and in irb
 
@@ -387,6 +392,9 @@ module Asobi
     Messages.add(:write_unknown,
                  en: "Nothing is called %{word} yet. Put a text in quotes, and give a picture its name first, like %{example}",
                  ja: "%{word} という名前はまだありません。文字なら \" \" で囲み、絵の名前なら先に = で決めてください。例：%{example}")
+    Messages.add(:write_def,
+                 en: "%{word} has its name outside the def, and a def does not see that. Let it take it in its ( ), like %{example}",
+                 ja: "%{word} は def の外で付けた名前なので、def の中からは見えません。def の ( ) で受け取ってください。例：%{example}")
     Messages.add(:write_block,
                  en: "The block of %{word} gets the picture first and t (from 0 to 1) second, like %{example}",
                  ja: "%{word} のブロックに入ってくるのは、1 つ目が絵、2 つ目が t（0 から 1）です。例：%{example}")
@@ -407,9 +415,9 @@ module Asobi
       def hint(error, code = nil)
         case error
         when NameError then unknown_name(error, code)
-        when SyntaxError then wide_in(quoted(error, code))
+        when SyntaxError then wide_in(quoted(error, code)) if wide_to_blame?(error, code)
         # (not the kinds of them that others make: their texts are their own)
-        when ArgumentError, TypeError then (in_block(error) || call(error)) if [ArgumentError, TypeError].include?(error.class)
+        when ArgumentError, TypeError then (in_block(error, code) || call(error)) if [ArgumentError, TypeError].include?(error.class)
         end
       rescue StandardError
         nil
@@ -518,7 +526,7 @@ module Asobi
 
       # The names a word takes, as Ruby knows them.
       def names(word)
-        return %i[on paper grain controls] + Screen::EFFECTS.reverse if word == :show
+        return ON_SHOW.first(4) + Screen::EFFECTS.reverse if word == :show
         return %i[on paper grain] if %i[save to_svg].include?(word)
 
         places = [CoreExt::ListToArt, Many, Motion, Art, Shapes, Values, Sketch.singleton_class]
@@ -535,6 +543,9 @@ module Asobi
         if STILL.key?(word) && TIME_NAMES.include?(wrong) then [:still, STILL[word]]
         elsif word == :show && COLOR_NAMES.include?(wrong) then [:color, "show circle.colored(:red)"]
         elsif word == :show && TIME_NAMES.include?(wrong) then [:motion_speed, "show star.spin(every: 2)"]
+        elsif !%i[show save to_svg].include?(word) && ON_SHOW.include?(wrong) then [:on_show, "show circle, #{wrong == :on ? "on: :black" : with(:show, wrong).split(", ", 2).last}"]
+        elsif (word == :rotate && %i[angle degrees degree deg by amount].include?(wrong)) || (word == :bpm && %i[tempo bpm speed beats].include?(wrong))
+          [:bare_number, line]
         elsif word == :scale && %i[size by amount factor zoom to ratio times max strength].include?(wrong) then [:bare_times, line]
         elsif !picture then nil
         elsif COLOR_NAMES.include?(wrong) && !names.include?(:color)
@@ -545,7 +556,7 @@ module Asobi
         elsif shape && %i[stroke outline border line_color stroke_color].include?(wrong) then [:outline, "#{line}.outlined(:red)"]
         elsif shape && word != :arc && %i[rotation rotate angle degrees].include?(wrong) then [:turned, "#{line}.rotate(45)"]
         elsif %i[line arc path].include?(word) && %i[width weight thickness thick stroke_width line_width].include?(wrong)
-          [:thickness, "#{line}.stroke(width: 3)"]
+          [:thick_line, "#{line}.stroke(width: 3)"]
         elsif word == :in_grid && %i[rows row].include?(wrong) then [:rows, "circle.repeat(6).in_grid(columns: 3)"]
         elsif ARRANGING.include?(word) && %i[start start_angle offset rotation rotate].include?(wrong) then [:turned, "#{line}.rotate(90)"]
         elsif ARRANGING.include?(word) && word != :in_grid && %i[count n number times copies].include?(wrong) then [:how_many, line]
@@ -592,10 +603,12 @@ module Asobi
 
         receiver = error.receiver
         given = error.is_a?(NoMethodError) ? error.args : []
-        return in_block(error) || after_picture(error, name, given) if picture?(receiver) && !alone?(error)
+        return in_block(error, code) || after_picture(error, name, given) if picture?(receiver) && !alone?(error)
         return on_its_own(error, name, given, code) if alone?(error) && home?(receiver)
 
-        on_a_list(name, receiver, given) if AFTER.key?(name)
+        return unless AFTER.key?(name)
+
+        (Numeric === receiver && in_block(error, code)) || on_a_list(name, receiver, given)
       end
 
       # Without a receiver.
@@ -611,7 +624,8 @@ module Asobi
 
       # There, or inside something that becomes a picture (it has a to_art).
       # Anywhere else a name is somebody else's.
-      def home?(thing) = top?(thing) || class_of(thing).method_defined?(:to_art)
+      # (The to_art of every Array is not one.)
+      def home?(thing) = top?(thing) || (class_of(thing).method_defined?(:to_art) && LISTS.none? { |kind, *| class_of(thing) <= kind })
 
       def about_asobi?(error)
         receiver = error.receiver
@@ -638,6 +652,13 @@ module Asobi
       end
 
       def on_its_own(error, name, given, code)
+        return if suggestions(error).include?(:"@#{name}") # (Ruby has it right)
+        return in_block(error, code) if name == :t && in_block(error, code)
+
+        case given.empty? && known_elsewhere(error, name, code)
+        when :def then return Messages.text(:write_def, word: name, example: "def dot(size) = circle(size)")
+        when :other then return
+        end
         if given.empty? && Color::NAMES.key?(name.name)
           return Messages.text(:write_color, word: name, example: listed(["circle.colored(:#{name})", "show circle, on: :#{name}"]))
         end
@@ -652,23 +673,38 @@ module Asobi
         typo(error, name, words) { LINES.key?(_1) } || unknown(error, name, words, code)
       end
 
+      # Is +name+ one that the sketch gives to something elsewhere? :def when
+      # that is outside the def it is used in, :other when it is not there yet
+      # or was only in another block.
+      def known_elsewhere(error, name, code)
+        code = source(error, code) or return
+        named = /(?:^|[;{|(,\s])#{Regexp.escape(name.name)}\s*(?:=(?![=~>])|,[^|\n]*\||\|(?!\|))/
+        return unless code.scrub.match?(named)
+
+        method = error.backtrace_locations&.first&.base_label.to_s
+        inside = code.scrub.match?(/\bdef\s+(?:self\.)?#{Regexp.escape(method)}(?![\w?!=])/)
+        inside && code.scrub.match?(/^#{Regexp.escape(name.name)}\s*=(?![=~>])/) ? :def : :other
+      end
+
       def habit(name, (said, example, right))
         Messages.text(:write_habit, word: name, instead: instead(said, right:), example:)
       end
 
       # A slip of the keyboard in a word of asobi. When a name of the sketch's
       # own is as near, Ruby's text and its suggestion are right.
+      # (Of one or two letters any word is near.)
       def typo(error, name, words = suggestions(error).first(1), &ours)
+        return if name.size < 3
+
         right = words.first || near(name, LINES.keys.select(&ours))
         Messages.text(:write_typo, word: name, right:, example: LINES[right]) if right && words.all?(&ours)
       end
 
       # (＃ and a comment in Japanese: Ruby stops at the first word of the comment.)
       def unknown(error, name, words, code)
-        return if error.is_a?(NoMethodError) || words.any? || !top?(error.receiver)
+        return if error.is_a?(NoMethodError) || (words.any? && name.size > 2) || !top?(error.receiver)
 
-        wide = wide_in([written(error, code)].compact)
-        return wide if wide
+        return wide_name("＃", "show circle(10).spin") if bare(written(error, code).to_s.encode(Encoding::UTF_8)).match?(/＃.*#{Regexp.escape(name.name)}/)
 
         Messages.text(:write_unknown, word: name, example: listed(["text(\"#{name}\")", "#{name} = circle(10)"]))
       end
@@ -676,15 +712,20 @@ module Asobi
       # The line +error+ comes from: of its file, or of the sketch (+code+).
       def written(error, code)
         place = error.backtrace_locations&.first or return
-        file = place.absolute_path
-        code = File.read(file, encoding: "UTF-8") if file && File.file?(file)
-        code&.lines(chomp: true)&.at(place.lineno - 1)
+        source(error, code)&.lines(chomp: true)&.at(place.lineno - 1)
+      end
+
+      # The whole of that file, or the sketch.
+      def source(error, code, place = error.backtrace_locations&.first)
+        file = place&.absolute_path
+        file && File.file?(file) ? File.read(file, encoding: "UTF-8") : code
       end
 
       # [circle, square].in_row, 5.spin, "hello".spin
       def on_a_list(name, receiver, given)
         kind, *what = LISTS.find { |klass, *| klass == class_of(receiver) }
         return unless kind && kind.method_defined?(:to_art)
+        return if kind == Hash && (receiver.key?(name) || receiver.key?(name.name)) # (size.width for size[:width])
 
         if kind == Integer && ARRANGING.include?(name)
           count = receiver.between?(1, 100) ? receiver : 3
@@ -746,13 +787,20 @@ module Asobi
 
       # circle.animate { |t| circle.move(right: t * 100) }: the first thing the
       # block gets is the picture, so t is no number there.
-      def in_block(error)
+      # So are t.move(...) and a t that the block does not take. A block that
+      # takes the picture and then t has it right: something else is wrong.
+      def in_block(error, code)
         places = error.backtrace_locations || []
-        return unless picture_as_number?(error, places)
+        out, into = places.each_cons(2).first(20).find { |out, into| !asobi?(out) && asobi?(into) && %w[animate change_each].include?(into.base_label) }
+        return unless into
 
-        place = places.each_cons(2).first(20).find { |out, into| !asobi?(out) && asobi?(into) && %w[animate change_each].include?(into.base_label) }
-        word = place&.last&.base_label&.to_sym
-        Messages.text(:write_block, word:, example: LINES[word]) if word
+        takes = source(error, code, out)&.lines&.first(out.lineno)&.join&.scrub&.scan(/\b#{into.base_label}\b[^|{\n]*(?:\{|\bdo\b)\s*\|([^|\n]*)\|/)&.last&.first
+        two = takes&.include?(",")
+        wrong = if error.is_a?(NameError) && !(error.is_a?(NoMethodError) && !alone?(error)) then error.name == :t && takes && !two
+                elsif error.is_a?(NoMethodError) && Numeric === error.receiver then two && out.equal?(places.first)
+                else !(two && !takes.match?(/\At\b/)) && picture_as_number?(error, places)
+                end
+        Messages.text(:write_block, word: into.base_label, example: LINES[into.base_label.to_sym]) if wrong
       end
 
       def picture_as_number?(error, places)
@@ -807,6 +855,31 @@ module Asobi
           return wide_name(text[at, $~.to_s.size], "show circle(10).spin")
         end
         nil
+      end
+
+      # Is another thing wrong with the sketch, or nothing, once those lines
+      # have no full-width characters? A text of several lines may have them.
+      def wide_to_blame?(error, code)
+        path = error.respond_to?(:path) && error.path
+        code ||= File.read(path, encoding: "UTF-8") if path && File.file?(path)
+        at = line(error)
+        lines = code&.lines
+        return true unless lines && at&.between?(1, lines.size) && defined?(RubyVM::InstructionSequence)
+
+        [at - 1, at - 2].uniq.reject(&:negative?).each { |i| lines[i] = narrow(lines[i]) }
+        now = trouble(lines.join)
+        now.nil? || now != trouble(code)
+      end
+
+      # The line and the words of what Ruby cannot read in +code+, if any.
+      def trouble(code)
+        said, $VERBOSE = $VERBOSE, nil
+        RubyVM::InstructionSequence.compile(code)
+        nil
+      rescue SyntaxError => e
+        e.message.lines.first(2).map { narrow(_1) }
+      ensure
+        $VERBOSE = said
       end
 
       # The line a SyntaxError is about, and the one before it.

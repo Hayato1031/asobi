@@ -183,7 +183,7 @@ class MidiTest < Minitest::Test
      -> { Asobi::Reel.of(DOT.to_art, glitch: on_midi(:clock)) }].each do |write|
       refused(:midi_clock_is_for_bpm) { instance_exec(&write) }
     end
-    [-> { bpm on_midi(note: 36) }, -> { bpm on_midi(:clock) * 2 }, -> { bpm by(:midi, cc: 1) }].each do |write|
+    [-> { bpm on_midi(note: 36) }, -> { bpm on_midi(:clock) * 2 }, -> { bpm by(:midi, cc: 1) }, -> { bpm :clock }, -> { bpm "/beat" }].each do |write|
       assert_includes assert_raises(ArgumentError) { instance_exec(&write) }.message, "bpm on_midi(:clock)"
     end
   end

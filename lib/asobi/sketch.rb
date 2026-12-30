@@ -114,6 +114,15 @@ module Asobi
         text = super(highlight:, **options)
         hint ||= writing
         hint ? "#{text}\n#{hint}" : text
+      rescue Encoding::CompatibilityError # (a file in Shift_JIS)
+        text
+      end
+
+      # The same text and bytes, but as UTF-8: irb shows the hint in the
+      # encoding of this, and Ruby's own words are in plain ASCII.
+      def message
+        text = super
+        Messages.language == :ja && text.encoding != Encoding::UTF_8 && text.ascii_only? ? text.dup.force_encoding(Encoding::UTF_8) : text
       end
     end
   end
@@ -446,7 +455,7 @@ module Asobi
       # "flower.rb:4  undefined local variable or method 'petl' ..."
       def describe(error, path, code = nil)
         name = File.basename(path)
-        message = error.message.to_s.gsub(path, name)
+        message = error.message.to_s.gsub(path, name).gsub(/#<Class:0x\h+>::/, "") # (a class of the sketch)
         # the sketch's own "main" reads as main, like the top level of a file
         message = message.sub(/ for (?:an instance of Object|#<Object:0x\h+>)/, " for main") if error.respond_to?(:receiver) && (error.receiver.equal?(@main) rescue false)
         hint = Retired.hint(error) || InMath.hint(error) || Writing.hint(error, code)
