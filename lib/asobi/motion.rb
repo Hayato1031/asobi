@@ -1126,7 +1126,8 @@ module Asobi
       def loops(motion)
         found = {}.compare_by_identity
         left = [motion]
-        while (one = left.pop)
+        until left.empty?
+          one = left.pop # (a still picture, or nil: what Asobi.motion is made from)
           next if !one.is_a?(Motion) || found.key?(one)
 
           found[one] = plan = one.plan
