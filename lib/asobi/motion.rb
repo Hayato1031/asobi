@@ -1169,7 +1169,7 @@ module Asobi
       def period(word, every, beats, default, example, in_beats)
         return length(every.nil? ? default : every, word, :every, example) if beats.nil?
         unless every.nil?
-          raise Messages.error(ArgumentError, :every_and_beats, word:, every: Check.shown(every), beats: Check.shown(beats),
+          raise Messages.error(ArgumentError, :every_and_beats, word:, every: Check.shown(Beats.plain(every)), beats: Check.shown(beats),
                                                                  example: in_beats)
         end
 

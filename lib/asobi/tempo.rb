@@ -185,14 +185,16 @@ module Asobi
     # something it can multiply by.
     def coerce(other) = [Left.new(other), self]
 
-    # The same seconds are the same number, also as the key of a Hash.
+    # The same seconds are the same number, also as the key of a Hash (among
+    # beats: a Float there never asks whether something else is its equal).
     def eql?(other) = to_f.eql?(Beats.plain(other))
     def hash = to_f.hash
 
     # How many beats of a tempo of +tempo+ a minute it lasts.
     def at(tempo) = bpm == tempo ? count : to_f * tempo / 60
 
-    def inspect = "beats(#{Asobi.fmt(count)})"
+    # (beats(4) / 0 is Infinity, as the seconds are.)
+    def inspect = count.finite? ? "beats(#{Asobi.fmt(count)})" : to_f.inspect
     def to_json(...) = to_f.to_json(...)
 
     private

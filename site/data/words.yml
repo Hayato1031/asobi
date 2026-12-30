@@ -1543,7 +1543,7 @@
 
       Beats become seconds when a word is called, so write `bpm` before the motion words. Changing the one number then changes every motion in the sketch.
 
-      The beat can come from outside, too, while the picture plays. What you wrote in beats follows it, and what you wrote in seconds stays as it is:
+      The beat can come from outside, too, while the picture plays. What you wrote in beats follows it, and what you wrote in seconds stays as it is. Motions inside an `animate` block, and motions with `one_by_one` put one on another, are kept as one row of frames with one clock: write those all in beats, and they follow; with seconds among them they do not.
 
       `bpm on_osc("/beat")`: one OSC message is one beat (see `on_osc`). The last example has the lines to write in Sonic Pi. The number after the address (`tick`) says which beat it is. You can leave it out.
 
@@ -1559,7 +1559,7 @@
 
       拍は言葉を呼んだときに秒になるので、`bpm` は動きの言葉より前に書きます。そうすれば、この1つの数を変えるだけで、スケッチの動きが全部ついてきます。
 
-      拍は、絵が動いている間に、外から受け取ることもできます。拍で書いた動きがそれについていき、秒で書いた動きは秒のままです。
+      拍は、絵が動いている間に、外から受け取ることもできます。拍で書いた動きがそれについていき、秒で書いた動きは秒のままです。`animate` のブロックの中に書いた動きと、`one_by_one` を重ねた動きは、1つの時計で進むひと続きのコマになります。全部を拍で書けばついていきますが、秒が混ざるとついていきません。
 
       `bpm on_osc("/beat")`：OSC のメッセージ1つが1拍です(`on_osc` を見てください)。Sonic Pi に書くものは、いちばん下の例にあります。アドレスの後ろの数(`tick`)は、何拍目かを伝えます。省いてもかまいません。
 

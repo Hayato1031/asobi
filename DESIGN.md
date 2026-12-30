@@ -3501,7 +3501,7 @@ bpm when_pressed("t")                  # 手でタップ
 bpm on_osc("/beat"), start: 128        # 合図が来るまで・遊び場・保存した .html のテンポ。書かなければ 120
 ```
 
-- 外に合うのは `beats:` と `beats(n)` で書いた長さだけ。`every: 2` は 2 秒のまま。
+- 外に合うのは `beats:` と `beats(n)` で書いた長さだけ。`every: 2` は 2 秒のまま。コマに焼く所(`animate` の中の動き、`one_by_one` を重ねた動き)は時計を 1 つしか持てないので、中身も外側も全部が拍のときだけついていく。混ざると秒。
 - `bpm` の返り値は今までどおりテンポ(Float)。合図のときは `start:` のテンポ。
 - `beats(n)` は秒の数のふりをする `Asobi::Beats`(`Numeric`)を返す。`to_f` は今までと同じ秒。拍 × 数・拍 ÷ 数・拍 ± 拍 は拍のまま、拍 ÷ 拍 は Float、秒の数との足し引きは秒の Float(もう拍には合わない)。`==`・`<=>`・`coerce`・`Math.sin`・`format` は Float と同じに使える。
 - `every:` に拍を渡せば `beats:` と同じ(`spin(every: beats(8))` = `spin(beats: 8)`)。`gap:` にも渡せる。

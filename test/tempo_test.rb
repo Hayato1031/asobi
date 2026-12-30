@@ -161,11 +161,19 @@ class TempoTest < Minitest::Test
     in_language(:ja) { assert_includes assert_raises(ArgumentError) { beats(0) }.message, "拍の数" }
   end
 
+  # (0..3).map { |i| star.spin(every: beats(4) / i) }: the text was only "Infinity".
+  def test_beats_divided_by_nothing
+    assert_equal %w[Infinity NaN], [(beats(4) / 0).inspect, (beats(4) * Float::NAN).inspect]
+    assert_equal "spin needs a number for every, like spin(every: 4). You gave Infinity.",
+                 assert_raises(TypeError) { star.spin(every: beats(4) / 0) }.message
+  end
+
   def test_every_and_beats_together_teach
     error = assert_raises(ArgumentError) { circle.spin(every: 4, beats: 8) }
     assert_includes error.message, "spin(beats: 8)"
     assert_includes error.message, "not both"
     assert_includes assert_raises(ArgumentError) { circle.spin(8, beats: 4) }.message, "8 seconds and 4 beats"
+    assert_includes assert_raises(ArgumentError) { circle.spin(every: beats(4), beats: 4) }.message, "2.0 seconds and 4 beats"
     assert_raises(ArgumentError) { circle.pulse(1, beats: 2) }
     assert_raises(ArgumentError) { circle.orbit(every: 2, beats: 4) }
     assert_raises(ArgumentError) { circle.shift_color(:navy, :gold, every: 2, beats: 4) }
