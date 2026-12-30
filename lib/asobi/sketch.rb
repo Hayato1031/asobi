@@ -103,11 +103,16 @@ module Asobi
     end
 
     # What Ruby prints for an error nobody rescued (and irb shows): its own
-    # message, then the hint on the next line.
+    # message, then the hint on the next line. "Did you mean" is left out where
+    # it would lead away: under a hint on how to write it, and when it knows
+    # only words of Ruby's own (redo for red).
     module Detailed
-      def detailed_message(highlight: false, **)
-        text = super
+      def detailed_message(highlight: false, **options)
         hint = Retired.hint(self) || InMath.hint(self)
+        writing = Writing.hint(self) unless hint
+        options[:did_you_mean] = false if writing || (!hint && Writing.misleading?(self))
+        text = super(highlight:, **options)
+        hint ||= writing
         hint ? "#{text}\n#{hint}" : text
       end
     end
@@ -194,6 +199,9 @@ module Asobi
       end
 
       def evaluating? = @evaluating
+
+      # Is +thing+ what the last sketch ran on, its self at the top?
+      def main?(thing) = !@main.nil? && @main.equal?(thing)
 
       def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
         # Fail on the line of the show, with a teaching message.
@@ -398,7 +406,7 @@ module Asobi
         rescue SystemExit
           # a sketch that says exit still gets to show what it showed
         rescue ScriptError, StandardError => e
-          return Reel.error(describe(e, path), code:)
+          return Reel.error(describe(e, path, code), code:)
         ensure
           @evaluating = false
         end
@@ -432,23 +440,23 @@ module Asobi
       def guarded(path, code)
         yield
       rescue ScriptError, StandardError => e
-        Reel.error(describe(e, path), code:)
+        Reel.error(describe(e, path, code), code:)
       end
 
       # "flower.rb:4  undefined local variable or method 'petl' ..."
-      def describe(error, path)
+      def describe(error, path, code = nil)
         name = File.basename(path)
         message = error.message.to_s.gsub(path, name)
         # the sketch's own "main" reads as main, like the top level of a file
         message = message.sub(/ for (?:an instance of Object|#<Object:0x\h+>)/, " for main") if error.respond_to?(:receiver) && (error.receiver.equal?(@main) rescue false)
-        if error.is_a?(SyntaxError)
+        hint = Retired.hint(error) || InMath.hint(error) || Writing.hint(error, code)
+        if error.is_a?(SyntaxError) && !hint
           lines = message.lines.map(&:rstrip).reject(&:empty?).first(4)
           lines[0] = "#{name}: #{lines[0]}" unless lines[0].to_s.start_with?("#{name}:")
           return lines.join("\n")
         end
 
-        line = line_in(error, path)
-        hint = Retired.hint(error) || InMath.hint(error)
+        line = error.is_a?(SyntaxError) ? Writing.line(error) : line_in(error, path)
         head = hint || message.lines.first.to_s.strip
         text = line ? "#{name}:#{line}  #{head}" : head
         hint ? text : text + suggestion(error)
@@ -463,9 +471,7 @@ module Asobi
       end
 
       def suggestion(error)
-        return "" unless error.respond_to?(:corrections)
-
-        words = error.corrections.first(3).map(&:to_s)
+        words = Writing.suggestions(error).first(3)
         words.empty? ? "" : Say.text(:sketch_did_you_mean, words: words.join(", "))
       rescue StandardError
         ""
@@ -564,5 +570,4 @@ Asobi::Sketch.private_class_method :run_on
 Object.include(Asobi::ShowWord)
 Object.include(Asobi::PlayWord)
 Object.include(Asobi::SendOscWord)
-NameError.prepend(Asobi::Retired::Detailed)
-TypeError.prepend(Asobi::Retired::Detailed)
+[NameError, TypeError, ArgumentError, SyntaxError].each { _1.prepend(Asobi::Retired::Detailed) }

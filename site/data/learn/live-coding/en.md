@@ -146,7 +146,7 @@ We want the white flash to fire only when you press the `a` key by adding `.when
 A red bar appears at the bottom of the picture:
 
 ```text
-play.rb:10  undefined method 'when_presed' for an instance of Asobi::Motion Did you mean: when_pressed?
+play.rb:10  asobi has no when_presed (did you mean when_pressed?). Write it like circle.pulse.when_pressed("a")
 ```
 
 It points straight to the line number and suggests the right word—and **the last working picture keeps moving the whole time**. Fix the spelling to `.when_pressed("a")`, and the red bar disappears as the updated visual takes over.

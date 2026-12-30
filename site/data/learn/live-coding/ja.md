@@ -146,7 +146,7 @@ show (tunnel + twin + light).glowing(2), on: :black, paper: [480, 270]
 画面の下に赤い帯が出て、次のように表示されます。
 
 ```text
-play.rb:10  undefined method 'when_presed' for an instance of Asobi::Motion もしかして：when_pressed
+play.rb:10  when_presed という言葉はありません（when_pressed のことですか？）。例：circle.pulse.when_pressed("a")
 ```
 
 エラーの行番号と正しい言葉の候補が出ますが、**その間も、最後にうまく動いていた絵が止まらずに動き続けます**。つづりを `.when_pressed("a")` に直すと赤い帯が消え、新しい絵へ切り替わります。
