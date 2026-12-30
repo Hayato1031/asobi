@@ -164,6 +164,7 @@ class BeatClockTest < Minitest::Test
     assert_in_delta 0.2, again[2][0], 1e-6, "switched on again meanwhile: from the end of its loops"
     assert_in_delta 0.4, again[2][1], 1e-6
     assert_equal "Infinity", again[2][2]
+    [0.96, 0.1, 0.3].zip(r["beats"]) { |a, b| assert_in_delta a, b, 1e-6, "in beats: 50 and 150 ms into the next round, at twice the page's speed" }
   end
 
   def test_l_and_state_tell_the_tempo_and_the_keys

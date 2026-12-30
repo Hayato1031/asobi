@@ -1800,6 +1800,11 @@ const beatReel = (reacts = [], extra, tempo) => canvasReel(reacts, { osc: ["/bea
     pg.key("1"); now(7300); pg.key("1"); now(7400); pg.key("1");
     const again = [now(7550), now(7700), now(8000)];
     beatOut.reacts.again = again.map((d) => [d[0][2], d[1][2], d[2][2]]);
+    // the same with a loop in beats alone, 1 s of them: off 0.8 s in and on again, it ends its second round 1 s in; no frame until 50 ms later
+    const q = beatPage(), k = q.mount(), drive = (ms) => (q.frame(ms), round(q.last().beat.drive)[0]);
+    k.player.update(beatReel([{ turn: "key", key: "1", toggle: true, length: 0, everys: [-1] }], { values: { osc: ["/beat"], toggles: ["1"] } }));
+    q.play(k, 4000, hitsAt(240, 0, 4001)); q.key("1"); q.now = 4400; q.key("1"); q.now = 4450; q.key("1");
+    beatOut.reacts.beats = [drive(4480), drive(4550), drive(4650)];
   }
   // the meter's row, and what state() tells of the keys
   {
