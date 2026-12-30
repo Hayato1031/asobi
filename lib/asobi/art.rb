@@ -1011,32 +1011,37 @@ module Asobi
     # nothing of the picture itself in that corner of its box (star(5, 25)
     # .move(right: 30), two dots one over the other). Then the slice that sees
     # most of it, asked of each picture of a group and along the slice's edges.
-    # (Words stay: what their letters fill of their box is not known.)
+    # Words count by the band that nearly all their letters fill (Text#band),
+    # and a part of that smaller than half a letter may be a gap.
     def looking(thing, seen, slices, mirror, count, width, first)
       pieces = pieces(thing)
-      boxes = pieces.filter_map { _1.(IDENTITY) }
-      sees = ->(k, piece) { glimpse(piece, first + (k * width), width) }
-      return seen if boxes.empty? || boxes.any?(&:words) || pieces.any? { sees.(seen[0], _1) > 0.01 }
+      boxes = pieces.filter_map { |piece, _| piece.(IDENTITY) }
+      sees = ->(k, (piece, least, lies)) { [glimpse(piece, first + (k * width), width, lies) - least, 0].max }
+      return seen if boxes.empty? || boxes.any?(&:words) || pieces.any? { sees.(seen[0], _1).positive? }
 
       towards = [Box.union(boxes), *boxes].map { |b| ((((Math.atan2(b.cx, -b.cy) * 180 / Math::PI) - first) % 360) / width).floor % count }.uniq
       most, best = towards.map.with_index { |k, i| [pieces.sum { sees.(k, _1) }, -i, k] }.max.values_at(0, 2)
-      return seen if most <= 0.01
+      return seen unless most.positive?
 
       seen(extent(thing, undo(best, slices, mirror)), mirror, width, first, best) || seen
     end
 
-    # The pictures of a group, each as what answers its box once moved by a
-    # matrix. A motion, a picture with an effect and a big crowd are one.
+    # The pictures of a group: for each, what answers its box once moved by a
+    # matrix, how much of that may be seen and still be nothing, and how far
+    # it is turned (words). A motion, a picture with an effect and a big crowd
+    # are one.
     MOST_PIECES = 200
 
     def pieces(thing)
-      whole = [->(m) { extent(thing, m) }]
+      whole = [[->(m) { extent(thing, m) }, 0.01]]
       return whole if defined?(Motion) && Motion.reach(thing).is_a?(Motion)
 
       found = []
       waiting = [[Asobi.art(thing), IDENTITY]]
       while (art, m = waiting.pop)
         case art
+        when Space then next # (nothing to see)
+        when Text then found << [art, m] unless art.string.strip.empty?
         when Transformed then waiting << [art.art, m * art.matrix]
         when Styled, Many
           if !Style.plain?(art.style) then found << [art, m]
@@ -1047,15 +1052,21 @@ module Asobi
         end
         return whole if found.size + waiting.size > MOST_PIECES
       end
-      found.map { |art, m| ->(turn) { art.box(turn * m) } }
+      found.map do |art, m|
+        next [->(turn) { art.box(turn * m) }, 0.01] unless art.is_a?(Text)
+
+        size = art.size * art.size * ((m.a * m.d) - (m.b * m.c)).abs
+        [->(turn) { art.band(turn * m) }, size * 0.1, Math.atan2(m.b, m.a) * 180 / Math::PI]
+      end
     end
 
     # How much of +piece+ the wedge from +from+ may show: the part of its box
-    # there that is also in its box as it lies along either edge.
-    def glimpse(piece, from, width)
+    # there that is also in its box as it lies along either edge (and along
+    # words that are turned by +lies+).
+    def glimpse(piece, from, width, lies = nil)
       return 0 unless (box = piece.(IDENTITY))
 
-      [from, from + width].reduce(window(box, from, from + width)) do |corners, degrees|
+      [from, from + width, *lies].reduce(window(box, from, from + width)) do |corners, degrees|
         next corners if corners.size < 3
 
         turn = Affine.rotate(-degrees)

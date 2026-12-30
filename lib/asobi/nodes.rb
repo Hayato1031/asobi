@@ -77,6 +77,10 @@ module Asobi
       Asobi::Box.of_rect(estimated_width, size * 1.2, m, reached(m))
     end
 
+    # The box of the band that the small letters of the words fill, whatever
+    # the font: narrower and much lower than the box.
+    def band(m) = Asobi::Box.of_rect(estimated_width * 0.8, size * 0.5, m)
+
     # The side the words keep to across (:left, :right or nil) and along
     # (:top, :bottom or nil).
     def across = align.end_with?("left") ? :left : (align.end_with?("right") ? :right : nil)

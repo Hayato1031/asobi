@@ -326,17 +326,21 @@ class KaleidoscopeTest < Minitest::Test
     end
   end
 
-  # Away from the wedge, only letters may show in it, and the slice takes a
-  # point of the word's box: the same one as with the narrower window of
-  # asobi 0.5.2 (whose numbers these are).
-  def test_a_word_beside_the_wedge_takes_the_place_it_always_took
-    [["MOMO", 30, -30, 30, 6, true, [-9.31, -10.31, 9.31, 10.31]], ["MOMO", 60, -30, 0, 3, true, [-25.31, -48.21, 25.31, 27.02]],
-     ["MOMO", 120, 30, 30, 3, true, [-41.63, -24.03, 41.63, 24.03]], ["WOW", 60, 30, 30, 3, true, [-23.81, -13.75, 23.81, 13.75]],
-     ["WOW", 120, 30, 0, 6, false, [-25.26, -43.75, 25.26, 43.75]], ["WOW", 330, -30, 30, 6, false, [-5.65, -8.58, 5.65, 8.58]],
-     ["asobi", 150, 0, 30, 6, true, [-25.94, -15.71, 25.94, 15.71]]].each do |string, degrees, right, down, n, mirror, box|
-      k = text(string, size: 36).rotate(degrees).move(right:, down:).kaleidoscope(n, mirror:)
-      assert_box k.bounds, *box, 0.005
+  # Words beside the wedge, with only a corner of their box in it, or a gap
+  # between two letters: the slice that sees most of them looks. (It was blank,
+  # and the picture 11 to 51 across.)
+  def test_words_beside_the_wedge_are_looked_at
+    [["MOMO", 30, -30, 30, 6, true], ["MOMO", 60, -30, 0, 3, true], ["MOMO", 120, 30, 30, 3, true], ["WOW", 60, 30, 30, 3, true],
+     ["WOW", 120, 30, 0, 6, false], ["WOW", 330, -30, 30, 6, false], ["asobi", 150, 0, 30, 6, true], ["asobi", 0, 40, 20, 6, true]].each do |string, degrees, right, down, n, mirror|
+      word = text(string, size: 36).rotate(degrees).move(right:, down:)
+      [word, word.colored(:red), word + Asobi::Space.new(w: 1, h: 1), word.scale(2)].each do |picture|
+        k = picture.kaleidoscope(n, mirror:)
+        assert_operator [k.width, k.height].min, :>, 100, "#{string} #{degrees}"
+      end
     end
+    # In the middle the first slice sees letters, and nothing is turned.
+    assert_box text("asobi", size: 36).kaleidoscope(6).bounds, -32.33, -28, 32.33, 28, 0.005
+    refute_nil text(" ", size: 36).move(right: 40, down: 20).kaleidoscope(6), "nothing to look for"
   end
 
   def test_a_motion_in_is_a_motion_out_with_one_window_for_the_whole_loop
