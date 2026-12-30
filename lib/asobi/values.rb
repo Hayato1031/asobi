@@ -1498,8 +1498,7 @@ module Asobi
         when Transformed, Styled then group(art.art)
         when ValuePart then art.group?
         when Room then art.art.is_a?(Many) || Clock.many?(art.art)
-        # (What a Room had in it: Resolve. With one more value in there it
-        # stays one picture: 61 x 61 x 61 of them would be made.)
+        # (What a Room had in it: Resolve.)
         when Clock::Ticking then Clock.many?(art)
         else false
         end
@@ -1619,14 +1618,17 @@ module Asobi
         end
       end
 
-      # Is +room+ a still group that a motion word moves as one? The reel has a
-      # line by a value around that word (a clock part takes none), so a row
-      # of its pictures is by the line at each place of the value.
+      # Is +room+ a group that a motion word moves as one? The reel has a line
+      # by a value around that word (a clock part takes none), so a row of its
+      # pictures is by the line at each place of the value. (A group that
+      # fades is made of frames there, with the line in each of its pictures.)
       def one_group?(room)
         part = room.part
+        return false unless part.is_a?(Motion) && part.plan.is_a?(Motion::Plan::Word) && !part.plan.stagger
+
         art = room.art
         art = art.art while art.is_a?(Transformed)
-        art.is_a?(Many) && part.is_a?(Motion) && part.plan.is_a?(Motion::Plan::Word) && !part.plan.stagger
+        art.is_a?(Many) && !Clock::SEE_THROUGH.include?(part.plan.is.to_s)
       end
 
       # The line of +step+ takes the place of the one +before+ it on +art+

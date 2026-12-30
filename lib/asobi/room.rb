@@ -1862,17 +1862,15 @@ module Asobi
         end
       end
 
-      # Is there a part in +node+ that follows a value (another than +own+)?
-      # (Of frames: in the first.)
-      def valued?(node, own = nil)
+      # Is there a part in +node+ that follows a value? (Of frames: in the first.)
+      def valued?(node)
         case node
-        when Many then node.items.any? { valued?(_1, own) }
-        when HoleArt then node.children.any? { valued?(_1, own) }
-        when Transformed, Styled, Room then valued?(node.art, own)
-        when Word, Later, React then valued?(node.child, own)
-        when Frames then valued?(node.frame.call(0, node.count), own)
-        when ValuePart then own.nil? || !node.value.same_source?(own) || valued?(node.motion.chain.first, own)
-        else false
+        when Many then node.items.any? { valued?(_1) }
+        when HoleArt then node.children.any? { valued?(_1) }
+        when Transformed, Styled, Room then valued?(node.art)
+        when Word, Later, React then valued?(node.child)
+        when Frames then valued?(node.frame.call(0, node.count))
+        else node.is_a?(ValuePart)
         end
       end
 
