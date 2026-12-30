@@ -2508,13 +2508,15 @@ module Asobi
       # one_by_one on a moving group (the words on a still group): the
       # staggered word goes below the other words, around the centre of each
       # picture's box at rest (DESIGN: the same picture unless the inside
-      # turns and is not symmetric about its centre).
+      # turns and is not symmetric about its centre). A reaction among them
+      # (spin.pulse.when_pressed("a").bounce.one_by_one) stays around the
+      # words it moves.
       def swapped(motion, plan)
         chain = []
         bottom = plan.source
         while bottom.is_a?(Motion)
           inner = bottom.plan
-          raise Unexpressible unless inner.is_a?(Motion::Plan::Word) && !inner.stagger
+          raise Unexpressible unless inner.is_a?(Motion::Plan::React) || (inner.is_a?(Motion::Plan::Word) && !inner.stagger)
 
           chain << bottom
           bottom = inner.source
@@ -2523,10 +2525,13 @@ module Asobi
         return word(motion, plan) unless bottom.is_a?(Many) && bottom.size > 1
         # at(t) measures each picture turned: a pulse that stretches, or
         # grows from a point other than its centre, comes out otherwise
-        raise Unexpressible if Clock.off_centre?(plan) && chain.any? { TURNING.include?(_1.plan.is.to_s) }
+        turning = chain.any? { _1.plan.is_a?(Motion::Plan::Word) && TURNING.include?(_1.plan.is.to_s) }
+        raise Unexpressible if turning && Clock.off_centre?(plan)
 
         node = Many.new(staggered_items(motion, plan, bottom), bottom.style)
-        chain.reverse_each { |m| node = word_on(m, m.plan, node, 0.0) }
+        chain.reverse_each do |m|
+          node = m.plan.is_a?(Motion::Plan::React) ? reacting(m.plan, node) || (raise Unexpressible) : word_on(m, m.plan, node, 0.0)
+        end
         node
       end
 
@@ -2835,14 +2840,19 @@ module Asobi
       # D1: the reaction moves the parts it meets first; the rest keeps the
       # page clock.
       def react(_motion, plan)
-        node = React.new(turn: plan.turn, fields: fields_of(plan), child: motion(plan.source))
-        Clock.note(:d1)[node] = true
+        node = d1(plan, motion(plan.source))
         value = plan.turn == "value"
         driven(node, plan.targets, value) || begin
           by_room(node, plan.targets, plan.source)
           driven(node.with(child: bake(plan.source, each_once(node, plan.targets, plan.source))), [plan.source], value)
         end
       end
+
+      # The same around +child+, the parts of its source made already; nil
+      # when it cannot move them.
+      def reacting(plan, child) = driven(d1(plan, child), plan.targets, plan.turn == "value")
+
+      def d1(plan, child) = React.new(turn: plan.turn, fields: fields_of(plan), child:).tap { Clock.note(:d1)[_1] = true }
 
       # 0.3's reacting picture: it moves all of its motion.
       def react_of(reaction)
@@ -3025,7 +3035,10 @@ module Asobi
       # clock parts. A value runs them to the motion's peak, as 0.3 did.
       # (One row of frames has one clock: it is in beats when everything in
       # it is, else in seconds.) +film+: other pictures over that loop.
+      # A reaction inside would never play in them: that is said.
       def bake(motion, film = nil)
+        lost = Motion.reaction_in(motion) and raise Reactions.lost(lost)
+
         every = motion.every
         node = part(motion, Settled.new(film || motion.film(every)), every, peak: motion.peak, beats: Motion.whole_beats(motion),
                                                                             room: (film unless Clock.guessing?))

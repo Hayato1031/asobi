@@ -557,6 +557,13 @@ module Asobi
 
       raise Messages.error(ArgumentError, :reaction_needs_motion, word:, example: EXAMPLES.fetch(word))
     end
+
+    # The error for +react+ (a Plan::React) in a picture that can only be a
+    # row of frames, where it would never play.
+    def self.lost(react)
+      word = word(react.turn, react.once)
+      Messages.error(ArgumentError, :reaction_lost, word:, example: EXAMPLES.fetch(word)[/\.\K#{word}.*/])
+    end
   end
 
   Messages.add(:flash_on_by,
@@ -567,6 +574,13 @@ module Asobi
   Messages.add(:reaction_needs_motion,
                en: "%{word} turns the pages of a motion, so write it right after a motion word (pulse, spin, sway ...), like %{example}",
                ja: "%{word} は動きのコマをめくる言葉です。動きの言葉（pulse、spin、sway など）のすぐ後ろに書いてください。例：%{example}")
+  Messages.add(:reaction_lost,
+               en: "%{word} would never play here: a word after it (like one_by_one, in_row or animate) takes the moving picture apart, " \
+                   "so all of it becomes one row of frames. Write that word before the motion that %{word} plays, " \
+                   "like stars.bounce.one_by_one.spin.pulse.%{example}",
+               ja: "ここでは %{word} が動きません。後ろの言葉（one_by_one、in_row、animate など）が動いている絵を分けるので、" \
+                   "全体がひと続きのコマになります。その言葉を、%{word} で動かす動きより前に書いてください。" \
+                   "例：stars.bounce.one_by_one.spin.pulse.%{example}")
   Messages.add(:bad_key,
                en: "when_pressed needs one key, as a letter or a key name, like when_pressed(\"a\") or when_pressed(\"ArrowUp\"). Leave it out for any key. You gave %{got}.",
                ja: "when_pressed にはキーを1つ、文字かキーの名前で渡してください（いまは %{got}）。どのキーでもよければ省きます。例：when_pressed(\"a\")、when_pressed(\"ArrowUp\")")

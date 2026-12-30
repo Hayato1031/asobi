@@ -1063,6 +1063,15 @@ module Asobi
         end
       end
 
+      # The first reaction (a Plan::React) in what +motion+ is made of, or nil.
+      def reaction_in(motion)
+        case (plan = motion.plan)
+        when Plan::React then plan
+        when Plan::Combine then plan.parts.grep(Motion).each { |part| found = reaction_in(part) and return found } && nil
+        when Plan::Word, Plan::Frames, Plan::Trail then reaction_in(plan.source) if plan.source.is_a?(Motion)
+        end
+      end
+
       # Does anything of +motion+ still play on the page clock when the
       # motions in +moved+ follow a reaction?
       def page_clock?(motion, moved)
