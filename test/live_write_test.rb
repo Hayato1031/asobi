@@ -92,6 +92,18 @@ class LiveWriteTest < Minitest::Test
     end
   end
 
+  # The first lines of what a window gets that asks for the reels as +name+.
+  def window(name, id: nil, page: "", browser: "Chrome")
+    here = "127.0.0.1:#{@server.port}"
+    socket = TCPSocket.new("127.0.0.1", @server.port)
+    (@sockets ||= []) << socket
+    socket.write "GET /events?w=#{name} HTTP/1.1\r\nHost: #{here}\r\nUser-Agent: #{browser}\r\nReferer: http://#{here}/#{page}\r\n" \
+                 "#{"Last-Event-ID: #{id}\r\n" if id}\r\n"
+    lines = +""
+    Timeout.timeout(10) { lines << socket.readpartial(4_096) until lines.match?(/^data: .*\n|\A.* 204 /) }
+    lines.force_encoding(Encoding::UTF_8)
+  end
+
   # ---- it writes ----
 
   def test_the_sketch_is_written_and_the_picture_follows
@@ -357,6 +369,26 @@ class LiveWriteTest < Minitest::Test
 
   # Only the sketch that was started, whatever the request says: not a file
   # it requires, not another address, not with GET.
+  # A browser has 6 connections to one place, and each window keeps one: the
+  # tabs of earlier runs come back by themselves, and with six of them there
+  # nothing written would arrive.
+  def test_old_windows_leave_a_connection_to_write_with
+    server
+    @server.push({ "svg" => "<svg/>", "code" => WAS })
+    three = %w[old1 old2 old3].map { window(_1, id: 9) }
+    three.each { assert_includes _1, "show circle", "a few go on" }
+    rests = window("old4", id: 9)
+    assert_includes rests, JSON.generate(error: Asobi::Say.text(:old_window))
+    refute_includes rests, "show circle"
+    assert_match(/\A.* 204 /, window("old4", id: 9), "and then it asks no more")
+    assert_match(/\A.* 204 /, window("old4", id: 9))
+    assert_includes window("new1"), "show circle", "the one just opened"
+    assert_includes window("new1", id: 1), "show circle", "and when it was away for a moment"
+    assert_includes window("old2", id: 1), "show circle"
+    assert_includes window("old5", id: 9, page: "stage"), "show circle", "the stage window stays on the projector"
+    assert_includes window("old6", id: 9, browser: "OBS"), "show circle", "another program has its own six"
+  end
+
   def test_no_other_file_can_be_written
     part = File.join(@dir, "part.rb")
     File.write(part, "PART = 1\n")

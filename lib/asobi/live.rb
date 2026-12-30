@@ -38,8 +38,11 @@ module Asobi
                en: "The file was changed outside. Run this once more, and it takes its place.",
                ja: "ファイルが外で変わっています。もう一度反映すると、こちらの内容になります。")
   Say.add(:code_no_key,
-               en: "This window can't write. The one asobi opened can, or one at the address with a # that asobi may have said in the terminal.",
-               ja: "この窓からは書けません。asobi が開いた窓なら書けます（ターミナルに # つきの住所が出ていれば、それを開いた窓でも）。")
+               en: "This window can't write. The one asobi opened last can, or one at the address with a # in the terminal (asobi --no-open says it).",
+               ja: "この窓からは書けません。asobi が最後に開いた窓なら書けます（asobi --no-open で始めるとターミナルに出る、# つきの住所を開いた窓でも）。")
+  Say.add(:old_window,
+               en: "This window is from an earlier run of asobi. Reload it to see the picture of now, or close it.",
+               ja: "前に asobi を動かしたときの窓です。再読み込みすると、いまの絵が出ます。使わないなら閉じてください。")
   Say.add(:code_no_sketch, en: "This picture comes from irb: there is no file to write.", ja: "irb の絵なので、書けるファイルがありません。")
   Say.add(:code_too_big, en: "This is too big to be written here. Your editor can.", ja: "大きすぎて、ここからは書けません。エディタで書いてください。")
   # OSC (DESIGN.md section 17): said once the sketch uses it.
@@ -124,6 +127,7 @@ module Asobi
     LATE = 32        # pictures a tab may be behind; after that it is let go, and asks for the newest
     BEHIND = 4_096   # OSC events a tab may be behind; more are not queued for it (a picture always is)
     BATCH = 256      # events written to a tab at once
+    OLD = 3          # windows of earlier runs that may go on in a browser: with the new one, a stage and what is sent, 6 connections
     TELLING = 4_096  # bytes of JSON in one POST /send, at most
     WRITING = 524_288 # and in one POST /code: the sketch, as it was and as it is now
     # The first half of a character in JSON ("\ud83d") without the second: a
@@ -1045,6 +1049,7 @@ module Asobi
         @written = Queue.new
         @mutex = Mutex.new
         @clients = []
+        @windows = {}        # the name of each window that came: :here, :told or :ended (see too_many?)
         @reel = nil
         @good = nil
         @stopped = false
@@ -1133,7 +1138,7 @@ module Asobi
 
       # +window+: its name, when it may send (nil: it only looks). +late+: the
       # pictures queued since something was last written to it.
-      Client = Struct.new(:socket, :queue, :window, :late)
+      Client = Struct.new(:socket, :queue, :window, :late, :browser)
 
       # Under the lock: a picture for a tab. One that takes nothing in (its
       # browser has put it to sleep) would have all of them kept for it: it is
@@ -1280,7 +1285,7 @@ module Asobi
 
         case request
         when PAGES then respond(socket, "200 OK", "text/html; charset=utf-8", Live.page)
-        when %r{\AGET /events[ ?]} then stream(socket, request[/[?&]w=([a-z0-9]{1,32})[& ]/, 1])
+        when %r{\AGET /events[ ?]} then stream(socket, request[/[?&]w=([a-z0-9]{1,32})[& ]/, 1], headers)
         when %r{\APOST /send } then told(socket, headers)
         when %r{\APOST /code } then write_back(socket, headers)
         when %r{\AGET /song/([0-9a-f]{12})[ ?]} then song(socket, Regexp.last_match(1), headers["range"])
@@ -1510,9 +1515,11 @@ module Asobi
       # then the whole reel, in that order). When OSC is open, the window
       # hears so after the reel, and then the last number of each address
       # the picture uses ("was": the page sets the value, but nothing hits).
-      def stream(socket, window = nil)
+      def stream(socket, window = nil, headers = {})
+        return if window && too_many?(socket, window, headers)
+
         socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
-        client = Client.new(socket, Queue.new, window, 0)
+        client = Client.new(socket, Queue.new, window, 0, headers["user-agent"])
         @sending.open(window) if window
         @mutex.synchronize do
           return if @stopped
@@ -1533,6 +1540,30 @@ module Asobi
       ensure
         @mutex.synchronize { @clients.delete(client) } if client
         @sending.close(window) if window
+      end
+
+      # A browser has 6 connections to one place, and each window keeps one:
+      # with six windows open, what is written in one of them never arrives.
+      # On a Mac each start opens one more, and those of earlier runs come
+      # back by themselves (they have the id of what they heard last, and a
+      # name unknown here). With OLD of the same browser there, such a window
+      # is told to rest: why, and when it asks again 204, which ends it. Not
+      # the stage window, which has its place on a projector.
+      def too_many?(socket, window, headers)
+        now = @mutex.synchronize do
+          back = headers["last-event-id"] && !headers["referer"].to_s.end_with?("/stage")
+          @windows[window] = case @windows[window]
+                             when nil then back && @clients.count { _1.browser == headers["user-agent"] } >= OLD ? :told : :here
+                             when :here then :here
+                             else :ended
+                             end
+        end
+        case now
+        when :told
+          respond(socket, "200 OK", "text/event-stream; charset=utf-8", "data: #{JSON.generate(error: Say.text(:old_window))}\n\n")
+        when :ended then done(socket)
+        end
+        now != :here
       end
 
       # Every item in a queue is a whole event, ready to write ("data: ...",

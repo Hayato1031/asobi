@@ -227,6 +227,9 @@ class LiveWritePageTest < Minitest::Test
       assert page.("until", "!!#{SAY}.querySelector('button')")
       assert_includes page.("eval", "#{SAY}.innerText"), Asobi::Say.text(:code_changed)
       assert_equal [theirs, mine], [text, page.("eval", VALUE)]
+      page.("key", "Enter", "meta") # (a double press: nobody has read that yet)
+      page.("sleep", 1700)
+      assert_equal [theirs, true], [text, page.("eval", "!!#{SAY}.querySelector('button')")]
       page.("key", "Enter", "meta")
       wait_for { text == mine }
       assert page.("until", "!#{SAY}.querySelector('button')")
@@ -238,9 +241,13 @@ class LiveWritePageTest < Minitest::Test
       # Again, and this time the file's is taken.
       page.("type", "8")
       mine = page.("eval", VALUE)
-      File.write(@path, theirs)
+      File.write(@path, theirs.sub("14", "15"))
       page.("key", "Enter", "meta")
       assert page.("until", "!!#{SAY}.querySelector('button')")
+      drawn = picture(page)
+      theirs = theirs.sub("14", "16") # (saved once more meanwhile: the newest is read)
+      File.write(@path, theirs)
+      assert page.("until", "#{picture} !== #{drawn.to_json}")
       page.("click", *page.("eval", "(() => { const r = #{SAY}.querySelector('button').getBoundingClientRect(); return [r.x + 5, r.y + 5]; })()"))
       assert_equal theirs, page.("eval", VALUE)
       assert_equal theirs, text
@@ -340,12 +347,68 @@ class LiveWritePageTest < Minitest::Test
     end
   end
 
+  # The address with the key, given to a window that is open already.
+  def test_the_key_comes_into_an_open_window
+    open_page do |page|
+      page.("eval", "localStorage.clear()")
+      page.("go", "#{@server.url}?again")
+      assert page.("until", "!!#{TA} && #{VALUE} !== ''")
+      page.("eval", "history.replaceState(null, '', '/')")
+      page.("eval", "void setTimeout(() => { location.hash = #{@server.own_url[/#.*/].to_json}; }, 50)")
+      assert page.("until", "localStorage.asobiKey === #{@server.own_url[-32..].to_json} && !!#{TA} && #{VALUE} !== ''")
+      page.("key", "Enter")
+      assert page.("eval", WRITING)
+      assert_equal @server.url, page.("eval", "location.href")
+    end
+  end
+
+  # asobi was stopped and started with another sketch, at the same port: the
+  # tab of before shows the code of before, and that never gets into this one.
+  def test_a_window_of_an_earlier_run
+    open_page do |page|
+      page.("key", "Enter")
+      page.("type", "# mine\n")
+      port = @server.port
+      @server.stop
+      @run.join(10)
+      @path = File.join(@dir, "other.rb")
+      File.write(@path, "show star\n")
+      ready = Queue.new
+      @run = Thread.new { Asobi::Live.run(@path, port:, open: false, out: StringIO.new) { ready << _1 } }
+      @server = Timeout.timeout(20) { ready.pop }
+      assert_equal port, @server.port
+      page.("eval", "localStorage.asobiKey = #{@server.own_url[-32..].to_json}") # (as its new tab does)
+      assert page.("until", "document.querySelector('#offline').hidden && !#{picture}.includes('ring')")
+      page.("sleep", 1500)
+      2.times do
+        page.("key", "Enter", "meta")
+        assert page.("until", "!#{SAY}.hidden")
+        page.("sleep", 1600)
+      end
+      assert_equal Asobi::Say.text(:code_no_key), page.("eval", "#{SAY}.innerText")
+      assert_equal "show star\n", text
+      assert_includes page.("eval", VALUE), "# mine\n", "and nothing is lost here"
+    end
+  end
+
+  # A long error is there to its end, also in a narrow window.
+  def test_a_long_error_is_not_cut
+    open_page do |page|
+      page.("key", "c")
+      assert page.("until", SHOWN)
+      File.write(@path, "show circle.animate { |c, t| c.move(right: Time.now.to_f * 100) }\nshow circle.move(right: 10).pulse(speed: 3)\n")
+      assert page.("until", "!#{SAY}.hidden")
+      assert_equal true, page.("eval", "(() => { #{SAY}.style.maxWidth = '9em'; const s = #{SAY}; return s.clientHeight > 90 && s.scrollHeight <= s.clientHeight; })()")
+    end
+  end
+
   # controls: false: the code is only shown, and the keys go on working.
   def test_a_picture_without_controls
     open_page(PICTURE.sub(/(show.*)/, '\\1, controls: false')) do |page|
       page.("key", "Enter")
       assert page.("until", SHOWN)
       refute page.("eval", WRITING)
+      assert_equal "controls: false", page.("eval", "#{SAY}.innerText"), "and it says why"
       page.("key", "c")
       assert page.("until", "!(#{SHOWN})")
       page.("key", "f")
