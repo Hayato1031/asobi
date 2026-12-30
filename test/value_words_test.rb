@@ -1385,6 +1385,24 @@ class ValueWordsTest < Minitest::Test
     assert_operator ObjectSpace.memsize_of_all(Array) - before, :<, 6_000_000
   end
 
+  # Where a moving picture with a line by a value stands goes by the line where
+  # the value is, in both pictures: at(t) went by the widest one.
+  def test_a_line_by_a_value_on_one_moving_picture_is_measured_where_the_value_is
+    low = by(:music, :low)
+    dot = circle(5).move(up: 3)
+    lined = ->(picture) { picture.outlined(:navy, width: 1 + low * 4) }
+    {
+      "scale" => lined[dot.spin].scale(2, from: :bottom), "rotate" => lined[dot.spin].rotate(40, around: :bottom),
+      "the same value" => lined[dot.drift].scale(height: 1 + low, from: :bottom), "beside" => lined[star.spin].rotate(30).beside(square(4)),
+      "in a row" => lined[star.pulse(to: 2)].rotate(30).repeat(3).in_row, "a block" => lined[star.animate(1) { |s, t| s.scale(1 + t) }.drift].scale(2, from: :bottom)
+    }.each do |name, picture|
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]).each do |v, t|
+        same_picture at(picture.at(t), v), Clock.at(scene, t, Drives["music" => v]), "#{name} at #{t} s and #{v}"
+      end
+    end
+  end
+
   private
 
   def canvas(picture) = Asobi::Reel.of(picture, renderer: :canvas)

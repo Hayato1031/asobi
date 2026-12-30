@@ -1595,7 +1595,7 @@ module Asobi
           inside = into(art.art, step, deep)
           inside && Transformed.new(inside, art.matrix)
         when Room
-          inside = into(art.art, step, deep) unless step.swells? && one_group?(art)
+          inside = into(art.art, step, deep) unless step.swells? && moves_as_one?(art)
           inside ? art.valued(inside, step) : of(step.value, art, step)
         when ValuePart
           base = art.motion.base
@@ -1622,17 +1622,22 @@ module Asobi
         end
       end
 
-      # Is +room+ a group that a motion word moves as one? The reel has a line
-      # by a value around that word (a clock part takes none), so a row of its
-      # pictures is by the line at each place of the value. (A group that
-      # fades is made of frames there, with the line in each of its pictures.)
-      def one_group?(room)
+      # Does a motion word move what is in +room+ as one? The reel has a line by
+      # a value around that word (a clock part takes none), so where it stands
+      # in a row, and its named points, are by the line at each place of the
+      # value. (What fades is made of frames there, and so is what a block of
+      # yours moves, with the line in the pictures.)
+      def moves_as_one?(room)
         part = room.part
         return false unless part.is_a?(Motion) && part.plan.is_a?(Motion::Plan::Word) && !part.plan.stagger
 
+        inside = part.plan.source
+        inside = inside.plan.source while inside.is_a?(Motion) && inside.plan.is_a?(Motion::Plan::Word)
+        return false if inside.is_a?(Motion) && inside.plan.is_a?(Motion::Plan::Frames)
+
         art = room.art
         art = art.art while art.is_a?(Transformed)
-        art.is_a?(Many) && !Clock::SEE_THROUGH.include?(part.plan.is.to_s)
+        !art.is_a?(Clock::Ticking) && !Clock::SEE_THROUGH.include?(part.plan.is.to_s)
       end
 
       # The line of +step+ takes the place of the one +before+ it on +art+
@@ -1807,13 +1812,13 @@ module Asobi
 
     # The part with the moving parts in its pictures as they are now, for
     # the picture of one moment (Room.resolve). A line that was left around a
-    # group that moves as one (ValuePart.one_group?) goes into its pictures.
+    # group that moves as one (ValuePart.moves_as_one?) goes into its pictures.
     def resolved
       return self if Room.resolve(motion.sample).equal?(motion.sample)
 
       base = motion.base
       step = motion.step
-      return ValuePart.on(Room.resolve(base), step) if base.is_a?(Room) && step.is_a?(Step) && step.swells? && ValuePart.one_group?(base)
+      return ValuePart.on(Room.resolve(base), step) if base.is_a?(Room) && step.is_a?(Step) && step.swells? && ValuePart.moves_as_one?(base)
 
       of_now || also(Resolve.new)
     end
