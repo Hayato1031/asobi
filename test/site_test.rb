@@ -2611,6 +2611,7 @@ class SiteTest < Minitest::Test
     assert_equal st["own"]["hand"][4..], st["own"]["stage"][4..], "but no play of its own while it follows"
     assert_in_delta 1.0 / 120, st["own"]["alone"][4], 1e-6, "a stage on its own plays them itself"
     assert_operator st["alonePlayed"], :>, 60
+    assert_equal [[0.25, 0.25], [0.5, 0.5], [0.25, 0.25]], st["hidden"], "its lead hidden: it plays them itself, and once when the lead tells of the same"
 
     m = o["meter"]
     rows = ->(head, kinds) { [[head, 0]] + kinds.map { [_1, 0] } } # OSC's rows only: no "doesn't listen to sound" above them

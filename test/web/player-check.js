@@ -1349,7 +1349,13 @@ const osc = {};
   sp.now = t - 2500; stage.player.osc({ a: "/kick" }); lone.now = t - 2500; alone.player.osc({ a: "/kick" });
   step(1);
   const own = { stage: round(sp.last().drive), hand: round(hp.last().drive), alone: round(lone.last().drive) };
-  osc.stage = { same, own, alonePlayed: lone.draws.filter((d) => d.drive[4] > 0).length };
+  // the hand's window hidden: it draws nothing, but hears and answers the hello of each 2 s. The stage plays by its own ears, and goes on in what it is told
+  hp.document.hidden = true; hp.doc.visibilitychange.forEach((fn) => fn()); step(10);
+  const at = (ms) => { sp.frame(ms - 2500); return round(sp.last().drive).slice(4, 6); };
+  const t0 = f * FR, hear = (m) => { hp.now = m; hand1.player.osc({ a: "/kick" }); sp.now = m - 2500; stage.player.osc({ a: "/kick" }); };
+  hear(t0); const hidden = [at(t0 + 250)];
+  hp.now = t0 + 300; hand1.player.lead(deliver); hidden.push(at(t0 + 500)); hear(t0 + 3000); hidden.push(at(t0 + 3250));
+  osc.stage = { same, own, hidden, alonePlayed: lone.draws.filter((d) => d.drive[4] > 0).length };
 }
 
 // ---- the meter (L): OSC's rows under the sound's --------------------------------
