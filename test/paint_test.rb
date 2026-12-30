@@ -107,6 +107,23 @@ class PaintTest < Minitest::Test
     assert_equal 2, out.to_i, "a tile for the screen's size and one for the recording's"
   end
 
+  # A canvas whose longer side is 540 px (or 270) has a cell of the noise, or two, for each pixel.
+  def test_there_is_grain_at_every_size
+    script = <<~JS
+      const { Canvas, load } = require(process.argv[1]), tiles = [];
+      const { AsobiPaint } = load(process.argv[2], null, () => { const c = Canvas(); Object.defineProperty(c.getContext("2d"), "putImageData", { value: (img) => tiles.push(img.data) }); return c; });
+      const reel = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      for (const w of [400, 539, 540, 541, 270, 1080]) AsobiPaint.prepare(reel).draw(Canvas().getContext("2d"), w, w, { grain: true });
+      console.log(JSON.stringify(tiles.map((data) => { let sum = 0; for (let i = 3; i < data.length; i += 4) sum += data[i]; return sum / 65536; })));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT,
+                                     stdin_data: JSON.generate(reel(circle(20).colored(:crimson), grain: true)))
+    assert status.success?, err
+    strengths = JSON.parse(out)
+    assert_equal 6, strengths.size
+    strengths.each { assert_in_delta strengths[0], _1, strengths[0] * 0.25, strengths.inspect }
+  end
+
   # The deviation of the first effect in a reel, and what the painter blurs by
   # in canvas pixels (from ctx.filter, or from shadowBlur, twice it).
   def blur_of(r, result)
