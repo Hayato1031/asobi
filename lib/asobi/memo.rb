@@ -64,6 +64,16 @@ module Asobi
       end
     end
 
+    # Run the block with notes of its own, also inside another during (a
+    # block that saves a picture while a reel is made of what it answers).
+    def apart
+      around = Thread.current[NOTES]
+      Thread.current[NOTES] = {}
+      yield
+    ensure
+      Thread.current[NOTES] = around
+    end
+
     # The answer for +object+ on the +shelf+ (:box, :svg ...): the one
     # written down earlier, or the block's, written down now. Without notes
     # (outside Memo.during) the block simply runs.

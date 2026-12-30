@@ -280,6 +280,51 @@ class ReelTest < Minitest::Test
     end
   end
 
+  # A reel names the live view's address of its song: its page needs the sound.
+  def test_the_page_of_a_reel_holds_its_song_too
+    with_song("beat.wav", "RIFF not really music".b, volume: 0.5) do |song, dir|
+      reel = Asobi::Reel.of(Asobi.circle, song:)
+      assert_equal Asobi::Reel.html(Asobi.circle, song:), Asobi::Reel.html(reel)
+      assert_equal "/song/#{song.id}", reel["song"]["src"], "the reel itself stays as it is"
+      other = Asobi::Song.open("beat.wav", from: dir)
+      assert_equal Asobi::Reel.html(Asobi.circle, song: other), Asobi::Reel.html(reel, song: other), "a song: you give goes first"
+      beside = reel.merge("song" => { "id" => song.id, "src" => "assets/beat.wav" })
+      assert_includes Asobi::Reel.html(beside), '"src":"assets/beat.wav"'
+
+      File.binwrite(song.path, "another song") # the one of the reel is nowhere now
+      message = assert_raises(ArgumentError) { Asobi::Reel.html(reel) }.message
+      assert_equal "The song of this reel is not here (#{song.id}), and a saved page needs the sound itself. Save the picture " \
+                   'instead of its reel, after its play line, like flower.save("flower.html")', message
+      File.delete(song.path)
+      in_language(:ja) { assert_includes assert_raises(ArgumentError) { Asobi::Reel.html(reel) }.message, "音のファイルそのものが要ります" }
+    end
+    unknown = Asobi::Reel.of(Asobi.circle).merge("song" => { "id" => "0" * 12, "src" => "/song/#{"0" * 12}" })
+    assert_raises(ArgumentError) { Asobi::Reel.html(unknown) }
+  end
+
+  # What a Hash says of itself, not one of its names, makes it a reel.
+  def test_a_hash_with_frames_in_it_is_a_picture_like_any_other
+    [{ "frames" => 4 }, { "frames" => [1, 2] }, { "frames" => 24, "view" => 3 }].each do |data|
+      refute Asobi::Reel.reel?(data)
+      assert_equal Asobi::Reel.html(data.to_art), Asobi::Reel.html(data)
+    end
+    %i[svg canvas].each { |renderer| assert Asobi::Reel.reel?(Asobi::Reel.of(Asobi.circle, renderer:)) }
+    assert Asobi::Reel.reel?(Asobi::Reel.preview(Slide.new(1.0), renderer: :svg))
+  end
+
+  # A block may save a picture of its own while the reel of its motion is made.
+  def test_a_picture_saved_in_a_block_stands_alone
+    dot = Asobi.circle(5).pulse.when_clicked
+    alone = [dot.to_svg, Asobi::Reel.html(dot)]
+    %i[svg canvas].each do |renderer|
+      inside = nil
+      moving = Asobi.motion(0.1) { dot.tap { inside ||= [dot.to_svg, Asobi::Reel.html(dot)] } }
+      reel = Asobi::Reel.of(moving, renderer:)
+      assert_equal alone, inside, renderer.to_s
+      assert_equal JSON.generate(Asobi::Reel.of(Asobi.motion(0.1) { dot }, renderer:)), JSON.generate(reel), "and the reel is the same"
+    end
+  end
+
   def test_a_song_too_big_for_a_page_teaches_and_writes_nothing
     Dir.mktmpdir do |dir|
       big = File.join(dir, "mix.mp3")
