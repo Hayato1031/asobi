@@ -1413,17 +1413,20 @@ class SiteTest < Minitest::Test
       good = JSON.parse(Asobi::Web.run(%(require "asobi"\\nshow circle(radius: 3).spin\\n), "en"))
       bad = JSON.parse(Asobi::Web.run("show circel\\n", "ja"))
       random = JSON.parse(Asobi::Web.run("show circle(Random.new(24).rand * 20)\\n", "en")) # Ruby's own Random
-      puts JSON.generate([good["asobi"], good["error"], bad["error"], defined?(Asobi::Live).inspect, random["error"]])
+      # (the library is one file here: what a word is told about how it is written needs to know that file from the sketch)
+      many = ["circle(1, 2)", "circle.in_ring(4, 5)", "circle.spin(speed: 2)", "circle, bg: :red"].map { JSON.parse(Asobi::Web.run("show \#{_1}\\n", "en"))["error"] }
+      puts JSON.generate([good["asobi"], good["error"], bad["error"], defined?(Asobi::Live).inspect, random["error"], many])
     RUBY
     out, err, status = capture3_utf8({ "ASOBI_LIVE" => nil }, RbConfig.ruby, "-e", script, part("asobi.rb"))
     assert status.success?, err
-    kind, error, bad, live, random = JSON.parse(out.force_encoding(Encoding::UTF_8))
+    kind, error, bad, live, random, many = JSON.parse(out.force_encoding(Encoding::UTF_8))
     assert_equal "canvas", kind
     assert_nil error
     assert_match(/\Aplay\.rb:1 /, bad)
-    assert_includes bad, "もしかして"
+    assert_includes bad, "circle のことですか？"
     assert_equal "nil", live
     assert_nil random
+    ["circle takes one number", "in_ring takes one number", "spin has no speed:", "show has no bg:"].zip(many) { |says, said| assert_includes said, says }
   end
 
   # ruby.wasm's Ruby 4.0 starts without what Ruby loads by itself before a
@@ -1443,8 +1446,8 @@ class SiteTest < Minitest::Test
     fine, loaded, word, method, colour = JSON.parse(out)
     assert_nil fine
     assert_empty loaded
-    assert_includes word, "Did you mean: circle?"
-    assert_includes method, "もしかして：colored"
+    assert_includes word, "did you mean circle?"
+    assert_includes method, "colored のことですか？"
     assert_includes colour, "did you mean :crimson?"
   end
 

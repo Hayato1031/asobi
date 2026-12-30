@@ -129,9 +129,9 @@ class RetiredWordsTest < Minitest::Test
       assert_equal "old.rb:1  shrink は asobi 0.3.0 でなくなりました。かわりに scale を使ってください（1 より大きいと大きく、小さいと小さくなります）。例：scale(0.5)",
                    sketch_error("show circle.shrink\n")
     end
-    # Anything else reads as before, with its did-you-mean.
+    # Anything else is no retired word: a slip of the keyboard is told so.
     error = sketch_error("show circle.colord(:red)\n")
-    assert_match(/\Aold\.rb:1  undefined method .colord./, error)
+    assert_match(/\Aold\.rb:1  asobi has no colord /, error)
     assert_includes error, "colored"
   ensure
     Asobi::Sketch.forget

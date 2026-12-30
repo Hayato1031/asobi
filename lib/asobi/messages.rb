@@ -509,13 +509,17 @@ module Asobi
     def talk(value, word, name, example) = { word:, name:, example:, got: shown(value) }
 
     # +thing+ as a message shows it: as Ruby does, but a value, also one in an
-    # Array, as the sketch has it (by(:music, :low) * 10).
+    # Array, as the sketch has it (by(:music, :low) * 10), and a picture by
+    # that name alone (Ruby writes out all that is in it).
     def shown(thing)
       return thing.code if thing.is_a?(Value)
-      return thing.inspect unless thing.is_a?(Array) && thing.any?(Value)
+      return a_picture if Art === thing
+      return thing.inspect unless thing.is_a?(Array) && thing.any? { Value === _1 || Art === _1 }
 
-      "[#{thing.map { _1.is_a?(Value) ? _1.code : _1.inspect }.join(", ")}]"
+      "[#{thing.first(8).map { shown(_1) }.join(", ")}#{", ..." if thing.size > 8}]"
     end
+
+    def a_picture = Messages.language == :ja ? "絵" : "a picture"
 
     # The error for +value+, which is no number: :need_number, or for a value
     # that is one while the picture plays what SETTLED says (+of+: see above).
