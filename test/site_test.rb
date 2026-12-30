@@ -2656,6 +2656,12 @@ class SiteTest < Minitest::Test
     assert_equal ["aaaa", true], played&.values_at("id", "playing"), "a click starts it"
   end
 
+  def test_player_the_microphone_closes_30_s_after_the_last_picture_that_used_it_whatever_is_saved_meanwhile
+    saves = node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__))["mic"]["saves"]
+    assert_equal [["on", 0]] * 3 + [["off", 1]] * 2, saves["seen"], "a still picture from the 1st second on, saved every 10 s"
+    assert_equal ["on", nil], saves["again"], "used again: open, and no timer"
+  end
+
   # 0.5.0's OSC out (DESIGN.md section 18) on pretend pages: what the player gives
   # its option send (each frame, and as a reaction starts), the meter's rows, and
   # live.html's POST /send of it (test/web/player-check.js). What Ruby then sends:

@@ -1227,6 +1227,20 @@ AudioStub.prototype.createMediaElementSource = function () { return new NodeStub
   const kept = I.sound(); h.click(1);
   out.mic = { refused: [kept.state, kept.song, I.sound().song] };
 }
+{ // open, then a still picture from the 1st second on, saved every 10 s
+  const pg = page(1e12), h = pg.mount(), I = pg.sb.AsobiPlayer._internals, still = { frames: ["<g/>"], fps: 1, view: [0, 0, 9, 9] }, seen = [];
+  let timer = null, stops = 0;
+  pg.sb.AudioContext = AudioStub; AudioStub.prototype.createMediaStreamSource = function () { return new NodeStub(this); };
+  pg.sb.setTimeout = (fn, ms) => { if (ms === 30000) timer = [fn, pg.now + ms]; return ms; }; pg.sb.clearTimeout = (id) => { if (id === 30000) timer = null; };
+  pg.sb.navigator.mediaDevices = { getUserMedia: () => ({ then(yes) { yes({ getTracks: () => [{ stop() { stops++; } }] }); } }) };
+  h.player.update(canvasReel([{ turn: "value", from: "mic" }])); h.click(1);
+  for (pg.now = 1000; pg.now <= 41000; pg.now += 10000) {
+    if (timer && timer[1] <= pg.now) { const [fn] = timer; timer = null; fn(); }
+    seen.push([I.sound().state, stops]); h.player.update({ ...still });
+  }
+  h.player.update(canvasReel([{ turn: "value", from: "mic" }])); h.click(1);
+  out.mic.saves = { seen, again: [I.sound().state, timer] };
+}
 const OSC = ["/bass", "/note", "/fader", "/kick", "/snare"];
 // 0 by(:osc, "/bass"), 1 in: 0..127, 2 in: 1..0.5, 3 on_osc("/kick"), 4 and 5 two turn "osc" reacts of /kick (one
 // sound), 6 a turn "osc" react of /snare (a note, 0.5 s)
