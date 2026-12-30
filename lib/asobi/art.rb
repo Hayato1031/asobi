@@ -1543,14 +1543,16 @@ module Asobi
     # apart and centred on 0 (nil for a size that is nil: it takes no room).
     def starts(sizes, gap = GAP)
       at = 0.0
+      ends = []
       found = sizes.map do |size|
         next nil unless size
 
         start = at
         at += size + gap
+        ends << at - gap
         start
       end
-      half = [at - gap, 0.0].max / 2.0
+      half = (found.compact.min.to_f + ends.max.to_f) / 2.0 # (with a gap below 0 the last one may not be the farthest)
       found.map { _1 && _1 - half }
     end
 
