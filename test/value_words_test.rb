@@ -932,6 +932,47 @@ class ValueWordsTest < Minitest::Test
     assert_equal [-125, -5], [ring.first.bounds.y0, ring.first.bounds.y1].map(&:round)
   end
 
+  # The same, with a motion over it: a group that moves, with a word by a value
+  # and another motion around that. The reel took it for one picture (or had
+  # all of it again for every frame: 169 KB for three bars).
+  def test_a_moving_group_that_follows_a_value_is_taken_apart_under_a_motion
+    x = by(:mouse_x)
+    y = by(:mouse_y)
+    ring = circle(3).repeat(3).in_ring(10 + x * 14)
+    bars = rect(4, 16).repeat(3).in_row(gap: 3)
+    foot = ring.pulse(1, height: 2, from: :bottom)
+    { "a pulse from the foot" => [foot.drift(2).first, 1_000], "that and a fan" => [foot.pulse(1, to: 2).in_fan, 3_000],
+      "that and a row" => [foot.orbit(9).change_each { |c, i| c.move(up: i * 3) }.in_column, 4_000],
+      "that and a trail" => [foot.drift(2).trail(count: 2).in_fan, 8_000],
+      "that and your block" => [foot.animate(0.5) { |c, t| c.scale(1 + t) }.in_fan, 60_000],
+      "still bars" => [bars.drift(2).scale(1 + x).sway(1).in_fan, 2_000], "a row of them" => [bars.drift(2).scale(1 + x).sway(1).in_row, 2_000],
+      "a value in it" => [ring.spin(2).scale(1 + x).drift(2).first, 1_000], "another value in it" => [ring.spin(2).scale(1 + y).drift(2).in_row, 4_000],
+      "three words by values" => [ring.sway(1).scale(1 + y).drift(2).move(up: x * 20).spin(2).in_row, 4_000],
+      "your block" => [ring.fade(2).scale(1 + x).animate(0.5) { |c, t| c.scale(1 + t) }.in_column, 60_000] }.each do |name, (picture, most)|
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture at(picture.at(t), v), Clock.at(scene, t, Drives["mouse_x" => v, "mouse_y" => v]), "#{name} at #{v}, #{t} s"
+      end
+      assert_operator JSON.generate(canvas(picture)).bytesize, :<, most, name
+    end
+  end
+
+  # A size by a value from the foot of what follows another value goes from the
+  # foot of its room, as the first word does also when it is the second.
+  def test_a_second_word_by_the_same_value_goes_around_the_room_too
+    x = by(:mouse_x)
+    y = by(:mouse_y)
+    dot = circle(4 + x * 8)
+    { "after a size" => dot.scale(1 + y * 2).scale(height: 1 + y, from: :bottom), "after a turn" => dot.rotate(y * 60).scale(height: 1 + y, from: :bottom),
+      "two turns" => circle(3).move(up: y * 20).rotate(x * 90, around: :bottom).rotate(x * 90, around: :bottom),
+      "a ring" => circle(3).repeat(3).in_ring(10 + x * 14).rotate(y * 60).scale(height: 1 + y, from: :bottom) }.each do |name, still|
+      scene = Clock.of(still.sway(1))
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture at(still.sway(1).at(t), v), Clock.at(scene, t, Drives["mouse_x" => v, "mouse_y" => v]), "#{name} at #{v}, #{t} s"
+      end
+    end
+  end
+
   # A motion on a group under a value is still a group for a second value: it
   # was arranged as one picture.
   def test_a_moving_group_with_two_values_is_taken_apart

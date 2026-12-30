@@ -1590,6 +1590,7 @@ module Asobi
       #             (Builder#one_part) => that picture
       #   :holed    what Clock.holes made of a reacting picture or a
       #             ValuePart: one met in every frame stays one part
+      #   :split    a Word => its pictures, each with what moves it (Clock.split)
       #   (values.rb: :live_parts, :dressed, :value_keys, :known)
       # Outside Clock.of, a new empty Hash (nothing is kept).
       def note(kind) = Thread.current[NOTE]&.[](kind) || {}.compare_by_identity
@@ -1861,15 +1862,17 @@ module Asobi
         end
       end
 
-      # Is there a part in +node+ that follows a value? (Of frames: in the first.)
-      def valued?(node)
+      # Is there a part in +node+ that follows a value (another than +own+)?
+      # (Of frames: in the first.)
+      def valued?(node, own = nil)
         case node
-        when Many then node.items.any? { valued?(_1) }
-        when HoleArt then node.children.any? { valued?(_1) }
-        when Transformed, Styled, Room then valued?(node.art)
-        when Word, Later, React then valued?(node.child)
-        when Frames then valued?(node.frame.call(0, node.count))
-        else node.is_a?(ValuePart)
+        when Many then node.items.any? { valued?(_1, own) }
+        when HoleArt then node.children.any? { valued?(_1, own) }
+        when Transformed, Styled, Room then valued?(node.art, own)
+        when Word, Later, React then valued?(node.child, own)
+        when Frames then valued?(node.frame.call(0, node.count), own)
+        when ValuePart then own.nil? || !node.value.same_source?(own) || valued?(node.motion.chain.first, own)
+        else false
         end
       end
 
@@ -1893,14 +1896,17 @@ module Asobi
       # and the group's style: [items, style], or nil. A motion word on a
       # group moves each of its pictures alike (0.3's transform went into
       # every picture); a shift_color paints the group, so each picture
-      # takes the colour in a group of its own.
+      # takes the colour in a group of its own. (A word that a value moves is
+      # the same one at every place of it, and asked at each: it is split once.)
       def split(node)
         case node
         when Many then [node.items, node.style]
         when Transformed
           inner = split(node.art)
           inner && [inner.first.map { Asobi.transform(_1, node.matrix) }, Style.transform(inner.last, node.matrix)]
-        when Word then split_word(node)
+        when Word
+          known = note(:split)
+          known.fetch(node) { known[node] = split_word(node) }
         when ValuePart then node.group? ? split(node.many) : nil
         end
       end
