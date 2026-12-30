@@ -824,6 +824,28 @@ class ValueWordsTest < Minitest::Test
     "mouse_y" => ->(motion) { motion.by(:mouse_y) }
   }.freeze
 
+  # A size from one value and a place from another: a motion from a named
+  # point goes from the foot of the biggest one, where the second value has
+  # it. (Looking for the foot of each once went on without end.)
+  def test_a_motion_from_a_point_of_what_follows_two_values
+    pictures = {
+      "a size, then a place" => ->(n, x) { rect(8, 10 + n * 40).move(up: x * 30, right: 5) },
+      "three" => ->(n, x) { triangle(4 + n * 30).move(up: x * 30).move(right: x * 9) },
+      "a look" => ->(n, x) { ellipse(20, 4 + n * 30).shadowed(1 + x * 4) }
+    }
+    pictures.to_a.product(%i[bottom top_left center]) do |(name, make), from|
+      scene = Clock.of(make.call(low, by(:mouse_x)).pulse(every: 1, height: 2, from:))
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |x, t|
+        drives = Drives["music" => 1.0, "mouse_x" => x]
+        same_picture make.call(1.0, x).pulse(every: 1, height: 2, from:).at(t), Clock.at(scene, t, drives), "#{name}, #{from} at #{x}, #{t}"
+      end
+    end
+    # (the foot of all the places, when the size comes after)
+    [rect(8, 10).move(up: by(:mouse_x) * 30).scale(height: 1 + low), square(4 + low * 30).move(up: by(:mouse_x) * 30).rotate(40, around: :left)].each do |picture|
+      assert_equal %w[mouse_x music], reacts(Clock.of(picture.pulse(height: 2, from: :bottom))).map { _1.fields[:from] }.uniq.sort
+    end
+  end
+
   # One by one, a beat turns each picture that follows a value by itself,
   # where the reel had every frame of the group again for each place of the
   # value (bars on a beat: 320 KB and seconds for each save).

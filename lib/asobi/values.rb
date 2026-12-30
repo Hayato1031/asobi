@@ -865,10 +865,12 @@ module Asobi
       # has the middle.
       def alone(item, anchor = :center)
         return unless (part = whole(item))
-        return if part.motion.steady?(anchor)
+        home = ValuePart::Homed.new(anchor:)
+        # (a part with one that follows another value in it is never steady: at home once is enough)
+        return if part.motion.steady?(anchor) || part.motion.step == home
 
         back = ValuePart::Follow.new(part:, anchor:, way: 1)
-        [ValuePart.unplaced(part).first.also(ValuePart::Homed.new(anchor:)), # (the same one wherever it stands)
+        [ValuePart.unplaced(part).first.also(home), # (the same one wherever it stands)
          ->(node, room = nil) { ValuePart.at_home(node, item) || ValuePart.of(part.value, node, back).fit(room) }]
       end
 
