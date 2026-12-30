@@ -709,6 +709,8 @@ module Asobi
       case node
       when Transformed
         inner = thickest(node.art)
+        return inner if node.matrix.translation?
+
         times = Room.most_stretch(node.matrix)
         times > 1.0 ? inner * times : inner
       when Styled then node.style.key?(:stroke) ? 1.0 : thickest(node.art)

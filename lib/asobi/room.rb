@@ -852,9 +852,9 @@ module Asobi
         keep(k, picture)
       end
 
-      # (Of a big crowd every fourth frame, and the last: it takes time.)
+      # (Of more than a few pictures every fourth frame, and the last: it takes time.)
       def thicken(picture, k = 0)
-        return if k % 4 != 0 && k != @count - 1 && picture.is_a?(Many) && picture.items.size > 50
+        return if k % 4 != 0 && k != @count - 1 && picture.is_a?(Many) && picture.items.size > 8
 
         times = Style.thickest(picture)
         @times = times if times > @times

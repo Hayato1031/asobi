@@ -1930,16 +1930,17 @@ module Asobi
     # The pictures of a value part, for each place of the value from 0 to 1.
     # Its room is the part's own (Strip#room), so nobody measures them. Those
     # that are kept stay to the end of the build, as they are not asked for
-    # in order (Canvas::Builder#look_along); a part made in a frame of your
-    # block is one of many, and keeps none.
+    # in order (Canvas::Builder#look_along).
     class Along < Film
       def initialize(places, &) = super(1.0, places, value: true, &)
-      def worth?(*) = super && Clock.building?
 
       private
 
       def draw(i, count) = [at(*moment(i, count)), nil]
       def let_go(_k) = nil
+
+      # (Seven places of 61 tell how wide a line gets on the way.)
+      def thicken(picture, k = 0) = (super if (k % 10).zero? || k == @count - 1)
     end
 
     class << self
