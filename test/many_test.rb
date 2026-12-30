@@ -355,4 +355,33 @@ class ManyTest < Minitest::Test
     assert_equal 0, one.first(0).size
     assert_raises(ArgumentError) { one.take(-1) }
   end
+
+  # A picture that was made bigger has its line made bigger with it: 5 around a
+  # circle made 4 times as big is 20. The group's box had 5, and what was saved
+  # was cut at its edges.
+  def test_the_line_around_a_bigger_group_has_room
+    dots = circle(3) + circle(2)
+    wide = (3 * 4 + 10) * 2
+    assert_size dots.scale(4).outlined(:navy, width: 5).bounds, wide
+    assert_size circle(3).scale(4).outlined(:navy, width: 5).bounds, wide
+    assert_size ((dots.scale(2) + circle(1)).scale(2) + circle(1)).outlined(:navy, width: 5).bounds, wide
+    assert_size dots.scale(4).outlined(:navy, width: 5).opacity(0.5).bounds, wide
+    assert_size Asobi::Motion.extent(dots.scale(4).pulse(to: 1).one_by_one.outlined(:navy, width: 5)), wide
+    assert_size dots.scale(width: 4).outlined(:navy, width: 5).bounds, wide, 11
+    size = by(:slider, :size)
+    assert_size (circle(3 * size) + circle(1)).scale(4).outlined(:navy, width: 5).bounds, wide
+    assert_size (circle(3).scale(4).spin.when_clicked + circle(1)).outlined(:navy, width: 5).bounds, wide
+    # Not made bigger: as before.
+    assert_size dots.outlined(:navy, width: 5).bounds, 11
+    assert_size dots.scale(0.5).outlined(:navy, width: 5).bounds, 8
+    [:svg, :canvas].each do |renderer|
+      moving = dots.scale(4).fade(every: 2).one_by_one.outlined(:navy, width: 5)
+      assert_operator Asobi::Reel.of(moving, renderer:)["view"][2], :>=, wide, renderer
+    end
+  end
+
+  def assert_size(box, width, height = width)
+    assert_in_delta width, box.width, 1e-6
+    assert_in_delta height, box.height, 1e-6
+  end
 end

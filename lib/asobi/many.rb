@@ -197,9 +197,7 @@ module Asobi
     end
 
     def box(m)
-      inner = Asobi::Box.union(layers.map { _1.box(m) })
-      inner = inner.grow_under(m, Asobi::Style.stroke_width(style) / 2.0) if inner && Asobi::Style.stroked?(style)
-      Asobi::Effects.grow(inner, style[:effects], m)
+      Asobi::Effects.grow(Asobi::Style.around(layers, style, m), style[:effects], m)
     end
 
     # --- arranging ---------------------------------------------------------

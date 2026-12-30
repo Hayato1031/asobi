@@ -168,4 +168,5 @@ module Asobi
   end
 end
 
-exit Asobi::CLI.main(ARGV)
+# (Emptied: gets in a sketch asks the keyboard, not the file named here.)
+exit Asobi::CLI.main(ARGV.slice!(0..))

@@ -804,4 +804,17 @@ class SketchTest < Minitest::Test
     assert first["pending"]
     assert_equal [60], frame_counts(Asobi::Sketch.finish)
   end
+
+  # `if __FILE__ == $0`, as in any Ruby file: with ruby the picture went away at
+  # the first save, with asobi there was none.
+  def test_the_sketch_is_the_program_while_it_runs
+    was = $0
+    ["if __FILE__ == $0", "if $PROGRAM_NAME == __FILE__"].each do |asks|
+      path = sketch("show circle(7) #{asks}\n", name: "絵.rb")
+      2.times { assert_nil Asobi::Sketch.evaluate(path)["error"], asks }
+      assert_nil Asobi::Sketch.run("show circle(7) #{asks}\n", name: "play.rb")["error"], asks
+    end
+    assert_match(/oops/, Asobi::Sketch.run("$0\nraise 'oops'\n")["error"])
+    assert_equal was, $0
+  end
 end

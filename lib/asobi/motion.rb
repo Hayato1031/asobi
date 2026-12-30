@@ -1255,13 +1255,17 @@ module Asobi
       @item_reaches = Memo.during { Motion.item_reaches_of(self) }
     end
 
-    # How much the motion can enlarge what it moves (a pulse to 2: 2; one
-    # to 2 across and 4 down: 4).
+    # How many times thicker a line put on the motion may get in it: what it
+    # moves was made bigger (Style.thickest; of frames, at five moments), and
+    # a pulse to 2 doubles it (one to 2 across and 4 down: 4).
     def scale_bound
-      return 1.0 unless @plan.is_a?(Plan::Word)
-
-      inner = @plan.source.is_a?(Motion) ? @plan.source.scale_bound : 1.0
-      @plan.is == :pulse ? inner * [1.0, @plan.params[:to], @plan.params[:height]].compact.max : inner
+      @scale_bound ||=
+        if @plan.is_a?(Plan::Word)
+          source = @plan.source
+          inner = source.is_a?(Motion) ? source.scale_bound : Style.thickest(Asobi.art(source))
+          @plan.is == :pulse ? inner * [1.0, @plan.params[:to], @plan.params[:height]].compact.max : inner
+        else [0.0, 0.25, 0.5, 0.75, 0.999].filter_map { at(every * _1) }.map { Style.thickest(_1) }.max || 1.0
+        end
     end
 
     def staggerable? = !@stagger.nil?

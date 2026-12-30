@@ -409,6 +409,20 @@ class KaleidoscopeTest < Minitest::Test
     end
   end
 
+  # The box of the picture may reach into a wedge where there is nothing of
+  # the picture itself: beside a point of the star, between two dots.
+  def test_a_slice_that_catches_only_an_empty_corner_of_the_box_does_not_look
+    dots = circle(5).repeat(2).in_column(gap: 40)
+    [star(5, 25).move(right: 30).kaleidoscope(5), triangle(24).move(right: 25, up: 25).kaleidoscope(6),
+     dots.move(right: 30).kaleidoscope(8), dots.move(right: 30).kaleidoscope(8, mirror: false), dots.move(down: 30).kaleidoscope(3),
+     rect(4, 60).move(down: 30).kaleidoscope(3), circle(4).repeat(2).in_row(gap: 40).kaleidoscope(6),
+     circle(3).repeat(5).in_ring(22).move(right: 30).kaleidoscope(5)].each_with_index do |k, i|
+      refute_nil facing(k), "picture #{i} is looked at by the slice where it is"
+    end
+    dot = circle(5).move(right: 30, up: 22.5)
+    assert_equal dot.kaleidoscope(8).size, dots.move(right: 30).kaleidoscope(8).size
+  end
+
   def test_the_facing_slice_shows_the_picture_where_it_is
     pic = star(5, 20).move(down: 40, left: 6)
     k = pic.kaleidoscope(6)

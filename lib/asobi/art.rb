@@ -675,6 +675,49 @@ module Asobi
 
     def stroked?(style) = style[:stroke] && style[:stroke] != "none"
     def stroke_width(style) = style[:stroke_width] || 1.0
+
+    # The box of a group's pictures under +m+ (nil: nothing to see) with the
+    # line of its +style+ around them. A picture that was made bigger has its
+    # line made bigger with it: ((circle + star).scale(4).outlined(width: 3)).
+    def around(items, style, m)
+      inner = Box.union(items.map { _1.box(m) })
+      return inner unless inner && stroked?(style)
+
+      half = stroke_width(style) / 2.0
+      Box.union([inner.grow_under(m, half), *items.filter_map { thicker(_1, m, half) }])
+    end
+
+    # The box of what in +node+ was made bigger, with the line of the group
+    # around it (+half+ of its width); nil when there is nothing like that.
+    def thicker(node, m, half, bigger = false)
+      case node
+      when Transformed then thicker(node.art, m * node.matrix, half, bigger || Room.most_stretch(node.matrix) > 1.000001)
+      when Styled, Many
+        return if node.style.key?(:stroke) || (node.is_a?(Many) && node.deep?) # (a line of its own)
+
+        inside = node.is_a?(Many) ? Box.union(node.layers.filter_map { thicker(_1, m, half, bigger) }) : thicker(node.art, m, half, bigger)
+        Effects.grow(inside, node.style[:effects], m)
+      when Room, Reaction, Clock::Ticking # (a moving picture: what it holds at this moment)
+        times = thickest(node)
+        bigger || times > 1.000001 ? node.box(m)&.grow_under(m, half * times) : nil
+      else bigger ? node.box(m)&.grow_under(m, half) : nil
+      end
+    end
+
+    # How many times thicker than itself the line of a group gets in +node+.
+    def thickest(node)
+      case node
+      when Transformed then thickest(node.art) * [Room.most_stretch(node.matrix), 1.0].max
+      when Styled then node.style.key?(:stroke) ? 1.0 : thickest(node.art)
+      when Room then thickest(node.art)
+      when Reaction
+        m = node.motion
+        (m.respond_to?(:moments) ? m.moments.values_at(0, -1).map { m.picture(_1) } : [m.at(0)]).compact.map { thickest(_1) }.max || 1.0
+      when Clock::Ticking then node.child ? thickest(node.child) : 1.0
+      when Many then node.style.key?(:stroke) || node.deep? ? 1.0 : node.layers.map { thickest(_1) }.max || 1.0
+      else 1.0
+      end
+    end
     def effects_only?(style) = style.key?(:effects) && (style.keys & PAINT).empty?
     # Only colours, lines and opacity: no effects and no gradient (a
     # gradient is only ever a fill or a stroke).
@@ -892,6 +935,7 @@ module Asobi
       first = mirror ? 0.0 : -width / 2 # where the first slice starts, clockwise from straight up
       # The same windows at every moment: big enough for the whole loop.
       seen = facing(thing, slices, mirror, count, width, first)
+      seen &&= looking(thing, seen, slices, mirror, count, width, first)
       return Asobi.change(thing) { Many.new([]) } if seen.nil?
 
       j, sight = seen
@@ -959,6 +1003,64 @@ module Asobi
 
       best = [0, *starts.tally.sort_by { -_2 }.map(&:first)].max_by.with_index { |j, i| [sees[j], -i] }
       best unless best.zero?
+    end
+
+    # What facing answers goes by the box of the picture, and there may be
+    # nothing of the picture itself in that corner of its box (star(5, 25)
+    # .move(right: 30), two dots one over the other). Then the slice that sees
+    # most of it, asked of each picture of a group and along the slice's edges.
+    # (Words stay: what their letters fill of their box is not known.)
+    def looking(thing, seen, slices, mirror, count, width, first)
+      pieces = pieces(thing)
+      boxes = pieces.filter_map { _1.(IDENTITY) }
+      sees = ->(k, piece) { glimpse(piece, first + (k * width), width) }
+      return seen if boxes.empty? || boxes.any?(&:words) || pieces.any? { sees.(seen[0], _1) > 0.01 }
+
+      towards = [Box.union(boxes), *boxes].map { |b| ((((Math.atan2(b.cx, -b.cy) * 180 / Math::PI) - first) % 360) / width).floor % count }.uniq
+      most, best = towards.map.with_index { |k, i| [pieces.sum { sees.(k, _1) }, -i, k] }.max.values_at(0, 2)
+      return seen if most <= 0.01
+
+      seen(extent(thing, undo(best, slices, mirror)), mirror, width, first, best) || seen
+    end
+
+    # The pictures of a group, each as what answers its box once moved by a
+    # matrix. A motion, a picture with an effect and a big crowd are one.
+    MOST_PIECES = 200
+
+    def pieces(thing)
+      whole = [->(m) { extent(thing, m) }]
+      return whole if defined?(Motion) && Motion.reach(thing).is_a?(Motion)
+
+      found = []
+      waiting = [[Asobi.art(thing), IDENTITY]]
+      while (art, m = waiting.pop)
+        case art
+        when Transformed then waiting << [art.art, m * art.matrix]
+        when Styled, Many
+          if !Style.plain?(art.style) then found << [art, m]
+          elsif art.is_a?(Styled) then waiting << [art.art, m]
+          else waiting.concat(art.items.map { [_1, m] })
+          end
+        else found << [art, m]
+        end
+        return whole if found.size + waiting.size > MOST_PIECES
+      end
+      found.map { |art, m| ->(turn) { art.box(turn * m) } }
+    end
+
+    # How much of +piece+ the wedge from +from+ may show: the part of its box
+    # there that is also in its box as it lies along either edge.
+    def glimpse(piece, from, width)
+      return 0 unless (box = piece.(IDENTITY))
+
+      [from, from + width].reduce(window(box, from, from + width)) do |corners, degrees|
+        next corners if corners.size < 3
+
+        turn = Affine.rotate(-degrees)
+        b = piece.(turn)
+        [[turn.a, turn.c, b.x1], [-turn.a, -turn.c, -b.x0], [turn.b, turn.d, b.y1], [-turn.b, -turn.d, -b.y0]]
+          .reduce(corners) { |polygon, (nx, ny, c)| keep(polygon, nx, ny, c) }
+      end.then { |corners| corners.size < 3 ? 0 : area(corners) }
     end
 
     # Is there next to nothing of this box, away from the origin, in the first

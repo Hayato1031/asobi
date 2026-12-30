@@ -286,7 +286,9 @@ module Asobi
         when Path then path_reach(node, m)
         when Transformed then reach(node.art, m * node.matrix)
         when Styled then styled_reach(reach(node.art, m), node.style, m)
-        when Many then styled_reach(node.layers.filter_map { reach(_1, m) }.max, node.style, m)
+        when Many
+          line = Style.stroked?(node.style) ? node.layers.map { Style.thickest(_1) }.max : nil
+          styled_reach(node.layers.filter_map { reach(_1, m) }.max, node.style, m, line)
         when Shared then reach(node.art, m)
         when Tiling then reach(node.plan || node.art, m) # (as big as its box says)
         when Room then stand_in_reach(node, m)
@@ -384,10 +386,11 @@ module Asobi
         [corners, Math.hypot(x, y) + r * most_stretch(m)].min
       end
 
-      def styled_reach(reach, style, m)
+      # +thicker+: how many times wider the line gets inside (Style.thickest).
+      def styled_reach(reach, style, m, thicker = nil)
         return nil unless reach
 
-        reach += Style.stroke_width(style) / 2.0 * farthest_stretch(m) if Style.stroked?(style)
+        reach += Style.stroke_width(style) / 2.0 * farthest_stretch(m) * (thicker || 1.0) if Style.stroked?(style)
         style[:effects]&.each do |key, value|
           value, n = value.is_a?(Effects::Stretched) ? [value.value, m * value.matrix] : [value, m]
           case key

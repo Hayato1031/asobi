@@ -301,6 +301,21 @@ module Asobi
       # File.expand_path that survives the same (the folder it starts from too).
       def expand_path(path) = File.expand_path(utf8_path(path), utf8_path(Dir.pwd))
 
+      # `if __FILE__ == $0` is true in a sketch, as it is for ruby itself: +path+
+      # is the program while it runs. (Only for a sketch that asks: it also
+      # changes what the computer lists as the name of this process.)
+      def as_program(code, path)
+        return yield unless code.scrub.match?(/\$0|\$PROGRAM_NAME/)
+
+        was = $PROGRAM_NAME
+        $PROGRAM_NAME = path
+        begin
+          yield
+        ensure
+          $PROGRAM_NAME = was
+        end
+      end
+
       # The script being run by plain `ruby x.rb`, or nil (irb, ruby -e ...).
       def script_file
         return nil if defined?(::IRB) || defined?(::Pry)
@@ -431,7 +446,7 @@ module Asobi
           def main.inspect = "main"
           def main.to_s = "main"
           @main = main
-          run_on(main, code, path)
+          as_program(code, path) { run_on(main, code, path) }
         rescue SystemExit
           # a sketch that says exit still gets to show what it showed
         rescue *MISTAKES => e

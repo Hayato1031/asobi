@@ -86,6 +86,26 @@ class MidiPageTest < Minitest::Test
     end
   end
 
+  # The display of L goes on in a second column: with 32 knobs (the
+  # most there can be) the device and the first ones were above the window.
+  def test_the_names_of_many_knobs_stay_in_the_window
+    open_page(<<~RUBY) do |page|
+      require "asobi"
+      bpm on_midi(:clock)
+      show (0...32).map { |i| circle(2 + by(:midi, cc: 20 + i) * 4) }.to_art.in_ring(80) + circle(9).pulse(beats: 1)
+    RUBY
+      assert page.("until", '!!document.querySelector("canvas.asobi-canvas") && document.querySelector("canvas.asobi-canvas").width > 0'), "drawn"
+      page.("key", "l")
+      assert page.("until", "#{ROWS}.length > 32"), page.("eval", ROWS).inspect
+      left, top, right, bottom = page.("eval", <<~JS)
+        (() => { const all = [...document.querySelectorAll(".asobi-meter .asobi-note")].map((r) => r.getBoundingClientRect());
+          return [Math.min(...all.map((r) => r.left)), Math.min(...all.map((r) => r.top)), innerWidth - Math.max(...all.map((r) => r.right)), innerHeight - Math.max(...all.map((r) => r.bottom))]; })()
+      JS
+      assert_operator [left, top, right, bottom].min, :>=, 0, [left, top, right, bottom].inspect
+      assert_in_delta 10, right, 1, "still at the right"
+    end
+  end
+
   private
 
   # Connected (at a click; the stage takes none, it connects when another window is
@@ -115,11 +135,11 @@ class MidiPageTest < Minitest::Test
   end
 
   # The live view of the picture in Chrome (web/write-check.mjs says what can be asked).
-  def open_page
+  def open_page(code = PICTURE)
     node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
     skip "node is not installed" unless node
     path = File.join(@dir, "pads.rb")
-    File.write(path, PICTURE)
+    File.write(path, code)
     ready = Queue.new
     @run = Thread.new { Asobi::Live.run(path, port: 0, open: false, out: StringIO.new) { ready << _1 } }
     @server = Timeout.timeout(20) { ready.pop }

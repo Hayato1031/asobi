@@ -190,6 +190,10 @@ module Asobi
     def eql?(other) = to_f.eql?(Beats.plain(other))
     def hash = to_f.hash
 
+    # list[beats(2)], "ab" * beats(1): as the seconds, where Ruby wants a whole
+    # number.
+    def to_int = to_f.to_int
+
     # How many beats of a tempo of +tempo+ a minute it lasts.
     def at(tempo) = bpm == tempo ? count : to_f * tempo / 60
 

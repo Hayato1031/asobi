@@ -353,6 +353,8 @@ module Asobi
           end
           art = art.art
         end
+        return false if @measure && !spill.zero? && Room.most_stretch(m) > 1.000001 # (the line is thicker there)
+
         x = num(m.e)
         y = num(m.f)
         if m.translation?
@@ -691,6 +693,7 @@ module Asobi
       # measured of it so far is in its own box.
       def read_settled(art, fill, stroke, width, spill)
         reach(art.box(IDENTITY), spill) if @measure
+        reach(Style.thicker(art, IDENTITY, spill), 0) if @measure && !spill.zero?
         art = @film.settle(art, @met ||= {}.compare_by_identity) if @film
         read_nodes(art, fill, stroke, width)
       end

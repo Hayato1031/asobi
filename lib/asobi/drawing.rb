@@ -240,7 +240,7 @@ module Asobi
         return look ? painter.styled(look, node.art) : painter.nothing
       end
 
-      look = style(node.style, group: true) { Box.union(node.items.map { _1.box(IDENTITY) }) }
+      look = style(node.style, group: node.items) { Box.union(node.items.map { _1.box(IDENTITY) }) }
       look = look.merge(tiles: true) if look && slices?(node.items)
       look ? painter.group(look, node.items) : painter.nothing
     end
@@ -307,7 +307,7 @@ module Asobi
     #
     # Answers nil when the picture is clipped by a window that shows nothing:
     # then nothing at all is drawn, as its box (nil) already says.
-    def style(style, group: false)
+    def style(style, group: nil)
       return style if Style.plain?(style)
 
       box = yield
@@ -320,22 +320,23 @@ module Asobi
       end
       if group && spread && (out[:fill].is_a?(Hash) || out[:stroke].is_a?(Hash))
         area = Box.union([Box.new(*spread.deconstruct), box]) # (its words are those of now: what they were in another frame is no part of the picture)
-        area = area.grow(Style.stroke_width(style) / 2.0) if Style.stroked?(style)
+        area = Box.union([area.grow(Style.stroke_width(style) / 2.0), Style.around(group, style, IDENTITY)]) if Style.stroked?(style)
         out[:sheet] = { paint: out[:fill].is_a?(Hash) ? :fill : :stroke, box: area.whole }
       end
-      return nil if style[:effects] && !effects(out, style, box)
+      return nil if style[:effects] && !effects(out, style, group ? Style.around(group, style, IDENTITY) : box && lined(box, style))
 
       out
     end
 
+    def lined(box, style) = Style.stroked?(style) ? box.grow(Style.stroke_width(style) / 2.0) : box
+
     # The effects of +style+, worked out one by one into +out+. Each one
-    # covers the box of everything before it (the picture, its line, and
-    # the effects already applied). An effect on a picture with nothing to
+    # covers the box of everything before it (the picture and its line: +box+,
+    # and the effects already applied). An effect on a picture with nothing to
     # see is left out. Answers false when a clip's window shows nothing (so
     # nothing at all is drawn), true otherwise.
     def effects(out, style, box)
       current = box
-      current = current.grow(Style.stroke_width(style) / 2.0) if current && Style.stroked?(style)
       list = []
       blend = nil
       style[:effects].each do |key, value|

@@ -22,6 +22,10 @@ For playing live. A picture keeps the beat of the music outside, follows the kno
 - Fixed: `show` in a `Thread`, or inside a block, started a second asobi after `Ctrl-C`.
 - Fixed: a picture that follows one value, with an effect, and then gets a colour or a line from another (`wave(80, 10 + by(:mouse_y) * 20).glowing.colored(hsl(by(:mouse_x) * 300))`) is drawn. It was "stack level too deep".
 - Fixed: `kaleidoscope` shows a picture away from the middle whose size or place follows a value (`circle(6 + by(:slider, :size) * 14).move(right: 20).kaleidoscope(8)`). It was blank at most of the values.
+- Fixed: `kaleidoscope` was blank for some still pictures away from the middle, too: `star(5, 25).move(right: 30).kaleidoscope(5)`, two dots one over the other. The slice that looked had only an empty corner of the picture's box.
+- Fixed: a group made bigger and then outlined (`(circle + star).scale(4).outlined(:navy, width: 3)`) was cut at the edges of the window, the `.svg` and the `.html`. Its line is made bigger with it, and the room for it was not. The same for a picture that moves.
+- Fixed: `if __FILE__ == $0` around `show`, as in many Ruby files, is true in a sketch. With `ruby flower.rb` the picture went away at the first save, and with `asobi flower.rb` there was none.
+- Fixed: `gets` in a sketch started with `asobi flower.rb` reads what you type. It read the lines of the sketch.
 - Fixed: in a group where only some pictures follow a value, all of them react. Those that follow one went on by themselves, and only the others waited for the beat or the click.
 - Errors teach how to write the line, not only which value fits. Ruby alone used to answer: "wrong number of arguments (given 3, expected 0..1)". Now you read what is wrong and an example that works, in English or Japanese:
   - too many or too few numbers (`circle(100, 100, 20)`), and a name that a word does not have (`spin(speed: 2)`).

@@ -122,6 +122,13 @@ class TempoTest < Minitest::Test
     assert_equal 60 * 4 / 140.0, Asobi.motion(beats(4)) { circle }.every
   end
 
+  def test_beats_do_where_ruby_wants_a_whole_number
+    assert_equal :c, %i[a b c][beats(4)]
+    assert_equal "abab", "ab" * beats(4)
+    assert_equal [1, 2], [1, 2, 3].first(beats(4))
+    assert_equal [0, 0], Array.new(beats(5), 0)
+  end
+
   def test_one_by_one_and_trail_take_seconds_from_beats
     dots = circle(3).repeat(6).in_ring(20)
     same_motion dots.pulse(beats: 2).one_by_one(gap: beats(0.25)), dots.pulse(every: 1).one_by_one(gap: 0.125)
