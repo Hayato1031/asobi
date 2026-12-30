@@ -273,6 +273,19 @@ class WritingErrorsTest < Minitest::Test
     assert_operator Asobi::Check.shown([circle] * 1000).size, :<, 120
   end
 
+  # A list may hold itself, and a list in a list as deep as it likes.
+  def test_a_list_in_itself_in_a_message
+    round = [circle, 1]
+    round.unshift(round)
+    assert_equal "[[...], a picture, 1]", Asobi::Check.shown(round)
+    twice = [circle]
+    assert_equal "[[a picture], [a picture], 2]", Asobi::Check.shown([twice, twice, 2])
+    deep = 10_000.times.reduce(circle) { |list, _| [list] }
+    assert_operator Asobi::Check.shown(deep).size, :<, 40
+    assert_equal "[1, [2, [3]]]", Asobi::Check.shown([1, [2, [3]]])
+    assert_match(/You gave \[\[\.\.\.\], a picture\]\.\z/, told("a = [circle]; a.unshift(a); show circle(a)"))
+  end
+
   # The block has it right, or has the two the other way round, or takes only one.
   def test_a_block_that_takes_both
     turned = "The block of animate gets the picture first and t"

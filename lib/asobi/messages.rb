@@ -510,13 +510,15 @@ module Asobi
 
     # +thing+ as a message shows it: as Ruby does, but a value, also one in an
     # Array, as the sketch has it (by(:music, :low) * 10), and a picture by
-    # that name alone (Ruby writes out all that is in it).
-    def shown(thing)
+    # that name alone (Ruby writes out all that is in it). An Array inside
+    # itself, or three deep (+around+: the ones it is in), is only [...].
+    def shown(thing, around = [])
       return thing.code if thing.is_a?(Value)
       return a_picture if Art === thing
-      return thing.inspect unless thing.is_a?(Array) && thing.any? { Value === _1 || Art === _1 }
+      return thing.inspect unless thing.is_a?(Array) && thing.any? { Value === _1 || Art === _1 || Array === _1 }
+      return "[...]" if around.size > 2 || around.any? { _1.equal?(thing) }
 
-      "[#{thing.first(8).map { shown(_1) }.join(", ")}#{", ..." if thing.size > 8}]"
+      "[#{thing.first(8).map { shown(_1, [*around, thing]) }.join(", ")}#{", ..." if thing.size > 8}]"
     end
 
     def a_picture = Messages.language == :ja ? "絵" : "a picture"
