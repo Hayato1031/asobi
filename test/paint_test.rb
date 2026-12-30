@@ -107,6 +107,41 @@ class PaintTest < Minitest::Test
     assert_equal 2, out.to_i, "a tile for the screen's size and one for the recording's"
   end
 
+  # A canvas whose longer side is 540 px (or 270) has a cell of the noise, or two, for each pixel.
+  def test_there_is_grain_at_every_size
+    script = <<~JS
+      const { Canvas, load } = require(process.argv[1]), tiles = [];
+      const { AsobiPaint } = load(process.argv[2], null, () => { const c = Canvas(); Object.defineProperty(c.getContext("2d"), "putImageData", { value: (img) => tiles.push(img.data) }); return c; });
+      const reel = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      for (const w of [400, 539, 540, 541, 270, 1080]) AsobiPaint.prepare(reel).draw(Canvas().getContext("2d"), w, w, { grain: true });
+      console.log(JSON.stringify(tiles.map((data) => { let sum = 0; for (let i = 3; i < data.length; i += 4) sum += data[i]; return sum / 65536; })));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT,
+                                     stdin_data: JSON.generate(reel(circle(20).colored(:crimson), grain: true)))
+    assert status.success?, err
+    strengths = JSON.parse(out)
+    assert_equal 6, strengths.size
+    strengths.each { assert_in_delta strengths[0], _1, strengths[0] * 0.25, strengths.inspect }
+  end
+
+  # A value turns the frames of a block as it does a word: each copy of a trail, and each picture of a
+  # row that goes one by one, is as far behind as its delay. Where the circles are (view units), at 0.5 and 0.75.
+  def test_frames_a_value_turns_are_as_late_as_their_delay
+    script = <<~JS
+      const { Recorder, load } = require(process.argv[1]), { AsobiPaint, AsobiCheck } = load(process.argv[2], process.argv[3], () => Recorder());
+      console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).map((reel) => [0.5, 0.75].map((v) => {
+        const c = Recorder(400, 400);
+        AsobiPaint.prepare(AsobiCheck.reel(reel)).draw(c.getContext("2d"), 400, 400, { drive: [v], view: [-200, -200, 400, 400] });
+        return c.shapes.filter((s) => s.path === "arc").map((s) => Math.round(s.m[4] - 200)).sort((a, b) => a - b);
+      }))));
+    JS
+    slide = ->(picture) { picture.animate(1) { |c, t| c.move(right: 100 * t) } }
+    reels = [slide[circle(5)].trail(2, gap: 0.25), slide[circle(5).repeat(3).in_column].one_by_one(gap: 0.25), slide[circle(5)]].map { reel(_1.by(:slider, :a)) }
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(reels))
+    assert status.success?, err
+    assert_equal [[[0, 25, 50], [25, 50, 75]], [[0, 25, 50], [25, 50, 75]], [[50], [75]]], JSON.parse(out)
+  end
+
   # The deviation of the first effect in a reel, and what the painter blurs by
   # in canvas pixels (from ctx.filter, or from shadowBlur, twice it).
   def blur_of(r, result)

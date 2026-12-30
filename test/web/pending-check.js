@@ -512,12 +512,14 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   run(50);
   n = log.length;
   button2.listeners.click.forEach((fn) => fn({}));
-  let copies = 0; // (only counted: here the shapes of a canvas copied over itself would double each time)
-  recorders[1].stream.canvas.getContext().drawImage = () => { copies++; };
+  let copies = 0, over; // (only counted, and how: here the shapes of a canvas copied over itself would double each time)
+  const filmed = recorders[1].stream.canvas.getContext();
+  filmed.drawImage = () => { copies++; over = filmed.globalCompositeOperation; };
   const lasts = (ms) => { const from = [film(n).length, copies]; run(ms); return [film(n).length - from[0], copies - from[1]]; };
   recording.still = { fps: recorders[1].stream.fps, first: film(n).length, going: lasts(500) };
   t.player.update(reel(["draw", 0, 0]));
   recording.still.saved = lasts(500);
+  recording.still.over = over;
   t.player.update(spin());
   recording.still.moves = lasts(500);
   button2.listeners.click.forEach((fn) => fn({}));

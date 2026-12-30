@@ -2611,6 +2611,7 @@ class SiteTest < Minitest::Test
     assert_equal st["own"]["hand"][4..], st["own"]["stage"][4..], "but no play of its own while it follows"
     assert_in_delta 1.0 / 120, st["own"]["alone"][4], 1e-6, "a stage on its own plays them itself"
     assert_operator st["alonePlayed"], :>, 60
+    assert_equal [[0.25, 0.25], [0.5, 0.5], [0.25, 0.25]], st["hidden"], "its lead hidden: it plays them itself, and once when the lead tells of the same"
 
     m = o["meter"]
     rows = ->(head, kinds) { [[head, 0]] + kinds.map { [_1, 0] } } # OSC's rows only: no "doesn't listen to sound" above them
@@ -2641,6 +2642,24 @@ class SiteTest < Minitest::Test
       assert_equal [{ "on" => 4568 }, { "a" => "/bass", "v" => 0.62 }, { "a" => "/kick" }, { "a" => "/bass", "v" => 0.62, "was" => 1 }, nil,
                     { "__proto__" => { "a" => "/kick" } }], l["calls"], "#{where}: what JSON.parse gives, to player.osc (which checks it)"
     end
+  end
+
+  def test_player_a_button_that_was_clicked_keeps_no_keys
+    assert_equal [false, false, true], node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__))["focus"],
+                 "Space after ● Record is the picture's; to a button pressed by a key it is the button's"
+  end
+
+  # The microphone on a pretend page (test/web/player-check.js).
+  def test_player_a_microphone_refused_late_leaves_the_song_of_the_next_picture
+    state, song, played = node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__))["mic"]["refused"]
+    assert_equal ["refused", "aaaa", false], [state, song&.fetch("id"), song&.fetch("playing")]
+    assert_equal ["aaaa", true], played&.values_at("id", "playing"), "a click starts it"
+  end
+
+  def test_player_the_microphone_closes_30_s_after_the_last_picture_that_used_it_whatever_is_saved_meanwhile
+    saves = node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__))["mic"]["saves"]
+    assert_equal [["on", 0]] * 3 + [["off", 1]] * 2, saves["seen"], "a still picture from the 1st second on, saved every 10 s"
+    assert_equal ["on", nil], saves["again"], "used again: open, and no timer"
   end
 
   # 0.5.0's OSC out (DESIGN.md section 18) on pretend pages: what the player gives
@@ -3548,6 +3567,9 @@ class SiteTest < Minitest::Test
     assert tail["mirrored"]["closed"]
     assert tail["notAtEnd"], "a fragment that is not at the end was taken"
     assert_equal 0, tail["none"]
+    # With a whole number of cells a pixel the browser's noise is nothing anywhere.
+    assert_equal [1.35, 1.01, 2.01, 1], result["windowGrain"], "a paper 400, 540 and 270 px long, and 540 on a screen of twice as many pixels"
+
 
     # A frame of 1 MB full of <feTurbulence/> is read in a moment (it once
     # took over a minute): no grain without the rect, the whole fragment with it.

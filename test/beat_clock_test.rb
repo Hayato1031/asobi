@@ -2,6 +2,7 @@
 
 require_relative "test_helper"
 require "json"
+require "asobi/osc_out"
 
 # The clock of the beats in the browser (player.js, DESIGN.md section 19,
 # 拍:時計): bpm on_osc("/beat") and bpm when_pressed("t") on pretend pages, by
@@ -54,6 +55,26 @@ class BeatClockTest < Minitest::Test
       assert_in_delta 128, turn["bpm"], 0.1, "stopped, and run again (#{i})"
       assert_in_delta 0, turn["off"], 0.02, "stopped, and run again (#{i}): at the head of the bar"
     end
+  end
+
+  # Numbers that say the place in the bar: 0 is on a multiple of 4, whatever happened at the bar's end.
+  def test_the_head_of_the_bar_stays_where_the_numbers_say
+    bars = beat["bars"]
+    assert_equal [0, 1, 2, 3, 4, 5, 6, 7], bars["half"]["beats"].first(8)
+    assert_equal [10, 11, 12, 13, 14, 15, 16], bars["half"]["beats"].last(7), "half the tempo from the head of a bar on: no hit was lost"
+    assert_equal [11, 12, 12], bars["first"]["beats"].last(3), "at the end of the very first bar: the next one puts it right"
+    assert_equal [6, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19], bars["lost"]["beats"].last(12), "the last hit of a bar lost, twice"
+    assert_equal [12, 13, 14, 15], bars["again"]["beats"].last(4), "run again in the middle of a bar: right from the second bar on"
+    assert_equal (0..17).to_a, bars["seven"]["beats"], "bars of 4 and 3 in turn"
+    assert_equal [9, 10, 11, 12, 13, 15, 16, 17], bars["three"]["beats"].last(8), "bars of 3 from now on: on multiples of 3"
+    assert_equal [60, 60, 120, 120, 120, 120], bars.values_at("half", "first", "lost", "again", "seven", "three").map { _1["bpm"].round(3) }
+  end
+
+  def test_a_number_far_ahead_is_another_place_in_the_music_not_a_tempo
+    seeks = beat["seeks"]
+    seeks["second"].each { |x| assert_equal [[0, 32, 33, 34].first(x["beats"].size), 120], [x["beats"], x["bpm"].round(3)], "the second hit" }
+    assert_equal [[0, 1, 32, 33], 120], [seeks["third"]["beats"], seeks["third"]["bpm"].round(3)]
+    assert_equal 240, seeks["fast"]["bpm"].round(3), "four beats a message, at twice the picture's own tempo"
   end
 
   # 150 BPM from outside, after a second at the 120 the picture starts with.
@@ -143,6 +164,7 @@ class BeatClockTest < Minitest::Test
     assert_in_delta 0.2, again[2][0], 1e-6, "switched on again meanwhile: from the end of its loops"
     assert_in_delta 0.4, again[2][1], 1e-6
     assert_equal "Infinity", again[2][2]
+    [0.96, 0.1, 0.3].zip(r["beats"]) { |a, b| assert_in_delta a, b, 1e-6, "in beats: 50 and 150 ms into the next round, at twice the page's speed" }
   end
 
   def test_l_and_state_tell_the_tempo_and_the_keys
@@ -164,6 +186,31 @@ class BeatClockTest < Minitest::Test
     assert_nil sends["before"], "no hit yet: by the page's clock"
     assert_in_delta sends["w"], sends["now"][0], 1e-9
     assert_in_delta 1.25, sends["now"][1], 1e-6, "150 at a tempo of 120"
+  end
+
+  # While the picture is made good within one beat it runs faster, or slower, and so does what Ruby
+  # sends: told of a changed speed at once and of the rest each second (live.html), a message a beat
+  # (0.5 s at 120) goes when the picture comes to the beat.
+  def test_what_is_sent_is_on_the_beat_while_the_picture_is_made_good
+    beat["sends"]["all"].each do |frames|
+      table = Asobi::OSC::Timetable.new
+      table.change({ "loops" => [[0.5, [[0, ["step"].pack("m0")]], true]] }, 0)
+      speed = told = nil
+      sent, shown = [], []
+      frames.map { |ms, clock, now| [ms / 1000.0, clock, now] }.each_cons(2) do |(t, clock, now), (upto, later, _)|
+        assert_operator now, :>=, 1e-6, "0 is no speed (live.rb), even where the picture waits for the beat"
+        if now != speed || t - told >= 1
+          table.change({ "zero" => 0, "beat" => [t - (clock / now), now] }, t)
+          speed, told = now, t
+        end
+        ((t * 1000).ceil...(upto * 1000).ceil).each { |ms| sent.concat([ms] * table.due(ms / 1000.0).size) }
+        shown << (upto * 1000) if (later * 2).floor > (clock * 2).floor # the frame that shows the beat
+      end
+      assert_operator shown.size, :>, 12
+      sent.shift if sent[0] < frames[0][0] + 100 # what began a moment before the first hit
+      assert_equal shown.size, sent.size
+      sent.zip(shown) { |a, b| assert_in_delta b, a, 35, "two frames at most from the picture" }
+    end
   end
 
   def test_two_windows_are_on_the_same_beat

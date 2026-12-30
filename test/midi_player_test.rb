@@ -112,6 +112,16 @@ class MidiPlayerTest < Minitest::Test
     assert_equal 1, p["hits"], "back again: heard once"
   end
 
+  # Device A holds note 36 on channel 1 at 127, B on channel 1 or 2 at 64. A value each: any channel, 1, 2.
+  def test_a_key_held_on_two_devices_is_as_hard_as_on_the_hardest_still_there
+    half = 0.503937008
+    [[[1, 1, 0], [half, half, 0], [0, 0, 0]], [[1, 1, half], [half, 0, half], [0, 0, 0]]].zip(midi["held"], [[1, 1, 0], [1, 1, 0]]) do |(both, only_b, none), seen, only_a|
+      assert_equal [both, only_a, both], seen[0..2], "B unplugged, and in again"
+      assert_equal [only_b, both], seen[3..4], "A unplugged, and in again"
+      assert_equal [only_b, none], seen[5..6], "let go on A, then on B"
+    end
+  end
+
   def test_stopped_with_p_a_knob_works_and_a_pad_starts_nothing
     pause = midi["pause"]
     assert_equal [1, 0, 0], pause["stood"]
@@ -147,6 +157,16 @@ class MidiPlayerTest < Minitest::Test
     assert_in_delta 20 * 60 / 120.0, c["sends"][0], 0.001, "sent by the clock's beat"
     assert_in_delta 1.25, c["sends"][1], 0.001
     assert_equal "● 60 BPM ← MIDI clock", c["row"]
+  end
+
+  # Only the clock's start and place move the picture.
+  def test_a_midi_clock_that_ticks_on_after_a_rest_goes_on_from_the_picture
+    [150, 150, 100].zip(midi["clock"]["rests"]) do |bpm, (was, at, speed, later)|
+      assert_in_delta 7.5, was, 0.001, "2 s at 150, and 1 s without a tick"
+      assert_in_delta was, at, 0.03, "not back"
+      assert_in_delta bpm, speed, 0.01, "the speed of the new ticks alone"
+      assert_in_delta was + bpm / 60.0, later, 0.03
+    end
   end
 
   # cc:21, note:36 (motion), note:36 (hit), note:40 (switch), cc:22, note:50

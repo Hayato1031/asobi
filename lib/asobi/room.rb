@@ -3097,7 +3097,7 @@ module Asobi
 
       def frames(node, t, react)
         i =
-          if node.value then react ? (react[:drive] * (node.count - 1)).round : 0
+          if node.value then react ? (phase(node, t, react) * (node.count - 1)).round : 0
           else (phase(node, t, react) * node.count + 1e-9).floor
           end
         picture = node.frame.call(i.clamp(0, node.count - 1), node.count)

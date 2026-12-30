@@ -1211,6 +1211,36 @@ AudioStub.prototype.createMediaElementSource = function () { return new NodeStub
   }
   out.lostSong = lost;
 }
+// ---- a button that was clicked (detail: how often) keeps no focus, so Space does not press it again; one pressed by a key does
+{
+  const { controls } = page(1e12).mount();
+  out.focus = [1, 2, 0].map((detail) => { let kept = true; if (controls.onclick) controls.onclick({ detail, target: { blur() { kept = false; } } }); return kept; });
+}
+// ---- the microphone: asked for by a click, refused once the picture on it is one with a song ---------
+{
+  const pg = page(1e12), h = pg.mount(), I = pg.sb.AsobiPlayer._internals, still = { frames: ["<g/>"], fps: 1, view: [0, 0, 9, 9] };
+  let no, asked;
+  pg.sb.AudioContext = AudioStub;
+  pg.sb.navigator.mediaDevices = { getUserMedia: () => ({ then(yes, not) { asked = yes; no = not; } }) };
+  h.player.update(canvasReel([{ turn: "value", from: "mic" }])); h.click(1);
+  h.player.update(Object.assign({ song: { id: "aaaa", src: "/song/aaaa" } }, still)); no();
+  const kept = I.sound(); h.click(1);
+  out.mic = { refused: [kept.state, kept.song, I.sound().song] };
+}
+{ // open, then a still picture from the 1st second on, saved every 10 s
+  const pg = page(1e12), h = pg.mount(), I = pg.sb.AsobiPlayer._internals, still = { frames: ["<g/>"], fps: 1, view: [0, 0, 9, 9] }, seen = [];
+  let timer = null, stops = 0;
+  pg.sb.AudioContext = AudioStub; AudioStub.prototype.createMediaStreamSource = function () { return new NodeStub(this); };
+  pg.sb.setTimeout = (fn, ms) => { if (ms === 30000) timer = [fn, pg.now + ms]; return ms; }; pg.sb.clearTimeout = (id) => { if (id === 30000) timer = null; };
+  pg.sb.navigator.mediaDevices = { getUserMedia: () => ({ then(yes) { yes({ getTracks: () => [{ stop() { stops++; } }] }); } }) };
+  h.player.update(canvasReel([{ turn: "value", from: "mic" }])); h.click(1);
+  for (pg.now = 1000; pg.now <= 41000; pg.now += 10000) {
+    if (timer && timer[1] <= pg.now) { const [fn] = timer; timer = null; fn(); }
+    seen.push([I.sound().state, stops]); h.player.update({ ...still });
+  }
+  h.player.update(canvasReel([{ turn: "value", from: "mic" }])); h.click(1);
+  out.mic.saves = { seen, again: [I.sound().state, timer] };
+}
 const OSC = ["/bass", "/note", "/fader", "/kick", "/snare"];
 // 0 by(:osc, "/bass"), 1 in: 0..127, 2 in: 1..0.5, 3 on_osc("/kick"), 4 and 5 two turn "osc" reacts of /kick (one
 // sound), 6 a turn "osc" react of /snare (a note, 0.5 s)
@@ -1349,7 +1379,13 @@ const osc = {};
   sp.now = t - 2500; stage.player.osc({ a: "/kick" }); lone.now = t - 2500; alone.player.osc({ a: "/kick" });
   step(1);
   const own = { stage: round(sp.last().drive), hand: round(hp.last().drive), alone: round(lone.last().drive) };
-  osc.stage = { same, own, alonePlayed: lone.draws.filter((d) => d.drive[4] > 0).length };
+  // the hand's window hidden: it draws nothing, but hears and answers the hello of each 2 s. The stage plays by its own ears, and goes on in what it is told
+  hp.document.hidden = true; hp.doc.visibilitychange.forEach((fn) => fn()); step(10);
+  const at = (ms) => { sp.frame(ms - 2500); return round(sp.last().drive).slice(4, 6); };
+  const t0 = f * FR, hear = (m) => { hp.now = m; hand1.player.osc({ a: "/kick" }); sp.now = m - 2500; stage.player.osc({ a: "/kick" }); };
+  hear(t0); const hidden = [at(t0 + 250)];
+  hp.now = t0 + 300; hand1.player.lead(deliver); hidden.push(at(t0 + 500)); hear(t0 + 3000); hidden.push(at(t0 + 3250));
+  osc.stage = { same, own, hidden, alonePlayed: lone.draws.filter((d) => d.drive[4] > 0).length };
 }
 
 // ---- the meter (L): OSC's rows under the sound's --------------------------------
@@ -1651,6 +1687,20 @@ const beatOut = {};
     twice: turn(60, 120), twiceTick: turn(60, 120, { tick: 1 }), slowStart: turn(60, 60), slowest: turn(20, 20, { start: 20 }), bar: turn(140, 100, { tick: 1, every: 8 }),
     again: [500, 1000, 1500, 2000, 2400, 4000].map((gap) => turn(128, 128, { tick: 1, gap }))
   };
+  // Bars by their numbers, a hit each: [ms since the last one, number]. The beat at each hit, once the picture has come to it (just before the next)
+  const bars = (list) => {
+    const H = [], beats = [];
+    let t = 0, L = [0, 0, 120 / 6e4, 0];
+    list.forEach(([ms, n], i) => { t += ms; L = P.lineHit(L, H, t, n, 1, t); const next = (list[i + 1] || [ms])[0]; beats.push(at(L, t + next) - next * L[2]); });
+    return { beats: beats.map((b) => Math.round(b * 1e3) / 1e3), bpm: L[2] * 6e4 };
+  };
+  const count = (ms, ...numbers) => numbers.map((n) => [ms, n]), four = [0, 1, 2, 3];
+  beatOut.bars = {
+    half: bars([...count(500, ...four, ...four), ...count(1000, ...four, ...four, 0)]), first: bars([...count(500, ...four), ...count(1000, ...four, ...four, 0)]),
+    lost: bars([...count(500, ...four, 0, 1, 2), [1000, 0], ...count(500, 1, 2, 3, 0, 1, 2), [1000, 0], ...count(500, 1, 2, 3)]),
+    again: bars(count(500, ...four, 0, 1, ...four, ...four, ...four)), seven: bars(count(500, ...four, 0, 1, 2, ...four, 0, 1, 2, ...four)), three: bars(count(500, ...four, ...four, 0, 1, 2, 0, 1, 2, 0, 1, 2))
+  };
+  beatOut.seeks = { second: [2, 3, 4].map((n) => bars(count(500, 0, 32, 33, 34).slice(0, n))), third: bars(count(500, 0, 1, 32, 33)), fast: bars(count(1000, 0, 4, 8)) };
 }
 // ---- a player, its hits arriving late (by their time, "t"), the page's Date going its own way by +ahead+ ms --
 const beatPage = (timeOrigin = 1e12, ahead = 0) => {
@@ -1780,6 +1830,11 @@ const beatReel = (reacts = [], extra, tempo) => canvasReel(reacts, { osc: ["/bea
     pg.key("1"); now(7300); pg.key("1"); now(7400); pg.key("1");
     const again = [now(7550), now(7700), now(8000)];
     beatOut.reacts.again = again.map((d) => [d[0][2], d[1][2], d[2][2]]);
+    // the same with a loop in beats alone, 1 s of them: off 0.8 s in and on again, it ends its second round 1 s in; no frame until 50 ms later
+    const q = beatPage(), k = q.mount(), drive = (ms) => (q.frame(ms), round(q.last().beat.drive)[0]);
+    k.player.update(beatReel([{ turn: "key", key: "1", toggle: true, length: 0, everys: [-1] }], { values: { osc: ["/beat"], toggles: ["1"] } }));
+    q.play(k, 4000, hitsAt(240, 0, 4001)); q.key("1"); q.now = 4400; q.key("1"); q.now = 4450; q.key("1");
+    beatOut.reacts.beats = [drive(4480), drive(4550), drive(4650)];
   }
   // the meter's row, and what state() tells of the keys
   {
@@ -1806,6 +1861,15 @@ const beatReel = (reacts = [], extra, tempo) => canvasReel(reacts, { osc: ["/bea
     const before = told.pop();
     pg.play(h, 9000, hitsAt(150, 0, 9000));
     beatOut.sends = { before, now: told.pop(), w: pg.last().beat.t };
+    // a hit half a beat beside the picture, then a tempo that drops: every frame, [when, the beat's clock, its speed]
+    const all = (hits) => {
+      const q = beatPage(), list = [], k = q.mount({ send: (hit, rows, c, still, beat) => beat && list.push([q.now, ...beat]) });
+      k.player.update(beatReel([], { sends: [["/a"]] })); q.play(k, hits[hits.length - 1][0] + 500, hits);
+      return list;
+    };
+    // (the second: half the tempo from the end of the first bar on, so that the picture waits a whole beat for the head of the third)
+    const four = (k) => k % 4;
+    beatOut.sends.all = [all([...hitsAt(120, 1250, 5000), ...hitsAt(90, 5000, 9000)]), all([...hitsAt(120, 1000, 3000, { number: four }), ...hitsAt(60, 3500, 14000, { number: four })])];
   }
 }
 // ---- two windows: the stage draws what the hand draws, also after the hand has gone --------------
@@ -2029,6 +2093,17 @@ const midiChecks = async () => {
     pg.midi.unplug("Knobs"); const less = drive(pg.now + 20).slice(0, 2);
     midi.plugs = { rows, says, held, gone, back, more, less, hits };
   }
+  // ---- a key held on two devices is as hard as on the hardest that holds it: note on any channel, on 1, on 2 ----
+  for (const channel of [0, 1]) {
+    const { pg, drive } = await start([V("note:36"), V("note:36@1"), V("note:36@2")], { ports: ["A", "B"] }), seen = []; drive(100);
+    const go = (act) => { act(); seen.push(drive(pg.now + 20)); };
+    const press = (port, on, v) => pg.send([on, 36, v], { port });
+    go(() => { press("A", 0x90, 127); press("B", 0x90 + channel, 64); });
+    go(() => pg.midi.unplug("B")); go(() => { pg.midi.back("B"); press("B", 0x90 + channel, 64); }); // B out, and back in
+    go(() => pg.midi.unplug("A")); go(() => { pg.midi.back("A"); press("A", 0x90, 127); });
+    go(() => press("A", 0x80, 0)); go(() => press("B", 0x80 + channel, 0));
+    (midi.held = midi.held || []).push(seen);
+  }
   // ---- P: a knob moves the picture that stands, a pad starts nothing; the meter; a value sent ------
   {
     const { pg, h, drive } = await start([V("cc:21"), M("note:36"), V("note:36", { hit: true })]);
@@ -2072,6 +2147,15 @@ const midiChecks = async () => {
     // another one's clock counts only when this one has been quiet for a second
     one.ticks(60, 9000, 9500, { port: "Drum" }); out.other = tell(one)[0];
     one.pg.frame(10600); one.ticks(60, 10600, 13600, { port: "Drum" }); out.taken = tell(one)[0];
+    // silent for a second, then it ticks on, or another one does, without telling a place: the beat before and at that tick, and a second later
+    const rest = async (port, bpm) => {
+      const r = await clock();
+      r.pg.send([0xfa], { ms: 1000 }); r.ticks(150, 1000, 3000); r.pg.frame(4000);
+      const was = r.beat(); r.pg.send([0xf8], { ms: 4000, port }); const at = r.beat();
+      r.ticks(bpm, 4000 + 2500 / bpm, 5000, { port });
+      return [was, at, ...tell(r).slice(0, 2)];
+    };
+    out.rests = [await rest("DAW", 150), await rest("Drum", 150), await rest("DAW", 100)];
     // silent from the start on: the picture's own tempo; ticks alone, without a start: the speed
     const quiet = await clock(); quiet.pg.frame(2000); out.quiet = tell(quiet);
     const joined = await clock(); joined.ticks(150, 1000, 5000); out.joined = tell(joined);

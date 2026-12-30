@@ -896,6 +896,8 @@ class RoomTest < Minitest::Test
       "one_by_one" => [row.pulse.one_by_one.when_clicked, [0.0, 0.2, 0.5]],
       "animate" => [star.animate(2) { |s, t| s.rotate(t * 90) }.when_clicked, [0.0, 0.5, 1.5]],
       "animate value" => [star.animate(2) { |s, t| s.rotate(t * 90) }.by(:mic), [0.0, 0.5, 1.0]],
+      "animate trail value" => [star.animate(2) { |s, t| s.rotate(t * 90) }.trail(3, gap: 0.5).by(:mic), [0.0, 0.5, 0.75, 1.0]],
+      "animate one_by_one value" => [row.animate(1) { |s, t| s.rotate(t * 90) }.one_by_one(gap: 0.25).by(:mic), [0.0, 0.5, 0.75, 1.0]],
       # (each word is in the frames the value turns, not only in those of the loop)
       "coloured value" => [star.animate(2) { |s, t| s.rotate(t * 90) }.colored(:red).by(:mic), [0.0, 0.5, 1.0]],
       "outlined value" => [star.animate(2) { |s, t| s.rotate(t * 90) }.outlined(:red, width: 2).by(:mic), [0.0, 0.5, 1.0]],

@@ -1598,6 +1598,7 @@ class LiveTest < Minitest::Test
     assert_in_delta 29, still["saved"][1], 1
     assert_in_delta 30, still["moves"][0], 1, "and one that moves, 60 times a second"
     assert_equal 0, still["moves"][1]
+    assert_equal "copy", still["over"], "in place of what was there: a see-through picture stays as it is"
   end
 
   # Photos in the same pretend page, with pictures that come when told
