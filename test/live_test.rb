@@ -2302,8 +2302,7 @@ class LiveTest < Minitest::Test
 
   def test_both_osc_ports_are_free_after_stop
     needs_ipv6
-    osc = Asobi::Live::OSCIn.new(port: 0) { flunk "nothing is sent" }
-    assert_equal 2, osc_hosts(osc).size
+    osc = osc_on_both { flunk "nothing is sent" }
     ["127.0.0.1", "::1"].each { |host| assert_raises(Errno::EADDRINUSE) { udp_on(host, osc.port) } }
     osc.stop
     osc.stop # twice is fine
