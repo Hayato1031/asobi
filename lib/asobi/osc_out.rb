@@ -38,6 +38,7 @@ module Asobi
       Clock = Struct.new(:from, :speed, :done) do
         def at(page) = (page - from) * speed
         def page(at) = from + at / speed
+        def late = LATE * speed # (a tenth of a second of the page's, at any tempo)
       end
 
       # A loop of +every+ seconds of +clock+: when in it (+ats+, from the
@@ -76,13 +77,14 @@ module Asobi
         found = []
         @rows.each do |row|
           at = row.clock.at(page)
-          row.go(at - LATE) if row.at < at - LATE
+          row.go(at - row.clock.late) if row.at < at - row.clock.late
           while row.at <= at + TINY
             found << [row.clock.page(row.at), found.size, row.messages[row.i]]
             row.step
           end
         end
-        [@page, @beats].each { _1.done = _1.at(page) }
+        # (a clock just put back a little is before what has gone already)
+        [@page, @beats].each { _1.done = [_1.done, _1.at(page)].max }
         found.sort.uniq { |at, _, bytes| [at.round(6), bytes] }.map(&:last)
       end
 
@@ -109,14 +111,14 @@ module Asobi
       # on from now. After standing still, with what started a moment ago: a
       # page is a few milliseconds old when it tells its time.
       def clocks_at(news, now)
-        late = @zero ? 0 : LATE
+        young = @zero.nil?
         @zero, @beat = { "zero" => @zero, "beat" => @beat }.merge(news).values_at("zero", "beat")
         return unless @zero
 
         @beats.from, @beats.speed = @beat ? [@beat[0] - @zero, @beat[1]] : [0, 1]
         [@page, @beats].each do |clock|
           at = clock.at(now - @zero)
-          clock.done = at - late if clock.done.nil? || (at - clock.done).abs > LATE
+          clock.done = young ? at - clock.late : at if clock.done.nil? || (at - clock.done).abs > clock.late
         end
       end
     end
