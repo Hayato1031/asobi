@@ -187,9 +187,13 @@ class WritingErrorsTest < Minitest::Test
   end
 
   def test_a_name_that_is_not_there_yet
-    assert_told "dot という名前はまだありません。文字なら \" \" で囲み、絵の名前なら先に = で決めてください。例：text(\"dot\")、dot = circle(10)",
-                "Nothing is called dot yet. Put a text in quotes, and give a picture its name first, like text(\"dot\") or dot = circle(10)",
+    assert_told "dot という名前はまだありません。文字なら \" \" で囲み、絵や数の名前なら先に = で決めてください。例：text(\"dot\")、dot = circle(10)",
+                "Nothing is called dot yet. Put a text in quotes, and give a picture or a number its name first, like text(\"dot\") or dot = circle(10)",
                 "show dot"
+    # A number is what it wants there, and its name is what p5.js has.
+    assert_match(/\ANothing is called size yet.* or size = 20\z/, told("show circle(size)"))
+    assert_match(/\Aundefined local variable or method .width. for .*Eye/, told("class Eye; def to_art = rect(width, 5); end; show Eye.new"))
+    assert_match(/\Aasobi has no size\. The picture fits the screen/, told("size(400, 400)"))
   end
 
   # Ruby's own suggestion: what is near only in its letters is left out (not
@@ -202,6 +206,41 @@ class WritingErrorsTest < Minitest::Test
     assert W.misleading?(error)
     error = assert_raises(NameError) { TOPLEVEL_BINDING.eval("putss 1") }
     assert_includes W.suggestions(error), :puts
+    { "treu" => "true", "nill" => "nil", "nxt" => "next", "brake" => "break" }.each { |slip, word| assert_includes told("show #{slip}"), "Did you mean: #{word}?" }
+    %w[tree oil].each { |name| assert_match(/\ANothing is called #{name} yet/, told("show #{name}")) }
+  end
+
+  # colors was meant, and so was the Fish's own (private) color: how Ruby says
+  # it is what helps, and what asobi has by such a name does not.
+  def test_a_name_of_the_sketchs_own_is_no_word_of_asobi
+    { "colors = %i[red]; show circle.colored(color.first)" => "Did you mean: colors?", "sizes = [5]; show circle(size)" => "Did you mean: sizes?",
+      "ring = 5; show circle.in_ring(rings)" => "Did you mean: ring?",
+      "def spins(n) = star.spin(n); show spin(3)" => "Did you mean: spins?", "reds = [:red]; show circle.colored(red)" => "Did you mean: reds?",
+      "class Fish; def go = color; def colour = :red; end; show Fish.new.go" => "Did you mean: colour?" }.each do |code, said|
+      assert told(code).end_with?(said), "#{code}: #{told(code)}"
+    end
+    assert_match(/\Ared is the name of a colour/, told("rod = line; show circle.colored(red) + rod"))
+    fish = "class Fish; def initialize = @color = :red; attr_reader :size; "
+    { "#{fish}private def color = @color; end; show circle.colored(Fish.new.color)" => /\Aprivate method .color. called for .*Fish/,
+      "#{fish}private attr_reader :color; end; show circle.colored(Fish.new.color)" => /\Aprivate method .color. called for .*Fish/,
+      "#{fish}protected def spin = star; end; show Fish.new.spin" => /\Aprotected method .spin. called for .*Fish/,
+      "#{fish}end; Fish.new.size = 5" => /\Aundefined method .size=. for .*Fish/ }.each { |code, said| assert_match said, told(code), code }
+    # (star is private in everything, and no name of the sketch's)
+    assert_match(/\Astar is not written after a picture/, told("show circle.star"))
+  end
+
+  # Names from Ruby's Math, and ways to say it in English.
+  def test_more_names_from_elsewhere
+    { "circle(20 + sin(1))" => "Use Math.sin, like circle(20 + Math.sin(1) * 5)", "circle(tan(1))" => "Use Math.tan, like circle(20 + Math.tan(1) * 5)",
+      "circle.in_circle(40)" => "Use in_ring, like circle.repeat(6).in_ring(40)", "circle.in_line" => "Use in_row, like circle.repeat(5).in_row(5)",
+      "circle.with(star)" => "like circle + square" }.each { |code, said| assert told("show #{code}").end_with?(said), told("show #{code}") }
+  end
+
+  # For Ruby that is circle((5).spin).
+  def test_a_space_before_the_brackets
+    assert_told "circle と ( の間に空白があります。空けずに書いてください。例：circle(20).spin",
+                "There is a space between circle and ( . Write them together, like circle(20).spin", "show circle (5).spin"
+    assert_match(/\Aspin is a word for pictures/, told("show circle((5).spin)"))
   end
 
   # --- full-width characters ------------------------------------------------------
@@ -227,11 +266,27 @@ class WritingErrorsTest < Minitest::Test
       # (these are SyntaxErrors)
       "show rect(10，20)" => ["rect(10，20)", "rect(10,20)"], "show rect(10、20)" => ["rect(10、20)", "rect(10,20)"],
       "show circle.move(right: 10）" => ["10）", "10)"], "show circle.move(right: 1, down： 2)" => ["down：", "down:"],
-      "show text(\"a b”)" => ["text(\"a b”)", "text(\"a b\")"], "show circle.colored(’#ff0000’)" => ["circle.colored(’", "circle.colored('"] }.each do |code, (wrote, now)|
+      "show text(\"a b”)" => ["text(\"a b”)", "text(\"a b\")"], "show circle.colored(’#ff0000’)" => ["circle.colored(’#ff0000’)", "circle.colored('#ff0000')"] }.each do |code, (wrote, now)|
       in_language(:ja) { assert_includes told(code), "」に全角の文字があります。半角で「", code }
       assert_match(/#{Regexp.escape(wrote)}.* has full-width/, told(code), code)
       assert_includes told(code), "Type #{now} instead", code
     end
+  end
+
+  # Only what is wrong is made narrow: a text keeps its ！ and its “ ”, a name
+  # its ２, and a long line is shown from where the mistake is.
+  def test_only_what_is_wrong_is_told
+    { "show text(\"すごい！\"）" => ["text(\"すごい！\"）", "text(\"すごい！\")"], "show text(\"“はい”と、言う\"）" => ["text(\"“はい”と、言う\"）", "text(\"“はい”と、言う\")"],
+      "show text('（１）', size： 20)" => ["size：", "size:"], "花２ = 5; show circle(花２）" => ["circle(花２）", "circle(花２)"],
+      "show circle(10） # 丸、１つ" => ["circle(10）", "circle(10)"], "show text(“「春」です”)" => ["“「春」です”", "\"「春」です\""],
+      "show circle(2０)" => ["circle(2０)", "circle(20)"], "sizｅ = 20; show circle(size)" => ["sizｅ", "size"] }.each do |code, (wrote, now)|
+      assert_includes told(code), "#{wrote} has full-width", code
+      assert_includes told(code), "Type #{now} instead", code
+    end
+    long = "show text(\"#{"ながい文！" * 20}\"）"
+    assert_includes told(long), "文！\"） has full-width"
+    assert_includes told(long), "文！\") instead"
+    assert_operator told(long).size, :<, 160
   end
 
   # What is Japanese on purpose stays: texts, comments, names.
@@ -295,7 +350,7 @@ class WritingErrorsTest < Minitest::Test
     assert_nil told("show circle.animate { |t| t.move(right: 5) }")
     assert_match(/\Arepeat needs a whole number/, told("show circle.animate { |c, t| c * t }"))
     assert_match(/\Acircle needs a number for radius/, told("ball = circle(3); show circle.animate { |c, t| circle(ball) }"))
-    assert_equal "a.rb:2  Nothing is called tt yet. Put a text in quotes, and give a picture its name first, like text(\"tt\") or tt = circle(10)",
+    assert_equal "a.rb:2  Nothing is called tt yet. Put a text in quotes, and give a picture or a number its name first, like text(\"tt\") or tt = circle(10)",
                  told("show circle\nshow circle.animate { |c, t| c.scale(tt) }")
   end
 
@@ -411,6 +466,21 @@ class WritingErrorsTest < Minitest::Test
     assert_nil W.hint(kind.new)
   end
 
+  # Nor may one text or one table have its own say (a sketch may raise what is
+  # not a StandardError, and the live view would end with it).
+  def test_a_text_with_methods_of_its_own_is_not_asked
+    %w[SecurityError NotImplementedError SystemStackError NoMemoryError Interrupt].each do |kind|
+      odd = "%i[inspect to_s size encode merge transform_values each empty?].each { |m| odd.define_singleton_method(m) { |*| raise #{kind} } }"
+      { "odd = +'x'; #{odd}; show [circle].in_ring(odd)" => /\Ain_ring is a word for pictures/,
+        "odd = { gap: 5 }; #{odd}; show [circle].in_row(odd)" => /\Ain_row is a word for pictures/,
+        "odd = +'x'; #{odd}; show odd.spin" => /\Aspin is a word for pictures/ }.each { |code, said| assert_match said, told(code), code }
+    end
+    [SecurityError, NotImplementedError, SystemStackError, NoMemoryError].each do |kind|
+      error = Class.new(ArgumentError) { define_method(:message) { raise kind } }.new
+      assert_nil W.hint(error), kind
+    end
+  end
+
   def test_nothing_new_on_rubys_own_objects
     [[], {}, 1, 1.0, "", :a, (1..2)].each { |thing| %i[in_row spin colored].each { |word| refute_respond_to thing, word } }
     refute_respond_to Object.new, :red
@@ -433,6 +503,7 @@ class WritingErrorsTest < Minitest::Test
     texts += [*W::HABITS, *W::HABITS_AFTER].map { |name, said| W.send(:habit, name, said) }
     texts += W::ALONE.keys.map { |name| "例：#{W.send(:beside, name, [])}" }
     texts += (W::AFTER.keys - [:to_art]).map { |name| "例：[circle, square].to_art#{W.send(:tail, name, [])}" }
+    texts += W::SHAPES.map { |shape| Asobi::Messages.text(:write_together, word: shape, example: "#{W::LINES[shape.to_sym]}.spin") }
     texts.compact.uniq
   end
 
@@ -451,6 +522,17 @@ class WritingErrorsTest < Minitest::Test
           assert_nil Asobi::Sketch.run(code)["error"], line
         end
       end
+    end
+  end
+
+  # The example has the sketch's own numbers only where they are right.
+  def test_an_example_never_repeats_what_is_wrong
+    { "in_ring(60)" => "in_ring(60)", "in_ring(-1, 2, 3)" => "in_ring(40)", "spin(-1)" => "spin(2)", "spin(0)" => "spin(2)", "spin(every: 3)" => "spin(every: 3)",
+      "opacity(50)" => "opacity(0.5)", "in_row(gap: 5)" => "in_row(gap: 5)", "in_row(gap: 'a')" => "in_row(5)", "repeat(2.5)" => "repeat(5)",
+      "colored(:rde)" => "colored(:red)", "one_by_one(gap: -1)" => "one_by_one(0.2)", "in_grid(0)" => "in_grid(3)" }.each do |wrote, now|
+      said = told("show [circle].#{wrote}")
+      assert said.end_with?(".#{now}"), "#{wrote}: #{said}"
+      assert_nil told("show #{said[/\blike (.*)/, 1]}")
     end
   end
 

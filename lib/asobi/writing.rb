@@ -293,7 +293,8 @@ module Asobi
       %i[live_loop in_thread forever] => [:loops, "circle.pulse(beats: 1)"],
       %i[use_bpm set_bpm with_bpm] => [:use, "bpm 120", "bpm"],
       %i[sample synth use_synth with_synth use_sample_pack play_pattern play_pattern_timed play_chord with_fx sync cue] =>
-        [:sonic_pi, 'circle.pulse.on_osc("/kick")']
+        [:sonic_pi, 'circle.pulse.on_osc("/kick")'],
+      **%i[sin cos tan sqrt].to_h { |name| [[name], [:use, "circle(20 + Math.#{name}(1) * 5)", "Math.#{name}"]] }
     }.flat_map { |names, said| names.map { [_1, said] } }.to_h.freeze
 
     # The same after a picture: circle.fill(:red).
@@ -316,6 +317,8 @@ module Asobi
       %i[fade_in fade_out] => [:use, "circle.fade(from: 0, to: 1)", "fade"],
       %i[speed faster slower duration] => [:motion_speed, "star.spin(every: 2)"],
       %i[loop forever] => [:loops, "star.spin"], %i[copy copies duplicate] => [:use, "circle.repeat(5)", "repeat"],
+      %i[in_circle in_a_circle] => [:use, "circle.repeat(6).in_ring(40)", "in_ring"],
+      %i[in_line in_a_line] => [:use, "circle.repeat(5).in_row(5)", "in_row"], %i[with add] => [:stack, "circle + square"],
       %i[draw render display] => [:shows, "show star.spin"]
     }.flat_map { |names, said| names.map { [_1, said] } }.to_h.freeze
 
@@ -334,6 +337,12 @@ module Asobi
              "【" => "[", "】" => "]", "×" => "*", "÷" => "/", "−" => "-", "〜" => "..", "～" => ".." }.freeze
     WIDE_SIGN = /[　“”‘’、。「」【】×÷−〜！-／：-＠［-｀｛-～]/
     WIDE_LETTER = /[０-９Ａ-Ｚａ-ｚ]/
+    WIDE_QUOTE = "“”‘’「」"
+    PAIR = /“[^“”"]*”|「[^「」"]*」/
+    # A comment; a text as Ruby has it, or ended, or begun, with a full-width
+    # quote (those in pairs belong to the text); or one that never ends.
+    QUOTED = /\#(?!\{).*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"(?:[^“”]|“[^“”]*”)*”|"[^“”]*“(?!.*[“”])|'[^‘’]*’(?!\p{L})|
+              [“「](?:[^“”「」"]|#{PAIR})*[“”」"]?|”(?:[^“”「」"]|#{PAIR})*[”」"]|‘[^‘’']*[‘’']?|’[^‘’']*[’']|["'].*/x
 
     # ---- names Ruby suggests -----------------------------------------------
 
@@ -342,10 +351,16 @@ module Asobi
     RUBY = %i[BEGIN END alias and begin break case class def defined? do else elsif end ensure false for if in module next nil not or
               redo rescue retry return self super then true undef unless until when while yield
               __LINE__ __FILE__ __ENCODING__ __method__ __dir__ __callee__].freeze
-    USEFUL = %i[puts print p pp rand srand sleep loop require require_relative format printf lambda proc raise
+    USEFUL = %i[puts print p pp rand srand sleep loop require require_relative format printf lambda proc
                 Integer Float String Array].freeze
+    # These a sketch uses as well: they stay for treu and nill, not for tree.
+    TYPED = %i[true false nil self break next return].freeze
 
     ON_SHOW = (%i[on paper grain controls] + Screen::EFFECTS).freeze # what show takes by name
+
+    # What may go wrong while a hint is made. A hint never stops the sketch, or
+    # the live view, so these are not the StandardErrors alone.
+    WRONG = [StandardError, ScriptError, SecurityError, SystemStackError, NoMemoryError].freeze
 
     HERE = [__FILE__, "#{__dir__}/"].freeze
     MAIN = TOPLEVEL_BINDING.receiver # what is self at the top of a script, and in irb
@@ -374,6 +389,9 @@ module Asobi
     Messages.add(:write_times,
                  en: "%{word} is a word for pictures, not for a number. To make %{count} of them use repeat, or map and .to_art, like %{example}",
                  ja: "%{word} は絵の言葉で、数には付けられません。%{count} 個並べるなら、repeat か、map と .to_art を使います。例：%{example}")
+    Messages.add(:write_together,
+                 en: "There is a space between %{word} and ( . Write them together, like %{example}",
+                 ja: "%{word} と ( の間に空白があります。空けずに書いてください。例：%{example}")
     Messages.add(:write_color,
                  en: "%{word} is the name of a colour. Write it with : in front, like %{example}",
                  ja: "%{word} は色の名前です。前に : を付けて書いてください。例：%{example}")
@@ -390,8 +408,8 @@ module Asobi
                  en: "asobi has no %{word} (did you mean %{right}?). Write it like %{example}",
                  ja: "%{word} という言葉はありません（%{right} のことですか？）。例：%{example}")
     Messages.add(:write_unknown,
-                 en: "Nothing is called %{word} yet. Put a text in quotes, and give a picture its name first, like %{example}",
-                 ja: "%{word} という名前はまだありません。文字なら \" \" で囲み、絵の名前なら先に = で決めてください。例：%{example}")
+                 en: "Nothing is called %{word} yet. Put a text in quotes, and give a picture or a number its name first, like %{example}",
+                 ja: "%{word} という名前はまだありません。文字なら \" \" で囲み、絵や数の名前なら先に = で決めてください。例：%{example}")
     Messages.add(:write_def,
                  en: "%{word} has its name outside the def, and a def does not see that. Let it take it in its ( ), like %{example}",
                  ja: "%{word} は def の外で付けた名前なので、def の中からは見えません。def の ( ) で受け取ってください。例：%{example}")
@@ -419,7 +437,7 @@ module Asobi
         # (not the kinds of them that others make: their texts are their own)
         when ArgumentError, TypeError then (in_block(error, code) || call(error)) if [ArgumentError, TypeError].include?(error.class)
         end
-      rescue StandardError
+      rescue *WRONG
         nil
       end
 
@@ -430,15 +448,15 @@ module Asobi
         words = error.respond_to?(:corrections) ? error.corrections.map(&:to_sym) : []
         return words unless about_asobi?(error)
 
-        words.reject { |word| RUBY.include?(word) || (kernel?(word) && !USEFUL.include?(word)) }
-      rescue StandardError
+        words.reject { |word| (RUBY.include?(word) && !mistyped?(error.name, word)) || (kernel?(word) && !USEFUL.include?(word)) }
+      rescue *WRONG
         []
       end
 
       # Is there nothing left of what Ruby suggests for +error+?
       def misleading?(error)
         error.is_a?(NameError) && error.respond_to?(:corrections) && error.corrections.any? && suggestions(error).empty?
-      rescue StandardError
+      rescue *WRONG
         false
       end
 
@@ -602,13 +620,22 @@ module Asobi
         return wide_name(plain, "show circle(10).spin") if wide?(plain)
 
         receiver = error.receiver
+        return if kept_to_itself?(receiver, name)
+
         given = error.is_a?(NoMethodError) ? error.args : []
         return in_block(error, code) || after_picture(error, name, given) if picture?(receiver) && !alone?(error)
         return on_its_own(error, name, given, code) if alone?(error) && home?(receiver)
 
         return unless AFTER.key?(name)
 
-        (Numeric === receiver && in_block(error, code)) || on_a_list(name, receiver, given)
+        (Numeric === receiver && in_block(error, code)) || apart(error, name, code) || on_a_list(name, receiver, given)
+      end
+
+      # treu, nxt and nill, for true, next and nil: the letters in another
+      # order, or one of them left out or too many.
+      def mistyped?(name, word)
+        short, long = [name.name, word.name].sort_by(&:size)
+        TYPED.include?(word) && (short.chars.sort == long.chars.sort || long.size.times.any? { |i| long[0...i] + long[(i + 1)..] == short })
       end
 
       # Without a receiver.
@@ -617,7 +644,34 @@ module Asobi
       # Ruby's own class: nothing here calls a method of the sketch.
       def class_of(thing) = Kernel.instance_method(:class).bind_call(thing)
 
+      # +thing+ without the methods that the sketch gave to this one text or
+      # table alone (def name.inspect).
+      def plain(thing)
+        case class_of(thing).name
+        when "String" then String.new(thing)
+        when "Hash" then {}.merge(thing)
+        else thing
+        end
+      end
+
       def picture?(thing) = class_of(thing) <= Art
+
+      # Does +thing+ have a method of the sketch's by that name, but private, or
+      # one only to read it (fish.size = 5)? Ruby says so. (The words of asobi
+      # and of Ruby are private in everything: circle.star.)
+      def kept_to_itself?(thing, name)
+        kind = class_of(thing)
+        [name, name.name.chomp("=")].any? { |word| (kind.method_defined?(word) || kind.private_method_defined?(word)) && yours?(word, kind) }
+      end
+
+      # Is +word+ a name that the sketch gave, not one of asobi or Ruby? (What a
+      # +kind+ of thing has no method for is a variable.)
+      def yours?(word, kind)
+        return true unless kind.method_defined?(word) || kind.private_method_defined?(word)
+
+        owner = kind.instance_method(word).owner
+        !owner.name.to_s.start_with?("Asobi::") && (owner == Object || !(Object <= owner))
+      end
 
       # The top of a sketch, of a script or of irb.
       def top?(thing) = MAIN.equal?(thing) || Sketch.main?(thing)
@@ -637,6 +691,7 @@ module Asobi
       # circle.fill(:red), circle.colord(:red), circle.star
       def after_picture(error, name, given)
         plain = name.name.chomp("=").to_sym # circle.x = 10
+        return if near_yours(error).any?
         return habit(plain, HABITS_AFTER[plain]) if HABITS_AFTER.key?(plain)
         return Messages.text(:write_before, word: name, example: beside(name, given)) if ALONE.key?(name)
 
@@ -652,25 +707,47 @@ module Asobi
       end
 
       def on_its_own(error, name, given, code)
-        return if suggestions(error).include?(:"@#{name}") # (Ruby has it right)
+        yours = near_yours(error)
+        return if yours.include?(:"@#{name}") # (Ruby has it right)
         return in_block(error, code) if name == :t && in_block(error, code)
 
         case given.empty? && known_elsewhere(error, name, code)
         when :def then return Messages.text(:write_def, word: name, example: "def dot(size) = circle(size)")
         when :other then return
         end
-        if given.empty? && Color::NAMES.key?(name.name)
+        if yours.any? { |word| word.name.delete("　") == name.name }
+          return Messages.text(:wide_space_named, word: name, example: named_first(name))
+        end
+        if (wide = yours.find { |word| wide?(word.name) && mended(word.name).join == name.name })
+          return wide_name(wide.name, "show circle(10).spin")
+        end
+
+        color = Color::NAMES.key?(name.name) && (given.empty? || !HABITS.key?(name)) # (tan(5) is Math.tan)
+        # (Any word is near to one or two letters, and rod is near to red.)
+        return if yours.any? { |word| (name.size > 2 && !color) || word.start_with?(name.name) }
+        if color
           return Messages.text(:write_color, word: name, example: listed(["circle.colored(:#{name})", "show circle, on: :#{name}"]))
         end
+        # circle(size) wants a number of the sketch's own, and so does a width
+        # in a class. size(400, 400) and width / 2 are the screen of p5.js.
+        number = given.empty? && (name == :size || (%i[width height].include?(name) && !top?(error.receiver)))
+        return unknown(error, name, [], code) if number
         return habit(name, HABITS[name]) if HABITS.key?(name)
         return Messages.text(:write_after, word: name, example: filled(name, given) || LINES[name]) if AFTER.key?(name)
 
         words = suggestions(error)
-        if words.any? { |word| wide?(word.name) && narrow(word.name).strip == name.name }
-          return Messages.text(:wide_space_named, word: name, example: "#{name} = circle(10)")
-        end
+        # (ring = 5 and then rings: that ring is no word of asobi.)
+        text = source(error, code).to_s.scrub
+        return if name.size > 2 && words.any? { |word| text.match?(/#{naming(word)}|\bdef #{Regexp.escape(word.name)}(?![\w?!=])/) }
 
         typo(error, name, words) { LINES.key?(_1) } || unknown(error, name, words, code)
+      end
+
+      # The names of the sketch's own that Ruby suggests: colors for color,
+      # @color for colour. One of those was meant, and no word of asobi.
+      def near_yours(error)
+        kind = class_of(error.receiver)
+        suggestions(error).select { yours?(_1, kind) }
       end
 
       # Is +name+ one that the sketch gives to something elsewhere? :def when
@@ -678,13 +755,15 @@ module Asobi
       # or was only in another block.
       def known_elsewhere(error, name, code)
         code = source(error, code) or return
-        named = /(?:^|[;{|(,\s])#{Regexp.escape(name.name)}\s*(?:=(?![=~>])|,[^|\n]*\||\|(?!\|))/
-        return unless code.scrub.match?(named)
+        return unless code.scrub.match?(naming(name))
 
         method = error.backtrace_locations&.first&.base_label.to_s
         inside = code.scrub.match?(/\bdef\s+(?:self\.)?#{Regexp.escape(method)}(?![\w?!=])/)
         inside && code.scrub.match?(/^#{Regexp.escape(name.name)}\s*=(?![=~>])/) ? :def : :other
       end
+
+      # Where a sketch calls something +name+: name = 5, |name|.
+      def naming(name) = /(?:^|[;{|(,\s])#{Regexp.escape(name.name)}\s*(?:=(?![=~>])|,[^|\n]*\||\|(?!\|))/
 
       def habit(name, (said, example, right))
         Messages.text(:write_habit, word: name, instead: instead(said, right:), example:)
@@ -706,8 +785,11 @@ module Asobi
 
         return wide_name("＃", "show circle(10).spin") if bare(written(error, code).to_s.encode(Encoding::UTF_8)).match?(/＃.*#{Regexp.escape(name.name)}/)
 
-        Messages.text(:write_unknown, word: name, example: listed(["text(\"#{name}\")", "#{name} = circle(10)"]))
+        Messages.text(:write_unknown, word: name, example: listed(["text(\"#{name}\")", named_first(name)]))
       end
+
+      # dot = circle(10), radius = 20
+      def named_first(name) = "#{name} = #{SAMPLES[name]&.[](/\A[\d.]+\z/) || "circle(10)"}"
 
       # The line +error+ comes from: of its file, or of the sketch (+code+).
       def written(error, code)
@@ -721,10 +803,18 @@ module Asobi
         file && File.file?(file) ? File.read(file, encoding: "UTF-8") : code
       end
 
+      # circle (5).spin: for Ruby that is circle((5).spin).
+      def apart(error, name, code)
+        shape = written(error, code).to_s[/\b(#{SHAPES.join("|")})[ \t]+\([^()]*\)\.#{name}\b/, 1] or return
+        Messages.text(:write_together, word: shape, example: LINES[shape.to_sym] + tail(name, []))
+      end
+
       # [circle, square].in_row, 5.spin, "hello".spin
       def on_a_list(name, receiver, given)
         kind, *what = LISTS.find { |klass, *| klass == class_of(receiver) }
         return unless kind && kind.method_defined?(:to_art)
+
+        receiver = plain(receiver)
         return if kind == Hash && (receiver.key?(name) || receiver.key?(name.name)) # (size.width for size[:width])
 
         if kind == Integer && ARRANGING.include?(name)
@@ -745,7 +835,7 @@ module Asobi
         when String then receiver.size <= 20 && receiver.valid_encoding? ? receiver.encode(Encoding::UTF_8).inspect : '"hello"'
         when Symbol then receiver.size <= 20 ? receiver.inspect : ":hello"
         when Integer then receiver.between?(1, 1000) ? receiver.to_s : "5"
-        else receiver.between?(0.1, 1000) ? receiver.to_s : "2.5"
+        else receiver.between?(0.1, 1000) && receiver.to_s.size <= 6 ? receiver.to_s : "2.5"
         end
       end
 
@@ -757,15 +847,27 @@ module Asobi
       end
 
       # The word's line with what was +given+, when that is short and the
-      # word takes that many: in_ring(40).
+      # word takes it: in_ring(40), but not spin(-1). (save writes a file, and
+      # by makes a slider: those are not tried.)
       def filled(name, given)
-        ways = Hash === given.last ? given.last : {}
-        given = given[0...-1] unless ways.empty?
-        return if (given.empty? && ways.empty?) || LINES[name].end_with?("}") || !TAKES.key?(name) || %i[on under beside above].include?(name)
+        *given, ways = given if Hash === given.last
+        given = given.map { plain(_1) }
+        ways = plain(ways || {}).transform_values { plain(_1) }
+        return if (given.empty? && ways.empty?) || LINES[name].end_with?("}") || !TAKES.key?(name) || %i[on under beside above save by].include?(name)
         return if given.size > most(name) || !(ways.keys - names(name)).empty? || ![*given, *ways.values].all? { short?(_1) }
 
         got = [*given.map(&:inspect), *ways.map { |key, value| "#{key}: #{value.inspect}" }].join(", ")
-        LINES[name].sub(/\b#{name}(\([^()]*\))?\z/, "#{name}(#{got})")
+        line = LINES[name].sub(/\b#{name}(\([^()]*\))?\z/) { "#{name}(#{got})" }
+        line if works?(line)
+      end
+
+      # Does +line+, a word of asobi with short numbers and names, run? What
+      # was wrong with them (spin(-1), opacity(50)) is not repeated.
+      def works?(line)
+        Random.drawing_from(0) { Asobi.instance_eval(line) }
+        true
+      rescue *WRONG
+        false
       end
 
       # How many the word takes without a name.
@@ -777,7 +879,7 @@ module Asobi
 
       def short?(thing)
         case class_of(thing).name
-        when "Integer", "Float" then thing.abs < 1_000_000
+        when "Integer", "Float" then thing.abs < 10_000
         when "Symbol", "String" then thing.size <= 20
         when "TrueClass", "FalseClass" then true
         end
@@ -828,16 +930,31 @@ module Asobi
         text.encode(Encoding::UTF_8).gsub(/#{WIDE_SIGN}|#{WIDE_LETTER}/o) { WIDE[_1] || (_1.ord - 0xFEE0).chr(Encoding::UTF_8) }
       end
 
-      def wide_name(text, example)
-        text = text.encode(Encoding::UTF_8)
-        return wide_space(text, example) if text.delete("　").then { !wide?(_1) }
+      # +text+ with its full-width characters narrow, but not those that are
+      # right: what is in quotes (“すごい！” too) or in a comment, and the ２
+      # of a name in Japanese (花２). One character for one, in an Array.
+      def mended(text)
+        now = bare(text).scan(/[\p{L}\p{M}\p{N}_＿]+|[^\p{L}\p{M}\p{N}_＿]/).flat_map do |part|
+          wrong = narrow(part).ascii_only?
+          part.each_char.map { |sign| narrow(sign) if wrong && wide?(sign) }
+        end
+        text.each_char.zip(now).map { |sign, right| right || sign }
+      end
 
-        text = text.strip
-        Messages.text(:wide_sign, wrote: text[0, 30], right: narrow(text[0, 30]), example:)
+      # (A long text is shown from a little before what is wrong in it.)
+      def wide_name(text, example)
+        text = text.encode(Encoding::UTF_8).strip
+        return wide_space(text, example) unless wide?(bare(text).delete("　"))
+
+        now = mended(text)
+        first = text.each_char.zip(now).index { |was, is| was != is } or return
+        from = first < 30 ? 0 : first - 15
+        Messages.text(:wide_sign, wrote: text[from, 30], right: now[from, 30].join, example:)
       end
 
       def wide_space(text, example)
-        before, after = text.split(/　+/, 2).map { _1.strip[0, 20] }
+        at = bare(text).index("　") or return
+        before, after = [text[0...at], text[at..].sub(/\A　+/, "")].map { _1.strip[0, 20] }
         where = if before.to_s.empty? && after.to_s.empty? then ["on this line", "この行"]
                 elsif after.to_s.empty? then ["after #{before}", "#{before} の後ろ"]
                 elsif before.empty? then ["before #{after}", "#{after} の前"]
@@ -847,11 +964,11 @@ module Asobi
       end
 
       # What the first of +lines+ that has a full-width character outside its
-      # texts and comments is told.
+      # texts and comments is told. (A letter or digit is wrong in 2０ alone.)
       def wide_in(lines)
         lines.each do |text|
           text = text.encode(Encoding::UTF_8)
-          at = bare(text).index(/[^\s　]*(?:#{WIDE_SIGN})[^\s　]*/o) or next
+          at = bare(text).index(/[^\s　]*#{WIDE_SIGN}[^\s　]*/o) || bare(text).index(/[^\s　]*\d#{WIDE_LETTER}[^\s　]*/o) or next
           return wide_name(text[at, $~.to_s.size], "show circle(10).spin")
         end
         nil
@@ -866,7 +983,7 @@ module Asobi
         lines = code&.lines
         return true unless lines && at&.between?(1, lines.size) && defined?(RubyVM::InstructionSequence)
 
-        [at - 1, at - 2].uniq.reject(&:negative?).each { |i| lines[i] = narrow(lines[i]) }
+        [at - 1, at - 2].uniq.reject(&:negative?).each { |i| lines[i] = mended(lines[i].encode(Encoding::UTF_8)).join }
         now = trouble(lines.join)
         now.nil? || now != trouble(code)
       end
@@ -892,13 +1009,15 @@ module Asobi
         error.message.lines(chomp: true).drop(1).filter_map { _1[/\A>\s*\d+ \| (.*)/, 1] || (_1 unless _1.match?(/\A[\s>\d]*\|/)) }
       end
 
-      # +text+ with what is in quotes, and its comment, blotted out. In a text
-      # that never ends only a full-width quote can be the reason.
+      # +text+ with what is in quotes, and its comment, blotted out, but not a
+      # full-width quote that begins or ends it.
       def bare(text)
-        text = text.gsub(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/) { "_" * _1.size }
-        code, quote, rest = text.partition(/["']/)
-        code = code.sub(/#(?!\{).*/) { " " * _1.size }
-        "#{code}#{quote}#{rest.gsub(/[^“”‘’]/, "_")}"
+        text.gsub(QUOTED) do |found|
+          next " " * found.size if found.start_with?("#")
+
+          ends = [0, found.size - 1]
+          found.each_char.with_index.map { |sign, i| ends.include?(i) && WIDE_QUOTE.include?(sign) ? sign : "_" }.join
+        end
       end
 
       # ---- the parts of a message ------------------------------------------
