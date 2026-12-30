@@ -1006,6 +1006,23 @@ class ValueWordsTest < Minitest::Test
     assert_operator JSON.generate(canvas(trail)).bytesize, :<, 10_000
   end
 
+  # A block's size from the foot goes around the foot the picture has at each
+  # place of the value; with a colour by another value on it, Ruby took the
+  # foot of its room.
+  def test_a_colour_by_another_value_leaves_the_point_of_a_block
+    x = by(:mouse_x)
+    y = by(:mouse_y)
+    { "a size" => ->(c, t) { c.scale(height: 1 + t, from: :bottom) }, "a turn" => ->(c, t) { c.rotate(t * 90, around: :bottom) } }.each do |name, block|
+      picture = circle(4 + x * 8).animate(1, &block).colored(hsl(y * 300))
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        want = circle(4 + v * 8).animate(1, &block).colored(hsl(v * 300)).at(t)
+        same_picture want, at(picture.at(t), v), "#{name} at #{v}, #{t} s"
+        same_picture want, Clock.at(scene, t, Drives["mouse_x" => v, "mouse_y" => v]), "#{name} at #{v}, #{t} s, in the reel"
+      end
+    end
+  end
+
   # A motion on a group under a value is still a group for a second value: it
   # was arranged as one picture.
   def test_a_moving_group_with_two_values_is_taken_apart

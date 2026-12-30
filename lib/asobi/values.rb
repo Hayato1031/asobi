@@ -1598,7 +1598,8 @@ module Asobi
           base = art.motion.base
           mine = art.motion.step
           framed = deep && framed?(base)
-          if mine.respond_to?(:outside?) && mine.outside?(step) && (framed || !art.value.same_source?(step.value))
+          around = mine.is_a?(Around) && art.motion.chained # (a point of what follows the value: nothing comes between)
+          if !around && mine.respond_to?(:outside?) && mine.outside?(step) && (framed || !art.value.same_source?(step.value))
             inside = into(base, step, deep)
             return of(art.value, inside, mine) if inside
           end
