@@ -56,6 +56,19 @@ class BeatClockTest < Minitest::Test
     end
   end
 
+  # Numbers that say the place in the bar: 0 is on a multiple of 4, whatever happened at the bar's end.
+  def test_the_head_of_the_bar_stays_where_the_numbers_say
+    bars = beat["bars"]
+    assert_equal [0, 1, 2, 3, 4, 5, 6, 7], bars["half"]["beats"].first(8)
+    assert_equal [10, 11, 12, 13, 14, 15, 16], bars["half"]["beats"].last(7), "half the tempo from the head of a bar on: no hit was lost"
+    assert_equal [11, 12, 12], bars["first"]["beats"].last(3), "at the end of the very first bar: the next one puts it right"
+    assert_equal [6, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19], bars["lost"]["beats"].last(12), "the last hit of a bar lost, twice"
+    assert_equal [12, 13, 14, 15], bars["again"]["beats"].last(4), "run again in the middle of a bar: right from the second bar on"
+    assert_equal (0..17).to_a, bars["seven"]["beats"], "bars of 4 and 3 in turn"
+    assert_equal [9, 10, 11, 12, 13, 15, 16, 17], bars["three"]["beats"].last(8), "bars of 3 from now on: on multiples of 3"
+    assert_equal [60, 60, 120, 120, 120, 120], bars.values_at("half", "first", "lost", "again", "seven", "three").map { _1["bpm"].round(3) }
+  end
+
   # 150 BPM from outside, after a second at the 120 the picture starts with.
   def test_a_picture_is_on_the_beat_its_messages_say
     follow = beat["follow"]

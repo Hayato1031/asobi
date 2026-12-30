@@ -1651,6 +1651,19 @@ const beatOut = {};
     twice: turn(60, 120), twiceTick: turn(60, 120, { tick: 1 }), slowStart: turn(60, 60), slowest: turn(20, 20, { start: 20 }), bar: turn(140, 100, { tick: 1, every: 8 }),
     again: [500, 1000, 1500, 2000, 2400, 4000].map((gap) => turn(128, 128, { tick: 1, gap }))
   };
+  // Bars by their numbers, a hit each: [ms since the last one, number]. The beat at each hit, once the picture has come to it (just before the next)
+  const bars = (list) => {
+    const H = [], beats = [];
+    let t = 0, L = [0, 0, 120 / 6e4, 0];
+    list.forEach(([ms, n], i) => { t += ms; L = P.lineHit(L, H, t, n, 1, t); const next = (list[i + 1] || [ms])[0]; beats.push(at(L, t + next) - next * L[2]); });
+    return { beats: beats.map((b) => Math.round(b * 1e3) / 1e3), bpm: L[2] * 6e4 };
+  };
+  const count = (ms, ...numbers) => numbers.map((n) => [ms, n]), four = [0, 1, 2, 3];
+  beatOut.bars = {
+    half: bars([...count(500, ...four, ...four), ...count(1000, ...four, ...four, 0)]), first: bars([...count(500, ...four), ...count(1000, ...four, ...four, 0)]),
+    lost: bars([...count(500, ...four, 0, 1, 2), [1000, 0], ...count(500, 1, 2, 3, 0, 1, 2), [1000, 0], ...count(500, 1, 2, 3)]),
+    again: bars(count(500, ...four, 0, 1, ...four, ...four, ...four)), seven: bars(count(500, ...four, 0, 1, 2, ...four, 0, 1, 2, ...four)), three: bars(count(500, ...four, ...four, 0, 1, 2, 0, 1, 2, 0, 1, 2))
+  };
 }
 // ---- a player, its hits arriving late (by their time, "t"), the page's Date going its own way by +ahead+ ms --
 const beatPage = (timeOrigin = 1e12, ahead = 0) => {
