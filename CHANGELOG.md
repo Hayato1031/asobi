@@ -23,7 +23,7 @@ For playing live. A picture keeps the beat of the music outside, follows the kno
   - "Did you mean" no longer suggests words that have nothing to do with a picture (`redo` for `red`). The errors of your own methods and of other libraries read as before.
 - Live view:
   - `Enter`, or a click on the code, starts writing over the picture or beside it. `⌘+Enter` (`Ctrl+Enter` on Windows and Linux) saves what you wrote to your file and runs it, `Esc` stops writing, and `Ctrl+Shift+H` hides the code at once. While you write, the keys of the picture rest, and MIDI and OSC go on.
-  - A mistake does not stop the picture. In full screen, and wherever the code shows, the error is one or two lines at the bottom, with the number of the line.
+  - A mistake does not stop the picture. In full screen, and wherever the code shows, the error is a short text at the bottom, with the number of the line.
   - If the file was changed elsewhere while you were writing, asobi says so and writes nothing. Run it once more to put yours in its place, or click to read the file instead.
   - Only the window asobi opened can write, and only to the one sketch you started. It holds a key that is new for every run and is never in the page itself. With `--no-open`, the address in the terminal has the key after its `#`, and on Linux you open that address yourself: the window asobi opens there only reads. Other windows, other sites, and pages that show asobi in a frame are refused. Keep an address with a key to yourself.
   - Tabs that earlier runs of asobi left open come back by themselves, as before, but three at most in one browser. The others say so, and show the picture again when you reload them. With six of them, a browser has no connection left for what you write.
