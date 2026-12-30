@@ -1826,6 +1826,15 @@ const beatReel = (reacts = [], extra, tempo) => canvasReel(reacts, { osc: ["/bea
     const before = told.pop();
     pg.play(h, 9000, hitsAt(150, 0, 9000));
     beatOut.sends = { before, now: told.pop(), w: pg.last().beat.t };
+    // a hit half a beat beside the picture, then a tempo that drops: every frame, [when, the beat's clock, its speed]
+    const all = (hits) => {
+      const q = beatPage(), list = [], k = q.mount({ send: (hit, rows, c, still, beat) => beat && list.push([q.now, ...beat]) });
+      k.player.update(beatReel([], { sends: [["/a"]] })); q.play(k, hits[hits.length - 1][0] + 500, hits);
+      return list;
+    };
+    // (the second: half the tempo from the end of the first bar on, so that the picture waits a whole beat for the head of the third)
+    const four = (k) => k % 4;
+    beatOut.sends.all = [all([...hitsAt(120, 1250, 5000), ...hitsAt(90, 5000, 9000)]), all([...hitsAt(120, 1000, 3000, { number: four }), ...hitsAt(60, 3500, 14000, { number: four })])];
   }
 }
 // ---- two windows: the stage draws what the hand draws, also after the hand has gone --------------

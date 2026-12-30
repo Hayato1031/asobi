@@ -2,6 +2,7 @@
 
 require_relative "test_helper"
 require "json"
+require "asobi/osc_out"
 
 # The clock of the beats in the browser (player.js, DESIGN.md section 19,
 # 拍:時計): bpm on_osc("/beat") and bpm when_pressed("t") on pretend pages, by
@@ -184,6 +185,31 @@ class BeatClockTest < Minitest::Test
     assert_nil sends["before"], "no hit yet: by the page's clock"
     assert_in_delta sends["w"], sends["now"][0], 1e-9
     assert_in_delta 1.25, sends["now"][1], 1e-6, "150 at a tempo of 120"
+  end
+
+  # While the picture is made good within one beat it runs faster, or slower, and so does what Ruby
+  # sends: told of a changed speed at once and of the rest each second (live.html), a message a beat
+  # (0.5 s at 120) goes when the picture comes to the beat.
+  def test_what_is_sent_is_on_the_beat_while_the_picture_is_made_good
+    beat["sends"]["all"].each do |frames|
+      table = Asobi::OSC::Timetable.new
+      table.change({ "loops" => [[0.5, [[0, ["step"].pack("m0")]], true]] }, 0)
+      speed = told = nil
+      sent, shown = [], []
+      frames.map { |ms, clock, now| [ms / 1000.0, clock, now] }.each_cons(2) do |(t, clock, now), (upto, later, _)|
+        assert_operator now, :>=, 1e-6, "0 is no speed (live.rb), even where the picture waits for the beat"
+        if now != speed || t - told >= 1
+          table.change({ "zero" => 0, "beat" => [t - (clock / now), now] }, t)
+          speed, told = now, t
+        end
+        ((t * 1000).ceil...(upto * 1000).ceil).each { |ms| sent.concat([ms] * table.due(ms / 1000.0).size) }
+        shown << (upto * 1000) if (later * 2).floor > (clock * 2).floor # the frame that shows the beat
+      end
+      assert_operator shown.size, :>, 12
+      sent.shift if sent[0] < frames[0][0] + 100 # what began a moment before the first hit
+      assert_equal shown.size, sent.size
+      sent.zip(shown) { |a, b| assert_in_delta b, a, 35, "two frames at most from the picture" }
+    end
   end
 
   def test_two_windows_are_on_the_same_beat
