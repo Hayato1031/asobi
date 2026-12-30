@@ -1256,15 +1256,18 @@ module Asobi
     end
 
     # How many times thicker a line put on the motion may get in it: what it
-    # moves was made bigger (Style.thickest; of frames, at five moments), and
-    # a pulse to 2 doubles it (one to 2 across and 4 down: 4).
-    def scale_bound
+    # moves was made bigger (Style.thickest), and a pulse to 2 doubles it (one
+    # to 2 across and 4 down: 4). What frames and pictures put together show is
+    # not asked for (a block runs once a frame): the block here answers how
+    # much bigger the picture at hand is, the first time (the same is said at
+    # every moment).
+    def scale_bound(&at_hand)
       @scale_bound ||=
         if @plan.is_a?(Plan::Word)
           source = @plan.source
-          inner = source.is_a?(Motion) ? source.scale_bound : Style.thickest(Asobi.art(source))
+          inner = source.is_a?(Motion) ? source.scale_bound(&at_hand) : Style.thickest(Asobi.art(source))
           @plan.is == :pulse ? inner * [1.0, @plan.params[:to], @plan.params[:height]].compact.max : inner
-        else [0.0, 0.25, 0.5, 0.75, 0.999].filter_map { at(every * _1) }.map { Style.thickest(_1) }.max || 1.0
+        else yield
         end
     end
 

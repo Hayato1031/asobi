@@ -93,13 +93,13 @@ module Asobi
 
     def restyled(&edit)
       probe = edit.call({})
-      widen = Asobi::Style.stroked?(probe) ? Asobi::Style.stroke_width(probe) / 2.0 * Asobi::Room.scale_of(part) : 0.0
+      widen = Asobi::Style.stroked?(probe) ? Asobi::Style.stroke_width(probe) / 2.0 * thicker : 0.0
       grown(Asobi.restyle(art, &edit), [:restyle, edit], widen:)
     end
 
     # The word +step+ with a value (values.rb) went into the picture of this
     # moment, which is now +art+.
-    def valued(art, step) = grown(art, [:value, step], widen: step.width / 2.0 * Asobi::Room.scale_of(part))
+    def valued(art, step) = grown(art, [:value, step], widen: step.width / 2.0 * thicker)
 
     # A gradient is one sheet spread over the room (DESIGN: "ほかに場所を
     # 使う決まり"): the group of this moment (or the picture as a group of
@@ -176,6 +176,15 @@ module Asobi
     def respond_to_missing?(name, include_private = false) = art.respond_to?(name) || super
 
     private
+
+    # How much the part can grow a line inside it (see Room.scale_of). What
+    # was done to the part since (ops) grows its room already.
+    def thicker
+      Asobi::Room.scale_of(part) do
+        since = ops.reduce(1.0) { |times, (name, matrix)| name == :transform ? times * Asobi::Room.most_stretch(matrix) : times }
+        since.positive? ? [Asobi::Style.thickest(art) / since, 1.0].max : 1.0
+      end
+    end
 
     # The box a gradient on +group+ spreads over without a spread: its
     # pictures' boxes together (see Drawing.style).
@@ -254,9 +263,9 @@ module Asobi
       end
 
       # How much a part can grow a line inside it (a pulse to 2 doubles it).
-      def scale_of(part)
+      def scale_of(part, &)
         part = part.part while part.is_a?(Piece)
-        part.is_a?(Motion) ? part.scale_bound : 1.0
+        part.is_a?(Motion) ? part.scale_bound(&) : 1.0
       end
 
       # Room#many: one Room per picture of the +group+ it shows, or nil when

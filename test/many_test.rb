@@ -371,6 +371,9 @@ class ManyTest < Minitest::Test
     size = by(:slider, :size)
     assert_size (circle(3 * size) + circle(1)).scale(4).outlined(:navy, width: 5).bounds, wide
     assert_size (circle(3).scale(4).spin.when_clicked + circle(1)).outlined(:navy, width: 5).bounds, wide
+    [circle(3).scale(4).spin, circle(3).spin.scale(4), circle(3).scale(4).spin + circle(2), dots.scale(4).animate(2) { |d, t| d.rotate(t * 180) }].each do |moving|
+      assert_size Asobi::Motion.extent(moving.outlined(:navy, width: 5)), wide
+    end
     # Not made bigger: as before.
     assert_size dots.outlined(:navy, width: 5).bounds, 11
     assert_size dots.scale(0.5).outlined(:navy, width: 5).bounds, 8

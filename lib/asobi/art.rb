@@ -697,7 +697,7 @@ module Asobi
 
         inside = node.is_a?(Many) ? Box.union(node.layers.filter_map { thicker(_1, m, half, bigger) }) : thicker(node.art, m, half, bigger)
         Effects.grow(inside, node.style[:effects], m)
-      when Room, Reaction, Clock::Ticking # (a moving picture: what it holds at this moment)
+      when Room, Reaction, Clock::Ticking, Shared # (a moving picture: what it holds at this moment)
         times = thickest(node)
         bigger || times > 1.000001 ? node.box(m)&.grow_under(m, half * times) : nil
       else bigger ? node.box(m)&.grow_under(m, half) : nil
@@ -710,10 +710,12 @@ module Asobi
       when Transformed then thickest(node.art) * [Room.most_stretch(node.matrix), 1.0].max
       when Styled then node.style.key?(:stroke) ? 1.0 : thickest(node.art)
       when Room then thickest(node.art)
+      when Shared then Memo.recall(:thickest, node) { thickest(node.art) }
       when Reaction
         m = node.motion
         (m.respond_to?(:moments) ? m.moments.values_at(0, -1).map { m.picture(_1) } : [m.at(0)]).compact.map { thickest(_1) }.max || 1.0
-      when Clock::Ticking then node.child ? thickest(node.child) : 1.0
+      when Clock::Word, Clock::Frames, Clock::React, Clock::Later then node.child ? thickest(node.child) : 1.0
+      when Clock::Ticking then node.respond_to?(:children) ? node.children.map { thickest(_1) }.max || 1.0 : 1.0 # (holes)
       when Many then node.style.key?(:stroke) || node.deep? ? 1.0 : node.layers.map { thickest(_1) }.max || 1.0
       else 1.0
       end
