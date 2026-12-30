@@ -2840,7 +2840,7 @@ module Asobi
         value = plan.turn == "value"
         driven(node, plan.targets, value) || begin
           by_room(node, plan.targets, plan.source)
-          driven(node.with(child: bake(plan.source)), [plan.source], value)
+          driven(node.with(child: bake(plan.source, each_once(node, plan.targets, plan.source))), [plan.source], value)
         end
       end
 
@@ -2851,7 +2851,7 @@ module Asobi
         targets = Motion.targets(reaction.motion)
         made = driven(node, targets, value) and return one_part(node, made)
         by_room(node, targets, reaction.motion)
-        driven(node.with(child: bake(reaction.motion)), [reaction.motion], value)
+        driven(node.with(child: bake(reaction.motion, each_once(node, targets, reaction.motion))), [reaction.motion], value)
       end
 
       # Who turns a React, and what it sends (an Asobi::Sending), if anything.
@@ -3024,11 +3024,30 @@ module Asobi
       # 0.3's frames of +motion+ (its whole loop): what cannot be kept as
       # clock parts. A value runs them to the motion's peak, as 0.3 did.
       # (One row of frames has one clock: it is in beats when everything in
-      # it is, else in seconds.)
-      def bake(motion)
-        node = shown(motion, motion.every, peak: motion.peak, beats: Motion.whole_beats(motion))
+      # it is, else in seconds.) +film+: other pictures over that loop.
+      def bake(motion, film = nil)
+        every = motion.every
+        node = part(motion, Settled.new(film || motion.film(every)), every, peak: motion.peak, beats: Motion.whole_beats(motion),
+                                                                            room: (film unless Clock.guessing?))
         Clock.note(:looked)[node] = true if may_look?(motion)
         node
+      end
+
+      # The pictures of +motion+ for frames that +react+ plays, when the
+      # +targets+ it moves in them are not over at the same time: each plays
+      # its own loop once, then rests until the last one is over, and goes its
+      # own way out with a value (D12), as when it is a clock part. nil: the
+      # pictures of the motion do, as all of them end together, or go round
+      # and round (a switch, and the pointer over them).
+      def each_once(react, targets, motion)
+        value = react.turn == "value"
+        return if targets.uniq { [_1.every, (_1.peak if value)] }.size < 2 || react.fields[:toggle]
+        return if react.turn == "hover" && !react.fields[:once]
+
+        Film.new(motion.every, Clock.count_for(motion.every)) do |t, _at_end|
+          own = targets.to_h { |one| [one, value ? t / motion.every * (one.peak || one.every) : (t < one.every - 1e-9 ? t : 0.0)] }
+          Room.resolve(Motion.node_at(motion.moment(t, own.compare_by_identity), t))
+        end
       end
 
       # May a picture of +motion+ at some moment look inside a moving part?

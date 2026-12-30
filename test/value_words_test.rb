@@ -986,6 +986,18 @@ class ValueWordsTest < Minitest::Test
   end
 
   # Those that follow a value went on by themselves, and only the others waited.
+  # Pictures put together react each with its own loop, once (D12). Where the
+  # group is frames, for a value in it, the short one went on again and again
+  # until the longest was over.
+  def test_a_short_part_rests_until_the_long_one_is_over
+    part, long = circle(5).bounce(every: 1).move(right: low * 20), square(3).spin(every: 2)
+    { "key" => ->(m) { m.when_pressed("a") }, "click" => ->(m) { m.when_clicked }, "osc" => ->(m) { m.on_osc("/beat") }, "hover" => ->(m) { m.when_hovered } }.each do |turn, react|
+      scene = Clock.of(react.call(part + long))
+      heights = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75].map { |t| Clock.at(scene, 9.3, Drives["music" => 0.5, turn => t]).items.first.box(Asobi::IDENTITY).y1.round(3) }
+      assert_equal [5, -10, -15, -10, 5, 5, 5, 5], heights, turn
+    end
+  end
+
   def test_a_reaction_on_a_group_some_of_which_follow_a_value
     make = ->(n) { Asobi::Many.new([circle(3).move(right: 90), *(0..3).map { |i| circle(3).move(right: 20 + n * 30).rotate(i * 90) }]).pulse(to: 2).one_by_one }
     [->(p) { p.when_clicked }, ->(p) { p.on_osc("/beat") }].each do |word|
