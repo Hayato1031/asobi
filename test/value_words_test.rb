@@ -973,6 +973,39 @@ class ValueWordsTest < Minitest::Test
     end
   end
 
+  # At 0, scale(1 + low) leaves the frames of a block as they are, which take
+  # no word by themselves: a line on them was an error of Ruby.
+  def test_a_line_on_frames_that_a_value_leaves_as_they_are
+    turning = star(5, 12).animate(0.5) { |c, t| c.rotate(t * 30) }
+    dots = circle(4).repeat(3).in_ring(14).animate(0.5) { |c, t| c.scale(1 + t) }
+    { "a size" => turning.scale(1 + low).fade(2).outlined(:navy, width: 1 + low * 4), "a move" => turning.move(right: low * 9).fade(2).stroke(:navy, width: 1 + low * 4),
+      "your block" => dots.scale(1 + low).scale(1 + low).animate(0.5) { |c, t| c.scale(1 + t) }.outlined(:navy, width: 1 + low * 4) }.each do |name, picture|
+      assert canvas(picture), name
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture at(picture.at(t), v), Clock.at(scene, t, Drives["music" => v]), "#{name} at #{v}, #{t} s"
+      end
+    end
+  end
+
+  # A line by a value on a group that moves: a row of its pictures is by the
+  # line as it is at each place, in a picture of one moment (a saved one) too.
+  def test_a_row_of_a_moving_group_with_a_line_by_a_value
+    bars = rect(4, 16).repeat(3).in_row(gap: 3)
+    { "a row" => ->(b) { b.in_row(gap: 2) }, "a column" => ->(b) { b.in_column.scale(2) }, "one of them" => ->(b) { b.move(up: 7).first } }.each do |name, word|
+      picture = word.call(bars.orbit(9).outlined(:navy, width: 1 + low * 4))
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        want = word.call(bars.orbit(9).outlined(:navy, width: 1 + v * 4)).at(t)
+        same_picture want, at(picture.at(t), v), "#{name} at #{v}, #{t} s"
+        same_picture want, Clock.at(scene, t, Drives["music" => v]), "#{name} at #{v}, #{t} s, in the reel"
+      end
+    end
+    # (A trail shows the group as it is then: the line is in it, once for all of the frames.)
+    trail = circle(4).repeat(4).in_ring(14).spin(2).outlined(:navy, width: 1 + low * 4).trail(count: 2).in_fan
+    assert_operator JSON.generate(canvas(trail)).bytesize, :<, 10_000
+  end
+
   # A motion on a group under a value is still a group for a second value: it
   # was arranged as one picture.
   def test_a_moving_group_with_two_values_is_taken_apart

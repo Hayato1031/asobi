@@ -1953,7 +1953,7 @@ module Asobi
         key = node.key && same && same_key(node.key, same)
         film = film_of(key) { Changed.new(node, measure, &change) }
         made = node.with(frame: film, key:, **changes)
-        note(:builder)[:now].tried_as(film, node.frame.fails) if (made.child || node.frame.fails) && film.fails.nil?
+        note(:builder)[:now]&.tried_as(film, node.frame.fails) if (made.child || node.frame.fails) && film.fails.nil?
         return made unless measure
 
         film.run if film.looks? && Room.watched? # (see Builder#told)

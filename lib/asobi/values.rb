@@ -994,11 +994,14 @@ module Asobi
 
       # What the word makes of +picture+ (nil: the word is a shape's) where
       # the value is at +v+. (Around a named point of what follows another
-      # value it goes as ValuePart.on has it: around that of its room.)
+      # value it goes as ValuePart.on has it: around that of its room. A clock
+      # part takes no word by itself: a scale(1 + low) leaves it bare at 0.)
       def call(picture, v)
         return around(picture).call(picture, v) if named? && picture && ValuePart.in?(picture)
 
-        (picture || Asobi).public_send(word, *args.map { Value.now(_1, v) }, **options.transform_values { Value.now(_1, v) })
+        held = picture && Clock.worded(picture)
+        made = (held || Asobi).public_send(word, *args.map { Value.now(_1, v) }, **options.transform_values { Value.now(_1, v) })
+        held.equal?(picture) ? made : made.art
       end
 
       # Does it put the same around whatever picture it is given (a move, a
@@ -1589,7 +1592,7 @@ module Asobi
           inside = into(art.art, step, deep)
           inside && Transformed.new(inside, art.matrix)
         when Room
-          inside = into(art.art, step, deep)
+          inside = into(art.art, step, deep) unless step.swells? && one_group?(art)
           inside ? art.valued(inside, step) : of(step.value, art, step)
         when ValuePart
           base = art.motion.base
@@ -1613,6 +1616,16 @@ module Asobi
           inside = into(art.art, step, deep)
           inside && Styled.made(inside, art.style)
         end
+      end
+
+      # Is +room+ a still group that a motion word moves as one? The reel has a
+      # line by a value around that word (a clock part takes none), so a row
+      # of its pictures is by the line at each place of the value.
+      def one_group?(room)
+        part = room.part
+        art = room.art
+        art = art.art while art.is_a?(Transformed)
+        art.is_a?(Many) && part.is_a?(Motion) && part.plan.is_a?(Motion::Plan::Word) && !part.plan.stagger
       end
 
       # The line of +step+ takes the place of the one +before+ it on +art+
@@ -1786,8 +1799,17 @@ module Asobi
     def group? = motion.group?
 
     # The part with the moving parts in its pictures as they are now, for
-    # the picture of one moment (Room.resolve).
-    def resolved = Room.resolve(motion.sample).equal?(motion.sample) ? self : of_now || also(Resolve.new)
+    # the picture of one moment (Room.resolve). A line that was left around a
+    # group that moves as one (ValuePart.one_group?) goes into its pictures.
+    def resolved
+      return self if Room.resolve(motion.sample).equal?(motion.sample)
+
+      base = motion.base
+      step = motion.step
+      return ValuePart.on(Room.resolve(base), step) if base.is_a?(Room) && step.is_a?(Step) && step.swells? && ValuePart.one_group?(base)
+
+      of_now || also(Resolve.new)
+    end
 
     # A moving group that follows a value, with more of the same value around it
     # (ring.fade(2).scale(1 + low), the ring of low too): as one part, with the
