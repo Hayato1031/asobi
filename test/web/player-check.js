@@ -2049,6 +2049,17 @@ const midiChecks = async () => {
     pg.midi.unplug("Knobs"); const less = drive(pg.now + 20).slice(0, 2);
     midi.plugs = { rows, says, held, gone, back, more, less, hits };
   }
+  // ---- a key held on two devices is as hard as on the hardest that holds it: note on any channel, on 1, on 2 ----
+  for (const channel of [0, 1]) {
+    const { pg, drive } = await start([V("note:36"), V("note:36@1"), V("note:36@2")], { ports: ["A", "B"] }), seen = []; drive(100);
+    const go = (act) => { act(); seen.push(drive(pg.now + 20)); };
+    const press = (port, on, v) => pg.send([on, 36, v], { port });
+    go(() => { press("A", 0x90, 127); press("B", 0x90 + channel, 64); });
+    go(() => pg.midi.unplug("B")); go(() => { pg.midi.back("B"); press("B", 0x90 + channel, 64); }); // B out, and back in
+    go(() => pg.midi.unplug("A")); go(() => { pg.midi.back("A"); press("A", 0x90, 127); });
+    go(() => press("A", 0x80, 0)); go(() => press("B", 0x80 + channel, 0));
+    (midi.held = midi.held || []).push(seen);
+  }
   // ---- P: a knob moves the picture that stands, a pad starts nothing; the meter; a value sent ------
   {
     const { pg, h, drive } = await start([V("cc:21"), M("note:36"), V("note:36", { hit: true })]);

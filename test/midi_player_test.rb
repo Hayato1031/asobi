@@ -112,6 +112,16 @@ class MidiPlayerTest < Minitest::Test
     assert_equal 1, p["hits"], "back again: heard once"
   end
 
+  # Device A holds note 36 on channel 1 at 127, B on channel 1 or 2 at 64. A value each: any channel, 1, 2.
+  def test_a_key_held_on_two_devices_is_as_hard_as_on_the_hardest_still_there
+    half = 0.503937008
+    [[[1, 1, 0], [half, half, 0], [0, 0, 0]], [[1, 1, half], [half, 0, half], [0, 0, 0]]].zip(midi["held"], [[1, 1, 0], [1, 1, 0]]) do |(both, only_b, none), seen, only_a|
+      assert_equal [both, only_a, both], seen[0..2], "B unplugged, and in again"
+      assert_equal [only_b, both], seen[3..4], "A unplugged, and in again"
+      assert_equal [only_b, none], seen[5..6], "let go on A, then on B"
+    end
+  end
+
   def test_stopped_with_p_a_knob_works_and_a_pad_starts_nothing
     pause = midi["pause"]
     assert_equal [1, 0, 0], pause["stood"]
