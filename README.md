@@ -543,7 +543,7 @@ show flower.scale(0.5 + size) + halo, on: :black
 
 Plug the controller in, click the picture once, and allow MIDI when the browser asks. Every controller has its own numbers: press **L**, touch a knob or a pad, and its number shows, like `cc 21 0.50`. Write that number in your code. `on_midi(note: 36, toggle: true)` makes a pad a switch, and one picture can follow up to 32 knobs, pads and keys.
 
-It works in Chrome, Edge and Firefox, in the live view, the playground and a saved HTML page. Safari has no MIDI: there the picture plays on without it. The [MIDI page](https://asobi.myura.me/integrations/midi) has more.
+It works in Chrome, Edge and Firefox, in the live view and the playground, and in Chrome and Edge also in a saved HTML page. Safari has no MIDI: there the picture plays on without it. The [MIDI page](https://asobi.myura.me/integrations/midi) has more.
 
 ### Save the file, see the change
 

@@ -543,7 +543,7 @@ show flower.scale(0.5 + size) + halo, on: :black
 
 機材をつないで絵を1回クリックし、ブラウザがたずねたら MIDI を許可します。番号は機材ごとに違います。**L** キーを押してつまみやパッドに触ると、`cc 21 0.50` のように番号が出るので、それをコードに書きます。`on_midi(note: 36, toggle: true)` なら、パッドがスイッチになります。1つの絵で使えるつまみ・パッド・鍵は、合わせて32個までです。
 
-使えるブラウザは Chrome・Edge・Firefox で、ライブ表示でも、遊び場でも、保存した HTML でも動きます。Safari に MIDI はありませんが、絵はそのまま動きます。くわしくは [MIDI のページ](https://asobi.myura.me/ja/integrations/midi)にあります。
+使えるブラウザは Chrome・Edge・Firefox で、ライブ表示でも遊び場でも動きます。保存した HTML で使えるのは、Chrome と Edge です。Safari に MIDI はありませんが、絵はそのまま動きます。くわしくは [MIDI のページ](https://asobi.myura.me/ja/integrations/midi)にあります。
 
 ### 保存するたびに、絵が変わる
 

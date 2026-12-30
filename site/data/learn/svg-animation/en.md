@@ -176,7 +176,7 @@ Changed here: `.move(up: 70)` became `.move(up: 14).drift(up: 56, every: 6)` on 
 crest.save("crest.html", on: "#f5efe2")
 ```
 
-`crest.html` is a self-contained web page that plays automatically in a browser. Because asobi's player is bundled inside, it comes to about 155 KB. In the playground, that line does not write a file—click "Save HTML" on the page instead.
+`crest.html` is a self-contained web page that plays automatically in a browser. Because asobi's player is bundled inside, it comes to about 180 KB. In the playground, that line does not write a file—click "Save HTML" on the page instead.
 
 If you try to save this moving picture as `crest.svg`, asobi stops with an error and writes no file:
 

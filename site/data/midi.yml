@@ -76,8 +76,8 @@ knobs:
         en: "It worked if “click to connect MIDI” goes away from the bottom of the picture"
         ja: "絵の下の「クリックで MIDI につなぎます」が消えたら成功"
       note:
-        en: "“no MIDI device: plug one in” is fine if you only have a DAW: go on to [Follow the tempo of a DAW](integrations/midi#clock)."
-        ja: "DAW だけのときは、「MIDI の機材がありません」と出て大丈夫です。「[DAW のテンポに合わせる](integrations/midi#clock)」へ進みます。"
+        en: "“no MIDI device: plug one in” is fine if you only have a DAW: go on to [Follow the tempo of a DAW](integrations/midi#clock). Firefox says “MIDI is blocked” there: use Chrome or Edge for this."
+        ja: "DAW だけのときは、「MIDI の機材がありません」と出て大丈夫です。「[DAW のテンポに合わせる](integrations/midi#clock)」へ進みます。Firefox では「MIDI が止められています」と出るので、Chrome か Edge を使います。"
     - id: number
       title: { en: "Find the numbers of your knobs", ja: "つまみの番号を調べる" }
       text:
@@ -203,6 +203,8 @@ help:
       tries:
         - en: "Click the icon to the left of the address, allow MIDI there or in the site settings, and reload the page."
           ja: "アドレスの左のアイコンを押し、そこかサイトの設定で MIDI を許可にして、ページを読み込み直します。"
+        - en: "Firefox says this too when no device is connected. Connect the controller first, then quit Firefox and open it again."
+          ja: "Firefox は、機材がつながっていないときにもこう出します。先に機材をつないでから、Firefox を終了して開き直します。"
     - title: { en: "“no MIDI device: plug one in”", ja: "「MIDI の機材がありません」と出る" }
       text: { en: "The browser sees no controller.", ja: "ブラウザから、機材が見えていません。" }
       tries:

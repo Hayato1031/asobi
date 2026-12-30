@@ -1805,7 +1805,7 @@
 
       To find the number, show a picture with `on_midi` in it, press `L` in the browser and touch the pad: what came last is there, like `note 36 0.80`.
 
-      Plug the controller in and click the picture once; the browser asks before it lets a page use MIDI. It works in Chrome, Edge and Firefox, in the live view, in the playground and in a saved `.html` page. Safari has no MIDI. Where there is none, the picture plays on without it.
+      Plug the controller in and click the picture once; the browser asks before it lets a page use MIDI. It works in Chrome, Edge and Firefox, in the live view and in the playground. A saved `.html` page has it in Chrome and Edge. Safari has no MIDI. Where there is none, the picture plays on without it.
 
       With `toggle: true`, each hit switches the motion on and off, as with `when_pressed`. A controller can send on 16 channels, and asobi hears them all. To hear one, say which: `on_midi(note: 36, channel: 10)`.
 
@@ -1817,7 +1817,7 @@
 
       番号を知るには、`on_midi` を使った絵を出して、ブラウザで `L` を押し、パッドに触ります。最後に届いたものが `note 36 0.80` のように出ます。
 
-      機材をつないで、絵を1回クリックします。ページが MIDI を使ってよいか、ブラウザがたずねます。Chrome・Edge・Firefox で、ライブ表示でも、遊び場でも、保存した `.html` のページでも使えます。Safari に MIDI はありません。使えない所でも、絵は動き続けます。
+      機材をつないで、絵を1回クリックします。ページが MIDI を使ってよいか、ブラウザがたずねます。Chrome・Edge・Firefox で、ライブ表示でも遊び場でも使えます。保存した `.html` のページで使えるのは、Chrome と Edge です。Safari に MIDI はありません。使えない所でも、絵は動き続けます。
 
       `toggle: true` を付けると、`when_pressed` と同じく、たたくたびに動きを入れたり切ったりします。機材は16のチャンネルで送れて、asobi は全部を聞きます。1つだけ聞くなら、`on_midi(note: 36, channel: 10)` と書きます。
 

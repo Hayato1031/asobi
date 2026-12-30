@@ -288,8 +288,8 @@ perform:
       trouble:
         - says: { en: "This window can't write.", ja: "この窓からは書けません。" }
           fix:
-            en: "On a Mac or Windows, go to the page that asobi opened by itself. On Linux, open the address in the terminal, with all that comes after the `#`."
-            ja: "Mac と Windows では、asobi が自分で開いたページに移ります。Linux では、ターミナルに出ている住所を `#` の後ろまで全部コピーして開きます。"
+            en: "On a Mac or Windows, go to the page that asobi opened last, by itself. On Linux, open the address in the terminal, with all that comes after the `#`."
+            ja: "Mac と Windows では、asobi が最後に自分で開いたページに移ります。Linux では、ターミナルに出ている住所を `#` の後ろまで全部コピーして開きます。"
     - id: change
       title: { en: "Change one word", ja: "1か所だけ書きかえる" }
       text: { en: "Change `:hotpink` to `:lime`.", ja: "`:hotpink` を `:lime` に書きかえます。" }

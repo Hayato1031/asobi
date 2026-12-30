@@ -752,7 +752,7 @@ A hit is a key going down. For a `cc:` name, it is the number going up past the 
 }
 ```
 
-asobi's player asks the browser for MIDI only when a Reel uses it, and never for SysEx. Where the page is allowed already, it connects by itself. Otherwise it says "click to connect MIDI", and asks at the first click or key. It hears every input that is plugged in, now or later. When one is unplugged, its keys are let go, and its knobs keep their last value. The page has to be on `https`, on `127.0.0.1` or `localhost`, or a file on the computer, and Safari has no Web MIDI. Where MIDI cannot be used, the picture plays on, its MIDI values stay 0, and the player says why, once. The key `L` shows the reason too, the names in use with their values, and the last knob, pad or key that was touched.
+asobi's player asks the browser for MIDI only when a Reel uses it, and never for SysEx. Where the page is allowed already, it connects by itself. Otherwise it says "click to connect MIDI", and asks at the first click or key. It hears every input that is plugged in, now or later. When one is unplugged, its keys are let go, and its knobs keep their last value. The page has to be on `https`, on `127.0.0.1` or `localhost`, or a file on the computer (not in Firefox), and Safari has no Web MIDI. Firefox lists only the devices that were there when it started. Where MIDI cannot be used, the picture plays on, its MIDI values stay 0, and the player says why, once. The key `L` shows the reason too, the names in use with their values, and the last knob, pad or key that was touched.
 
 ## Screen effects, grain and song
 
