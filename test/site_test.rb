@@ -3567,6 +3567,9 @@ class SiteTest < Minitest::Test
     assert tail["mirrored"]["closed"]
     assert tail["notAtEnd"], "a fragment that is not at the end was taken"
     assert_equal 0, tail["none"]
+    # With a whole number of cells a pixel the browser's noise is nothing anywhere.
+    assert_equal [1.35, 1.01, 2.01, 1], result["windowGrain"], "a paper 400, 540 and 270 px long, and 540 on a screen of twice as many pixels"
+
 
     # A frame of 1 MB full of <feTurbulence/> is read in a moment (it once
     # took over a minute): no grain without the rect, the whole fragment with it.
