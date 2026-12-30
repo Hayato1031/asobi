@@ -287,10 +287,10 @@ module Asobi
             "使ってください。例：knob = by(:slider, :size)"
       },
       too_many_toggles: {
-        en: "This picture switches with %{count} keys (toggle: true), more than the 16 asobi can keep. " \
-            "Use fewer keys: one key can switch many motions, like [flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)",
-        ja: "この絵で toggle: true に使うキーは %{count} 個で、16 個を超えています。キーを減らしてください。" \
-            "1つのキーでいくつもの動きを入・切できます。例：[flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)"
+        en: "This picture switches with %{count} keys and pads (toggle: true), more than the 16 asobi can keep. " \
+            "Use fewer: one can switch many motions, like [flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)",
+        ja: "この絵で toggle: true に使うキーとパッドは %{count} 個で、16 個を超えています。減らしてください。" \
+            "1つでいくつもの動きを入・切できます。例：[flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)"
       },
       bad_toggle: {
         en: "toggle: can be true or false (true: each press switches it on or off), " \

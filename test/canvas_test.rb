@@ -979,11 +979,11 @@ class CanvasTest < Minitest::Test
     error = assert_raises(ArgumentError) { reel(on_sliders(17)) }
     assert_includes error.message, "This picture has 17 sliders, more than the 16 asobi can show"
     error = assert_raises(ArgumentError) { reel(on_keys(17, value: 8)) }
-    assert_includes error.message, "This picture switches with 17 keys (toggle: true), more than the 16 asobi can keep"
+    assert_includes error.message, "This picture switches with 17 keys and pads (toggle: true), more than the 16 asobi can keep"
     assert_raises(ArgumentError) { Asobi::Reel.preview(on_sliders(17).one_by_one, renderer: :canvas) }
     in_language(:ja) do
       assert_includes assert_raises(ArgumentError) { reel(on_sliders(17)) }.message, "この絵のつまみは 17 個で、出せる 16 個を超えています"
-      assert_includes assert_raises(ArgumentError) { reel(on_keys(17)) }.message, "この絵で toggle: true に使うキーは 17 個で、16 個を超えています"
+      assert_includes assert_raises(ArgumentError) { reel(on_keys(17)) }.message, "この絵で toggle: true に使うキーとパッドは 17 個で、16 個を超えています"
     end
     code = "show Array.new(17) { |i| circle(2).pulse.by(by(:slider, \"s\#{i}\")).move(right: 5 * i) }.to_art\n"
     assert_includes Asobi::Sketch.run(code, name: "many.rb")["error"], "This picture has 17 sliders"

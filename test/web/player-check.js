@@ -2024,7 +2024,10 @@ const midiChecks = async () => {
     pg.midi.back("Pads"); pg.midi.plug("Knobs"); rows.push(row());
     let hits = 0; pg.sb.AsobiPlayer._internals.midi.users.push({ midi: () => { hits++; } });
     pg.send([0x90, 36, 127]);
-    midi.plugs = { rows, says, held, gone, back: drive(pg.now + 20).slice(0, 2), hits };
+    const back = drive(pg.now + 20).slice(0, 2);
+    pg.midi.plug("Other"); const more = drive(pg.now + 20).slice(0, 2);
+    pg.midi.unplug("Knobs"); const less = drive(pg.now + 20).slice(0, 2);
+    midi.plugs = { rows, says, held, gone, back, more, less, hits };
   }
   // ---- P: a knob moves the picture that stands, a pad starts nothing; the meter; a value sent ------
   {

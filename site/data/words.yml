@@ -1809,7 +1809,7 @@
 
       With `toggle: true`, each hit switches the motion on and off, as with `when_pressed`. A controller can send on 16 channels, and asobi hears them all. To hear one, say which: `on_midi(note: 36, channel: 10)`.
 
-      Written on its own, not after a motion, `on_midi(note: 36)` is a value (see `by`): 1 when the pad is hit, falling back to 0 in half a second. One picture can follow 32 knobs, pads and keys.
+      Written on its own, not after a motion, `on_midi(note: 36)` is a value (see `by`): 1 when the pad is hit, falling back to 0 in half a second. One picture can follow 32 knobs, pads and keys, and 16 of its keys and pads can be switches (`toggle: true`).
 
       `bpm on_midi(:clock)` takes the beat from a DAW (music software), a drum machine or DJ software that sends MIDI clock: what you write in beats follows it (see `bpm`).
     ja: |-
@@ -1821,7 +1821,7 @@
 
       `toggle: true` を付けると、`when_pressed` と同じく、たたくたびに動きを入れたり切ったりします。機材は16のチャンネルで送れて、asobi は全部を聞きます。1つだけ聞くなら、`on_midi(note: 36, channel: 10)` と書きます。
 
-      動きの後ろではなく単独で書くと、`on_midi(note: 36)` は値になります(`by` を見てください)。たたくと 1 になり、半秒で 0 に戻ります。1つの絵で使えるつまみ・パッド・鍵は、合わせて32個までです。
+      動きの後ろではなく単独で書くと、`on_midi(note: 36)` は値になります(`by` を見てください)。たたくと 1 になり、半秒で 0 に戻ります。1つの絵で使えるつまみ・パッド・鍵は、合わせて32個までです。`toggle: true` で切り替えるキーとパッドは、合わせて16個までです。
 
       `bpm on_midi(:clock)` は、MIDI クロックを送る DAW(作曲ソフト)、ドラムマシン、DJ ソフトの拍に合わせます。拍で書いた動きが、それについていきます(`bpm` を見てください)。
   examples:
