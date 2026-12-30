@@ -1781,7 +1781,7 @@ module Asobi
         options[:seed] ||= Asobi::Random.next_seed if word == :scattered
         next Value.part(self, word, *args, **options) if Value.any?(*args, *options.values)
 
-        arranged = also(Arrange.new(word:, args: args.dup.freeze, options: options.freeze))
+        arranged = also(Arrange.new(word:, args: Motion.own(args), options: options.transform_values { Motion.own(_1) }.freeze))
         arranged.tap { _1.motion.sample } # (what is wrong with it is said now)
       end
     end

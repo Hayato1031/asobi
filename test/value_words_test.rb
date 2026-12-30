@@ -350,6 +350,11 @@ class ValueWordsTest < Minitest::Test
     part = star.rotate(90, around: point)
     point[1] = 50
     same_picture star.rotate(90, around: [5, 0]), at(part, 0.5)
+
+    area = [12, 10] # (a word without a value on a group that follows one)
+    spread = circle.repeat(2).in_ring(10 + low).scattered(over: area, seed: 2)
+    area.clear
+    same_picture circle.repeat(2).scattered(over: [12, 10], seed: 2), at(spread, 0.5)
   end
 
   # --- words after words ------------------------------------------------------------
