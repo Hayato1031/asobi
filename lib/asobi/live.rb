@@ -774,7 +774,7 @@ module Asobi
         update do
           @reel = reel
           @failed = false
-          unless sends == @sends
+          unless sends.eql?(@sends) # (not ==: 1 and 1.0 are two messages)
             @sends = sends
             @loops = loops
             [@last, *@windows.each_value.map(&:follows)].each(&:clear)

@@ -309,6 +309,17 @@ class LiveSendTest < Minitest::Test
     assert_equal message("/note", 60, 0.0, "x", 0.25), hear
   end
 
+  # (1 and 1.0 are one number for Ruby's ==, and two kinds of number for OSC)
+  def test_a_whole_number_made_a_float_is_sent_as_one_from_then_on
+    server
+    [["60", 60], ["60.0", 60.0], ["60", 60]].each do |written, number|
+      show NOTE.sub("60", written)
+      used_window
+      assert_equal 204, hit("a", 0)
+      assert_equal message("/note", number), hear
+    end
+  end
+
   def test_a_send_osc_goes_when_it_changes
     server
     show 'send_osc "/x", by(:mouse_x), "and", by(:mouse_y); show circle(5).pulse.when_clicked.sending("/click")'
