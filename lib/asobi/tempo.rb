@@ -175,7 +175,7 @@ module Asobi
     alias quo /
 
     def +(other) = other.is_a?(Beats) ? changed(count + other.at(bpm), to_f + other.to_f) : to_f + other
-    def -(other) = other.is_a?(Beats) ? changed(count - other.at(bpm), to_f - other.to_f) : to_f - other
+    def -(other) = other.is_a?(Beats) ? Between.new(count - other.at(bpm), bpm, to_f - other.to_f) : to_f - other
     def -@ = changed(-count, -to_f)
     def +@ = self
     def abs = to_f.negative? ? -self : self
@@ -199,6 +199,13 @@ module Asobi
 
     def scales?(other) = other.is_a?(Numeric) && !other.is_a?(Beats) && other.real?
     def changed(count, seconds) = Beats.new(count, bpm, seconds)
+
+    # From one to another (beats(4) - beats(1)). Without to_int, which is
+    # how rand(beats(1)..beats(4)) asks whether to pick whole numbers only.
+    class Between < Beats
+      undef_method :to_int
+    end
+    private_constant :Between
 
     # The number on the left of beats (2 * beats(1), 0.5 + beats(1)).
     class Left < Numeric

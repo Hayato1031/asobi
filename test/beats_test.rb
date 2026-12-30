@@ -44,13 +44,31 @@ class BeatsTest < Minitest::Test
     { four => 4, four * 2 => 8, 2 * four => 8, four / 2 => 2, four / 8 => 0.5, four * 0.5 => 2, four + beats(1) => 5,
       four - beats(1) => 3, beats(1) - four => -3, -four => -4, +four => 4, (-four).abs => 4, [beats(1), beats(2)].sum => 3,
       four * Rational(1, 3) => Rational(4, 3), four.quo(2) => 2, four.fdiv(2) => 2 }.each do |made, count|
-      assert_instance_of Asobi::Beats, made
+      assert_kind_of Asobi::Beats, made
       assert_equal count, made.count
       assert_equal 128.0, made.bpm
       assert_in_delta count * 60 / 128.0, made.to_f, 1e-12
     end
     assert_equal "beats(4)", four.inspect
     assert_equal "beats(0.5)", (four / 8).inspect
+  end
+
+  # As with the Floats they are: anything between the two, not 0.5 or 1.5.
+  def test_a_random_length_between_two_beats
+    [beats(1)..beats(4), beats(1)...beats(4)].each do |range|
+      seconds = (range.begin.to_f..range.end.to_f)
+      seconds = (seconds.begin...seconds.end) if range.exclude_end?
+      ours, floats = Random.new(7), Random.new(7)
+      20.times { assert_equal floats.rand(seconds), ours.rand(range).to_f }
+      assert_operator Array.new(20) { rand(range).to_f }.uniq.size, :>, 10
+    end
+    assert_equal 1.5, (beats(4) - beats(1)).to_f
+    assert_equal "beats(3)", (beats(4) - beats(1)).inspect
+    assert_equal 3, reel("show circle.spin(every: beats(4) - beats(1))").dig("scene", 1, "every", "beats")
+  end
+
+  def test_beats_as_the_ends_of_what_a_message_carries
+    assert_equal by(:osc, "/a", in: 0..4.0), by(:osc, "/a", in: 0..beats(8))
   end
 
   def test_beats_of_two_tempos_add_up_in_seconds

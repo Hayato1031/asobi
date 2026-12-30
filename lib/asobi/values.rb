@@ -411,7 +411,7 @@ module Asobi
       # read as 0..127 (only the ends count), and 127..0 turns the other
       # way. Else :bad_osc_range.
       def osc_range(range, address)
-        ends = range.is_a?(Range) ? [range.begin, range.end] : []
+        ends = range.is_a?(Range) ? [range.begin, range.end].map { Beats.plain(_1) } : []
         ok = ends.size == 2 && ends.all? { (_1.is_a?(Integer) || _1.is_a?(Float)) && _1.to_f.finite? } &&
              ends[0].to_f != ends[1].to_f
         return ends if ok

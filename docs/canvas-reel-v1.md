@@ -388,9 +388,9 @@ How asobi's player finds that place:
 
 - Until the first beat comes, it goes at `bpm`.
 - The last 4 beats (24 messages of MIDI Clock) give the speed, from 20 to 400 beats a minute. A beat that is lost does not matter much.
-- A whole number sent with an OSC message says which beat it is. `0 1 2 3 0 1 2 3` is fine: it goes on counting. The same number every time counts as no number. A number far ahead means that the music moved: the picture goes there, and the speed stays. After a rest, it starts again at the number that comes.
+- A whole number sent with an OSC message says which beat it is. `0 1 2 3 0 1 2 3` is fine: it goes on counting. After a gap, a number more than 15 lower is a new start. The same number every time counts as no number. A number far ahead means that the music moved: the picture goes there, and the speed stays. After a rest, it starts again at the number that comes.
 - MIDI Clock says where the music is, too: Start is beat 0, Song Position goes to its place, and Continue goes on from where it was stopped. After Stop, the picture keeps moving. When two inputs send a clock, the first one is followed, and the other only after the first has been silent for a second.
-- A small difference is made good over one beat, so nothing jumps or goes back. More than a quarter of a beat is put right at once.
+- A difference of up to a beat is made good over one beat, so nothing jumps or goes back. More than that is put right at once (with MIDI Clock, more than a fifth of a beat).
 - When the beats stop coming, it goes on at the last speed.
 - While the picture is paused, its beat stands. When it goes on, it is where the music is by then.
 

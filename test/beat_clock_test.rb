@@ -37,6 +37,25 @@ class BeatClockTest < Minitest::Test
     assert_in_delta 400, line["beyond"]["bpm"], 1e-9, "400 BPM at most"
   end
 
+  # A tempo that drops to half is no beat lost each time, a slower one makes
+  # the picture wait, not go back, and a tick from 0 is a new start: the
+  # head of the bar is where the music says.
+  def test_the_line_turns_with_the_music
+    turns = beat["turns"]
+    again = turns.delete("again")
+    { "half" => 70, "half75" => 75, "taps" => 87, "halfTick" => 70, "slower" => 100, "slowerTick" => 100, "twice" => 120, "twiceTick" => 120,
+      "slowStart" => 60, "slowest" => 20, "bar" => 100 }.each do |name, bpm|
+      turn = turns.fetch(name)
+      assert_in_delta bpm, turn["bpm"], 0.1, name
+      assert_in_delta 0, turn["off"], 0.02, name
+      assert_in_delta 0, turn["back"], 1e-9, "#{name}: never back"
+    end
+    again.each_with_index do |turn, i|
+      assert_in_delta 128, turn["bpm"], 0.1, "stopped, and run again (#{i})"
+      assert_in_delta 0, turn["off"], 0.02, "stopped, and run again (#{i}): at the head of the bar"
+    end
+  end
+
   # 150 BPM from outside, after a second at the 120 the picture starts with.
   def test_a_picture_is_on_the_beat_its_messages_say
     follow = beat["follow"]

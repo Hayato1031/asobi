@@ -1624,6 +1624,34 @@ const beatOut = {};
     stops: run(steady(128), { stop: 20000 }), beyond: run(steady(1000)), clock: run(steady(128), { per: 24 }), clockRamp: run(ramp, { per: 24 }), clockSudden: run(sudden, { per: 24 })
   };
 }
+// ---- the line when the music turns: 17 hits at one tempo, a gap (ms), 24 at another; tick: numbered, from 0 again
+// after a gap. back: how far it went back after the turn (beats), off: how far from the beat (of the bar, by a tick) in the end
+{
+  const at = (L, t) => { const b = (t - L[1]) * L[2]; return L[0] + b + L[3] * Math.min(b, 1); };
+  const turn = (first, then, { tick, gap = 0, start = 120, every = 1e9 } = {}) => {
+    const hits = [], H = [];
+    let t = 1000, turned = 0, L = [0, 0, start / 6e4, 0], i = 0, back = 0, last = 0;
+    for (let k = 0; k < 41; k++) {
+      if (k === 17) { turned = t; t += gap; }
+      const n = gap && k > 16 ? k - 17 : k;
+      hits.push([t, tick ? n % every : NaN, n]);
+      t += 6e4 / (k < 16 ? first : then);
+    }
+    for (let now = 0; now < t; now += 4) {
+      for (; i < hits.length && hits[i][0] <= now; i++) L = P.lineHit(L, H, hits[i][0], hits[i][1], 1, now);
+      const b = at(L, now);
+      if (now > hits[0][0] + 50 && (now < turned || !gap)) back = Math.max(back, last - b);
+      last = b;
+    }
+    const h = hits[40], one = tick ? 4 : 1, off = last - h[2] - (now => (now - h[0]) * then / 6e4)(Math.floor((t - 1e-9) / 4) * 4);
+    return { back, bpm: L[2] * 6e4, off: Math.abs(off - Math.round(off / one) * one) };
+  };
+  beatOut.turns = {
+    half: turn(140, 70), half75: turn(140, 75), taps: turn(174, 87), halfTick: turn(140, 70, { tick: 1 }), slower: turn(140, 100), slowerTick: turn(140, 100, { tick: 1 }),
+    twice: turn(60, 120), twiceTick: turn(60, 120, { tick: 1 }), slowStart: turn(60, 60), slowest: turn(20, 20, { start: 20 }), bar: turn(140, 100, { tick: 1, every: 8 }),
+    again: [500, 1000, 1500, 2000, 2400, 4000].map((gap) => turn(128, 128, { tick: 1, gap }))
+  };
+}
 // ---- a player, its hits arriving late (by their time, "t"), the page's Date going its own way by +ahead+ ms --
 const beatPage = (timeOrigin = 1e12, ahead = 0) => {
   const pg = page(timeOrigin);
