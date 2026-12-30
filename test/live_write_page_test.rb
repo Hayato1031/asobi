@@ -258,6 +258,66 @@ class LiveWritePageTest < Minitest::Test
     end
   end
 
+  # What is run is the code as it was then: while the run before was on its
+  # way, what was typed after the keys went with it.
+  def test_typing_goes_on_while_a_run_is_on_its_way
+    open_page do |page|
+      hold_answers(page)
+      page.("key", "Enter")
+      page.("eval", "#{TA}.setSelectionRange(1e9, 1e9)")
+      3.times do |i|
+        page.("type", i.to_s.prepend("#"))
+        page.("key", "Enter", "meta") unless i == 2
+      end
+      assert page.("until", "asked.length === 1")
+      page.("eval", "letGo()")
+      assert page.("until", "answered === 2")
+      assert_equal ["#{PICTURE}#0", "#{PICTURE}#0#1"], page.("eval", "asked")
+      assert_equal ["#{PICTURE}#0#1", "#{PICTURE}#0#1#2"], [text, page.("eval", VALUE)]
+      refute page.("eval", LEAVE), "the last one was not run yet"
+      page.("key", "Enter", "meta")
+      wait_for { text == "#{PICTURE}#0#1#2" }
+      assert_equal [], page.("errors")
+    end
+  end
+
+  # The picture may come before the answer to the run. The code before it was
+  # then taken for a late picture's, for good.
+  def test_undone_outside_after_a_run
+    open_page do |page|
+      hold_answers(page)
+      page.("key", "Enter")
+      before = picture(page)
+      last_line(page, "show square(30)")
+      page.("key", "Enter", "meta")
+      assert page.("until", "#{picture} !== #{before.to_json}")
+      page.("eval", "letGo()")
+      assert page.("until", "answered === 1")
+      File.write(@path, PICTURE)
+      assert page.("until", "#{VALUE} === #{PICTURE.to_json}"), "the file's, as nothing is written here"
+      assert page.("eval", LEAVE)
+      assert_equal [], page.("errors")
+    end
+  end
+
+  # An empty file is one that says something else, too.
+  def test_the_file_was_emptied_outside
+    open_page do |page|
+      page.("key", "Enter")
+      page.("type", "# mine\n")
+      drawn = picture(page)
+      File.write(@path, "")
+      page.("key", "Enter", "meta")
+      assert page.("until", "!!#{SAY}.querySelector('button')")
+      theirs = "require \"asobi\"\nshow star(6, 15)\n"
+      File.write(@path, theirs)
+      assert page.("until", "#{picture} !== #{drawn.to_json}")
+      page.("eval", "#{SAY}.querySelector('button').click()")
+      assert_equal theirs, page.("eval", VALUE), "the newest, not the empty one"
+      assert_equal theirs, text
+    end
+  end
+
   # F, while that question is there: it stays (the keys of F took its place,
   # and one more run then wrote over the other text unasked).
   def test_a_question_stays_in_full_screen
@@ -557,6 +617,25 @@ class LiveWritePageTest < Minitest::Test
   # What the player shows now (with no +page+: what says so there).
   def picture(page = nil)
     page ? page.("eval", "__shown") : "__shown"
+  end
+
+  # The answers to what is run come only after letGo(). asked: the codes that
+  # were run; answered: how many got their answer.
+  def hold_answers(page)
+    page.("eval", <<~JS)
+      window.asked = [];
+      window.answered = 0;
+      const real = fetch, held = new Promise((r) => { window.letGo = r; });
+      window.fetch = async (url, o) => {
+        if (url !== "/code") return real(url, o);
+        asked.push(JSON.parse(await o.body.text()).code);
+        const answer = await real(url, o);
+        await held;
+        setTimeout(() => answered++);
+        return answer;
+      };
+      0
+    JS
   end
 
   # Writes +code+ in place of the last line that has something.
