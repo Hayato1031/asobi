@@ -1211,6 +1211,17 @@ AudioStub.prototype.createMediaElementSource = function () { return new NodeStub
   }
   out.lostSong = lost;
 }
+// ---- the microphone: asked for by a click, refused once the picture on it is one with a song ---------
+{
+  const pg = page(1e12), h = pg.mount(), I = pg.sb.AsobiPlayer._internals, still = { frames: ["<g/>"], fps: 1, view: [0, 0, 9, 9] };
+  let no, asked;
+  pg.sb.AudioContext = AudioStub;
+  pg.sb.navigator.mediaDevices = { getUserMedia: () => ({ then(yes, not) { asked = yes; no = not; } }) };
+  h.player.update(canvasReel([{ turn: "value", from: "mic" }])); h.click(1);
+  h.player.update(Object.assign({ song: { id: "aaaa", src: "/song/aaaa" } }, still)); no();
+  const kept = I.sound(); h.click(1);
+  out.mic = { refused: [kept.state, kept.song, I.sound().song] };
+}
 const OSC = ["/bass", "/note", "/fader", "/kick", "/snare"];
 // 0 by(:osc, "/bass"), 1 in: 0..127, 2 in: 1..0.5, 3 on_osc("/kick"), 4 and 5 two turn "osc" reacts of /kick (one
 // sound), 6 a turn "osc" react of /snare (a note, 0.5 s)

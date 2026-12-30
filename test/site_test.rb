@@ -2644,6 +2644,13 @@ class SiteTest < Minitest::Test
     end
   end
 
+  # The microphone on a pretend page (test/web/player-check.js).
+  def test_player_a_microphone_refused_late_leaves_the_song_of_the_next_picture
+    state, song, played = node_check("player-check.js", File.expand_path("../lib/asobi/web/player.js", __dir__))["mic"]["refused"]
+    assert_equal ["refused", "aaaa", false], [state, song&.fetch("id"), song&.fetch("playing")]
+    assert_equal ["aaaa", true], played&.values_at("id", "playing"), "a click starts it"
+  end
+
   # 0.5.0's OSC out (DESIGN.md section 18) on pretend pages: what the player gives
   # its option send (each frame, and as a reaction starts), the meter's rows, and
   # live.html's POST /send of it (test/web/player-check.js). What Ruby then sends:
