@@ -551,6 +551,37 @@ class LiveWritePageTest < Minitest::Test
     end
   end
 
+  # That was just written here: the next key is the end of writing, and no
+  # letter. But what was begun before may be finished: there is no other way
+  # to keep it.
+  def test_controls_false_while_writing
+    without = PICTURE.sub(/(show.*)/, '\\1, controls: false')
+    gone = "#{picture}.includes('\"controls\":false')"
+    open_page do |page|
+      page.("key", "Enter")
+      last_line(page, "show dot + ring, controls: false")
+      page.("key", "Enter", "meta")
+      assert page.("until", gone)
+      page.("type", "f")
+      assert_equal [without.chomp, false, false, "controls: false"], page.("eval", "[#{VALUE}, #{WRITING}, #{FULL}, #{SAY}.innerText]")
+
+      File.write(@path, PICTURE)
+      assert page.("until", "!#{gone}")
+      page.("key", "Enter")
+      page.("type", "# ")
+      mine = page.("eval", VALUE)
+      File.write(@path, without)
+      assert page.("until", gone)
+      page.("type", "mine")
+      page.("key", "Enter", "meta")
+      assert page.("until", "!!#{SAY}.querySelector('button')")
+      page.("sleep", 1700)
+      page.("key", "Enter", "meta")
+      wait_for { text == mine.sub("# ", "# mine") }
+      assert_equal [], page.("errors").grep_v(/409/)
+    end
+  end
+
   # A picture that names Enter has it; a click still begins to write.
   def test_a_picture_with_enter
     open_page(PICTURE.sub('"q"', '"Enter"')) do |page|
