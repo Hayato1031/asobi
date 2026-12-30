@@ -518,7 +518,7 @@ module Asobi
       # (parts.rb:2, when it is in a file the sketch requires.)
       def describe(error, path, code = nil)
         part = part_of(error, path)
-        path, code = part, File.read(part, encoding: "UTF-8") if part
+        path, code = part, (File.read(part, encoding: "UTF-8") rescue nil) if part
         name = File.basename(path)
         message = readable(error.message.to_s).gsub(path, name).gsub(/#<Class:0x\h+>::/, "") # (a class of the sketch)
         # the sketch's own "main" reads as main, like the top level of a file
@@ -544,9 +544,13 @@ module Asobi
 
       # The sketch's own file +error+ is in, when that is not the sketch.
       def part_of(error, path)
-        return unless path.start_with?("/") && File.file?(path) && !error.instance_variable_defined?(:@asobi_at)
+        return unless path.start_with?("/") && File.file?(path)
 
-        places = error.is_a?(SyntaxError) ? [error.path] : (error.backtrace_locations || []).map(&:absolute_path)
+        at, = error.instance_variable_get(:@asobi_at) # (see line_in)
+        places = if at then [File.expand_path(at)]
+                 elsif error.is_a?(SyntaxError) then [error.path]
+                 else (error.backtrace_locations || []).map { _1.absolute_path || _1.path } # (the sketch itself has only a path)
+                 end
         own = [path, File.realpath(path)]
         folders = own.map { File.join(File.dirname(_1), "") }
         place = places.find { _1 && (own.include?(_1) || (_1.start_with?(*folders) && !_1.start_with?(__dir__) && !_1.include?("/gems/") && File.file?(_1))) }
