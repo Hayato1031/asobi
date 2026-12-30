@@ -218,6 +218,21 @@ class ReelTest < Minitest::Test
     assert_nil Asobi::Song.find("000000000000")
   end
 
+  # As long, and as old by its time stamp: another song all the same.
+  def test_another_song_in_the_place_of_the_first_has_its_own_id
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "loop.wav")
+      ids = ["one song", "two song"].map do |bytes|
+        File.binwrite("#{path}.new", bytes)
+        File.utime(Time.at(1000), Time.at(1000), "#{path}.new")
+        File.rename("#{path}.new", path)
+        assert_equal Digest::SHA256.hexdigest(bytes)[0, 12], Asobi::Song.open(path).id
+        Asobi::Song.open(path).id
+      end
+      assert_equal 2, ids.uniq.size
+    end
+  end
+
   def test_every_kind_of_song_file_has_its_type
     { ".mp3" => "audio/mpeg", ".wav" => "audio/wav", ".m4a" => "audio/mp4", ".aac" => "audio/aac",
       ".ogg" => "audio/ogg", ".oga" => "audio/ogg", ".opus" => "audio/ogg", ".flac" => "audio/flac",
