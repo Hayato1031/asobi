@@ -1628,23 +1628,24 @@ module Asobi
       # middle at the origin (Value.alone), made of +item+ where that is: the
       # same picture when nothing in it went around the origin, and then the
       # part has no way there and back to follow. nil when something did.
-      # +from+: +node+ was made of that instead, where it is.
-      def at_home(node, item, from = nil)
+      # +from+: +node+ was made of that instead, where it is; +same+: which
+      # is where +item+ is, so what goes around the origin does the same.
+      def at_home(node, item, from = nil, same: false)
         return item if from && node.equal?(from)
 
         case node
-        when Transformed then anywhere(Placed.new(matrix: node.matrix), at_home(node.art, item, from))
-        when Styled then (inside = at_home(node.art, item, from)) && Styled.made(inside, node.style)
+        when Transformed then anywhere(Placed.new(matrix: node.matrix), at_home(node.art, item, from, same:), same)
+        when Styled then (inside = at_home(node.art, item, from, same:)) && Styled.made(inside, node.style)
         when ValuePart
           step = node.motion.step
-          step.is_a?(Homed) ? item : anywhere(step, at_home(node.motion.base, item, from))
+          step.is_a?(Homed) ? item : anywhere(step, at_home(node.motion.base, item, from, same:), same)
         end
       end
 
       # +node+, what a block made of +item+, as if it had got +part+ (which
       # shows the same) instead; nil when that cannot be told.
       def instead(node, item, part)
-        return at_home(node, part, item) unless item.is_a?(Transformed) && item.matrix.translation?
+        return at_home(node, part, item, same: true) unless item.is_a?(Transformed) && item.matrix.translation?
 
         made = at_home(node, part, item.art) # (moved once too often)
         made && Asobi.transform(made, Affine.translate(-item.matrix.e, -item.matrix.f))
@@ -1666,6 +1667,15 @@ module Asobi
       # Does +step+ only move a picture?
       def moving?(step) = step.is_a?(Follow) || (step.is_a?(Step) && step.word == :move)
 
+      # Is the last word of a value on +art+ a move (circle.move(up: low * 30))?
+      # What turns or grows it around a point of its own goes under that, and
+      # may not say so then (Around). (Not of what a second value moves too:
+      # its room is told better from its pictures.)
+      def carried?(art)
+        art = art.art while art.is_a?(Transformed)
+        art.is_a?(ValuePart) && moving?(art.motion.step) && !Clock.valued?(art.motion.chain.first)
+      end
+
       # The matrix that does before +matrix+ what +turn+ (around a point of the
       # picture) does after it, when that stretches the picture upright, so the
       # points of its box are where they were: grown and then turned around the
@@ -1686,14 +1696,15 @@ module Asobi
         end
       end
 
-      # What +step+ makes of +art+, when it does that wherever +art+ is.
-      def anywhere(step, art)
+      # What +step+ makes of +art+, when it does that wherever +art+ is (or
+      # +here+: where it is).
+      def anywhere(step, art, here = false)
         return if art.nil?
 
         case step
-        when Step then of(step.value, art, step) if step.anywhere?
+        when Step then of(step.value, art, step) if here || step.anywhere?
         when Around then Anchor.around(art, step.matrix, step.anchor)
-        when Placed then step.call(art, 0.0) if step.matrix == Affine.translate(step.matrix.e, step.matrix.f)
+        when Placed then step.call(art, 0.0) if here || step.matrix.translation?
         else step.call(art, 0.0) if STILL.include?(step.class)
         end
       end

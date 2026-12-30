@@ -565,6 +565,8 @@ class ValueWordsTest < Minitest::Test
       "a pulse, on a line" => [stood.pulse(height: 2, from: :bottom), 3_000] }.each do |name, (picture, most)|
       assert_operator JSON.generate(canvas(picture.one_by_one)).bytesize, :<, most, name
     end
+    moved = canvas(circle(4).move(up: low * 30).animate(1) { |c, t| c.scale(height: 1 + t, from: :top) })
+    assert_operator JSON.generate(moved).bytesize, :<, 1_200, "a circle that the value moves"
     fading = canvas(bar(low).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom).opacity(1 - t * 0.5) })
     assert_operator JSON.generate(fading).bytesize, :<, 2_000
     # a size by another value, or with the clock: around the foot of its room, not a table of feet for each place of it
@@ -596,6 +598,9 @@ class ValueWordsTest < Minitest::Test
         assert_operator too_big.max, :<, 1e-6, "#{name}, #{i}" if name == "grown"
       end
     end
+    # (in frames too, where two values move it: no wider than what it covers)
+    two = canvas(circle(4).move(up: low * 30, right: by(:mouse_x) * 9).animate(0.5) { |c, t| c.scale(1 + t, from: :center) })
+    assert_operator JSON.parse(JSON.generate(two))["view"][2], :<, 35
   end
 
   def test_a_word_that_follows_another_value_is_around_the_part
@@ -774,7 +779,9 @@ class ValueWordsTest < Minitest::Test
       "its foot" => [bar(low), ->(b, t) { b.scale(height: 1 + t, from: :bottom) }],
       "its foot, after a while" => [bar(low), ->(b, t) { t > 0.5 ? b.rotate(t * 40, around: :bottom) : b }],
       "its foot, moved and painted" => [bar(low).move(right: 9), ->(b, t) { b.rotate(t * 40, around: :bottom).colored(:red) }],
-      "a circle on it" => [bar(low), ->(b, t) { b.scale(height: 1 + t, from: :bottom) + circle(2).move(up: t * 9) }]
+      "a circle on it" => [bar(low), ->(b, t) { b.scale(height: 1 + t, from: :bottom) + circle(2).move(up: t * 9) }],
+      "where the value moves it" => [circle(4).move(up: low * 30), ->(c, t) { c.rotate(t * 90) }],
+      "its top there" => [circle(4).move(up: low * 30), ->(c, t) { c.scale(height: 1 + t, from: :top) }]
     }
     { "alone" => ->(m) { m }, "with a spin" => ->(m) { m.spin(every: 1) }, "clicked" => ->(m) { m.when_clicked } }.each do |where, around|
       blocks.each { |name, (picture, block)| assert_equal 60, runs_of(picture, block, around), "#{name}, #{where}" }

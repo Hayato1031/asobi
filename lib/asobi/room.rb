@@ -1916,7 +1916,7 @@ module Asobi
         key = node.key && same && same_key(node.key, same)
         film = film_of(key) { Changed.new(node, measure, &change) }
         made = node.with(frame: film, key:, **changes)
-        note(:builder)[:now].tried(film) if (made.child || node.frame.fails) && film.fails.nil?
+        note(:builder)[:now].tried_as(film, node.frame.fails) if (made.child || node.frame.fails) && film.fails.nil?
         return made unless measure
 
         film.run if film.looks? && Room.watched? # (see Builder#told)
@@ -2292,6 +2292,7 @@ module Asobi
         @own = {}.compare_by_identity # the films of own_frames, for each part
         @looked_at = {}.compare_by_identity # the pictures made to find such a point, for the part
         @looking = false # is there such a point in this picture? (see watched)
+        @look = -> { @looking = true }
         @holes = {}.compare_by_identity # a hole that can be filled => its motion
         @filled = {}.compare_by_identity # the motions whose frames have the picture itself, not a hole (see live_frames)
         @known = {}.compare_by_identity # was the room of a motion known when this build met it?
@@ -2344,6 +2345,11 @@ module Asobi
         film.fails = otherwise
         @unsure << film
       end
+
+      # tried, for the frames of a film that has +fails+, changed. Those that
+      # are only looked at (watched) can be kept: the ones that the picture
+      # has in the end are made for that (Clock.check), and no others.
+      def tried_as(film, fails) = @look.equal?(fails) ? film.fails = fails : tried(film)
 
       # A still picture with its reacting parts (0.3's Reactions) as Reacts,
       # and the moving parts a block was given as their clock parts. What is
@@ -2542,9 +2548,11 @@ module Asobi
         return live_frames(motion, plan) if plan.kind == :animate && plan.source.is_a?(Motion)
 
         return shown(motion, plan.every, beats: plan.beats) unless plan.kind == :animate && Value.whole(plan.source)
-        return watched(motion, plan) unless @looking || @otherwise.nil? || Clock.framing?
+        carried = ValuePart.carried?(plan.source)
+        return watched(motion, plan) unless carried || @looking || @otherwise.nil? || Clock.framing?
 
-        frames_around(motion, plan, plan.source, :origin) || shown(motion, plan.every, beats: plan.beats)
+        frames_around(motion, plan, plan.source, :origin) ||
+          (carried && @looked_at.key?(plan.source) ? own_frames(motion, plan, plan.source, 0.0) : shown(motion, plan.every, beats: plan.beats))
       end
 
       # As shown, until a frame of your block goes around a point that moves
@@ -2555,7 +2563,7 @@ module Asobi
         film = Watched.new(motion.film(plan.every), plan.every) do |picture|
           raise Unexpressible if Clock.building? && ValuePart.anchor_in(picture)
         end
-        tried(film, -> { @looking = true })
+        tried(film, @look)
         part(motion, Settled.new(film), plan.every, beats: plan.beats)
       end
 
@@ -2748,7 +2756,7 @@ module Asobi
         return if @away.key?(motion) || (part = Value.whole(item)).nil?
 
         given = part.also(ValuePart::Homed.new(anchor: home))
-        anchor = @anchors.fetch(motion) { @anchors[motion] = anchor_of(motion, plan, given, (item if home == :origin)) } or return
+        anchor = @anchors.fetch(motion) { @anchors[motion] = anchor_of(motion, plan, given, item, home) } or return
         part, place = ValuePart.unplaced(part)
         film, rooms, key = (@around[motion] ||= {}.compare_by_identity)[part] ||= film_around(motion, plan, part, given, anchor)
         node = part(motion, film, plan.every, beats: plan.beats, room: film, delay:, key:)
@@ -2778,11 +2786,13 @@ module Asobi
       # The first point your block goes around that moves with the value of
       # the part it is +given+, in any frame; nil when there is none. The
       # pictures looked at are those of the frames (own_film), so your block
-      # runs once for each. On its +own+ (no one_by_one) it has what it got,
-      # not the part it is given: those are the pictures of the motion, each
-      # as if that part had been there instead, where that can be told.
-      def anchor_of(motion, plan, given, own)
-        film = motion.film(plan.every) if own
+      # runs once for each. At +home+ :origin (no one_by_one) it has had
+      # +item+ already, where that shows what it goes around: those are the
+      # pictures of the motion, each as if the part had been there instead,
+      # where that can be told.
+      def anchor_of(motion, plan, given, item, home)
+        carried = home == :origin && ValuePart.carried?(item)
+        film = motion.film(plan.every) if home == :origin && !carried
         looked = {}
         left = Keeping::FEW
         anchor = nil
@@ -2792,11 +2802,16 @@ module Asobi
           made = film ? film.call(i, count) : answer(motion, plan, given, t)
           left -= Keeping.weight(made)
           anchor ||= ValuePart.anchor_in(made)
-          made = ValuePart.instead(made, own, given) if film
+          made = ValuePart.instead(made, item, given) if film
           looked[t] = made if left.positive?
           break if anchor && (film.nil? || made.nil?)
         end
-        @looked_at[given] = looked if anchor || film.nil?
+        if carried && anchor.nil? # (as frames of what it is on itself, where that can be told)
+          back = looked.transform_values { ValuePart.at_home(_1, item, same: true) }
+          @looked_at[item] = back.each_value.all? ? back : looked
+        elsif anchor || film.nil?
+          @looked_at[given] = looked
+        end
         anchor
       end
 
