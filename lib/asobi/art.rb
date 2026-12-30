@@ -1183,8 +1183,9 @@ module Asobi
         kept = art.items.filter_map do |item|
           # a moving part is thinned as its picture now is, as 0.3 did
           next thin(item, sight, m, done) if seen?((item.is_a?(Room) ? item.art : item).box(m), sight)
+          next item if reacting?(item)
 
-          item if reacting?(item)
+          item.away if item.is_a?(Room) && seen?(item.box(m), sight) # (it may come into the window later)
         end
         kept.size == art.size && kept.each_with_index.all? { |item, i| item.equal?(art.items[i]) } ? art : Many.new(kept, art.style)
       when Transformed

@@ -963,7 +963,21 @@ module Asobi
       # one_by_one: each picture does the word around its own centre.
       def staggered_room(motion)
         rooms = staggered_rooms(motion)
-        rooms ? Box.union(rooms) : motion.film
+        rooms ? dressed(Box.union(rooms), motion.plan) : motion.film
+      end
+
+      # +room+, of the pictures that do the word of +plan+ one by one, with the
+      # line of their group around it (as wide as a pulse makes it) and what
+      # its effects add.
+      def dressed(room, plan)
+        group = plan.source
+        return room unless room && group.is_a?(Many) && group.size > 1
+
+        if Style.stroked?(group.style)
+          times = plan.is == :pulse ? pulse_times(plan.params) : 1.0
+          room = room.grow(Style.stroke_width(group.style) / 2.0 * times * group.layers.map { Style.thickest(_1) }.max)
+        end
+        Effects.grow(room, group.style[:effects], IDENTITY)
       end
 
       # The room of each picture of a one_by_one, or nil when its source

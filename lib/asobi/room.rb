@@ -157,6 +157,9 @@ module Asobi
       thin.equal?(art) ? self : grown(thin, [:thin])
     end
 
+    # The room with nothing in it at this moment.
+    def away = grown(Many.new([]), [:thin])
+
     # Many.of(room): the group of this moment, its pictures where they are.
     # A part that moves each picture of a group the same way (a motion word
     # on a Many) is split into one Room per picture, each with its own

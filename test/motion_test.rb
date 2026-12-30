@@ -735,6 +735,19 @@ class MotionTest < Minitest::Test
     [0, 0.2, 0.5, 0.9].each { |t| assert_equal plain.at(t), staggered.at(t) }
   end
 
+  # The line and the glow are the group's, so none of its pictures has them.
+  def test_one_by_one_leaves_room_for_the_line_and_the_glow_of_the_group
+    row = rect(3, 16).repeat(4).in_row(gap: 4)
+    [row.outlined(:navy, width: 16), row.glowing(8)].each do |group|
+      [group.spin, group.drift, group.pulse(to: 2)].map(&:one_by_one).each do |moving|
+        frames = Asobi::Box.union(24.times.map { moving.at(moving.every * _1 / 24).bounds })
+        room = Asobi::Motion.extent(moving)
+        assert_in_delta frames.width, room.width, 0.5
+        assert_in_delta frames.height, room.height, 0.5
+      end
+    end
+  end
+
   def test_one_by_one_after_chained_words
     dots = circle(3).repeat(6)
     chained = dots.pulse.colored(:red).in_ring.one_by_one

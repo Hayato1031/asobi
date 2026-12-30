@@ -661,6 +661,19 @@ class KaleidoscopeTest < Minitest::Test
   end
 
   # The new words with require "asobi/pure" (no shape words on Object).
+  # A picture outside the first slice at the start may come into it later.
+  def test_the_room_of_moving_pictures_side_by_side_is_that_of_all_their_frames
+    [heart(12).animate(2) { |h, t| h.scale(1 + 2 * t) }.repeat(3).in_row(gap: 6), star(5, 12).orbit(20).drift.repeat(3).in_row(gap: 3)].each do |row|
+      turned = row.kaleidoscope(4)
+      room = Asobi::Motion.extent(turned)
+      48.times.filter_map { turned.at(turned.every * _1 / 48).bounds }.each do |frame|
+        assert_operator frame.x1, :<=, room.x1 + 0.01
+        assert_operator frame.y0, :>=, room.y0 - 0.01
+      end
+      assert_operator Asobi::Motion.extent(turned.beside(square(10))).width, :>=, room.width + 10
+    end
+  end
+
   def test_the_new_words_with_pure
     lib = File.expand_path("../lib", __dir__)
     script = <<~RUBY
