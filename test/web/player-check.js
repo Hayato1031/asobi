@@ -2072,6 +2072,15 @@ const midiChecks = async () => {
     // another one's clock counts only when this one has been quiet for a second
     one.ticks(60, 9000, 9500, { port: "Drum" }); out.other = tell(one)[0];
     one.pg.frame(10600); one.ticks(60, 10600, 13600, { port: "Drum" }); out.taken = tell(one)[0];
+    // silent for a second, then it ticks on, or another one does, without telling a place: the beat before and at that tick, and a second later
+    const rest = async (port, bpm) => {
+      const r = await clock();
+      r.pg.send([0xfa], { ms: 1000 }); r.ticks(150, 1000, 3000); r.pg.frame(4000);
+      const was = r.beat(); r.pg.send([0xf8], { ms: 4000, port }); const at = r.beat();
+      r.ticks(bpm, 4000 + 2500 / bpm, 5000, { port });
+      return [was, at, ...tell(r).slice(0, 2)];
+    };
+    out.rests = [await rest("DAW", 150), await rest("Drum", 150), await rest("DAW", 100)];
     // silent from the start on: the picture's own tempo; ticks alone, without a start: the speed
     const quiet = await clock(); quiet.pg.frame(2000); out.quiet = tell(quiet);
     const joined = await clock(); joined.ticks(150, 1000, 5000); out.joined = tell(joined);

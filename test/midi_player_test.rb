@@ -149,6 +149,16 @@ class MidiPlayerTest < Minitest::Test
     assert_equal "● 60 BPM ← MIDI clock", c["row"]
   end
 
+  # Only the clock's start and place move the picture.
+  def test_a_midi_clock_that_ticks_on_after_a_rest_goes_on_from_the_picture
+    [150, 150, 100].zip(midi["clock"]["rests"]) do |bpm, (was, at, speed, later)|
+      assert_in_delta 7.5, was, 0.001, "2 s at 150, and 1 s without a tick"
+      assert_in_delta was, at, 0.03, "not back"
+      assert_in_delta bpm, speed, 0.01, "the speed of the new ticks alone"
+      assert_in_delta was + bpm / 60.0, later, 0.03
+    end
+  end
+
   # cc:21, note:36 (motion), note:36 (hit), note:40 (switch), cc:22, note:50
   def test_two_windows_hear_a_pad_once_and_the_stage_goes_on_alone
     w = midi["windows"]
