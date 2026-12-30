@@ -47,16 +47,16 @@ class LiveWriteTest < Minitest::Test
     @server = Timeout.timeout(10) { ready.pop }
   end
 
-  def key = @server.own_url[/#(\h{32})\z/, 1]
+  def key(server = @server) = server.own_url[/#(\h{32})\z/, 1]
   def text = File.binread(@path).force_encoding(Encoding::UTF_8)
 
   # What our page posts, as its browser sends it. +headers+: others than
   # that (nil: left out); +body+: other bytes. Answers [status, body].
-  def post(news = {}, headers = {}, body: JSON.generate({ key:, was: WAS, code: CODE }.merge(news)), path: "/code")
-    here = "127.0.0.1:#{@server.port}"
+  def post(news = {}, headers = {}, to: @server, body: JSON.generate({ key: key(to), was: WAS, code: CODE }.merge(news)), path: "/code")
+    here = "127.0.0.1:#{to.port}"
     lines = { "Host" => here, "Origin" => "http://#{here}", "Sec-Fetch-Site" => "same-origin",
               "Content-Type" => "application/json", "Content-Length" => body.bytesize }.merge(headers).compact
-    socket = TCPSocket.new("127.0.0.1", @server.port)
+    socket = TCPSocket.new("127.0.0.1", to.port)
     socket.write "POST #{path} HTTP/1.1\r\n"
     lines.each { |name, value| [*value].each { socket.write "#{name}: #{_1}\r\n" } }
     socket.write "\r\n".b + body.b
@@ -209,6 +209,109 @@ class LiveWriteTest < Minitest::Test
       assert_equal [204, 409], answers.sort
       assert_equal codes[answers.index(204)], text
     end
+  end
+
+  # The same sketch, run twice: both had read the same file, and what one
+  # wrote was gone without a word.
+  def test_two_asobis_with_one_sketch_write_once
+    server
+    other = Asobi::Live::Server.new(port: 0, out: @out, sketch: @path)
+    late = nil
+    in_the_middle(-> { (late ||= Thread.new { post({ code: "show heart\n" }, to: other) }).join(0.2) }) do
+      assert_equal 204, post.first
+    end
+    status, body = late.value
+    assert_equal [409, CODE], [status, JSON.parse(body)["code"]]
+    assert_equal CODE, text
+  ensure
+    other&.stop
+  end
+
+  # Another program may hold the file for long, or it may lie where none can be locked.
+  def test_a_file_that_cannot_be_locked_is_written_all_the_same
+    server
+    slept = 0
+    File.open(@path) do |held|
+      held.flock(File::LOCK_EX)
+      with_live(sleep: ->(seconds) { slept += seconds }) { assert_equal 204, post.first }
+    end
+    assert_equal [CODE, 2.0], [text, slept.round(3)]
+    [Errno::ENOTSUP, Errno::ENOLCK, NotImplementedError].each do |error|
+      file = Object.new
+      file.define_singleton_method(:flock) { |_| raise error }
+      assert_nil Asobi::Live.wait_for_others(file), error.name
+    end
+  end
+
+  # Many editors save by putting a new file in the place of the old one. Just
+  # as the page writes, that went into the old one, which nobody saw again.
+  def test_an_editor_that_replaces_the_file_meanwhile
+    server
+    old = File.join(@dir, "flower.rb~")
+    replace = lambda do |code|
+      lambda do
+        next if File.exist?(old)
+
+        File.rename(@path, old)
+        File.write(@path, code) if code
+      end
+    end
+    in_the_middle(replace["show heart\n"]) do
+      status, body = post
+      assert_equal [409, "show heart\n"], [status, JSON.parse(body)["code"]]
+    end
+    assert_equal ["show heart\n", WAS], [text, File.read(old)], "and what the editor keeps of before is as it was"
+    assert_nil @server.written(0)
+
+    File.delete(old)
+    in_the_middle(replace[CODE]) { assert_equal 204, post({ was: "show heart\n" }).first, "it says the same" }
+    File.write(@path, WAS)
+    File.delete(old)
+    in_the_middle(replace[WAS]) { assert_equal 204, post.first, "nothing new in it" }
+    assert_equal CODE, text
+    File.write(@path, WAS)
+    File.delete(old)
+    in_the_middle(replace[nil]) { assert_match(/no such file/, why.last) }
+    assert_equal [false, WAS], [File.exist?(@path), File.read(old)]
+  end
+
+  # Ctrl-C as the page writes: half of the new sketch with the end of the old
+  # one was left.
+  def test_stopping_waits_for_the_end_of_what_is_written
+    begun = Queue.new
+    go = Queue.new
+    start_run(open: false)
+    half = lambda do |file, bytes|
+      file.rewind
+      file.write(bytes)
+      begun << true
+      go.pop
+      file.truncate(bytes.bytesize)
+    end
+    with_live(fill: half) do
+      answer = Thread.new { post({ code: "show star\n" }) }
+      Timeout.timeout(10) { begun.pop }
+      @runner.raise(Interrupt)
+      refute @runner.join(0.3), "it is not over yet"
+      go << true
+      assert @runner.join(10)
+      assert_equal "show star\n", text
+      answer.join(10)
+    end
+  end
+
+  def test_nothing_is_written_after_the_stop
+    server
+    @server.stop
+    assert_raises(IOError) { @server.send(:rewrite, WAS, CODE) }
+    assert_equal WAS, text
+  end
+
+  # The block, with +happens+ called whenever a sketch was read and is about
+  # to be written.
+  def in_the_middle(happens, &)
+    own = Asobi::Live.method(:fill)
+    with_live(fill: ->(*file) { happens.call; own.call(*file) }, &)
   end
 
   # ---- it cannot be written ----

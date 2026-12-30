@@ -188,6 +188,8 @@ module Asobi
     @exit_hook = false
     @live = false
     @server = nil
+    @began = Time.now
+    @stopped_in = [].freeze
 
     class << self
       # What the last show asked for (a Shown with thing, on, paper, grain,
@@ -208,6 +210,11 @@ module Asobi
       # takes only those names and teaches that any other file works on
       # your computer. true means no songs at all. false everywhere else.
       attr_accessor :playground
+
+      # The files the last run was in when a mistake, or the live view (after
+      # too long), stopped it. A file the sketch requires that could not be
+      # read to its end is in no list of Ruby's.
+      attr_reader :stopped_in
 
       # Drop what the last sketch showed, played and sent, the whole Reel
       # still waiting to be made, its tempo (back to 120 bpm, with nothing
@@ -446,7 +453,8 @@ module Asobi
           def main.inspect = "main"
           def main.to_s = "main"
           @main = main
-          as_program(code, path) { run_on(main, code, path) }
+          @stopped_in = [].freeze
+          as_program(code, path) { noting_where { run_on(main, code, path) } }
         rescue SystemExit
           # a sketch that says exit still gets to show what it showed
         rescue *MISTAKES => e
@@ -459,6 +467,19 @@ module Asobi
         return first_reel(code, path) if preview
 
         guarded(path, code) { reel(code:) }
+      end
+
+      # See stopped_in. (A SyntaxError and a LoadError know the file that is
+      # not on the way there: the broken one, the one that is missing.)
+      def noting_where
+        yield
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        named = case e
+                when SyntaxError then [e.path]
+                when LoadError then [e.path, "#{e.path}.rb"]
+                end
+        @stopped_in = [*named, *e.backtrace_locations&.map(&:path)].compact.uniq.freeze
+        raise
       end
 
       # The first Reel to show for what was shown last. A still picture is
@@ -497,7 +518,7 @@ module Asobi
       # (parts.rb:2, when it is in a file the sketch requires.)
       def describe(error, path, code = nil)
         part = part_of(error, path)
-        path, code = part, File.read(part, encoding: "UTF-8") if part
+        path, code = part, (File.read(part, encoding: "UTF-8") rescue nil) if part
         name = File.basename(path)
         message = readable(error.message.to_s).gsub(path, name).gsub(/#<Class:0x\h+>::/, "") # (a class of the sketch)
         # the sketch's own "main" reads as main, like the top level of a file
@@ -523,9 +544,13 @@ module Asobi
 
       # The sketch's own file +error+ is in, when that is not the sketch.
       def part_of(error, path)
-        return unless path.start_with?("/") && File.file?(path) && !error.instance_variable_defined?(:@asobi_at)
+        return unless path.start_with?("/") && File.file?(path)
 
-        places = error.is_a?(SyntaxError) ? [error.path] : (error.backtrace_locations || []).map(&:absolute_path)
+        at, = error.instance_variable_get(:@asobi_at) # (see line_in)
+        places = if at then [File.expand_path(at)]
+                 elsif error.is_a?(SyntaxError) then [error.path]
+                 else (error.backtrace_locations || []).map { _1.absolute_path || _1.path } # (the sketch itself has only a path)
+                 end
         own = [path, File.realpath(path)]
         folders = own.map { File.join(File.dirname(_1), "") }
         place = places.find { _1 && (own.include?(_1) || (_1.start_with?(*folders) && !_1.start_with?(__dir__) && !_1.include?("/gems/") && File.file?(_1))) }
@@ -575,7 +600,7 @@ module Asobi
             code = File.read(path, encoding: "UTF-8")
             # A preview first; Live.run asks finish for the rest. Not kept
             # in a variable here, so it goes once Live.run has pushed it.
-            Live.run(path, initial: @mutex.synchronize { first_reel(code, path) })
+            Live.run(path, began: @began, initial: @mutex.synchronize { first_reel(code, path) })
           rescue Interrupt
             nil
           end

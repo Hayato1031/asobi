@@ -277,6 +277,41 @@ class SketchTest < Minitest::Test
     end
   end
 
+  # The other way round: the mistake is in the sketch, in a block that a
+  # method of the other file calls. (It was "parts.rb:2", its yield.)
+  def test_a_mistake_in_a_block_for_another_file_names_the_sketch
+    require "asobi/live"
+    File.write(File.join(@dir, "parts.rb"), "def build\n  yield\nend\n")
+    path = sketch("require_relative \"parts\"\n\nbuild { show circl }\n")
+    assert_match(/\Asketch\.rb:3  asobi has no circl /, Asobi::Sketch.evaluate(path)["error"])
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(path))
+  end
+
+  # The block knows where it is, also when that is another file.
+  def test_a_block_of_another_file_moved_from_outside_is_told_at_its_line
+    require "asobi/live"
+    File.write(File.join(@dir, "parts.rb"), "def bloom\n  x = 0\n  circle.animate { |c| c.move(right: x += 1) }\nend\n")
+    path = sketch("require_relative \"parts\"\nshow bloom\n")
+    [true, false].each do |preview|
+      error = Asobi::Sketch.evaluate(path, preview:)["error"]
+      assert error.start_with?("parts.rb:3  The block of animate moves its picture with x,"), error
+    end
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(path))
+  end
+
+  # The error was that the file could not be read, and nobody caught that one.
+  def test_a_mistake_in_a_file_that_cannot_be_read_any_more
+    require "asobi/live"
+    parts = File.join(@dir, "parts.rb")
+    File.write(parts, "def speck\n  File.chmod(0, __FILE__)\n  circle(\"big\")\nend\n")
+    path = sketch("require_relative \"parts\"\nshow speck\n")
+    assert_equal "parts.rb:3  circle needs a number for radius, like circle(radius: 10). You gave \"big\".", Asobi::Sketch.evaluate(path)["error"]
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(path))
+  end
+
   # From a Thread, or in a block: Ctrl-C then started a second asobi.
   def test_a_show_that_comes_late_starts_nothing_while_the_live_view_runs
     ENV["ASOBI_LIVE"] = "1"
