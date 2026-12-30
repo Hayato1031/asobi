@@ -113,7 +113,10 @@ module Asobi
         options[:did_you_mean] = false if writing || (!hint && Writing.misleading?(self))
         text = super(highlight:, **options)
         hint ||= writing
-        hint ? "#{text}\n#{hint}" : text
+        return text unless hint
+
+        text = text.dup.force_encoding(message.encoding) if text.encoding == Encoding::BINARY # (as Ruby 3.2 gives it)
+        "#{text}\n#{hint}"
       rescue Encoding::CompatibilityError # (a file in Shift_JIS)
         text
       end
@@ -457,7 +460,7 @@ module Asobi
         name = File.basename(path)
         message = error.message.to_s.gsub(path, name).gsub(/#<Class:0x\h+>::/, "") # (a class of the sketch)
         # the sketch's own "main" reads as main, like the top level of a file
-        message = message.sub(/ for (?:an instance of Object|#<Object:0x\h+>)/, " for main") if error.respond_to?(:receiver) && (error.receiver.equal?(@main) rescue false)
+        message = message.sub(/ for (?:an instance of Object|main:Object|#<Object:0x\h+>)/, " for main") if error.respond_to?(:receiver) && (error.receiver.equal?(@main) rescue false)
         hint = Retired.hint(error) || InMath.hint(error) || Writing.hint(error, code)
         if error.is_a?(SyntaxError) && !hint
           lines = message.lines.map(&:rstrip).reject(&:empty?).first(4)

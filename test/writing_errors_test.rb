@@ -291,7 +291,7 @@ class WritingErrorsTest < Minitest::Test
   def test_a_forgotten_at_sign
     %w[color size width scale gold].each do |name|
       said = told("class Eye; def initialize = @#{name} = 3; def to_art = circle(#{name}); end; show Eye.new")
-      assert_match(/\Aundefined local variable or method .#{name}. for an instance of Eye.*@#{name}/, said)
+      assert_match(/\Aundefined local variable or method .#{name}. for .*Eye.*@#{name}/, said)
     end
   end
 
@@ -314,7 +314,7 @@ class WritingErrorsTest < Minitest::Test
   def test_a_hash_and_a_list_of_your_own
     assert_match(/\Aundefined method .width. for /, told("size = { width: 40 }; show rect(size.width, 5)"))
     assert_match(/\Awidth is a word for pictures/, told("size = { a: 40 }; show rect(size.width, 5)"))
-    assert_match(/\Aundefined local variable or method .width. for an instance of Grid/, told("class Grid < Array; def draw = width * 2; end; Grid.new.draw"))
+    assert_match(/\Aundefined local variable or method .width. for .*Grid/, told("class Grid < Array; def draw = width * 2; end; Grid.new.draw"))
   end
 
   # --- numbers and names in the wrong place -------------------------------------------
@@ -482,6 +482,19 @@ class WritingErrorsTest < Minitest::Test
           refute_includes err, "Did you mean"
         end
       end
+    end
+  end
+
+  # Ruby 3.2 gives its own words in ASCII-8BIT; with a letter that is not
+  # ASCII in them the hint did not go with them, and nothing at all was printed.
+  def test_the_hint_goes_with_what_ruby_3_2_gives
+    lib = File.expand_path("../lib", __dir__)
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "old.rb"), "class SyntaxError\n  def detailed_message(**options) = super.b\nend\n")
+      File.write(File.join(dir, "a.rb"), "require \"asobi\"\neval 'circle(10）'\n", encoding: "UTF-8")
+      _, err, = capture3_utf8({ "ASOBI_LIVE" => "0", "LC_ALL" => nil, "LC_MESSAGES" => nil, "LANG" => "C" }, RbConfig.ruby, "-I", lib, "-r", File.join(dir, "old.rb"), File.join(dir, "a.rb"))
+      assert_includes err, "syntax error"
+      assert_includes err, "circle(10） has full-width"
     end
   end
 
