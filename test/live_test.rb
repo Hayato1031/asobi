@@ -58,10 +58,11 @@ class LiveTest < Minitest::Test
 
   def write_file(rel, source)
     full = File.join(@dir, rel)
+    again = File.exist?(full)
     FileUtils.mkdir_p(File.dirname(full))
     File.write(full, source, encoding: "UTF-8")
     t = Time.now + (@bump = (@bump || 0) + 1)
-    File.utime(t, t, full)
+    File.utime(t, t, full) if again # (as in write; a new one from the future would look saved after it was read)
     full
   end
 
@@ -1002,6 +1003,142 @@ class LiveTest < Minitest::Test
     %i[LIVE_RELOAD_COLOR LiveReloadStep LiveReloadPlanet].each do |name|
       Object.send(:remove_const, name) if Object.const_defined?(name, false)
     end
+  end
+
+  # Ruby lists only what it has loaded to the end: a helper that was broken
+  # from the start, or was not there yet, was watched by nobody.
+  def test_a_helper_broken_from_the_start_recovers
+    write_file "helper.rb", "require_relative 'parts/dot'\n"
+    write_file "parts/dot.rb", "def live_reload_dot = Asobi.circle(\n"
+    write "require_relative 'helper'\nshow live_reload_dot\n"
+    start_run
+    stream = events
+    assert_match(/\Adot\.rb:1: .*syntax error/m, stream.next_event["error"])
+    write_file "parts/dot.rb", "def live_reload_dot = Asobi.circle(5)\nraise 'oops'\n"
+    assert_equal "dot.rb:2  oops", stream.next_event["error"]
+    write_file "parts/dot.rb", "def live_reload_dot = Asobi.circle(5)\n"
+    assert_equal ['<circle r="5"/>'], stream.next_event["frames"]
+
+    write "require_relative 'other'\nshow live_reload_dot\n"
+    assert_match(/cannot load such file/, stream.next_event["error"])
+    write_file "other.rb", "def live_reload_dot = Asobi.circle(7)\n"
+    assert_equal ['<circle r="7"/>'], stream.next_event["frames"]
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(@path))
+  end
+
+  def test_a_helper_that_never_ends_recovers
+    write_file "helper.rb", "loop {}\n"
+    write "require_relative 'helper'\nshow circle\n"
+    start_run(timeout: 0.3)
+    stream = events
+    assert_match(/took more than/, stream.next_event["error"])
+    write_file "helper.rb", "\n"
+    assert_equal ['<circle r="10"/>'], stream.next_event["frames"]
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(@path))
+  end
+
+  # What a helper has made on its way to a mistake goes too, and the methods
+  # that are not in it any more: the old picture went on, until asobi was
+  # started again. What others have defined stays.
+  def test_what_a_helper_defined_goes_with_it
+    evaluate = -> { Asobi::Live.evaluate(@path).values_at("frames", "error").compact }
+    unload = -> { Asobi::Live.unload(Asobi::Live.local_requires(@path)) }
+    planet = "class LiveReloadPlanet < Struct.new(:size)\n  def to_art = Asobi.circle(size)\nend\n"
+    write "require_relative 'helper'\nshow LiveReloadPlanet.new(5)\n"
+    write_file "helper.rb", "#{planet}raise 'oops'\n"
+    assert_equal ["helper.rb:4  oops"], evaluate.call
+    unload.call
+    write_file "helper.rb", planet
+    assert_equal [['<circle r="5"/>']], evaluate.call
+    unload.call
+
+    Object.define_method(:live_reload_kept) { 6 }
+    own = "alias live_reload_square square\ndef square(n) = live_reload_square(n).rotate(45)\n"
+    write_file "helper.rb", "#{own}def live_reload_dot = Asobi.circle(live_reload_kept)\npublic def live_reload_star = star\n"
+    write "require_relative 'helper'\nshow live_reload_dot\n"
+    2.times do
+      assert_equal [['<circle r="6"/>']], evaluate.call
+      square(3) # (the helper's; it called itself without an end the second time)
+      unload.call
+    end
+    assert_equal square(3).to_svg, Asobi.square(3).to_svg, "asobi's own word again"
+    assert_equal [6, false], [live_reload_kept, respond_to?(:live_reload_star)]
+    write_file "helper.rb", "def live_reload_bead = star\n"
+    assert_match(/\Alive_sketch\.rb:2 .*live_reload_dot/, evaluate.call.first)
+  ensure
+    unload.call
+    %i[live_reload_kept live_reload_square].each { |name| Object.send(:remove_method, name) if Object.method_defined?(name) || Object.private_method_defined?(name) }
+  end
+
+  # Saved after it was read and before anybody watched it: the picture stayed
+  # as it was.
+  def test_a_helper_saved_during_the_first_render_is_read_again
+    write_file "helper.rb", "def live_reload_dot = Asobi.circle(4)\n"
+    write <<~'RUBY'
+      require_relative "helper"
+      sleep 0.05
+      File.write(File.join(__dir__, "helper.rb"), "def live_reload_dot = Asobi.circle(19)\n") if live_reload_dot.to_svg.include?('r="4"')
+      show live_reload_dot
+    RUBY
+    start_run
+    stream = events
+    frames = stream.next_event["frames"]
+    frames = stream.next_event["frames"] if frames == ['<circle r="4"/>']
+    assert_equal ['<circle r="19"/>'], frames
+
+    # The same with one that comes in later.
+    write_file "late.rb", "def live_reload_dot = Asobi.circle(5)\n"
+    write File.read(@path).gsub('"helper', '"late').gsub('r="4"', 'r="5"').gsub("19", "21")
+    frames = stream.next_event["frames"]
+    frames = stream.next_event["frames"] if frames == ['<circle r="5"/>']
+    assert_equal ['<circle r="21"/>'], frames
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(@path))
+  end
+
+  # ruby flower.rb: the picture is made by the time the live view begins.
+  def test_a_save_while_ruby_ran_the_sketch_is_seen
+    File.write(@path, "show circle(radius: 9)\n")
+    saved = Time.now
+    File.utime(saved, saved, @path)
+    made = Asobi::Reel.of(circle(7))
+    start_run(initial: made, began: saved - 0.5)
+    stream = events
+    frames = stream.next_event["frames"]
+    frames = stream.next_event["frames"] if frames == ['<circle r="7"/>']
+    assert_equal ['<circle r="9"/>'], frames
+    @server.stop
+    @runner.join(5)
+
+    start_run(initial: made, began: saved + 0.5)
+    stream = events
+    assert_equal ['<circle r="7"/>'], stream.next_event["frames"]
+    assert_raises(Timeout::Error, "nothing was saved since") { stream.next_event(0.5) }
+  end
+
+  # The same from end to end, in a process of its own.
+  def test_a_plain_script_saved_while_it_runs
+    write <<~'RUBY'
+      require "asobi"
+      require "asobi/live"
+      class Asobi::Live::Server
+        said = instance_method(:push)
+        define_method(:push) do |reel|
+          puts reel["shapes"].inspect
+          stop if reel["shapes"] == [["circle", 9]]
+          said.bind_call(self, reel)
+        end
+        def listen(_) = TCPServer.new("127.0.0.1", 0)
+      end
+      Thread.new { sleep 20; exit! } # (it goes in any case)
+      show circle(7)
+      sleep 0.05
+      File.write(__FILE__, "show circle(9)\n")
+    RUBY
+    out, err, = capture3_utf8({ "ASOBI_LIVE" => nil, "ASOBI_BROWSER" => "0" }, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), @path)
+    assert_equal ['[["circle", 7]]', '[["circle", 9]]'], out.lines(chomp: true).grep(/circle/), err
   end
 
   def test_local_requires_never_includes_asobi_library

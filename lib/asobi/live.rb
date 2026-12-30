@@ -173,8 +173,9 @@ module Asobi
     # Blocking. Evaluate the sketch, serve it, and follow the file (and any
     # local .rb files it required under its folder) until Ctrl-C (or until
     # the server is stopped). Yields the server once it is ready. +initial+
-    # is a Reel already made from this run of the script (when it is a
-    # pending preview, Sketch.finish_some has the rest). +timeout+: seconds
+    # is a Reel already made from this run of the script, which began at
+    # +began+ (when it is a pending preview, Sketch.finish_some has the
+    # rest). +timeout+: seconds
     # the sketch may run up to its preview; +finish_timeout+: seconds one
     # slice of the whole Reel may take. +osc_port+: where OSC is listened
     # for once the sketch uses it (0: any free port); +osc_lan+: from other
@@ -183,12 +184,12 @@ module Asobi
     #
     # No Ruby Reel is kept once it is pushed (here, in watch, or by the
     # helper: see Builder#push_if_active): the server keeps its JSON.
-    def run(path, port: DEFAULT_PORT, open: true, initial: nil, out: $stdout,
+    def run(path, port: DEFAULT_PORT, open: true, initial: nil, began: Time.now, out: $stdout,
             timeout: EVAL_TIMEOUT, finish_timeout: FINISH_TIMEOUT, osc_port: DEFAULT_OSC_PORT, osc_lan: false, osc_to: nil)
       path = Sketch.expand_path(path)
       Sketch.live = true
       server = Server.new(port:, osc_port:, osc_lan:, osc_to:, out:, sketch: path)
-      main_stamp = stamp(path)
+      main_stamp = initial ? stamps([path], read_after: began)[path] : stamp(path)
       initial ||= evaluate(path, timeout:)
       # Said before the first push, so a line about OSC (said by the
       # push) comes after it.
@@ -197,7 +198,7 @@ module Asobi
       pending, code = server.push(initial).values_at("pending", "code")
       initial = nil # let it go: this method lasts as long as the live view
       deps = local_requires(path)
-      seen = { path => main_stamp }.merge(stamps(deps))
+      seen = { path => main_stamp }.merge(stamps(deps, read_after: began))
       builder = pending ? finish_later(server, path:, code:, finish_timeout:) : nil
       open_browser(opens_unseen? ? server.own_url : server.url) if open
       yield server if block_given?
@@ -245,12 +246,13 @@ module Asobi
 
         stop(builder) # a newer save: stop building the out-of-date whole Reel
         unload(deps)
+        began = Time.now
         # (only what is needed of the Reel, which the next save would
         # otherwise keep alive while the sketch runs again)
         failed, pending, code = server.push(evaluate(path, timeout:)).values_at("error", "pending", "code")
         loaded = local_requires(path)
         deps = failed ? (deps | loaded) : loaded
-        seen = now.slice(path, *deps).merge(stamps(deps - now.keys))
+        seen = now.slice(path, *deps).merge(stamps(deps - now.keys, read_after: began))
         builder = pending ? finish_later(server, path:, code:, finish_timeout:) : nil
       end
     ensure
@@ -306,7 +308,8 @@ module Asobi
     end
 
     # Local .rb files loaded under the sketch's folder (via require_relative
-    # or require): the sketch's own parts. Never the sketch itself, asobi's
+    # or require), and those the last run stopped in: the sketch's own parts.
+    # Never the sketch itself, asobi's
     # own library, or a file from where libraries live (the load path, gems,
     # Ruby's own library), unless that place is the sketch's folder or holds
     # it (ruby -I. play.rb).
@@ -316,7 +319,7 @@ module Asobi
       own = [expanded, File.expand_path("../asobi.rb", __dir__)].flat_map { spellings(_1) }
       libraries = library_dirs.map { folders(_1) }.reject { |lib| roots.any? { _1.start_with?(*lib) } }
       skip = [*folders(__dir__), *libraries.flatten]
-      $LOADED_FEATURES.map { Sketch.utf8_path(_1) }.select do |file|
+      ($LOADED_FEATURES | Sketch.stopped_in).map { Sketch.utf8_path(_1) }.select do |file|
         file.end_with?(".rb") && file.start_with?(*roots) && !file.start_with?(*skip) && !own.include?(file)
       end
     end
@@ -341,17 +344,25 @@ module Asobi
     # them again on the next evaluation. The top-level constants they made
     # first (class Planet, PALETTE = ...) go too, so the next evaluation makes
     # them afresh: no "superclass mismatch", no "already initialized constant".
+    # So do their top-level methods (def petal ...): one that is no longer
+    # there is missed, as it would be the next time asobi starts.
     def unload(paths)
       files = paths.flat_map { spellings(_1) }
+      theirs = ->((file)) { file && files.include?(Sketch.utf8_path(file)) }
       Object.constants(false).each do |name|
-        file, = Object.const_source_location(name)
-        Object.send(:remove_const, name) if file && files.include?(Sketch.utf8_path(file))
+        Object.send(:remove_const, name) if theirs.(Object.const_source_location(name))
+      end
+      [*Object.private_instance_methods(false), *Object.instance_methods(false)].each do |name|
+        Object.send(:remove_method, name) if theirs.(Object.instance_method(name).source_location)
       end
       $LOADED_FEATURES.delete_if { paths.include?(Sketch.utf8_path(_1)) }
     end
 
-    def stamps(paths)
-      paths.to_h { [_1, stamp(_1)] }
+    # What tells whether each file was saved again. +read_after+: they were
+    # read some time after it, so one saved since then may not be what was
+    # read. It has no stamp: the next look finds it changed.
+    def stamps(paths, read_after: nil)
+      paths.to_h { [_1, stamp(_1)] }.transform_values { |stamp| stamp unless read_after && stamp && stamp.first > read_after }
     end
 
     def stamp(path)
