@@ -500,7 +500,7 @@ This [harp of light](examples/reactions/harp.rb) is `when_hovered` and `sending`
 
 ### Follow the beat of your music
 
-`bpm` (beats per minute) can take its beats from outside while the picture plays. Everything you wrote in beats, with `beats:` or `beats(4)`, then follows the music. What you wrote in seconds stays as it is.
+`bpm` (beats per minute) can take its beats from outside while the picture plays. A motion you wrote in beats, with `beats:` or `beats(4)`, then follows the music, and so does the gap of its `one_by_one` or `trail`. A motion in seconds stays as it is, and so does its gap.
 
 ```ruby
 bpm on_osc("/beat"), start: 128
