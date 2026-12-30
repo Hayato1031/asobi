@@ -1071,6 +1071,15 @@ class MotionTest < Minitest::Test
     end
   end
 
+  # -1 was asked to be "0 or more", and then 0 to be more than 0.
+  def test_no_time_and_less_than_none_are_told_the_same
+    [-> { circle.spin(_1) }, -> { circle.pulse(_1) }, -> { Asobi::Motion.new(_1) { circle } }].each do |motion|
+      none, less = [0, -1].map { |seconds| assert_raises(ArgumentError) { motion.(seconds) }.message }
+      assert_includes none, "more than 0"
+      assert_equal none, less.sub("-1", "0")
+    end
+  end
+
   def test_blocks_are_asked_for
     assert_includes assert_raises(ArgumentError) { Asobi::Motion.new(2) }.message, "Asobi.motion(2)"
     assert_includes assert_raises(ArgumentError) { circle.animate(2) }.message, "animate(4)"
