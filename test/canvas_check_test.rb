@@ -194,7 +194,7 @@ class CanvasCheckTest < Minitest::Test
   def base_reel
     song = Asobi::Song.new(path: "song.wav", id: ID, volume: 0.5)
     photos = CanvasFuzz.with_photos { |lying, clear, logo| [lying.(20), logo.(9).colored(:gold), clear.(9).stroke(:navy, width: 1)] }
-    reel([circle(8), rect(16, 10).rotate(20), ring(12, 4), text("hi", font: "Menlo, monospace"), line(20).outlined(:navy, width: 2),
+    reel([circle(8), rect(16, 10).rotate(20), ring(12, 4), text("hi", font: "Menlo, monospace"), text("ho", weight: :bold, spacing: 3), line(20).outlined(:navy, width: 2),
           circle(6).colored(from: :white, to: :navy, around: true),
           [circle(8), square(12).move(right: 10)].to_art.colored(from: :blue, to: :yellow).opacity(0.7).glowing(3)
                                                  .shadowed(2).blended(:multiply),
@@ -480,13 +480,13 @@ class CanvasCheckTest < Minitest::Test
      "images": [{"id": "0123456789ab", "src": "/image/0123456789ab", "turn": 6}],
      "shapes": [["circle", 6], ["rect", -4, -4, 8, 8], ["circle", [0]], ["ellipse", [7], 3], ["rect", [1], [8], [9], [9]],
                 ["path", [0, [1], [8], 1, 10, [0], 2, [1], 1, 2, [1], 3, [7], 3, [1], [1], 0, [11], 4], "evenodd"],
-                ["text", "hi", [7], 0, "center", [1], [8]], ["circle", [13]], ["image", 0, [9], [7]]],
+                ["text", "hi", [7], 0, "center", [1], [8]], ["circle", [13]], ["image", 0, [9], [7]], ["text", "ho", [7], 0, "center", 0, 0, [9], [8]]],
      "fonts": [["serif"]],
      "shared": [["group", [["draw", 0, 0], ["draw", 1, 1]]], ["move", [1], 0, ["group", [["draw", 2, 4], ["draw", 0, 0]]]], ["use", 1], ["draw", 7, 0]],
      "frames": [
        {"n": 4, "items": [
          [0, 3, ["draw", 2, 0]], [0, 3, ["draw", 0, 5]], [1, 3, ["move", [12], -2, ["draw", 7, 1]]], [0, 0, ["draw", 0, 0]], [3, 3, ["draw", 0, 1]],
-         [0, 3, ["place", [[4], [1], 0, [5], [8], 5], ["group", [["draw", 3, 6], ["move", [1], [8], ["draw", 4, 2]], ["draw", 6, 8]]]]],
+         [0, 3, ["place", [[4], [1], 0, [5], [8], 5], ["group", [["draw", 3, 6], ["move", [1], [8], ["draw", 4, 2]], ["draw", 6, 8], ["draw", 9, 0]]]]],
          [0, 3, ["look", {"alpha": [3], "sheet": [1, [8], [8], [9], [9]], "effects": [["glow", [7]], ["glow", [4], 5], ["shadow", [1], [1], [7], 6], ["clip", ["draw", 5, 4]]],
                           "blend": "screen", "region": [[8], [8], [9], [9]]}, ["draw", 5, 1]]],
          [0, 3, ["look", {"effects": [["blur", [7]], ["tile", ["move", [1], 0, ["draw", 2, 0]]]], "region": [-20, [8], 40, 60]}, ["tiles", [["draw", 2, 4], ["draw", 0, 0]]]]],

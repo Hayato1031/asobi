@@ -182,9 +182,15 @@ class ToArtTest < Minitest::Test
     # Words in a cell keep to that side, as in_row(align:) has them.
     cells = [[text("a", size: 10), text("b", size: 30)]].to_art(align: :bottom)[0]
     assert_equal %i[bottom bottom], cells.map { _1.art.align }
+    # ... with the weight and the spacing they have, which is in their room.
+    cells = [[text("ab", weight: :bold, spacing: 10), text("b", size: 30)]].to_art(gap: 2, align: :bottom)[0]
+    assert_equal [:bottom, 700, 10.0], [cells[0].art.align, cells[0].art.weight, cells[0].art.spacing]
+    assert_close text("ab").bounds.width + 10, cells[0].bounds.width
   end
 
   def test_a_hash_takes_the_gap_and_the_align_and_keeps_its_columns
+    named = { a: text("bc", spacing: 5) }.to_art[0][1].art
+    assert_equal [:left, 5.0], [named.align, named.spacing]
     t = { ruby: 6, art: 11 }.to_art(gap: 8, align: :bottom)
     keys = t.map { _1[0].bounds }
     values = t.map { _1[1].bounds }

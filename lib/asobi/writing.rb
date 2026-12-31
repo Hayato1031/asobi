@@ -62,7 +62,7 @@ module Asobi
     # What each named number is in an example.
     SAMPLES = {
       radius: "20", width: "40", height: "20", size: "20", length: "60", points: "6", inner: "8", sides: "6", waves: "3",
-      thickness: "4", font: '"serif"', closed: "true", smooth: "true", from: "0", to: "1", seed: "7", loop: "0.5",
+      thickness: "4", font: '"serif"', weight: ":bold", closed: "true", smooth: "true", from: "0", to: "1", seed: "7", loop: "0.5",
       right: "50", left: "50", up: "50", down: "50", around: ":bottom", times: "5", gap: "5", align: ":bottom", columns: "3",
       facing_out: "true", over: "180", spacing: "20", every: "2", beats: "2", ease: ":bounce", clockwise: "false", by: "30",
       all: "true", angle: "45", color: ":red", amount: "3", blur: "3", opacity: "0.5", slices: "6", mirror: "false", count: "5",
@@ -76,7 +76,7 @@ module Asobi
       scale: { width: "2", height: "2", from: ":bottom" }, pulse: { width: "1.5", height: "1.5", to: "1.5", from: ":bottom" },
       outlined: { width: "2" }, stroke: { width: "2" }, arc: { from: "90", to: "270" }, orbit: { radius: "40" },
       colored: { from: ":red", to: ":blue", around: "true" }, shift_color: { from: ":red", to: ":blue" }, in_ring: { radius: "40" },
-      in_column: { align: ":left" }, above: { align: ":left" }, one_by_one: { gap: "0.2" }, trail: { gap: "0.1" },
+      in_column: { align: ":left" }, text: { spacing: "4" }, above: { align: ":left" }, one_by_one: { gap: "0.2" }, trail: { gap: "0.1" },
       scattered: { over: "200" }, show: { on: ":black" }, save: { on: ":black" }, to_svg: { on: ":black" }
     }.freeze
 
@@ -237,6 +237,7 @@ module Asobi
     RENAMED = [
       [%i[every], %i[speed duration dur time seconds second secs sec period interval cycle]],
       [%i[right], %i[x dx]], [%i[down], %i[y dy]],
+      [%i[weight], %i[font_weight fontWeight bold thickness], %i[text]], [%i[spacing], %i[letter_spacing letterSpacing tracking kerning], %i[text]],
       [%i[spacing], %i[gap space distance margin padding size]],
       [%i[thickness], %i[width w weight thick stroke stroke_width line_width]],
       [%i[radius], %i[size r rad diameter width length gap space spacing distance]],

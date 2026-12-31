@@ -213,11 +213,12 @@ module Asobi
 
       # The point +origin+ of the words at x, y (centred words write neither);
       # spaces kept as written.
-      def text(string, size, font, origin, x, y)
+      def text(string, size, font, origin, x, y, weight: nil, spacing: nil)
         across, along = TEXT_ORIGINS.fetch(origin)
         at = (x.zero? ? "" : %(x="#{Asobi.fmt(x)}" )) + (y.zero? ? "" : %(y="#{Asobi.fmt(y)}" ))
         %(<text #{at}text-anchor="#{across}" dominant-baseline="#{along}" xml:space="preserve" ) +
-          %(font-family="#{Asobi.escape(font)}" font-size="#{Asobi.fmt(size)}">) +
+          %(font-family="#{Asobi.escape(font)}" font-size="#{Asobi.fmt(size)}") +
+          %(#{%( font-weight="#{Asobi.fmt(weight)}") if weight}#{%( letter-spacing="#{Asobi.fmt(spacing)}") if spacing}>) +
           "#{Asobi.escape(string)}</text>"
       end
 

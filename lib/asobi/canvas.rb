@@ -770,15 +770,17 @@ module Asobi
         shape ? draw(shape) : nothing
       end
 
-      # The shape of some words, or nil when they draw nothing.
-      def words(string, size, font, origin, x, y)
+      # The shape of some words, or nil when they draw nothing. Its weight and
+      # spacing are there both or not at all (400 and 0 are a browser's own).
+      def words(string, size, font, origin, x, y, weight: nil, spacing: nil)
         size = num(size)
         return nil if string.empty? || !size.positive?
 
         length = Canvas.length(string)
         raise Messages.error(ArgumentError, :canvas_text_long, length:) if length > MAX_TEXT
 
-        ["text", string, size, font_number(font), origin.to_s, num(x), num(y)]
+        shape = ["text", string, size, font_number(font), origin.to_s, num(x), num(y)]
+        weight || spacing ? shape.push(num(weight || 400), num(spacing || 0)) : shape
       end
 
       # A photo: in its own colours (a look that says "own"), or painted, as
