@@ -142,24 +142,41 @@
 
 - word: text
   group: shapes
-  signature: "text(string = \"asobi\", size: 16, font: nil)"
+  signature: "text(string = \"asobi\", size: 16, font: nil, weight: nil, spacing: nil)"
   summary: { en: "Letters as a picture.", ja: "文字の絵。" }
   details:
     en: |-
       A text is a picture like any other: you can colour it, repeat it, turn it and arrange it. Strings and symbols become the same picture with `to_art`, so `"hello".to_art` is `text("hello")`.
 
       `size` is the height of the letters. `font` is the name of a font, such as `"serif"`. Leave it out to use the page's usual font.
+
+      `weight` is how thick the letters are: `:normal`, `:bold` or a number from 1 (thin) to 1000 (heavy); `:normal` is 400 and `:bold` 700. `spacing` adds room between the letters, in the same units as `size`, and a negative number brings them closer. Both can follow a value (see `by`), like `size`.
+
+      How many weights you can see depends on the font. Without `font:` you may see only two, ordinary and bold. `"Hiragino Sans"` on a Mac has 10, and `"system-ui"`, the computer's own font, changes little by little there; on Windows, Linux and phones it may have fewer steps. Safari before 18.4 shows the words without the spacing.
     ja: |-
       文字も、ほかの形と同じ絵です。色を塗ったり、増やしたり、回したり、並べたりできます。文字列やシンボルは `to_art` でも同じ絵になるので、`"hello".to_art` は `text("hello")` と同じです。
 
       `size` は文字の大きさ、`font` はフォントの名前です(`"serif"` など)。省くと、ページの標準のフォントになります。
+
+      `weight` は文字の太さです。`:normal`、`:bold`、または 1(細い)から 1000(太い)の数で書きます。`:normal` は 400、`:bold` は 700 です。`spacing` は字と字の間に足すすき間(字間)で、単位は `size` と同じです。負の数にすると字が詰まります。どちらも `size` と同じく、値(`by` を見てください)についていけます。
+
+      見える太さの段階は、フォントで決まります。`font:` を省くと、ふつうと太字の2通りしか出ないことがあります。Mac の `"Hiragino Sans"` は10段階で、パソコン自体のフォント `"system-ui"` は Mac では少しずつなめらかに変わります。Windows、Linux、スマートフォンでは段階が少ないかもしれません。18.4 より前の Safari では、字間なしで表示されます。
   examples:
     - code: |
         show text
       caption: { en: "No arguments: the word \"asobi\".", ja: "何も書かなければ \"asobi\" と出ます。" }
     - code: |
         show text("hello", size: 40, font: "serif").colored(:navy)
-  see: [to_art]
+    - code: |
+        show text("asobi", size: 32, weight: :bold, spacing: 12)
+      caption: { en: "Bold letters with room between them.", ja: "太字にして、字の間をあけます。" }
+    - code: |
+        play "beat.wav"
+        low = by(:music, :low)
+        word = text("asobi", size: 32, font: "system-ui", weight: 100 + low * 800, spacing: low * 10)
+        show word.colored(:white), on: :black
+      caption: { en: "Click once to start the song: the bass makes the letters thicker and spreads them. The font is named because without it you may see only two weights.", ja: "1回クリックすると曲が始まり、低い音で字が太くなって広がります。フォントを書かないと太さが2通りしか出ないことがあるので、名前を書いています。" }
+  see: [to_art, by]
 
 - word: path
   group: shapes
