@@ -1367,7 +1367,11 @@
         show circle(8).colored(:tomato).bounce
     - code: |
         show circle(6).repeat(10).in_row(gap: 4).colored(:teal).bounce(height: 30, every: 2).one_by_one
-  see: [drift, one_by_one]
+    - code: |
+        dots = circle(6).repeat(12).colored(:tomato).bounce(height: 30).one_by_one
+        show dots.in_ring(60, facing_out: true).spin(every: 12)
+      caption: { en: "Each dot bounces away from the centre: facing_out turns the way it bounces, too.", ja: "丸がそれぞれ、中心から外へ弾みます。facing_out は、弾む向きも外へ向けます。" }
+  see: [drift, one_by_one, in_ring]
 
 - word: drift
   group: motion
