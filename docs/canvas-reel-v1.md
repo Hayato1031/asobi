@@ -207,7 +207,7 @@ Numbers are any finite JSON numbers. asobi's Ruby rounds positions and sizes to 
 | `["ellipse", rx, ry]` | an ellipse around (0, 0) |
 | `["rect", x, y, width, height]` | (x, y) is the top left corner |
 | `["path", [number, ...], rule]` | any outline. `rule` is `"nonzero"` or `"evenodd"` |
-| `["text", words, size, font, origin, x, y]` | words, in font number `font` |
+| `["text", words, size, font, origin, x, y]` | words, in font number `font`. A weight and a spacing can follow, since 0.6.0 |
 | `["image", photo, width, height]` | [photo](#photos) number `photo`, around (0, 0). Since 0.5.0 |
 
 Radii, widths, heights and sizes are greater than 0.
@@ -229,6 +229,8 @@ Start every path with `0`. This is a triangle:
 ```
 
 A text's `origin` says which point of the words sits at (x, y): `"center"`, `"left"`, `"right"`, `"top"`, `"bottom"`, `"top_left"`, `"top_right"`, `"bottom_left"` or `"bottom_right"`. The `bottom` ones put the baseline at y. The words are one line, from 1 to 10,000 characters.
+
+Since asobi 0.6.0 a text can have two more entries, both or neither: `["text", words, size, font, origin, x, y, weight, spacing]`. `weight` is how thick the letters are, from 1 to 1000 (400 is ordinary, 700 bold). `spacing` is added between the letters, in your units, and can be negative: write 400 or 0 for the one you do not need. A browser adds the spacing after every letter, the last one too, and the player does not take that back. To keep the words in place, add half of `spacing` to x for `"center"`, `"top"` and `"bottom"`, and all of it for the three origins on the right. Safari before 18.4 draws the words without the spacing.
 
 ### Fonts
 
@@ -940,6 +942,6 @@ asobi's Ruby writes Reels too, but how it writes them is not covered: which shap
 | 0.4.1 | OSC: `"turn": "osc"`; the `osc` source of a `value`, with `lo`, `hi` and `hit`; `values.osc` |
 | 0.5.0 | frames parts written as `items`, with `between`; `tracks`, and `[k]` in the place of a number; sending OSC: `sends`, and `send` in a reaction; `once` in a `hover`; `curve` in a `value`; `values.starts`; photos: `images`, the shape `image`, `own` in a look, and the player's option `image` |
 | 0.5.3 | a `group` with one node |
-| 0.6.0 | beats: `tempo`, and `{ "beats": n }` as the `every` of a word or a `frames` node; MIDI: `"turn": "midi"`; the `midi` source of a `value`, with `hit` and `toggle`; `values.midi` |
+| 0.6.0 | beats: `tempo`, and `{ "beats": n }` as the `every` of a word or a `frames` node; MIDI: `"turn": "midi"`; the `midi` source of a `value`, with `hit` and `toggle`; `values.midi`; the `weight` and `spacing` of a `text` |
 
 The other kind of Reel, a list of SVG frames without `"asobi": "canvas"`, is what asobi 0.3 and earlier write, and what `renderer: :svg` still does. This page is not about it.
