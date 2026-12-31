@@ -884,6 +884,7 @@ The letter in `bad value (…)`:
 | `f` | a font: its place in `fonts` |
 | `s` | a photo: its place in `images` |
 | `O` | a text's origin |
+| `_` | a text's weight: from 1 to 1000 |
 | `R` | `"nonzero"` or `"evenodd"` |
 | `B` | a blend |
 | `W` | words, 1 to 10,000 characters |

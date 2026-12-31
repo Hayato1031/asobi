@@ -26,7 +26,7 @@
   var NAMES = set("g circle ellipse rect path text defs linearGradient radialGradient stop mask clipPath filter " +
     "feFlood feComposite feGaussianBlur feMerge feMergeNode feOffset feTurbulence feColorMatrix use");
   var ATTRIBUTES = set("r rx ry x y width height fill stroke stroke-width opacity mask clip-path filter style d fill-rule " +
-    "text-anchor dominant-baseline xml:space font-family font-size transform id gradientUnits x1 y1 x2 y2 cx cy " +
+    "text-anchor dominant-baseline xml:space font-family font-size font-weight letter-spacing transform id gradientUnits x1 y1 x2 y2 cx cy " +
     "offset stop-color maskUnits filterUnits color-interpolation-filters flood-color flood-opacity in in2 " +
     "operator result stdDeviation dx dy type baseFrequency numOctaves seed stitchTiles values shape-rendering");
   var FUNCTIONS = set("rgb rgba hsl hsla translate matrix");

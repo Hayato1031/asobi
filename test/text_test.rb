@@ -164,6 +164,18 @@ class TextTest < Minitest::Test
     refute_equal plain, text("ruby", weight: 400), "what was given is said"
   end
 
+  # The window is 1.16 times as wide as the words are taken to be, and bold
+  # capitals take up to 0.87 of the size each: RUBY was cut at its edge.
+  def test_capitals_with_a_weight_have_the_room_they_take
+    %w[RUBY HELLO MUSIC WWWW].each do |word|
+      wide = text(word, size: 100, weight: :bold).estimated_width / word.size
+      assert_operator wide * 1.16, :>=, 87, word
+      [1, 400, 1000].each { |weight| assert_equal wide * word.size, text(word, size: 100, weight:).estimated_width, "nothing moves as a weight does" }
+      assert_in_delta 60 * word.size, text(word, size: 100).estimated_width, 1e-9, "words of 0.5.3 stay as they are"
+    end
+    assert_in_delta 300, text("asobi", size: 100, weight: :bold).estimated_width, 1e-9
+  end
+
   def test_a_weight_that_is_none_teaches
     names = "text needs weight: to be :normal, :bold or a number from 1 to 1000, like text(\"ruby\", weight: :bold). You gave "
     range = "text needs weight to be from 1 to 1,000, like text(\"ruby\", weight: :bold). You gave "

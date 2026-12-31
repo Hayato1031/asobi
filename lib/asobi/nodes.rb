@@ -58,8 +58,8 @@ module Asobi
   # up by an edge (see Text.flush); the box itself is the same either way.
   #
   # +weight+ (1 to 1000) and +spacing+ (between the letters) are nil unless
-  # they were given (the word text). The spacing is in the box. The weight is
-  # not, so nothing moves as it follows a value.
+  # they were given (the word text). The spacing is in the box. So is that
+  # words have a weight, but not which: nothing moves as it follows a value.
   Text = Picture.define(:string, :size, :font, :align, :weight, :spacing) do
     def initialize(string:, size: 16.0, font: nil, align: :center, weight: nil, spacing: nil)
       unless Asobi::Text::ALIGNS.include?(align)
@@ -70,6 +70,7 @@ module Asobi
       size = size.to_f
       # (n * 0.6 is what sum answers for n of them, to the last bit)
       wide = string.ascii_only? ? string.length * 0.6 : string.each_char.sum { |ch| ch.ascii_only? ? 0.6 : 1.0 }
+      wide += Asobi::Text.bolder(string) if weight
       @estimated_width = wide * size
       if spacing && !string.empty?
         spacing = spacing.to_f
@@ -196,6 +197,13 @@ module Asobi
         down = size * (0.6 + BELOW) if align.start_with?("top", "bottom")
       end
       [(right - left) / 2, (down - up) / 2, (left + right) / 2, (up + down) / 2].freeze
+    end
+
+    # How much wider than 0.6 each the letters of +string+ are taken to be when
+    # they have a weight. In bold fonts capitals take 0.7 to 0.87 of the size,
+    # and a word in capitals ("RUBY") was cut at the edge of the window.
+    def self.bolder(string)
+      (string.count("A-LN-VX-Z") * 0.18) + (string.count("MW@%") * 0.4) + (string.count("mw") * 0.3) + (string.count("0-9") * 0.1)
     end
 
     # How wide +letters+ letters are that take +width+ side by side, with
