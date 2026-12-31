@@ -109,6 +109,27 @@ class WordAreasTest < Minitest::Test
     end
   end
 
+  # Bold letters are wider, and a spacing is between the letters: once less
+  # than there are. Put back by more than they are wide, letters go the other
+  # way, and a browser's SVG lets those start where they should have their middle.
+  def test_words_with_a_weight_and_a_spacing
+    CUTS.each do |name, cut|
+      wide = 4 * 1.25 * WIDE / 2
+      assert_room_for [-wide, -18, wide, 18], cut.(words(weight: :bold)), "#{name}, bold"
+      wide = 2 * WIDE + 1.5 * 20
+      assert_room_for [-wide, -18, wide, 18], cut.(words(spacing: 20)), "#{name}, apart"
+      x = words(spacing: 20).bounds.x1
+      assert_room_for [-x, -18, 2 * wide - x, 18], cut.(words(spacing: 20).flush_to(x: :left)), "#{name}, apart, left"
+      assert_room_for [x - 2 * wide, -18, x, 18], cut.(words(spacing: 20).flush_to(x: :right)), "#{name}, apart, right"
+      assert_room_for [-150, -18, 150, 18], cut.(words("iiii", spacing: -50)), "#{name}, the other way"
+    end
+    canvas = ->(art) { B.union(canvas_areas(art)) }
+    low = by(:music, :low)
+    assert_operator canvas.(text("MOMO", size: 36, spacing: low * 40).glowing(2)).x1, :>=, 2 * WIDE + 60, "where the value is 1"
+    assert_operator canvas.(words.animate(1) { |_, t| words(spacing: 80 * t) }.glowing(2)).x1, :>=, 2 * WIDE + 1.5 * 78
+    assert_equal words.bounds.words, words(weight: 500).bounds.words
+  end
+
   def test_words_that_move
     CUTS.each do |name, cut|
       at_rest = [-2 * WIDE, -18, 2 * WIDE, 18]
@@ -236,6 +257,71 @@ class WordAreasTest < Minitest::Test
     assert_no_ink_lost size, pairs.map { [*_1, nil] } + moving.map { [*_1, 0.5] }
   end
 
+  # Nor of words with a weight, or with room between their letters.
+  def test_no_ink_of_words_with_a_weight_and_a_spacing_is_lost_in_a_browser
+    size = [620, 160]
+    alike = [words("MOMO", weight: :bold), words("WWWW", font: "Helvetica", weight: 1000, spacing: 9), words("SUMMER", spacing: 60), words("gypsy", spacing: 40).flush_to(x: :left, y: :bottom),
+             words("WOW", weight: :bold, spacing: 90).flush_to(x: :right), words("iiiii", spacing: -60), words("iiiii", spacing: -50).flush_to(x: :left), words("WOW", spacing: 0.5).rotate(20)]
+    pairs = alike.flat_map { |plain| CUTS.map { |name, cut| ["#{name} on #{plain.inspect[0, 120]}", plain, cut.(plain), nil] } }
+    moving = words("WOW", weight: :bold, spacing: 80).pulse
+    assert_no_ink_lost size, pairs << ["glow on a pulse", moving, moving.glowing(2), 0.5]
+  end
+
+  # The letters are where the words without a spacing are: around the same
+  # middle, or from the same side, only further apart. (A browser puts the
+  # spacing after the last letter too.) A pixel or so is the fonts' own.
+  def test_letters_keep_to_their_place_with_a_spacing_in_a_browser
+    size = [620, 160]
+    # How much of what the spacing adds goes to the left and to the right.
+    tries = { nil => [-0.5, 0.5], :left => [0, 1], :right => [-1, 0] }.flat_map do |side, ends|
+      [["HHHHH", 24], ["HHHHH", 0.5], ["HHHHH", -6], ["HHHHH", -20], ["あいう", 30], ["H", 50]].product(%i[normal bold]).map do |(string, spacing), weight|
+        pair = [nil, spacing].map do |given|
+          art = words(string, weight:, spacing: given)
+          art.flush_to(x: side).move(left: { left: art.bounds.x0, right: art.bounds.x1 }.fetch(side, 0)) # (that side in the middle)
+        end
+        ["#{string} with #{spacing}, #{weight}, #{side || "centred"}", ends.map { _1 * (string.length - 1) * spacing }, *pair]
+      end
+    end
+    found = ink(size, tries.flat_map { |*, plain, apart| painted(plain, size) + painted(apart, size) })
+    tries.zip(found.each_slice(4)).each do |(name, (left, right), *), (svg, canvas, apart_svg, apart_canvas)|
+      { svg: [svg, apart_svg], canvas: [canvas, apart_canvas] }.each do |renderer, (plain, apart)|
+        said = "#{name}, #{renderer}: #{plain} and #{apart}"
+        assert_in_delta plain[0] + left, apart[0], 1.6, said
+        assert_in_delta plain[2] + right, apart[2], 1.6, said
+        assert_equal plain.values_at(1, 3), apart.values_at(1, 3), said
+      end
+      apart_svg.zip(apart_canvas) { |a, b| assert_in_delta a, b, 1, "#{name}: #{apart_svg} in svg, #{apart_canvas} on canvas" }
+    end
+  end
+
+  def test_bold_words_are_bolder_in_a_browser
+    size = [620, 160]
+    light, heavy, moving = [words("HHHHH"), words("HHHHH", weight: :bold), words("H").animate(1) { |_, t| words("HHHHH", weight: 100 + (800 * t)) }]
+                           .zip([nil, nil, 0.9]).map { |art, seconds| ink(size, painted(art, size, seconds)) }
+    light.zip(heavy, moving) { |a, *others| others.each { |b| assert_operator b[2] - b[0], :>, a[2] - a[0] } }
+  end
+
+  # A canvas keeps the spacing it has when it gets another font: the words
+  # drawn between some with a weight and a spacing (white here, so not seen on
+  # the paper) are as they are between plain ones, on the canvas, on layers,
+  # where they move and where many turned letters are copied from a sheet.
+  def test_the_words_drawn_next_have_no_weight_and_spacing_of_others_in_a_browser
+    size = [620, 160]
+    black = words("asobi")
+    whites = [{}, { weight: :bold, spacing: 25 }].map { words("asobi", **_1).colored(:white) }
+    between = ->(art, white) { [white, art, white].to_art.in_column(gap: 8) }
+    turned = ->(art, white) { Asobi::Many.new(Array.new(400) { |i| (i.odd? ? art : white).rotate(0.01 * (i + 1)).move(right: i.odd? ? 200 : -200) }) }
+    tries = { "side by side" => [between, nil], "each on a layer" => [->(art, white) { between.(art.glowing(3), white.glowing(3, color: :white)) }, nil],
+              "all on a layer" => [->(art, white) { between.(art, white).glowing(3) }, nil], "moving" => [->(art, white) { between.(art, white).drift(right: 40) }, 0.4],
+              "each moving" => [->(art, white) { between.(art.drift(right: 40), white.drift(right: 40)) }, 0.4], "copied from a sheet" => [turned, nil] }
+    pictures = tries.values.flat_map { |make, seconds| whites.flat_map { painted(make.(black, _1), size, seconds) } }
+    found = ink(size, pictures.map { _1[:kind] == "canvas" ? _1.merge(draws: 6) : _1 })
+    tries.keys.zip(found.each_slice(4)) do |name, (svg, canvas, svg_after, canvas_after)|
+      assert_equal svg, svg_after, "#{name}, svg"
+      assert_equal canvas, canvas_after, "#{name}, canvas"
+    end
+  end
+
   # The slices of a kaleidoscope of words reach as far as with wedges that
   # have no far side at all: only their straight sides cut the words. (0.5.2
   # took 14 pixels off either end of the first.)
@@ -271,22 +357,27 @@ class WordAreasTest < Minitest::Test
   # second (nil: a still picture)], on paper of +size+. The ink of the second
   # reaches as far each way as that of the first, in both renderers.
   def assert_no_ink_lost(size, tries)
-    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
-    skip "node is not installed" unless node
-
-    found = Dir.mktmpdir("asobi-words") do |dir|
-      file = File.join(dir, "pictures.json")
-      File.write(file, JSON.generate(size:, pictures: tries.flat_map { |_, *arts, seconds| arts.flat_map { painted(_1, size, seconds) } }))
-      out, err, status = capture3_utf8(node, File.join(__dir__, "web", "word-areas-check.mjs"), file)
-      skip "Chrome is not installed (set CHROME=/path/to/chrome)" if status.exitstatus == 2
-      assert status.success?, err
-      JSON.parse(out)
-    end
+    found = ink(size, tries.flat_map { |_, *arts, seconds| arts.flat_map { painted(_1, size, seconds) } })
     tries.map(&:first).zip(found.each_slice(4)).each do |name, (svg, canvas, cut_svg, cut_canvas)|
       { svg: [svg, cut_svg], canvas: [canvas, cut_canvas] }.each do |renderer, (plain, cut)|
         lost = [cut[0] - plain[0], cut[1] - plain[1], plain[2] - cut[2], plain[3] - cut[3]]
         assert_operator lost.max, :<=, 1, "#{name}, #{renderer}: #{lost} pixels lost on the left, top, right and bottom"
       end
+    end
+  end
+
+  # The edges [left, top, right, bottom] of the ink of each of +pictures+ (see painted).
+  def ink(size, pictures)
+    node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
+    skip "node is not installed" unless node
+
+    Dir.mktmpdir("asobi-words") do |dir|
+      file = File.join(dir, "pictures.json")
+      File.write(file, JSON.generate(size:, pictures:))
+      out, err, status = capture3_utf8(node, File.join(__dir__, "web", "word-areas-check.mjs"), file)
+      skip "Chrome is not installed (set CHROME=/path/to/chrome)" if status.exitstatus == 2
+      assert status.success?, err
+      JSON.parse(out)
     end
   end
 

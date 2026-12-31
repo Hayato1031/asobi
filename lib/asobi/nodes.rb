@@ -56,17 +56,28 @@ module Asobi
   # font's top line, or the baseline the letters stand on (see
   # Asobi::Drawing, "Text"). Rows, columns and tables use it to line words
   # up by an edge (see Text.flush); the box itself is the same either way.
-  Text = Picture.define(:string, :size, :font, :align) do
-    def initialize(string:, size: 16.0, font: nil, align: :center)
+  #
+  # +weight+ (1 to 1000) and +spacing+ (between the letters) are nil unless
+  # they were given (the word text). The spacing is in the box. The weight is
+  # not, so nothing moves as it follows a value.
+  Text = Picture.define(:string, :size, :font, :align, :weight, :spacing) do
+    def initialize(string:, size: 16.0, font: nil, align: :center, weight: nil, spacing: nil)
       unless Asobi::Text::ALIGNS.include?(align)
         raise ArgumentError, "a Text's align is one of #{Asobi::Text::ALIGNS.map(&:inspect).join(", ")} (got #{align.inspect})"
       end
 
       string = Asobi::Text.utf8(string).dup.freeze
       size = size.to_f
-      @estimated_width = string.each_char.sum { |ch| ch.ascii_only? ? 0.6 : 1.0 } * size
-      @reach = Asobi::Text.reach(string, size, align, @estimated_width)
-      super(string:, size:, font: font && Asobi::Text.utf8(font).dup.freeze, align:)
+      # (n * 0.6 is what sum answers for n of them, to the last bit)
+      wide = string.ascii_only? ? string.length * 0.6 : string.each_char.sum { |ch| ch.ascii_only? ? 0.6 : 1.0 }
+      @estimated_width = wide * size
+      if spacing && !string.empty?
+        spacing = spacing.to_f
+        letters = string.grapheme_clusters.size
+        @estimated_width = Asobi::Text.spaced(@estimated_width, letters, spacing)
+      end
+      @reach = Asobi::Text.reach(string, size, align, @estimated_width, weight, letters, spacing)
+      super(string:, size:, font: font && Asobi::Text.utf8(font).dup.freeze, align:, weight:, spacing: spacing&.to_f)
     end
 
     attr_reader :estimated_width
@@ -94,7 +105,7 @@ module Asobi
       v = y.nil? ? along : (y == :center ? nil : y)
       name = [v, h].compact.join("_")
       name = name.empty? ? :center : name.to_sym
-      name == align ? self : Asobi::Text.new(string:, size:, font:, align: name)
+      name == align ? self : Asobi::Text.new(string:, size:, font:, align: name, weight:, spacing:)
     end
 
     # +art+ with the words it is made of flush with side +x+ and +y+ (as
@@ -124,6 +135,7 @@ module Asobi
 
   class Text
     ALIGNS = %i[center left right top bottom top_left top_right bottom_left bottom_right].freeze
+    WEIGHTS = { normal: 400, bold: 700 }.freeze # as CSS has them
 
     # How far letters may reach (Text#reach), for a size of 1. Measured in
     # Chrome in some 50 fonts: a W is up to 1.0 wide, a little more in a few
@@ -131,8 +143,10 @@ module Asobi
     # 1.0 to 1.25. In the middle of the box, letters stand up to 0.2 out
     # above and below; flush with its top or bottom, tails hang up to 0.3
     # out below. An f or a j leans out a little before its own start or end.
-    # Only a font of flourishes (Zapfino) goes further.
+    # Only a font of flourishes (Zapfino) goes further. The bold letters of
+    # some 240 fonts: a W is up to 1.25 wide.
     WIDEST = 1.0
+    WIDEST_BOLD = 1.25 # over a weight of 500
     WIDEST_OTHER = 1.3 # not ASCII
     ABOVE = 0.2
     BELOW = 0.3
@@ -158,23 +172,38 @@ module Asobi
     # of that and half of its size (x, y, w, h): half of what they may be
     # wider goes to each side, or all of it to the far one when they keep to
     # a side. Worked out once for a Text: a page of letters that move asks
-    # for thousands of boxes a frame.
-    def self.reach(string, size, align, width)
+    # for thousands of boxes a frame. (+letters+: how many +spacing+ is between)
+    def self.reach(string, size, align, width, weight = nil, letters = nil, spacing = nil)
       ascii = string.ascii_only? ? string.length : string.each_char.count(&:ascii_only?)
-      most = (ascii * WIDEST + (string.length - ascii) * WIDEST_OTHER) * size
+      most = (ascii * (weight && weight > 500 ? WIDEST_BOLD : WIDEST) + (string.length - ascii) * WIDEST_OTHER) * size
+      back = 0.0
+      if letters
+        most = spaced(most, letters, spacing)
+        # Letters put back by more than they are wide go the other way, narrow
+        # ones the furthest, and an SVG does not centre them any more.
+        most = [most, back = letters * -spacing].max if spacing.negative?
+      end
       up = down = size * (0.6 + ABOVE)
-      left = right = most / 2
+      left = right = [most / 2, back].max
       unless align == :center
         if align.end_with?("left")
-          left = width / 2 + size * LEAN
+          left = width / 2 + size * LEAN + back
           right = most - width / 2
         elsif align.end_with?("right")
           left = most - width / 2
-          right = width / 2 + size * LEAN
+          right = width / 2 + size * LEAN + back
         end
         down = size * (0.6 + BELOW) if align.start_with?("top", "bottom")
       end
       [(right - left) / 2, (down - up) / 2, (left + right) / 2, (up + down) / 2].freeze
+    end
+
+    # How wide +letters+ letters are that take +width+ side by side, with
+    # +spacing+ between them: from the first to the last, whichever way that
+    # is, and the half of each that is beyond its middle.
+    def self.spaced(width, letters, spacing)
+      one = width / letters
+      (width - one + (letters - 1) * spacing).abs + one
     end
 
     private

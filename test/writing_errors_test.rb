@@ -100,6 +100,8 @@ class WritingErrorsTest < Minitest::Test
       "circle.pulse(scale: 2)" => "to:", "circle.repeat(6).in_spiral(gap: 5)" => "spacing:", "square(width: 5)" => "size:" }.each do |code, name|
       in_language(:ja) { assert_includes told("show #{code}"), "はありません。かわりに #{name} を使います。例：", code }
     end
+    %w[font_weight fontWeight bold thickness].each { |name| assert_includes told("show text(\"a\", #{name}: 700)"), "text has no #{name}:. Use weight:, like text(\"hello\", weight: :bold)" }
+    %w[letter_spacing letterSpacing tracking kerning].each { |name| assert_includes told("show text(\"a\", #{name}: 3)"), "text has no #{name}:. Use spacing:, like text(\"hello\", spacing: 4)" }
     in_language(:ja) do
       assert_includes told("show circle(10, x: 50)"), "場所は後ろに move で書きます。例：circle(20).move(right: 10)"
       assert_includes told("show star.rotate(45, every: 2)"), "動かし続けるなら、動きの言葉を使います。例：star.spin(every: 2)"

@@ -85,6 +85,9 @@ class ValueWordsTest < Minitest::Test
     "star(inner:)" => ->(n) { star(5, 20, inner: n) },
     "line" => ->(n) { line(n) },
     "text(size:)" => ->(n) { text("ruby", size: n) },
+    "text(weight:)" => ->(n) { text("ruby", weight: 1 + n * 900) },
+    "text(spacing:)" => ->(n) { text("ruby", spacing: n * 9 - 3) },
+    "text(size:, weight:, spacing:)" => ->(n) { text("ruby", size: 9 + n, weight: 300 + n, spacing: n) },
     "path, a point" => ->(n) { path([0, 0], [40, n], [80, 0]) },
     "path(closed:, smooth:), points" => ->(n) { path([0, n], [40, 1 - n], [80, 0], closed: true, smooth: true) },
     "path, one Array of points" => ->(n) { path([[0, 0], [n, 9], [80, 0]]) },
@@ -244,6 +247,9 @@ class ValueWordsTest < Minitest::Test
         ["When by(:music, :low) is 0.52, the value of this opacity is 1.03", "circle.opacity((by(:music, :low) * 2).clamp(0, 1))"],
       -> { star.shadowed(opacity: low * 2) } => ["opacity of this shadowed", "circle.shadowed(opacity: (by(:music, :low) * 2).clamp(0, 1))"],
       -> { text("a", size: -low) } => ["the size of this text", "text(\"ruby\", size: (-by(:music, :low)).clamp(0, 10))"],
+      -> { text("a", weight: low * 900) } =>
+        ["When by(:music, :low) is 0, the weight of this text is 0, and text can't take that.", "text(\"ruby\", weight: (by(:music, :low) * 900).clamp(1, 1000))"],
+      -> { text("a", weight: 400 + low * 900) } => ["the weight of this text is 1015", "text(\"ruby\", weight: (400 + by(:music, :low) * 900).clamp(1, 1000))"],
       -> { dots.in_ring(low * 40 - 10) } => ["radius of this in_ring is -10", "circle.in_ring((by(:music, :low) * 40 - 10).clamp(0, 30))"],
       -> { dots.scattered(over: [9, low - 1]) } => ["over of this scattered is -1", "circle.scattered((by(:music, :low) - 1).clamp(0, 10))"],
       -> { star.outlined(:red, width: -low) } => ["width of this outlined", "circle.outlined(width: (-by(:music, :low)).clamp(0, 10))"]
@@ -286,6 +292,10 @@ class ValueWordsTest < Minitest::Test
     e = assert_raises(ArgumentError) { text(low) }
     assert_equal "text writes words that stay the same, and by(:music, :low) is a number that changes in the browser. Let the " \
                  "words follow it another way, like text(\"ruby\", size: 16 + by(:music, :low) * 40)", e.message
+    e = assert_raises(ArgumentError) { text("a", weight: hsl(low * 360)) }
+    assert_equal "text needs weight: to be :normal, :bold or a number from 1 to 1000, like text(\"ruby\", weight: :bold). You gave hsl(by(:music, :low) * 360, 70, 50).", e.message
+    e = assert_raises(TypeError) { text("a", spacing: hsl(low * 360)) }
+    assert_equal "text needs a number for spacing, like text(\"ruby\", spacing: 4). You gave hsl(by(:music, :low) * 360, 70, 50).", e.message
     e = assert_raises(TypeError) { star.move(right: hsl(low * 360)) }
     assert_equal "move needs a number for right, like move(right: 10, up: 5). You gave hsl(by(:music, :low) * 360, 70, 50).", e.message
   end
@@ -1259,8 +1269,9 @@ class ValueWordsTest < Minitest::Test
 
   # Also where the value is between two of the places its pictures were made
   # for, the browser draws what the number of that place would. Words that grow
-  # have their middle where the font has it, and words that stay where the lines
-  # of the font are in whole pixels: up to half a pixel (here 1) apart. The
+  # (or change another way) have their middle where the font has it, and words that stay where the lines
+  # of the font are in whole pixels: up to half a pixel (here 1) apart. A weight
+  # is a whole number at the places, and in the browser anything between. The
   # reel rounds a turn, which a bar of 100 pixels shows a little more of.
   def test_the_browser_draws_the_places_between
     node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
@@ -1279,7 +1290,7 @@ class ValueWordsTest < Minitest::Test
     JSON.parse(out).each do |name, apart|
       apart.zip(places) do |far, v|
         assert_kind_of Numeric, far, "#{name} at #{v} draws something else"
-        most = { "text(size:)" => 0.5, "... and turn around their tops" => 0.03 }.find { |start, _| name.start_with?(start) }&.last || 0.02
+        most = { "text(size:" => 0.5, "text(spacing:)" => 0.5, "text(weight:)" => 1, "... and turn around their tops" => 0.03 }.find { |start, _| name.start_with?(start) }&.last || 0.02
         assert_operator far, :<, most, "#{name} at #{v}"
       end
     end

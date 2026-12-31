@@ -30,6 +30,10 @@ module Asobi
   #      painter.text(string, size, font, origin, x, y)
   #                                           words; the point +origin+ of
   #                                           them is at x, y (see "Text")
+  #                                           ... with weight: (1 to 1000) and
+  #                                           spacing: (between the letters)
+  #                                           for words that were given them,
+  #                                           and only then
   #      painter.image(file, width, height)   a photo or a logo, an Asobi::ImageFile
   #                                           (see "Photos")
   #      painter.nothing                      draws nothing (Space, or a picture
@@ -60,7 +64,7 @@ module Asobi
   #
   #      { "shape" => "circle", "r" => 5.0 }
   #      { "shape" => "text", "text" => "ruby", "size" => 16.0, "font" => "sans-serif",
-  #        "origin" => "center", "x" => 0.0, "y" => 0.0 }
+  #        "origin" => "center", "x" => 0.0, "y" => 0.0 }   (and "weight", "spacing", when given)
   #      { "shape" => "image", "id" => "a1b2c3d4e5f6", "kind" => "jpg", "width" => 100.0, "height" => 75.0,
   #        "turn" => 6 }
   #      { "transform" => [a, b, c, d, e, f], "draw" => {...} }
@@ -95,6 +99,11 @@ module Asobi
   # is exact in any font and only the far side may differ from the box.
   # Words of any size in a row flush bottom stand on one baseline, as on
   # ruled paper, and those flush top hang from one line.
+  #
+  # A browser puts the spacing after every letter, the last one too, and
+  # takes that for a part of the words. So x is moved on by it: by half for
+  # centred words, by all of it for those that end there. The letters are
+  # then where this says, and a renderer simply hands the spacing on.
   # (SVG: text-anchor start / middle / end and dominant-baseline
   # text-before-edge / central / alphabetic. A Canvas comes close with
   # textAlign left / center / right and textBaseline top / middle /
@@ -287,11 +296,17 @@ module Asobi
     def text(node, painter)
       font = node.font || FONT
       box = node.align == :center ? nil : node.box(IDENTITY)
-      return painter.text(node.string, node.size, font, :center, 0.0, 0.0) unless box
+      set = node.weight || node.spacing
+      return painter.text(node.string, node.size, font, :center, 0.0, 0.0) unless box || set
 
-      x = { left: box.x0, right: box.x1 }.fetch(node.across, 0.0)
-      y = { top: box.y0, bottom: box.y1 }.fetch(node.along, 0.0)
-      painter.text(node.string, node.size, font, node.align, x, y)
+      across = node.across
+      x = box ? { left: box.x0, right: box.x1 }.fetch(across, 0.0) : 0.0
+      y = box ? { top: box.y0, bottom: box.y1 }.fetch(node.along, 0.0) : 0.0
+      origin = box ? node.align : :center
+      return painter.text(node.string, node.size, font, origin, x, y) unless set
+
+      x += across == :right ? node.spacing : node.spacing / 2 if node.spacing && across != :left
+      painter.text(node.string, node.size, font, origin, x, y, **{ weight: node.weight, spacing: node.spacing }.compact)
     end
 
     # A photo, unless it is too small to see: a size of 0 draws nothing, like
@@ -670,8 +685,9 @@ module Asobi
         { "shape" => "path", "commands" => Drawing.plain(commands), "fill_rule" => fill_rule.to_s }
       end
 
-      def text(string, size, font, origin, x, y)
-        { "shape" => "text", "text" => string, "size" => size, "font" => font, "origin" => origin.to_s, "x" => x, "y" => y }
+      def text(string, size, font, origin, x, y, **more)
+        { "shape" => "text", "text" => string, "size" => size, "font" => font, "origin" => origin.to_s, "x" => x, "y" => y,
+          **more.transform_keys(&:to_s) }
       end
 
       # What the file is, not where it is nor what is in it.

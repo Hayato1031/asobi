@@ -286,6 +286,19 @@ class CanvasTest < Minitest::Test
     assert_equal [["sans-serif"]], reel(text("a", font: ""))["fonts"]
   end
 
+  # Words that were given neither are written as ever, the others with both.
+  def test_words_with_a_weight_and_a_spacing
+    r = reel([text("a"), text("b", weight: :bold), text("c", spacing: 3), text("d", size: 9, weight: 250, spacing: -0.5)].to_art.in_column(align: :right))
+    assert_equal 1, r["v"]
+    assert_equal [["text", "a", 16, 0, "right", 4.8, 0], ["text", "b", 16, 0, "right", 4.8, 0, 700, 0], ["text", "c", 16, 0, "right", 7.8, 0, 400, 3],
+                  ["text", "d", 9, 0, "right", 2.2, 0, 250, -0.5]], r["shapes"]
+    low = by(:music, :low)
+    r = reel(text("a", weight: 100 + low * 800, spacing: low * 4))
+    shape = r["shapes"].first
+    assert_equal [9, "text", "a", 16], [shape.size, *shape.first(3)]
+    assert_equal [[100, 900], [0, 4], [0, 2]], [7, 8, 5].map { |i| WholeReel.numbers(r["tracks"][shape[i][0]]).minmax }, "x goes with the spacing"
+  end
+
   def test_a_font_with_other_signs_is_a_teaching_error_in_both_languages
     ["'Comic Sans MS'", "Menlo; color: red", "a\"b", "x(y)"].each do |font|
       error = assert_raises(ArgumentError) { reel(text("a", font:)) }

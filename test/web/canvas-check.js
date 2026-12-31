@@ -147,6 +147,7 @@ function first(list, test, what) {
 
 const node = (r, kind, test = () => true) => first(nodes(r), (n) => n[0] === kind && test(n), `${kind} node`);
 const shape = (r, kind) => first(r.shapes, (s) => s[0] === kind, `${kind} shape`);
+const spaced = (r) => first(r.shapes, (s) => s[0] === "text" && s.length === 9, "text with a weight and a spacing");
 const layer = (r, key) => node(r, "look", (n) => key in n[1])[1];
 const effects = (r) => nodes(r).filter((n) => n[0] === "look" && n[1].effects).flatMap((n) => n[1].effects);
 const effect = (r, kind) => first(effects(r), (e) => e[0] === kind, `${kind} effect`);
@@ -221,6 +222,14 @@ const ATTACKS = [
   ["a sheet's gradient out of range", (r) => { layer(r, "sheet").sheet[0] = r.gradients.length; }],
   ["a shape index out of range", (r) => { node(r, "draw")[1] = r.shapes.length; }],
   ["a look index out of range", (r) => { node(r, "draw")[2] = r.looks.length; }],
+  ...[["0", 0], ["-1", -1], ["0.5", 0.5], ["1001", 1001], ["1000.5", 1000.5], ["bold", "bold"], ["as a string", "700"], ["null", null], ["true", true], ["as a list", [700]]]
+    .map(([what, v]) => [`a weight ${what}`, (r) => { spaced(r)[7] = v; }]),
+  ...[["as a string", "3"], ["3px", "3px"], ["null", null], ["true", true], ["as a list", [3]]].map(([what, v]) => [`a spacing ${what}`, (r) => { spaced(r)[8] = v; }]),
+  ["Infinity as a weight", (r) => raw(r, (x) => { spaced(r)[7] = x; }, "1e999")],
+  ["Infinity as a spacing", (r) => raw(r, (x) => { spaced(r)[8] = x; }, "-1e999")],
+  ["a text with a weight only", (r) => { shape(r, "text").push(700); }],
+  ["a text of 10", (r) => { spaced(r).push(0); }],
+  ["a shape of kind text9", (r) => { spaced(r)[0] = "text9"; }],
   ["a font index out of range", (r) => { shape(r, "text")[3] = r.fonts.length; }],
   ["a glow's colour out of range", (r) => { effect(r, "glow").splice(2, 1, r.colors.length); }],
   ["a shadow's colour out of range", (r) => { effect(r, "shadow")[4] = r.colors.length; }],
@@ -1084,14 +1093,14 @@ const MOVING_ATTACKS = [
     .map(([name, make]) => [name, "items", make]),
   // numbers out of range, by their least and their most
   ...[["a radius of 0", (r) => [r.shapes[2], 1], [4]], ["a radius below 0", (r) => [r.shapes[2], 1], [1]], ["a width of 0", (r) => [r.shapes[4], 3], [11]], ["a height below 0", (r) => [r.shapes[4], 4], [8]],
-    ["a text 0 big", (r) => [r.shapes[6], 2], [11]], ["a line 0 wide", (r) => [r.looks[5], "width"], [4]], ["a line below 0", (r) => [r.looks[5], "width"], [8]],
+    ["a text 0 big", (r) => [r.shapes[6], 2], [11]], ["a weight of 0 at last", (r) => [r.shapes[9], 7], [18]], ["a weight over 1000", (r) => [r.shapes[9], 7], [19]], ["a weight below 0", (r) => [r.shapes[9], 7], [8]], ["a line 0 wide", (r) => [r.looks[5], "width"], [4]], ["a line below 0", (r) => [r.looks[5], "width"], [8]],
     ["an alpha of 2", (r) => [r.colors[5], 3], [7]], ["an alpha below 0", (r) => [r.colors[5], 3], [1]], ["red 256 and more", (r) => [r.colors[5], 0], [16]], ["red -1", (r) => [r.colors[5], 0], [17]],
     ["red in thousandths", (r) => [r.colors[5], 0], [0]], ["a look node's alpha at 0", (r) => [r.frames[0].items[6][2][1], "alpha"], [4]],
     ["a look node's alpha at 1", (r) => [r.frames[0].items[6][2][1], "alpha"], [5]], ["a glow below 0", (r) => [r.frames[0].items[6][2][1].effects[0], 1], [1]],
     ["a blur below 0", (r) => [r.frames[0].items[7][2][1].effects[0], 1], [8]], ["a shadow's blur below 0", (r) => [r.frames[0].items[6][2][1].effects[2], 3], [1]],
     ["a radial gradient's radius below 0", (r) => [r.gradients[2], 3], [1]], ["a sheet 0 wide", (r) => [r.frames[0].items[6][2][1].sheet, 3], [4]], ["a region 0 high", (r) => [r.frames[0].items[6][2][1].region, 3], [11]]]
     .map(([name, get, k]) => [`${name} by its track`, "items", (r) => {
-      r.tracks.push(track([255, 256, 0, 1], 1), track([1, 0, -1, 3], 1)); // 16, 17
+      r.tracks.push(track([255, 256, 0, 1], 1), track([1, 0, -1, 3], 1), track([3, 2, 1, 0], 1), track([1000, 999, 1000.001, 1])); // 16 to 19
       const [o, key] = get(r);
       o[key] = k;
     }]),

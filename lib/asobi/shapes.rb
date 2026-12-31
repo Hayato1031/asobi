@@ -70,13 +70,27 @@ module Asobi
       Path.through([[-l / 2, 0.0], [l / 2, 0.0]]).outlined(:black, width: 1)
     end
 
-    def text(string = "asobi", size: 16, font: nil)
+    # Words. +weight+ is how thick the letters are: :normal, :bold or a number
+    # from 1 to 1000 (400 and 700 are those two; a font without that weight
+    # shows the nearest it has). +spacing+ is how much more room there is
+    # between the letters, less when it is below 0.
+    #   text("asobi", size: 64, weight: :bold, spacing: 12)
+    # The two names, and what they are for, come from Kerrick Long's Rostrum
+    # (text_weight.rb and text_spacing.rb, Copyright 2026 setdef, MIT-0):
+    # github.com/motive-rb/Rostrum/blob/456df38563e2df7311b1d7098c9e396b10352a25/gems/asobi/lib/rostrum/asobi/asobi_ext/text_weight.rb
+    # github.com/motive-rb/Rostrum/blob/456df38563e2df7311b1d7098c9e396b10352a25/gems/asobi/lib/rostrum/asobi/asobi_ext/text_spacing.rb
+    def text(string = "asobi", size: 16, font: nil, weight: nil, spacing: nil)
       if (value = [string, *font].find { _1.is_a?(Value) })
         raise Messages.error(ArgumentError, :value_not_words, got: value.code, value: value.bare.code)
       end
 
       s = Shapes.size(size, :text, :size, "text(\"ruby\", size: 16)")
-      s ? Text.new(string.to_s, s, font) : Value.part(nil, :text, string.to_s, size:, font:)
+      w = Shapes.weight(weight)
+      apart = Shapes.spacing(spacing)
+      return Text.new(string.to_s, s, font, :center, w, apart) if s && !w.is_a?(Value) && !apart.is_a?(Value)
+
+      # (what was not given is not said: that part is the one it always was)
+      Value.part(nil, :text, string.to_s, size:, font:, **{ weight: w, spacing: apart }.compact)
     end
 
     # Joins the points in order, centred on the origin.
@@ -330,6 +344,26 @@ module Asobi
       Check.number(value, word:, name:, example:, min: 0)
     end
 
+    # A text's weight as a whole number (what an animate block or a value works
+    # out rarely is one); nil and a value as they are.
+    def self.weight(given)
+      return given if given.nil? || Value.number?(given)
+
+      example = "text(\"ruby\", weight: :bold)"
+      return Check.number(given, word: :text, name: :weight, example:, min: 1, max: 1000).round if Check.number?(given)
+
+      Text::WEIGHTS.fetch(Anchor.name_of(given)) do
+        raise Messages.error(ArgumentError, :bad_weight, example:, got: Check.shown(given), hint: Anchor.suggestion(given, Text::WEIGHTS.keys))
+      end
+    end
+
+    # The room between a text's letters, likewise.
+    def self.spacing(given)
+      return given if given.nil? || Value.number?(given)
+
+      Check.number(given, word: :text, name: :spacing, example: "text(\"ruby\", spacing: 4)")
+    end
+
     def self.points(list)
       clean = list.map do |point|
         x, y = point if point.is_a?(Array) && point.size == 2
@@ -347,4 +381,8 @@ module Asobi
 
   # Asobi.circle(...) and friends, for require "asobi/pure".
   extend Shapes
+
+  Messages.add(:bad_weight,
+               en: "text needs weight: to be :normal, :bold or a number from 1 to 1000, like %{example}. You gave %{got}%{hint}.",
+               ja: "text の weight: には :normal か :bold、または 1 から 1000 までの数を渡してください（いまは %{got}）%{hint}。例：%{example}")
 end
