@@ -59,7 +59,7 @@ For playing live. A picture keeps the beat of the music outside, follows the kno
   - Tabs that earlier runs of asobi left open come back by themselves, as before, but three at most in one browser. The others say so, and show the picture again when you reload them. With six of them, a browser has no connection left for what you write.
   - `L` shows the tempo and where the beat comes from, and for a picture that uses MIDI, the devices, the names it follows and what came last (`cc 21 0.50`). That is how to find the number of a knob.
 - The Reel format of the Canvas renderer has beats, `tempo`, MIDI, and the weight and spacing of words, still as version 1: only additions, and a sketch without them writes the same Reel as 0.5.3. A sketch that uses `beats:`, `beats(4)`, `weight:` or `spacing:` writes new things, so if you copied the files of the player into a page of your own, take the new ones before you show such a Reel there: older ones refuse it. [docs/canvas-reel-v1.md](docs/canvas-reel-v1.md) says what each field means and how the player finds the beat.
-- The browser files stay under their size limit, now 115,000 bytes (it was 103,000), and the editor over the picture has a limit of its own, 10,300 bytes, because only the live view loads it. A saved page is a little bigger: one circle is 178 KB (it was 167). Still no dependencies.
+- The browser files stay under their size limit, now 117,000 bytes (it was 103,000), and the editor over the picture has a limit of its own, 10,600 bytes, because only the live view loads it. A saved page is a little bigger: one circle is 179 KB (it was 167). Still no dependencies.
 
 ## 0.5.3
 
