@@ -85,6 +85,9 @@ class ValueWordsTest < Minitest::Test
     "star(inner:)" => ->(n) { star(5, 20, inner: n) },
     "line" => ->(n) { line(n) },
     "text(size:)" => ->(n) { text("ruby", size: n) },
+    "text(weight:)" => ->(n) { text("ruby", weight: 1 + n * 900) },
+    "text(spacing:)" => ->(n) { text("ruby", spacing: n * 9 - 3) },
+    "text(size:, weight:, spacing:)" => ->(n) { text("ruby", size: 9 + n, weight: 300 + n, spacing: n) },
     "path, a point" => ->(n) { path([0, 0], [40, n], [80, 0]) },
     "path(closed:, smooth:), points" => ->(n) { path([0, n], [40, 1 - n], [80, 0], closed: true, smooth: true) },
     "path, one Array of points" => ->(n) { path([[0, 0], [n, 9], [80, 0]]) },
@@ -244,6 +247,9 @@ class ValueWordsTest < Minitest::Test
         ["When by(:music, :low) is 0.52, the value of this opacity is 1.03", "circle.opacity((by(:music, :low) * 2).clamp(0, 1))"],
       -> { star.shadowed(opacity: low * 2) } => ["opacity of this shadowed", "circle.shadowed(opacity: (by(:music, :low) * 2).clamp(0, 1))"],
       -> { text("a", size: -low) } => ["the size of this text", "text(\"ruby\", size: (-by(:music, :low)).clamp(0, 10))"],
+      -> { text("a", weight: low * 900) } =>
+        ["When by(:music, :low) is 0, the weight of this text is 0, and text can't take that.", "text(\"ruby\", weight: (by(:music, :low) * 900).clamp(1, 1000))"],
+      -> { text("a", weight: 400 + low * 900) } => ["the weight of this text is 1015", "text(\"ruby\", weight: (400 + by(:music, :low) * 900).clamp(1, 1000))"],
       -> { dots.in_ring(low * 40 - 10) } => ["radius of this in_ring is -10", "circle.in_ring((by(:music, :low) * 40 - 10).clamp(0, 30))"],
       -> { dots.scattered(over: [9, low - 1]) } => ["over of this scattered is -1", "circle.scattered((by(:music, :low) - 1).clamp(0, 10))"],
       -> { star.outlined(:red, width: -low) } => ["width of this outlined", "circle.outlined(width: (-by(:music, :low)).clamp(0, 10))"]
@@ -286,6 +292,10 @@ class ValueWordsTest < Minitest::Test
     e = assert_raises(ArgumentError) { text(low) }
     assert_equal "text writes words that stay the same, and by(:music, :low) is a number that changes in the browser. Let the " \
                  "words follow it another way, like text(\"ruby\", size: 16 + by(:music, :low) * 40)", e.message
+    e = assert_raises(ArgumentError) { text("a", weight: hsl(low * 360)) }
+    assert_equal "text needs weight: to be :normal, :bold or a number from 1 to 1000, like text(\"ruby\", weight: :bold). You gave hsl(by(:music, :low) * 360, 70, 50).", e.message
+    e = assert_raises(TypeError) { text("a", spacing: hsl(low * 360)) }
+    assert_equal "text needs a number for spacing, like text(\"ruby\", spacing: 4). You gave hsl(by(:music, :low) * 360, 70, 50).", e.message
     e = assert_raises(TypeError) { star.move(right: hsl(low * 360)) }
     assert_equal "move needs a number for right, like move(right: 10, up: 5). You gave hsl(by(:music, :low) * 360, 70, 50).", e.message
   end
@@ -350,6 +360,11 @@ class ValueWordsTest < Minitest::Test
     part = star.rotate(90, around: point)
     point[1] = 50
     same_picture star.rotate(90, around: [5, 0]), at(part, 0.5)
+
+    area = [12, 10] # (a word without a value on a group that follows one)
+    spread = circle.repeat(2).in_ring(10 + low).scattered(over: area, seed: 2)
+    area.clear
+    same_picture circle.repeat(2).scattered(over: [12, 10], seed: 2), at(spread, 0.5)
   end
 
   # --- words after words ------------------------------------------------------------
@@ -375,6 +390,13 @@ class ValueWordsTest < Minitest::Test
     "each of the ring changed" => ->(n) { dots.in_ring(40 + n * 40).change_each { |one, t| one.opacity(1 - t * 0.5) } },
     "clipped" => ->(n) { star(5, 40).clipped_by(circle(5 + n * 30)) },
     "a window on it" => ->(n) { star(5, 10 + n * 30).clipped_by(circle(20)) },
+    "grown from its own foot" => ->(n) { bar(n).scale(height: 2, from: :bottom) },
+    "turned around its own foot" => ->(n) { bar(n).move(right: 9).colored(:red).rotate(30, around: :bottom).glowing(3) },
+    "around one point of its own, then another" => ->(n) { bar(n).rotate(30, around: :bottom).scale(2, from: :right) },
+    "grown from its own foot, then spread" => ->(n) { bar(n).scale(height: 2, from: :bottom).colored(from: :red, to: :blue) },
+    "grown from its own foot, then in a row" => ->(n) { bar(n).scale(height: 2, from: :bottom).repeat(3).in_row(gap: 2) },
+    "grown from its own foot, then in a ring" => ->(n) { bar(n).rotate(30, around: :bottom).repeat(3).in_ring(60) },
+    "a ring that grows, from its own foot" => ->(n) { dots.in_ring(40 + n * 40).scale(height: 2, from: :bottom) },
     "with other pictures" => ->(n) { circle(5 + n).beside(star, gap: 3) + heart(3 + n) }
   }.freeze
 
@@ -429,6 +451,15 @@ class ValueWordsTest < Minitest::Test
     [0.0, 1.0].each do |v|
       same_picture petal(10 + v * 5).repeat(5).in_fan.move(up: v * 9), at(flower.new.move(up: low * 9), v)
     end
+  end
+
+  # A bar around the origin: where its foot is follows the value, too.
+  def bar(n) = rect(4, 10 + n * 40)
+
+  # Bars side by side, each around the middle of the line, or +stood+ on it.
+  def bars(n, stood: false)
+    one = stood ? bar(n).move(up: 5 + n * 20) : bar(n)
+    Asobi::Many.new(Array.new(3) { |i| one.move(right: i * 9) })
   end
 
   # --- moving pictures ----------------------------------------------------------------
@@ -486,7 +517,21 @@ class ValueWordsTest < Minitest::Test
     "frames that no rule keeps after a while, in a ring" => lambda do |n|
       dots.in_row.spin.animate(1) { |s, t| t > 0.5 ? s.change_each { |dot| dot.scale(2) } : s.move(up: t * 9) }.repeat(2).in_ring(40 + n * 20)
     end,
-    "a trail" => ->(n) { star.orbit(30).scale(1 + n).trail(count: 3, gap: 0.1) }
+    "a trail" => ->(n) { star.orbit(30).scale(1 + n).trail(count: 3, gap: 0.1) },
+    "a bar grows from its own foot" => ->(n) { bar(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) } },
+    "bars grow from their own feet, one by one" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) }.one_by_one },
+    "... and stand on a line" => ->(n) { bars(n, stood: true).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) }.one_by_one },
+    "... and turn around their feet" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom).rotate(t * 90, around: :bottom) }.one_by_one },
+    "... and turn around their tops" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom).rotate(t * 90, around: :top) }.one_by_one },
+    "... and move and change colour" => lambda do |n|
+      bars(n).animate(1) { |b, t| b.move(right: t * 9).scale(height: 1 + t, from: :bottom).colored(hsl(t * 300, 90, 60)).glowing(2) }.one_by_one
+    end,
+    "... and turn around the origin" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom).rotate(t * 40) }.one_by_one },
+    "... with another picture" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) + circle(2).move(up: t * 9) }.one_by_one },
+    "a pulse from its own foot" => ->(n) { bar(n).move(right: 7).pulse(height: 2, from: :bottom) },
+    "a pulse from their own feet, one by one" => ->(n) { bars(n).pulse(height: 2, from: :bottom).one_by_one },
+    "a pulse from the foot of a ring that grows" => ->(n) { circle(4).repeat(4).in_ring(20 + n * 30).pulse(height: 2, from: :bottom) },
+    "... from the foot of each, one by one" => ->(n) { circle(4).repeat(4).in_ring(20 + n * 30).pulse(height: 2, from: :bottom).one_by_one }
   }.freeze
 
   # Another value that is where +n+ is (a number stands for both).
@@ -503,6 +548,69 @@ class ValueWordsTest < Minitest::Test
       end
       same_picture instance_exec(0.0, &make).at(0.3), rest(picture.at(0.3)), "#{name}: a moment, the value at rest"
     end
+  end
+
+  # The same, said by the feet: a bar that is low stands still on its own.
+  # (They were held by the foot of the highest one, and slid.)
+  def test_a_bar_grows_from_its_own_foot
+    grow = { "your block" => bars(low).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) }.one_by_one,
+             "a pulse" => bars(low).pulse(height: 2, from: :bottom).one_by_one }
+    grow.each do |name, picture|
+      scene = Clock.of(picture)
+      { 0.0 => 5, 0.5 => 15, 1.0 => 25 }.each do |v, foot|
+        [0.0, 0.2, 0.5, 0.9].each do |t|
+          assert_in_delta foot, Clock.at(scene, t, v).box(Asobi::IDENTITY).y1, 1e-6, "#{name}, at #{t} s and #{v}"
+        end
+      end
+    end
+  end
+
+  # Each bar plays the same frames of your block, and its foot follows the
+  # value once, around them.
+  def test_bars_that_grow_from_their_feet_stay_light
+    nine = Asobi::Many.new(Array.new(9) { |i| bar(low).move(right: i * 9) })
+    stood = nine.change_each { |b| b.move(up: 5 + low * 20) } # (their feet stay where they are)
+    grow = ->(b, t) { b.scale(height: 1 + t, from: :bottom) }
+    { "your block" => [nine.animate(1, &grow), 3_000], "your block, on a line" => [stood.animate(1, &grow), 2_000],
+      "a pulse, on a line" => [stood.pulse(height: 2, from: :bottom), 3_000] }.each do |name, (picture, most)|
+      assert_operator JSON.generate(canvas(picture.one_by_one)).bytesize, :<, most, name
+    end
+    moved = canvas(circle(4).move(up: low * 30).animate(1) { |c, t| c.scale(height: 1 + t, from: :top) })
+    assert_operator JSON.generate(moved).bytesize, :<, 1_200, "a circle that the value moves"
+    fading = canvas(bar(low).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom).opacity(1 - t * 0.5) })
+    assert_operator JSON.generate(fading).bytesize, :<, 2_000
+    # a size by another value, or with the clock: around the foot of its room, not a table of feet for each place of it
+    x = by(:mouse_x)
+    twice = canvas(bar(low).animate(1) { |b, t| b.scale(1 + x * t, from: :bottom) })
+    assert_operator JSON.generate(twice).bytesize, :<, 20_000
+  end
+
+  # The page is as big as the highest bar needs, no bigger.
+  def test_the_room_of_a_bar_that_grows_from_its_own_foot
+    { "a pulse" => ->(b) { b.pulse(height: 2, from: :bottom) },
+      "your block" => ->(b) { b.animate(1) { |one, t| one.scale(height: 1 + t, from: :bottom) } } }.each do |name, make|
+      assert_equal canvas(make.call(bar(1.0)))["view"], canvas(make.call(bar(low)))["view"], name
+      row = ->(n) { Asobi::Many.new([bar(n), bar(n).move(right: 9)]) }
+      assert_equal canvas(make.call(row.call(1.0)).one_by_one)["view"], canvas(make.call(row.call(low)).one_by_one)["view"], "#{name}, one by one"
+    end
+  end
+
+  # What goes straight from one size or place to another is measured by its two
+  # ends: as big as all its pictures (and turned, not smaller).
+  def test_the_room_of_what_is_turned_around_a_point_of_its_own
+    [bar(low), bar(low).move(right: 9), circle(4).move(up: low * 30), dots.in_ring(20 + low * 30), rect(8, 30).rotate(low * 90), text("Ruby", size: 10 + low * 20),
+     triangle(9).scale(1 + low * low), rect(8, 10)].each_with_index do |picture, i|
+      { "turned" => ->(p) { p.rotate(40, around: :bottom) }, "grown" => ->(p) { p.scale(2, from: :left) } }.each do |name, word|
+        want = Asobi::Box.union((0..60).map { word.call(at(picture, _1 / 60.0)).box(Asobi::IDENTITY) })
+        got = word.call(picture).box(Asobi::IDENTITY)
+        too_big = [want.x0 - got.x0, want.y0 - got.y0, got.x1 - want.x1, got.y1 - want.y1]
+        assert_operator too_big.min, :>, -1e-6, "#{name}, #{i}"
+        assert_operator too_big.max, :<, 1e-6, "#{name}, #{i}" if name == "grown"
+      end
+    end
+    # (in frames too, where two values move it: no wider than what it covers)
+    two = canvas(circle(4).move(up: low * 30, right: by(:mouse_x) * 9).animate(0.5) { |c, t| c.scale(1 + t, from: :center) })
+    assert_operator JSON.parse(JSON.generate(two))["view"][2], :<, 35
   end
 
   def test_a_word_that_follows_another_value_is_around_the_part
@@ -671,6 +779,33 @@ class ValueWordsTest < Minitest::Test
     end
   end
 
+  # A block on a picture that follows a value may go around a point that moves
+  # with it (the foot of a bar). Looking for that ran the block for every frame
+  # once more: 120 times.
+  def test_your_block_runs_once_a_frame_on_what_follows_a_value
+    blocks = {
+      "a move" => [circle(5 + low * 10), ->(c, t) { c.move(right: t * 40) }], "a colour" => [star.scale(1 + low), ->(c, t) { c.colored(hsl(t * 300)) }],
+      "a turn around the origin" => [circle(5 + low * 10).move(up: 9), ->(c, t) { c.rotate(t * 90) }],
+      "its foot" => [bar(low), ->(b, t) { b.scale(height: 1 + t, from: :bottom) }],
+      "its foot, after a while" => [bar(low), ->(b, t) { t > 0.5 ? b.rotate(t * 40, around: :bottom) : b }],
+      "its foot, moved and painted" => [bar(low).move(right: 9), ->(b, t) { b.rotate(t * 40, around: :bottom).colored(:red) }],
+      "a circle on it" => [bar(low), ->(b, t) { b.scale(height: 1 + t, from: :bottom) + circle(2).move(up: t * 9) }],
+      "where the value moves it" => [circle(4).move(up: low * 30), ->(c, t) { c.rotate(t * 90) }],
+      "its top there" => [circle(4).move(up: low * 30), ->(c, t) { c.scale(height: 1 + t, from: :top) }]
+    }
+    { "alone" => ->(m) { m }, "with a spin" => ->(m) { m.spin(every: 1) }, "clicked" => ->(m) { m.when_clicked } }.each do |where, around|
+      blocks.each { |name, (picture, block)| assert_equal 60, runs_of(picture, block, around), "#{name}, #{where}" }
+    end
+    assert_equal 61, runs_of(*blocks["a move"], ->(m) { m.by(:mouse_x) }), "by a value (both ends)"
+  end
+
+  # How often +block+ runs on +picture+ while its whole reel is made.
+  def runs_of(picture, block, around)
+    runs = 0
+    canvas(around.call(picture.animate(1) { |part, t| (runs += 1) && block.call(part, t) }))
+    runs
+  end
+
   # A row lines its pictures up by a side, which matters to words only: the
   # frames of an animate block in it are there once, not for each size.
   def test_a_row_leaves_an_animate_block_its_frames
@@ -741,6 +876,280 @@ class ValueWordsTest < Minitest::Test
     end
     both = star.pulse.move(right: by(:mouse_x) * 50).by(low)
     assert_equal %w[mouse_x music], reacts(Clock.of(both)).map { _1.fields[:from] }.sort
+  end
+
+  # The words that nobody can tell from one for each picture: how each is
+  # written, and what turns it.
+  AT_ONCE = {
+    "osc" => ->(motion) { motion.on_osc("/beat") },
+    "midi" => ->(motion) { motion.on_midi(note: 36) },
+    "beat" => ->(motion) { motion.on_beat },
+    "key" => ->(motion) { motion.when_pressed("a") },
+    "mouse_y" => ->(motion) { motion.by(:mouse_y) }
+  }.freeze
+
+  # A size from one value and a place from another: a motion from a named
+  # point goes from the foot of the biggest one, where the second value has
+  # it. (Looking for the foot of each once went on without end.)
+  def test_a_motion_from_a_point_of_what_follows_two_values
+    pictures = {
+      "a size, then a place" => ->(n, x) { rect(8, 10 + n * 40).move(up: x * 30, right: 5) },
+      "three" => ->(n, x) { triangle(4 + n * 30).move(up: x * 30).move(right: x * 9) },
+      "a look" => ->(n, x) { ellipse(20, 4 + n * 30).shadowed(1 + x * 4) }
+    }
+    pictures.to_a.product(%i[bottom top_left center]) do |(name, make), from|
+      scene = Clock.of(make.call(low, by(:mouse_x)).pulse(every: 1, height: 2, from:))
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |x, t|
+        drives = Drives["music" => 1.0, "mouse_x" => x]
+        same_picture make.call(1.0, x).pulse(every: 1, height: 2, from:).at(t), Clock.at(scene, t, drives), "#{name}, #{from} at #{x}, #{t}"
+      end
+    end
+    # (the foot of all the places, when the size comes after)
+    [rect(8, 10).move(up: by(:mouse_x) * 30).scale(height: 1 + low), square(4 + low * 30).move(up: by(:mouse_x) * 30).rotate(40, around: :left)].each do |picture|
+      assert_equal %w[mouse_x music], reacts(Clock.of(picture.pulse(height: 2, from: :bottom))).map { _1.fields[:from] }.uniq.sort
+    end
+  end
+
+  # A ring that follows one value grows from its own foot, and another value
+  # comes on top. A word that takes the ring apart had the whole ring in each
+  # of its pictures for every place of both: two circles took more than
+  # 1.5 GB. Now each circle has a room of its own, as with a still size.
+  def test_a_pulse_from_the_foot_of_a_ring_that_is_taken_apart
+    x = by(:mouse_x)
+    y = by(:mouse_y)
+    ring = circle(4).repeat(2).in_ring(10 + x * 20)
+    pulse = ring.pulse(every: 1, height: 2, from: :bottom)
+    { "a row" => pulse.glowing(y * 2).in_row, "a column" => pulse.move(right: y * 20).in_column(gap: 3), "one of them" => pulse.move(right: y * 20).first,
+      "some of them" => pulse.move(right: y * 20).select.with_index { |_, i| i == 1 }, "a fan" => pulse.move(right: y * 20).in_fan,
+      "a turn" => pulse.spin(every: 2).in_row, "twice" => pulse.pulse(every: 1, height: 2, from: :bottom).one_by_one,
+      "a trail" => pulse.trail(count: 2).move(right: y * 20).in_row,
+      "your block" => pulse.animate(1) { |g, t| g.move(right: t * 9) }.move(up: y * 20).in_row,
+      "a ring of two values" => ring.rotate(y * 60).pulse(every: 1, height: 2, from: :bottom).first }.each do |name, picture|
+      scene = Timeout.timeout(20) { Clock.of(picture) }
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture at(picture.at(t), v), Clock.at(scene, t, Drives["mouse_x" => v, "mouse_y" => v]), "#{name} at #{v}, #{t} s"
+      end
+    end
+    assert_operator JSON.generate(canvas(pulse.move(right: y * 20).in_row)).bytesize, :<, 1_500
+  end
+
+  # A column puts each picture by its room, wherever the ring was.
+  def test_a_column_of_a_ring_that_grew_from_its_foot
+    ring = circle(5).repeat(2).in_ring(10 + low * 100).pulse(to: 2, from: :bottom).one_by_one
+    { 0.0 => [-5, 10], 1.0 => [-105, 110] }.each do |v, middles|
+      assert_equal middles, at(ring.in_column.at(0), v).items.map { _1.box(Asobi::IDENTITY).cy.round }
+    end
+    assert_equal [-125, -5], [ring.first.bounds.y0, ring.first.bounds.y1].map(&:round)
+  end
+
+  # The same, with a motion over it: a group that moves, with a word by a value
+  # and another motion around that. The reel took it for one picture (or had
+  # all of it again for every frame: 169 KB for three bars).
+  def test_a_moving_group_that_follows_a_value_is_taken_apart_under_a_motion
+    x = by(:mouse_x)
+    y = by(:mouse_y)
+    ring = circle(3).repeat(3).in_ring(10 + x * 14)
+    bars = rect(4, 16).repeat(3).in_row(gap: 3)
+    foot = ring.pulse(1, height: 2, from: :bottom)
+    { "a pulse from the foot" => [foot.drift(2).first, 1_000], "that and a fan" => [foot.pulse(1, to: 2).in_fan, 3_000],
+      "that and a row" => [foot.orbit(9).change_each { |c, i| c.move(up: i * 3) }.in_column, 4_000],
+      "that and a trail" => [foot.drift(2).trail(count: 2).in_fan, 8_000],
+      "that and your block" => [foot.animate(0.5) { |c, t| c.scale(1 + t) }.in_fan, 60_000],
+      "still bars" => [bars.drift(2).scale(1 + x).sway(1).in_fan, 2_000], "a row of them" => [bars.drift(2).scale(1 + x).sway(1).in_row, 2_000],
+      "a value in it" => [ring.spin(2).scale(1 + x).drift(2).first, 1_000], "another value in it" => [ring.spin(2).scale(1 + y).drift(2).in_row, 4_000],
+      "three words by values" => [ring.sway(1).scale(1 + y).drift(2).move(up: x * 20).spin(2).in_row, 4_000],
+      "your block" => [ring.fade(2).scale(1 + x).animate(0.5) { |c, t| c.scale(1 + t) }.in_column, 60_000] }.each do |name, (picture, most)|
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture at(picture.at(t), v), Clock.at(scene, t, Drives["mouse_x" => v, "mouse_y" => v]), "#{name} at #{v}, #{t} s"
+      end
+      assert_operator JSON.generate(canvas(picture)).bytesize, :<, most, name
+    end
+  end
+
+  # A size by a value from the foot of what follows another value goes from the
+  # foot of its room, as the first word does also when it is the second.
+  def test_a_second_word_by_the_same_value_goes_around_the_room_too
+    x = by(:mouse_x)
+    y = by(:mouse_y)
+    dot = circle(4 + x * 8)
+    { "after a size" => dot.scale(1 + y * 2).scale(height: 1 + y, from: :bottom), "after a turn" => dot.rotate(y * 60).scale(height: 1 + y, from: :bottom),
+      "two turns" => circle(3).move(up: y * 20).rotate(x * 90, around: :bottom).rotate(x * 90, around: :bottom),
+      "a ring" => circle(3).repeat(3).in_ring(10 + x * 14).rotate(y * 60).scale(height: 1 + y, from: :bottom) }.each do |name, still|
+      scene = Clock.of(still.sway(1))
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture at(still.sway(1).at(t), v), Clock.at(scene, t, Drives["mouse_x" => v, "mouse_y" => v]), "#{name} at #{v}, #{t} s"
+      end
+    end
+  end
+
+  # At 0, scale(1 + low) leaves the frames of a block as they are, which take
+  # no word by themselves: a line on them was an error of Ruby.
+  def test_a_line_on_frames_that_a_value_leaves_as_they_are
+    turning = star(5, 12).animate(0.5) { |c, t| c.rotate(t * 30) }
+    dots = circle(4).repeat(3).in_ring(14).animate(0.5) { |c, t| c.scale(1 + t) }
+    { "a size" => turning.scale(1 + low).fade(2).outlined(:navy, width: 1 + low * 4), "a move" => turning.move(right: low * 9).fade(2).stroke(:navy, width: 1 + low * 4),
+      "your block" => dots.scale(1 + low).scale(1 + low).animate(0.5) { |c, t| c.scale(1 + t) }.outlined(:navy, width: 1 + low * 4) }.each do |name, picture|
+      assert canvas(picture), name
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture at(picture.at(t), v), Clock.at(scene, t, Drives["music" => v]), "#{name} at #{v}, #{t} s"
+      end
+    end
+  end
+
+  # A line by a value on a group that moves: a row of its pictures is by the
+  # line as it is at each place, in a picture of one moment (a saved one) too.
+  def test_a_row_of_a_moving_group_with_a_line_by_a_value
+    bars = rect(4, 16).repeat(3).in_row(gap: 3)
+    { "a row" => ->(b) { b.in_row(gap: 2) }, "a column" => ->(b) { b.in_column.scale(2) }, "one of them" => ->(b) { b.move(up: 7).first } }.each do |name, word|
+      picture = word.call(bars.orbit(9).outlined(:navy, width: 1 + low * 4))
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        want = word.call(bars.orbit(9).outlined(:navy, width: 1 + v * 4)).at(t)
+        same_picture want, at(picture.at(t), v), "#{name} at #{v}, #{t} s"
+        same_picture want, Clock.at(scene, t, Drives["music" => v]), "#{name} at #{v}, #{t} s, in the reel"
+      end
+    end
+    # (A trail shows the group as it is then: the line is in it, once for all of the frames.)
+    trail = circle(4).repeat(4).in_ring(14).spin(2).outlined(:navy, width: 1 + low * 4).trail(count: 2).in_fan
+    assert_operator JSON.generate(canvas(trail)).bytesize, :<, 10_000
+  end
+
+  # A block's size from the foot goes around the foot the picture has at each
+  # place of the value; with a colour by another value on it, Ruby took the
+  # foot of its room.
+  def test_a_colour_by_another_value_leaves_the_point_of_a_block
+    x = by(:mouse_x)
+    y = by(:mouse_y)
+    { "a size" => ->(c, t) { c.scale(height: 1 + t, from: :bottom) }, "a turn" => ->(c, t) { c.rotate(t * 90, around: :bottom) } }.each do |name, block|
+      picture = circle(4 + x * 8).animate(1, &block).colored(hsl(y * 300))
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        want = circle(4 + v * 8).animate(1, &block).colored(hsl(v * 300)).at(t)
+        same_picture want, at(picture.at(t), v), "#{name} at #{v}, #{t} s"
+        same_picture want, Clock.at(scene, t, Drives["mouse_x" => v, "mouse_y" => v]), "#{name} at #{v}, #{t} s, in the reel"
+      end
+    end
+  end
+
+  # The line of a group is wider around a picture that was made bigger, or that
+  # a pulse makes bigger: the foot of the group is under that, in the reel too.
+  def test_the_foot_of_a_group_with_a_line_by_a_value_is_under_its_thicker_lines
+    { "made bigger" => circle(4).repeat(3).in_ring(14).scale(2), "a pulse in it" => circle(4).pulse(1).beside(square(4)),
+      "your block in it" => circle(4).animate(1) { |c, t| c.scale(1 + t) }.beside(square(4)) }.each do |name, group|
+      made = ->(v) { group.outlined(:navy, width: 1 + v * 4).scale(height: 1 + v, from: :bottom).spin(2) }
+      picture = made.call(low)
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture made.call(v).at(t), at(picture.at(t), v), "#{name} at #{v}, #{t} s"
+        same_picture made.call(v).at(t), Clock.at(scene, t, Drives["music" => v]), "#{name} at #{v}, #{t} s, in the reel"
+      end
+    end
+  end
+
+  # A motion on a group under a value is still a group for a second value: it
+  # was arranged as one picture.
+  def test_a_moving_group_with_two_values_is_taken_apart
+    moving = circle(4).repeat(2).pulse(every: 1).scale(1 + by(:mouse_x)).move(right: by(:mouse_y) * 20)
+    { "a row" => moving.in_row, "a fan" => moving.in_fan, "one of them" => moving.first }.each do |name, picture|
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]) do |v, t|
+        same_picture at(picture.at(t), v), Clock.at(scene, t, Drives["mouse_x" => v, "mouse_y" => v]), "#{name} at #{v}, #{t} s"
+      end
+    end
+  end
+
+  # One by one, a beat turns each picture that follows a value by itself,
+  # where the reel had every frame of the group again for each place of the
+  # value (bars on a beat: 320 KB and seconds for each save).
+  def test_a_reaction_on_a_group_one_by_one
+    groups = {
+      "bars" => ->(n) { bars(n).pulse(height: 2, from: :bottom).one_by_one },
+      "a ring" => ->(n) { circle(4).repeat(6).in_ring(20 + n * 40).pulse(to: 2).one_by_one },
+      "bars, some of which stay" => ->(n) { [rect(8, 30), *bars(n).items, square(5).move(right: 90)].to_art.pulse(height: 2, from: :bottom).one_by_one },
+      "your block" => ->(n) { bars(n).animate(1) { |b, t| b.scale(height: 1 + t, from: :bottom) }.one_by_one },
+      "moved and painted" => ->(n) { bars(n).pulse(height: 2, from: :bottom).one_by_one.move(right: 5).colored(:gold) },
+      "moved by the value" => ->(n) { bars(n).pulse(height: 2, from: :bottom).one_by_one.move(right: n * 30) }
+    }
+    groups.to_a.product(AT_ONCE.to_a) do |(name, make), (turn, word)|
+      scene = Clock.of(word.call(make.call(low)))
+      each = reacts(scene).reject { _1.fields[:from] == "music" }
+      waits = name == "your block" && turn == "mouse_y" # (a value has no way to turn frames later: all is frames then)
+      assert_operator each.size, waits ? :== : :>, 1, "#{name}, #{turn}"
+      [0.0, 0.5, 1.0].product([0.0, 0.35, 0.8]) do |v, t|
+        drives = Drives["music" => v, "mic" => t, "osc" => t, "midi" => t, "key" => t, "mouse_y" => t]
+        same_picture make.call(v).at(t), Clock.at(scene, 9.0, drives), "#{name}, #{turn} at #{v}, #{t}"
+      end
+      assert_operator JSON.generate(canvas(word.call(make.call(low)))).bytesize, :<, 9_000, "#{name}, #{turn}" unless waits
+    end
+  end
+
+  # The words after it take the reacting picture as the one part it is.
+  def test_words_around_a_reaction_on_a_group
+    { "two colours" => ->(p) { p.colored(:red, :blue) }, "a copy" => ->(p) { p.repeat(2).in_row(gap: 5) },
+      "a glow" => ->(p) { p.glowing(3).glowing(5) }, "a move by the value" => ->(p) { p.move(up: low * 20) } }.each do |name, words|
+      osc, clicked = %i[on_osc when_clicked].map { |w| words.call(bars(low).pulse(height: 2, from: :bottom).one_by_one.then { |m| w == :on_osc ? m.on_osc("/beat") : m.when_clicked }) }
+      [[0.0, 0.3], [0.5, 0.8]].each do |v, t|
+        drives = Drives["music" => v, "osc" => t, "click" => t]
+        same_picture Clock.at(Clock.of(clicked), 0.0, drives), Clock.at(Clock.of(osc), 0.0, drives), "#{name} at #{v}, #{t}"
+      end
+    end
+  end
+
+  # What would be another thing with a reaction for each picture has one: a
+  # click finds the group, a sound is played and a message sent once, and
+  # motions with loops of their own end together.
+  def test_a_reaction_that_stays_one
+    group = bars(low).pulse(height: 2, from: :bottom).one_by_one
+    { "click" => group.when_clicked, "hover" => group.when_hovered, "sound" => group.on_beat.sounding(:pop), "send" => group.on_beat.sending("/hit"),
+      "loops" => (group + bars(low).move(up: 90).pulse(height: 2, from: :bottom, every: 2).one_by_one).on_osc("/beat") }.each do |name, picture|
+      assert_equal 1, reacts(Clock.of(picture)).count { _1.fields[:from] != "music" }, name
+    end
+  end
+
+  # Those that follow a value went on by themselves, and only the others waited.
+  # Pictures put together react each with its own loop, once (D12). Where the
+  # group is frames, for a value in it, the short one went on again and again
+  # until the longest was over.
+  def test_a_short_part_rests_until_the_long_one_is_over
+    part, long = circle(5).bounce(every: 1).move(right: low * 20), square(3).spin(every: 2)
+    { "key" => ->(m) { m.when_pressed("a") }, "click" => ->(m) { m.when_clicked }, "osc" => ->(m) { m.on_osc("/beat") }, "hover" => ->(m) { m.when_hovered } }.each do |turn, react|
+      scene = Clock.of(react.call(part + long))
+      heights = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75].map { |t| Clock.at(scene, 9.3, Drives["music" => 0.5, turn => t]).items.first.box(Asobi::IDENTITY).y1.round(3) }
+      assert_equal [5, -10, -15, -10, 5, 5, 5, 5], heights, turn
+    end
+  end
+
+  def test_a_reaction_on_a_group_some_of_which_follow_a_value
+    make = ->(n) { Asobi::Many.new([circle(3).move(right: 90), *(0..3).map { |i| circle(3).move(right: 20 + n * 30).rotate(i * 90) }]).pulse(to: 2).one_by_one }
+    [->(p) { p.when_clicked }, ->(p) { p.on_osc("/beat") }].each do |word|
+      scene = Clock.of(word.call(make.call(low)))
+      [[0.0, 0.0, 9.3], [0.5, 0.35, 9.0], [0.5, 0.35, 9.6]].each do |v, t, page|
+        same_picture make.call(v).at(t), Clock.at(scene, page, Drives["music" => v, "click" => t, "osc" => t])
+      end
+    end
+  end
+
+  # What a reacting picture has on already stays under what goes around it.
+  def test_a_glow_around_a_reacting_picture_with_a_glow
+    [circle(5), rect(8, 10 + low * 40), bars(low)].each do |picture|
+      scene = Clock.of(picture.pulse(height: 2, from: :bottom).glowing(3).when_pressed("a").glowing(high * 4))
+      drawn = Clock.at(scene, 0.0, Class.new(Hash) { def fetch(*) = 0.5 }.new)
+      assert_equal [2.0, 3.0], glows(drawn).uniq.sort, picture.class
+    end
+  end
+
+  # A click on many bars was an error, or took seconds for each save: there
+  # each grows from the foot of its room, as it did up to 0.5.3.
+  def test_a_click_on_a_big_group
+    row = ->(count, every) { Array.new(count) { rect(8, 10 + low * 40).move(right: _1 * 12) }.to_art.pulse(height: 2, from: :bottom, every:).one_by_one }
+    [[80, 1], [40, 2], [12, 6]].each do |count, every|
+      assert_operator JSON.generate(canvas(row.call(count, every).when_clicked)).bytesize, :<, 20_000, "#{count} bars, #{every} s"
+    end
+    few = Clock.of(row.call(4, 1).when_clicked)
+    same_picture Array.new(4) { rect(8, 30).move(right: _1 * 12) }.to_art.pulse(height: 2, from: :bottom).one_by_one.at(0.35),
+                 Clock.at(few, 0.0, Drives["music" => 0.5, "click" => 0.35])
   end
 
   def test_a_turn_has_as_many_pictures_as_it_takes
@@ -856,12 +1265,14 @@ class ValueWordsTest < Minitest::Test
   LAYERED = ["a shape outlined, then glowing", "clipped", "with other pictures", "opacity after a motion", "a fade after opacity",
              "a flash after opacity", "a trail", "a colour under a shift of colours", "the same effect again, after a line in the block",
              "a fade after an opacity in the block", "an opacity in place of the block's", "the clock and two values in a move",
-             "frames that no rule keeps after a while, in a ring"].freeze
+             "frames that no rule keeps after a while, in a ring", "turned around its own foot", "... and move and change colour"].freeze
 
   # Also where the value is between two of the places its pictures were made
   # for, the browser draws what the number of that place would. Words that grow
-  # have their middle where the font has it, and words that stay where the lines
-  # of the font are in whole pixels: up to half a pixel (here 1) apart.
+  # (or change another way) have their middle where the font has it, and words that stay where the lines
+  # of the font are in whole pixels: up to half a pixel (here 1) apart. A weight
+  # is a whole number at the places, and in the browser anything between. The
+  # reel rounds a turn, which a bar of 100 pixels shows a little more of.
   def test_the_browser_draws_the_places_between
     node = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { File.join(_1, "node") }.find { File.executable?(_1) }
     skip("node is not installed") unless node
@@ -879,7 +1290,8 @@ class ValueWordsTest < Minitest::Test
     JSON.parse(out).each do |name, apart|
       apart.zip(places) do |far, v|
         assert_kind_of Numeric, far, "#{name} at #{v} draws something else"
-        assert_operator far, :<, name.start_with?("text(size:)") ? 0.5 : 0.02, "#{name} at #{v}"
+        most = { "text(size:" => 0.5, "text(spacing:)" => 0.5, "text(weight:)" => 1, "... and turn around their tops" => 0.03 }.find { |start, _| name.start_with?(start) }&.last || 0.02
+        assert_operator far, :<, most, "#{name} at #{v}"
       end
     end
   end
@@ -936,6 +1348,36 @@ class ValueWordsTest < Minitest::Test
     assert_equal star.move(right: low * 50).svg, star.svg
   end
 
+  # A look says nothing of the value it goes with: the part of the one was
+  # taken for that of the other, and was in itself (stack level too deep).
+  def test_an_effect_between_two_values
+    other = by(:mouse_x)
+    { "a wave" => wave(80, 10 + low * 20, 3), "a line" => line(10 + low * 40), "a ring" => circle(4).repeat(6).in_ring(20 + low * 30),
+      "an outline" => circle(9).outlined(:red, width: 1 + low) }.each do |name, picture|
+      [picture.glowing(3), picture.blurred(2), picture.shadowed(3), picture.blended(:screen), picture.clipped_by(circle(20))].each do |soft|
+        [soft.colored(hsl(other * 300)), soft.outlined(:navy, width: 1 + other * 4), soft.stroke(hsl(other * 300))].each do |both|
+          assert_equal %w[mouse_x music], JSON.generate(canvas(both)).scan(/"(mouse_x|music)"/).flatten.uniq.sort, name
+        end
+      end
+    end
+  end
+
+  def test_a_click_on_more_than_can_be_says_what_to_write
+    dots = ->(line_first) do
+      dot = line_first ? circle(5).outlined(:green, width: 1 + low * 5) : circle(5)
+      moving = dot.repeat(2).in_row(gap: low * 12).pulse(to: 2, every: 4).one_by_one
+      (line_first ? moving : moving.outlined(:green, width: 1 + low * 5)).when_clicked
+    end
+    e = assert_raises(ArgumentError) { canvas(dots[false]) }
+    assert_includes e.message, "The pictures that follow a value come to"
+    assert_includes e.message, "before the motion"
+    refute_includes e.message, "animate"
+    bar = rect(8, 10 + low * 40)
+    example = e.message[/like (bar\..*?one_by_one),/, 1]
+    assert canvas(eval(example, binding).when_clicked), example
+    assert canvas(dots[true])
+  end
+
   def test_too_many_parts_teach
     many = star.animate(20) { |_, t| (0...4).map { circle(1 + low * (_1 + t)) }.to_art }
     e = assert_raises(ArgumentError) { canvas(many) }
@@ -952,6 +1394,24 @@ class ValueWordsTest < Minitest::Test
     part.colored(:red).width
     GC.start
     assert_operator ObjectSpace.memsize_of_all(Array) - before, :<, 6_000_000
+  end
+
+  # Where a moving picture with a line by a value stands goes by the line where
+  # the value is, in both pictures: at(t) went by the widest one.
+  def test_a_line_by_a_value_on_one_moving_picture_is_measured_where_the_value_is
+    low = by(:music, :low)
+    dot = circle(5).move(up: 3)
+    lined = ->(picture) { picture.outlined(:navy, width: 1 + low * 4) }
+    {
+      "scale" => lined[dot.spin].scale(2, from: :bottom), "rotate" => lined[dot.spin].rotate(40, around: :bottom),
+      "the same value" => lined[dot.drift].scale(height: 1 + low, from: :bottom), "beside" => lined[star.spin].rotate(30).beside(square(4)),
+      "in a row" => lined[star.pulse(to: 2)].rotate(30).repeat(3).in_row, "a block" => lined[star.animate(1) { |s, t| s.scale(1 + t) }.drift].scale(2, from: :bottom)
+    }.each do |name, picture|
+      scene = Clock.of(picture)
+      [0.0, 0.5, 1.0].product([0.0, 0.3]).each do |v, t|
+        same_picture at(picture.at(t), v), Clock.at(scene, t, Drives["music" => v]), "#{name} at #{t} s and #{v}"
+      end
+    end
   end
 
   private
@@ -993,6 +1453,16 @@ class ValueWordsTest < Minitest::Test
     when Asobi::Transformed, Asobi::Styled, Asobi::Shared then reacts(node.art, found)
     end
     found.keys
+  end
+
+  # How strong each glow in +node+ is.
+  def glows(node)
+    case node
+    when Asobi::Many then node.style.dig(:effects, :glow, :size).then { [*_1] } + node.items.flat_map { glows(_1) }
+    when Asobi::Styled then node.style.dig(:effects, :glow, :size).then { [*_1] } + glows(node.art)
+    when Asobi::Transformed, Asobi::Shared then glows(node.art)
+    else []
+    end
   end
 
   def with_photo

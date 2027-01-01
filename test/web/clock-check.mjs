@@ -6,7 +6,10 @@
 //   node test/web/clock-check.mjs lib/asobi/web/paint.js lib/asobi/web/check.js < input.json
 //
 // input.json: { reel, width, height, clicks: { first, every }, values:
-// { from: seconds a turn }, toggles: { first, every }, whole } (test/clock_test.rb).
+// { from: seconds a turn }, toggles: { first, every }, whole, beat } (test/clock_test.rb).
+// beat: a fourth way too, with a beat from outside (DESIGN.md section 19) that
+// goes a fifth faster than the page's clock, and now faster, now slower: parts
+// in beats go by it, and what reacts is over once its parts of both are.
 // The reel goes through check.js first, and its copy is drawn, as the player
 // draws. (whole: the same reel with every frame written out, read back from
 // its items by tools/canvas/whole.rb; this file works from it.) Each react is driven as the player drives it: a click starts at first
@@ -92,24 +95,28 @@ function number(n, frame) {
 }
 number(reel.scene, null);
 
-// What the reel draws at t with drive and halt, in order: { m, look, shape, rooms }
+// How long a loop is, in seconds of its own clock: [seconds a unit, the clock (0: the page's, 1: the beat's)].
+const unit = (every) => (every.beats ? [60 / reel.tempo.bpm, 1] : [1, 0]);
+
+// What the reel draws at t with drive and halt (each for both clocks), in order: { m, look, shape, rooms }
 // (rooms: [room, matrix to the canvas of where the part is put] of each part around it).
 function expected(t, drive, halt, info) {
   const out = [], k = Math.min(width / reel.view[2], height / reel.view[3]);
   const fit = [k, 0, 0, k, (width - reel.view[2] * k) / 2 - reel.view[0] * k, (height - reel.view[3] * k) / 2 - reel.view[1] * k];
   // s: { lag, react, rlag, holes, rooms }
-  const tau = (every, delay, peak, s) => {
+  const tau = (every, delay, peak, s, by) => {
     const L = s.lag - s.rlag;
-    if (s.react < 0) return t - s.lag;
-    const v = drive[s.react], r = info[s.react];
+    if (s.react < 0) return t[by] - s.lag;
+    const v = drive[by][s.react], r = info[s.react];
     if (r.turn === "value") return { value: v * (peak || every) - L, open: !delay && !L };
-    if (r.toggle) return (v >= Math.ceil(halt[s.react] / every - 1e-9) * every ? 0 : v) - L; // on, or off to its loop's end
+    if (r.toggle) return (v >= Math.ceil(halt[by][s.react] / every - 1e-9) * every ? 0 : v) - L; // on, or off to its loop's end
     return (r.turn === "hover" && !r.once || v <= every ? v : 0) - L;
   };
   const where = (o, s) => {
-    const q = tau(o.every, o.delay || 0, o.peak, s);
-    if (typeof q === "object") return q.open ? q.value / o.every : loop((q.value - (o.delay || 0)) / o.every);
-    return loop((q - (o.delay || 0)) / o.every);
+    const [one, by] = unit(o.every), every = (o.every.beats || o.every) * one, delay = (o.delay || 0) * one;
+    const q = tau(every, delay, o.peak && o.peak * one, s, by);
+    if (typeof q === "object") return q.open ? q.value / every : loop((q.value - delay) / every);
+    return loop((q - delay) / every);
   };
   const walk = (n, m, s) => {
     switch (n[0]) {
@@ -128,7 +135,7 @@ function expected(t, drive, halt, info) {
       case "frames": {
         const table = reel.frames[n[1]], count = table.length, o = { every: n[2], delay: n[3] };
         const value = s.react >= 0 && info[s.react].turn === "value";
-        let i = value ? Math.round(drive[s.react] * (count - 1)) : Math.floor(where(o, s) * count + 1e-6);
+        let i = value ? Math.round(drive[0][s.react] * (count - 1)) : Math.floor(where(o, s) * count + 1e-6);
         i = i > 0 ? Math.min(i, count - 1) : 0;
         const r = n[4], holes = [{ child: n[5], s }, ...s.holes];
         return table[i].forEach((c) => walk(c, m, { ...s, react: -1, holes, rooms: [...s.rooms, [[r[0], r[1], r[0] + r[2], r[1] + r[3]], m]] }));
@@ -147,8 +154,9 @@ function expected(t, drive, halt, info) {
 
 // For the reacts info: press(c), a press of every toggle's key and a click on
 // every click's toggle at c; at(i, c, halt), toggle i's drive at c (its halt
-// into halt[i]); count, the presses and how many came while a toggle finished.
-function togglePlayer(info) {
+// into halt[i]), on both clocks; count, the presses and how many came while a
+// toggle finished. W: the beat's clock at a time on the page's.
+function togglePlayer(info, W) {
   const playFrom = {}, halts = {}, switches = new Map(), count = { presses: 0, again: 0 };
   const clamp01 = (x) => Math.min(1, Math.max(0, x));
   const swing = (w, c) => (w ? clamp01(w[2] + (w[0] ? c - w[1] : w[1] - c) * 2) : 0);
@@ -156,13 +164,23 @@ function togglePlayer(info) {
   const settle = (i, c) => {
     const d = info[i], x = halts[i], s = playFrom[i];
     if (!x) return Infinity;
-    let e = 0;
-    const h = x[0] - s;
-    for (const every of d.everys || []) e = Math.max(e, Math.ceil(h / every - 1e-9) * every);
-    if (c - s < e) return h;
+    // the longest round of the parts in seconds, and of those in beats (below 0)
+    const ends = [s, s], from = [s, W(s)], off = [x[0], W(x[0])];
+    for (const every of d.everys || []) {
+      const by = every < 0 ? 1 : 0, e = Math.abs(every), end = from[by] + Math.ceil((off[by] - from[by]) / e - 1e-9) * e;
+      ends[by] = Math.max(ends[by], by ? back(end) : end);
+    }
+    if (c < Math.max(...ends)) return x[0];
     delete halts[i];
-    if (x[1]) playFrom[i] = s + e; else delete playFrom[i];
+    if (x[1]) playFrom[i] = Math.max(...ends); else delete playFrom[i];
     return Infinity;
+  };
+  // When the beat's clock is at w.
+  const back = (w) => {
+    let lo = -1e7, hi = 1e7;
+    if (W(1) === 1) return w;
+    while (hi - lo > 1e-9 && (lo + hi) / 2 !== lo && (lo + hi) / 2 !== hi) W((lo + hi) / 2) < w ? lo = (lo + hi) / 2 : hi = (lo + hi) / 2;
+    return hi;
   };
   // Switches toggle i on or off (undefined: the other way).
   const flip = (i, on, c) => {
@@ -190,10 +208,12 @@ function togglePlayer(info) {
     },
     at(i, c, halt) {
       const d = info[i];
-      if (d.turn === "value") { halt[i] = Infinity; return (1 - Math.cos(Math.PI * swing(switches.get(d.key), c))) / 2; }
-      halt[i] = settle(i, c);
-      const s = playFrom[i];
-      return s === undefined ? 0 : Math.max(0, c - s);
+      halt[0][i] = halt[1][i] = Infinity;
+      if (d.turn === "value") return Array(2).fill((1 - Math.cos(Math.PI * swing(switches.get(d.key), c))) / 2);
+      const x = settle(i, c), s = playFrom[i];
+      if (s === undefined) return [0, 0];
+      if (x < Infinity) halt[0][i] = x - s, halt[1][i] = W(x) - W(s);
+      return [Math.max(0, c - s), Math.max(0, W(c) - W(s))];
     },
   };
 }
@@ -211,10 +231,11 @@ function steps(seed) {
   return () => { a |= 0; a = a + 0x6d2b79f5 | 0; let z = Math.imul(a ^ a >>> 15, 1 | a); z = z + Math.imul(z ^ z >>> 7, 61 | z) ^ z; return ((z ^ z >>> 14) >>> 0) / 4294967296; };
 }
 
-function run(name, start, next) { // next(k, t): the time of frame k, after frame k - 1 at t
+// next(k, t): the time of frame k, after frame k - 1 at t; W: the beat's clock, when it has one of its own.
+function run(name, start, next, W) {
   const picture = page.AsobiPaint.prepare(checked), canvas = Recorder(width, height), ctx = canvas.getContext();
-  const info = picture.reacts, drive = new Float64Array(info.length), halt = new Float64Array(info.length).fill(Infinity);
-  const toggles = togglePlayer(info), pressing = input.toggles || { first: Infinity, every: Infinity };
+  const info = picture.reacts, two = (x) => [0, 1].map(() => new Float64Array(info.length).fill(x)), drive = two(0), halt = two(Infinity);
+  const by = W || ((t) => t), toggles = togglePlayer(info, by), pressing = input.toggles || { first: Infinity, every: Infinity };
   const result = { name, frames: 0, matrix: 0, frameIndex: 0, room: 0, ratio: 0, worst: null, failures: [],
     toggles: { on: 0, finishing: 0, resting: 0, swinging: 0 } };
   let press = pressing.first;
@@ -226,19 +247,20 @@ function run(name, start, next) { // next(k, t): the time of frame k, after fram
     for (; press <= since; press += pressing.every) toggles.press(start + press); // as each press comes, before the frame
     info.forEach((r, i) => {
       if (r.toggle) {
-        drive[i] = toggles.at(i, t, halt);
+        [drive[0][i], drive[1][i]] = toggles.at(i, t, halt);
         const tally = result.toggles;
-        if (r.turn === "value") { if (drive[i] > 0 && drive[i] < 1) tally.swinging++; } else if (drive[i] === 0) tally.resting++;
-        else if (halt[i] === Infinity) tally.on++;
+        if (r.turn === "value") { if (drive[0][i] > 0 && drive[0][i] < 1) tally.swinging++; } else if (drive[0][i] === 0) tally.resting++;
+        else if (halt[0][i] === Infinity) tally.on++;
         else tally.finishing++;
       } else if (r.turn === "click") {
         const at = since - input.clicks.first, k = Math.floor(at / input.clicks.every), go = at - k * input.clicks.every;
-        drive[i] = at >= 0 && go <= r.length ? go : 0;
-      } else if (r.turn === "value") drive[i] = swell(since / input.values[r.from]);
+        const turned = by(t) - by(t - go), on = at >= 0 && (go <= r.length || turned <= -r.beats);
+        [drive[0][i], drive[1][i]] = on ? [go, turned] : [0, 0];
+      } else if (r.turn === "value") drive[0][i] = drive[1][i] = swell(since / input.values[r.from]);
     });
-    picture.draw(ctx, width, height, { t, drive, halt });
+    picture.draw(ctx, width, height, { t, drive: drive[0], halt: halt[0], beat: W && { t: W(t), drive: drive[1], halt: halt[1] } });
     result.frames++;
-    const drawn = canvas.shapes.slice(1), want = expected(t, drive, halt, info);
+    const drawn = canvas.shapes.slice(1), want = expected([t, by(t)], drive, halt, info);
     if (drawn.length !== want.length) { fail(t, `${drawn.length} shapes drawn, ${want.length} expected`); continue; }
     drawn.forEach((d, k) => {
       const w = want[k], [rx, ry] = size(w.shape);
@@ -282,4 +304,5 @@ const out = [
   run("random", 0, (k, t) => t + 1 / 240 + random() * (1 / 30 - 1 / 240)),
   run("from 10^6", 1e6, (k) => 1e6 + k / 60),
 ];
+if (input.beat) out.push(run("by a beat", 0, (k) => k / 60, (t) => 1.2 * t + 0.1 * Math.sin(t)));
 process.stdout.write(JSON.stringify(out));

@@ -164,8 +164,11 @@ class NoticeTest < Minitest::Test
         refute page.("eval", '!!document.querySelector(".asobi-error.asobi-on")')
 
         # The stage window: the same hole, and no word of it but in the console.
-        show.('show image("one.png", 40)')
+        # (Open before the picture is shown: the live view would tell of it too.)
+        show.("show circle(6)")
         page.("go", "#{@server.url}stage")
+        wait.("!!#{NOTE}")
+        show.('show image("one.png", 40)')
         Timeout.timeout(60) { sleep 0.05 until page.("errors").size > 3 }
         assert_equal [said[0], "", "none"], [page.("errors").last, *page.("eval", "[#{NOTE}.textContent, getComputedStyle(#{NOTE}.parentNode).display]")]
 
@@ -173,7 +176,7 @@ class NoticeTest < Minitest::Test
         saved = File.join(dir, "saved.html")
         Asobi.image(File.join(dir, "one.png"), 40).save(saved)
         page.("go", "file://#{saved}")
-        wait.("#{NOTE}.textContent !== \"\"")
+        wait.("!!#{NOTE} && #{NOTE}.textContent !== \"\"")
         assert_includes [PHOTO, JAPANESE[PHOTO]], page.("eval", "#{NOTE}.textContent")
       end
     end

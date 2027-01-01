@@ -174,6 +174,28 @@ class DocsTest < Minitest::Test
     end
   end
 
+  # A gap follows a beat from outside only where its motion does.
+  def test_a_gap_in_beats_is_shown_with_a_motion_in_beats
+    %w[one_by_one trail].each do |word|
+      WORDS.find { _1["word"] == word }["details"].each do |lang, text|
+        line = text[/`(dots?\.[^`]*gap: beats[^`]*)`/, 1]
+        refute_nil line, "#{word} (#{lang})"
+        reel = JSON.generate(DocsHelper.run("bpm when_pressed(\"t\")\ndot = circle(5)\ndots = dot.repeat(3).in_row\nshow #{line}"))
+        assert_equal ['"every":{"beats"'], reel.scan(/"every":(?:\{"beats"|[\d.]+)/).uniq, "#{word} (#{lang})"
+      end
+    end
+  ensure
+    Asobi::Sketch.forget
+  end
+
+  # Until Esc is pressed, the keys C and F are letters in the sketch.
+  def test_the_tutorial_stops_writing_before_it_presses_other_keys
+    %w[en ja].each do |lang|
+      text = File.read(File.expand_path("../site/data/learn/live-coding/#{lang}.md", __dir__), encoding: "UTF-8")
+      assert_match(/`Ctrl\+Enter`.*`Esc`.*`C`.*`F`/, text.lines.find { _1.include?("`⌘+Enter`") }, lang)
+    end
+  end
+
   def test_guide_schema
     assert_kind_of Array, GUIDE
     assert_operator GUIDE.size, :>=, 8
@@ -229,7 +251,7 @@ class DocsTest < Minitest::Test
   def test_examples_schema
     assert_kind_of Array, EXAMPLES
     assert_operator EXAMPLES.size, :>=, 8
-    assert_operator EXAMPLES.size, :<=, 25
+    assert_operator EXAMPLES.size, :<=, 27
     ids = EXAMPLES.map { _1["id"] }
     assert_equal ids.uniq, ids, "example ids must be unique"
 
@@ -329,6 +351,45 @@ class DocsTest < Minitest::Test
     assert_includes programs["sound"], %(sync "/osc*/step")
     assert_includes programs["sound"], %(osc "/kick")
     assert_includes programs["sound"], %(use_osc "127.0.0.1", 4568)
+  end
+
+  # The picture that follows Sonic Pi's tempo. use_bpm is inside the loop: written above it, a new
+  # number does not change the loop that is playing already.
+  def test_the_sonic_pi_pages_tempo_programs_match
+    programs = DocsHelper.data("sonic_pi").dig("tempo", "programs")
+    reel = assert_runs(programs["art"].delete_prefix(%(require "asobi"\n)), "sonic_pi.yml tempo art")
+    assert_equal({ "bpm" => 120.0, "osc" => "/beat" }, reel["tempo"].slice("bpm", "osc"))
+    loop_code = programs["sound"][/^live_loop :beat do\n.*?^end$/m]
+    assert_includes loop_code, %(  use_bpm 120\n  osc "/beat", tick\n)
+    assert_equal 1.0, loop_code.scan(/sleep ([\d.]+)/).flatten.sum(&:to_f), "one time round is one beat"
+    assert_includes programs["sound"], %(use_osc "127.0.0.1", 4568)
+    change = DocsHelper.data("sonic_pi").dig("tempo", "steps").find { _1["id"] == "change" }
+    change["text"].each_value { assert_equal ["use_bpm 120", "use_bpm 140"], _1.scan(/use_bpm \d+/) }
+  end
+
+  # The word to change on the full screen is in every picture of the page, whichever is running.
+  def test_the_sonic_pi_pages_word_to_change_is_in_every_picture
+    words = DocsHelper.data("sonic_pi")
+    drums = File.read(File.join(DocsHelper::ROOT, "examples/reactions/drums.rb"), encoding: "UTF-8")
+    from, to = words.dig("perform", "steps").find { _1["id"] == "change" }["text"]["en"].scan(/`:(\w+)`/).flatten
+    [drums, words.dig("tempo", "programs", "art"), words.dig("back", "programs", "art")].each do |code|
+      assert_equal 1, code.scan(":#{from}").size, code
+      assert_runs code.sub(":#{from}", ":#{to}").sub(%(require "asobi"\n), ""), "sonic_pi.yml with :#{to}"
+    end
+  end
+
+  # What the MIDI page says to write: the ribbon with other numbers, the rows of its table, its example.
+  def test_the_midi_pages_code_runs
+    ribbon = File.read(File.join(DocsHelper::ROOT, "examples/reactions/ribbon.rb"), encoding: "UTF-8").sub(%(require "asobi"\n), "")
+    assert_equal 4, ribbon.sub(/\A.*?^bend/m, "bend").lines.take_while { !_1.start_with?("bpm") }.size, "the first four lines have the numbers"
+    one_knob = ribbon.gsub(/cc: 2[123]\)/, "cc: 74)").gsub("note: 36)", "note: 40)")
+    assert_equal %w[cc:74 note:40], assert_runs(one_knob, "ribbon.rb with one knob").dig("values", "midi").sort
+    own = DocsHelper.data("midi")["own"]
+    assert_equal %w[cc:21 note:36], assert_runs(own["example"], "midi.yml example").dig("values", "midi").sort
+    own["rows"].map { _1["art"] }.each do |code|
+      sketch = code.start_with?("bpm") ? "#{code}\nshow star.spin(beats: 8)" : "show star.scale(1 + #{code} * 2)"
+      assert_runs sketch, "midi.yml #{code}"
+    end
   end
 
   def test_runs_home_hero_code

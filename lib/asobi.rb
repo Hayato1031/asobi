@@ -7,7 +7,7 @@ require_relative "asobi/pure"
 require_relative "asobi/core_ext"
 require_relative "asobi/top_level"
 
-%w[motion reel sketch].each do |part|
+%w[motion reel writing sketch].each do |part|
   path = File.join(__dir__, "asobi", "#{part}.rb")
   require path if File.exist?(path)
 end

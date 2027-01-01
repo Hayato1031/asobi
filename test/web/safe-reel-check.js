@@ -212,6 +212,7 @@ const fine = [
   '<g fill="gold"><circle r="10"/></g>',
   '<g transform="matrix(0.999 0.052 -0.052 0.999 20 0)"><rect x="-1" y="-1" width="2" height="2"/></g>',
   '<g fill="hsl(200, 80%, 50%)"><text text-anchor="middle" dominant-baseline="central" xml:space="preserve" font-family="&quot;a&quot; &amp; b" font-size="12">1 &lt; 2 &amp; 3</text></g>',
+  '<text x="6" text-anchor="middle" dominant-baseline="central" xml:space="preserve" font-family="sans-serif" font-size="64" font-weight="700" letter-spacing="12">asobi</text>',
   '<defs><mask id="asobi-1x2y" maskUnits="userSpaceOnUse" style="mask-type:alpha" x="0" y="0" width="1" height="1"></mask></defs><rect fill="url(#asobi-ab12)" mask="url(#asobi-1x2y)"/>',
   '<g style="mix-blend-mode:screen"><!--asobi:p12--></g>',
   // a kaleidoscope: a window for each slice, the shared picture once, a <use> for each slice,

@@ -146,7 +146,7 @@ We want the white flash to fire only when you press the `a` key by adding `.when
 A red bar appears at the bottom of the picture:
 
 ```text
-play.rb:10  undefined method 'when_presed' for an instance of Asobi::Motion Did you mean: when_pressed?
+play.rb:10  asobi has no when_presed (did you mean when_pressed?). Write it like circle.pulse.when_pressed("a")
 ```
 
 It points straight to the line number and suggests the right word—and **the last working picture keeps moving the whole time**. Fix the spelling to `.when_pressed("a")`, and the red bar disappears as the updated visual takes over.
@@ -191,9 +191,10 @@ Your playground controls in front; the audience-facing Stage window behind.
 
 ### Good to know
 
+- **On your own computer:** With `asobi sketch.rb`, `F` is for performing on one screen. The picture fills it, and you write over the picture: `Enter` to write, `⌘+Enter` (`Ctrl+Enter` on Windows and Linux) to run it and save your file, and `Esc` to stop writing. Then `C` hides the code, and `F` leaves.
 - **Phones and tablets:** The "Stage window" button does not appear on touch devices without a mouse.
 - **Audio in Stage window:** The Stage window stays silent; sound plays only from your main window.
-- **OSC signals:** The browser playground cannot receive OSC messages from tools like Sonic Pi. To connect over OSC, run asobi locally on your computer.
+- **OSC and MIDI:** The browser playground cannot receive OSC messages from tools like Sonic Pi. To connect over OSC, run asobi locally on your computer. The knobs and pads of a MIDI controller do work here, in Chrome, Edge and Firefox ([how](guide#controls)).
 - **Reserved keys:** asobi uses `f`, `r`, `c`, `m`, `P`, and `L` for its own controls, so pick other keys for `when_pressed`. Avoid the space bar in the playground as well, since it can scroll the page.
 
 ## What you made
@@ -205,3 +206,4 @@ Read next:
 - [Getting started: Show it live, and record it](guide#live)
 - [Getting started: Play it by hand](guide#controls) (more on knobs and keys)
 - [Tutorial: asobi × Sonic Pi](integrations/sonic-pi) (perform together with live-coded music)
+- [Tutorial: asobi × MIDI controllers and DAWs](integrations/midi) (play a picture with knobs and pads)

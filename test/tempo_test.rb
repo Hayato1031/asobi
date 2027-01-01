@@ -108,7 +108,9 @@ class TempoTest < Minitest::Test
     a = flower.spin(beats: 8)
     b = flower.spin(every: 4)
     same_motion a, b
-    assert_equal JSON.generate(Asobi::Reel.of(b)), JSON.generate(Asobi::Reel.of(a))
+    # (the reel says that they are beats, and of which tempo: section 19)
+    reel = JSON.generate(Asobi::Reel.of(a)).sub('"tempo":{"bpm":120},', "").sub('{"beats":8}', "4")
+    assert_equal JSON.generate(Asobi::Reel.of(b)), reel
     assert_equal flower.spin(4).at(1), a.at(1)
   end
 
@@ -118,6 +120,13 @@ class TempoTest < Minitest::Test
     same_motion star.animate(beats(2)) { |s, t| s.rotate(t * 90) }, star.animate(beats: 2) { |s, t| s.rotate(t * 90) }
     assert_equal beats(4), Asobi.motion(beats(4)) { circle }.every
     assert_equal 60 * 4 / 140.0, Asobi.motion(beats(4)) { circle }.every
+  end
+
+  def test_beats_do_where_ruby_wants_a_whole_number
+    assert_equal :c, %i[a b c][beats(4)]
+    assert_equal "abab", "ab" * beats(4)
+    assert_equal [1, 2], [1, 2, 3].first(beats(4))
+    assert_equal [0, 0], Array.new(beats(5), 0)
   end
 
   def test_one_by_one_and_trail_take_seconds_from_beats
@@ -159,11 +168,19 @@ class TempoTest < Minitest::Test
     in_language(:ja) { assert_includes assert_raises(ArgumentError) { beats(0) }.message, "拍の数" }
   end
 
+  # (0..3).map { |i| star.spin(every: beats(4) / i) }: the text was only "Infinity".
+  def test_beats_divided_by_nothing
+    assert_equal %w[Infinity NaN], [(beats(4) / 0).inspect, (beats(4) * Float::NAN).inspect]
+    assert_equal "spin needs a number for every, like spin(every: 4). You gave Infinity.",
+                 assert_raises(TypeError) { star.spin(every: beats(4) / 0) }.message
+  end
+
   def test_every_and_beats_together_teach
     error = assert_raises(ArgumentError) { circle.spin(every: 4, beats: 8) }
     assert_includes error.message, "spin(beats: 8)"
     assert_includes error.message, "not both"
     assert_includes assert_raises(ArgumentError) { circle.spin(8, beats: 4) }.message, "8 seconds and 4 beats"
+    assert_includes assert_raises(ArgumentError) { circle.spin(every: beats(4), beats: 4) }.message, "2.0 seconds and 4 beats"
     assert_raises(ArgumentError) { circle.pulse(1, beats: 2) }
     assert_raises(ArgumentError) { circle.orbit(every: 2, beats: 4) }
     assert_raises(ArgumentError) { circle.shift_color(:navy, :gold, every: 2, beats: 4) }
@@ -210,7 +227,7 @@ class TempoTest < Minitest::Test
       first = Asobi::Sketch.evaluate(plain, preview: true)
       assert_nil first["error"]
       assert_equal 0.5, Asobi::Sketch.shown.thing.every
-      assert_includes Asobi::Reel.json(first), '["word",{"is":"pulse","every":0.5,' # words only: the whole reel at once
+      assert_includes Asobi::Reel.json(first), '["word",{"is":"pulse","every":{"beats":1},' # words only: the whole reel at once
       assert_nil Asobi::Sketch.finish
     end
   end

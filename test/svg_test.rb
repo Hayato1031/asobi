@@ -53,6 +53,19 @@ class SvgTest < Minitest::Test
     end
   end
 
+  def test_text_with_a_weight_and_a_spacing
+    start = %(text-anchor="middle" dominant-baseline="central" xml:space="preserve" font-family="sans-serif" font-size="16")
+    { { weight: :bold } => %(<text #{start} font-weight="700">a</text>), { spacing: 0.5 } => %(<text x="0.25" #{start} letter-spacing="0.5">a</text>),
+      { weight: 250.2, spacing: -12 } => %(<text x="-6" #{start} font-weight="250" letter-spacing="-12">a</text>) }
+      .each { |given, svg| assert_equal svg, text("a", **given).svg }
+    frames = text("a").animate(1) { |_, t| text("a", weight: 100 + (800 * t), spacing: 6 * t) }
+    shown = Asobi::Reel.of(frames, renderer: :svg)["frames"]
+    { 0 => %(100" letter-spacing="0">), 0.2 => %(260" letter-spacing="1.2">), 0.5 => %(500" letter-spacing="3">) }.each do |t, said|
+      assert_includes frames.at(t).svg, %(font-weight="#{said})
+      assert_includes shown[(t * shown.size).round], %(font-weight="#{said})
+    end
+  end
+
   def test_paper
     svg = circle.to_svg(paper: [800, 600])
     assert_includes svg, %(viewBox="-400 -300 800 600")

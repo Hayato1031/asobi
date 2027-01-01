@@ -3,7 +3,7 @@
 // never list text/markdown, so they keep getting the HTML. _routes.json limits
 // this to the page URLs, so no other file passes through here.
 
-const PAGES = ["guide", "reference", "examples", "playground", "integrations/sonic-pi"];
+const PAGES = ["guide", "reference", "examples", "playground", "integrations/sonic-pi", "integrations/midi"];
 // The tutorials (site/data/learn): only the ones that exist are routed here.
 const TUTORIAL = /^learn\/[a-z-]+$/;
 

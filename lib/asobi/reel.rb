@@ -378,6 +378,8 @@ module Asobi
     # or of the beat, or when_hovered (svg_values!): when one of those is such a
     # word, its own error is raised (leaving out renderer: :svg is the way for all).
     def svg_draws!(motion)
+      raise Messages.error(ArgumentError, :svg_values) if outside_beats?(motion)
+
       found = []
       clock_reactions(motion, {}.compare_by_identity, found)
       return if found.empty?
@@ -425,15 +427,19 @@ module Asobi
     end
 
     # Does +reaction+ (a Reaction or a Plan::React) use a slider, a switch,
-    # a band of a sound, a value of a key or of the beat, or OSC (a value,
-    # or on_osc after a motion: DESIGN.md section 17)? Or is it the part of
-    # a word that was given a value, circle(10 + low * 40), or a sum in by
-    # (section 18)?
+    # a band of a sound, a value of a key or of the beat, OSC (a value, or
+    # on_osc after a motion: DESIGN.md section 17) or MIDI (section 19)? Or is
+    # it the part of a word that was given a value, circle(10 + low * 40), or
+    # a sum in by (section 18)?
     def svg_values?(reaction)
-      reaction.is_a?(ValuePart) ||
+      reaction.is_a?(ValuePart) || (reaction.is_a?(Reaction) && outside_beats?(reaction.motion)) ||
         !reaction.slider.nil? || !reaction.band.nil? || reaction.toggle == true || !reaction.beat.nil? ||
-        !reaction.osc.nil? || !reaction.curve.nil? || (reaction.turn == "value" && !reaction.key.nil?)
+        !reaction.osc.nil? || !reaction.midi.nil? || !reaction.curve.nil? || (reaction.turn == "value" && !reaction.key.nil?)
     end
+
+    # Does something in +motion+ follow beats from outside (bpm on_osc(...),
+    # DESIGN.md section 19)?
+    def outside_beats?(motion) = !Tempo.signal.nil? && motion.is_a?(Motion) && Motion.loops(motion).any?(&:beats)
 
     # D13: nor a reaction (a click, a key, a beat or a value) that moves
     # parts each in its own loop (D12: (a.spin(every: 2) + b.pulse(every:
@@ -500,8 +506,8 @@ module Asobi
     # A complete page that plays the reel by itself, full window. With a
     # song (song: an Asobi::Song), the whole file goes inside the page, so
     # the page plays it anywhere; a song over Song::EMBED_LIMIT is a
-    # teaching error. The photos of the reel ("images") go inside as well,
-    # each once, as the copies asobi makes. A Canvas reel brings its check
+    # teaching error. So does the song of +thing+ when that is a reel, and the
+    # photos of the reel ("images"), each once, as the copies asobi makes. A Canvas reel brings its check
     # and painter (PAINTER) into the page too, and is drawn with its grain,
     # and with screen.js when it has "screen" (the screen effects); the page
     # of an SVG reel is as it always was.
@@ -509,7 +515,8 @@ module Asobi
       Reel.renderer(options[:renderer])
       src = Reel.song(song) && song.data_uri # the song is checked before the work of the reel
       reel = reel?(thing) ? thing : of(thing, song:, **options)
-      reel = reel.merge("song" => song.entry(src)) if song
+      sound = song ? song.entry(src) : reel["song"] && with_sound(reel["song"])
+      reel = reel.merge("song" => sound) if sound
       reel = reel.merge("images" => reel["images"].map { embedded(_1) }) if reel["images"]
       page(reel, title)
     end
@@ -528,6 +535,18 @@ module Asobi
       raise Messages.error(ArgumentError, :reel_image_missing, id: image["id"])
     end
 
+    # The "song" of a reel with the sound itself in it, likewise.
+    def with_sound(song)
+      id, src, volume = song.values_at("id", "src", "volume")
+      return song unless src == "/song/#{id}" # (only the live view has that)
+
+      path = Song.find(id)
+      found = Song.open(path, volume: volume || 1) if path && File.file?(path)
+      raise Messages.error(ArgumentError, :reel_song_missing, id:) unless found&.id == id
+
+      found.entry(found.data_uri)
+    end
+
     # Write the page of Reel.html to +path+. Unless song: says otherwise, a
     # sketch's song (play "song.mp3", see Asobi::Sketch.song) goes with it:
     # every .html a sketch saves after its play line plays the song.
@@ -541,7 +560,10 @@ module Asobi
     def sketch_song = defined?(Asobi::Sketch) && Asobi::Sketch.respond_to?(:song) ? Asobi::Sketch.song : nil
 
     # Is +thing+ a reel already (an SVG reel or a Canvas reel)?
-    def reel?(thing) = thing.is_a?(Hash) && (thing.key?("frames") || thing["asobi"] == "canvas")
+    # (A Hash of your own may well have "frames": 4 in it.)
+    def reel?(thing)
+      thing.is_a?(Hash) && (thing["asobi"] == "canvas" || (thing["frames"].is_a?(Array) && thing.key?("view")))
+    end
 
     # The player program, safe to put between <script> tags.
     def player_js = inline_js(PLAYER)
@@ -646,6 +668,12 @@ module Asobi
                    "instead of its reel, like flower.save(\"flower.html\")",
                ja: "このリールの写真（%{id}）が、いま手元にありません。保存するページには、写真そのものが要ります。" \
                    "リールではなく、絵のほうを保存してください。例：flower.save(\"flower.html\")")
+
+  Messages.add(:reel_song_missing,
+               en: "The song of this reel is not here (%{id}), and a saved page needs the sound itself. Save the picture " \
+                   "instead of its reel, after its play line, like flower.save(\"flower.html\")",
+               ja: "このリールの曲（%{id}）が、いま手元にありません。保存するページには、音のファイルそのものが要ります。" \
+                   "リールではなく、絵のほうを play の行のあとで保存してください。例：flower.save(\"flower.html\")")
 
   Messages.add(:bad_controls,
                en: "controls can be true or false, like show flower, controls: false. You gave %{got}.",

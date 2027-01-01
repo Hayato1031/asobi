@@ -1,5 +1,5 @@
 # How to install, from a computer with nothing on it: one set of steps a system. It is shown in the
-# guide's first chapter and on the Sonic Pi page (site/templates/_install.html.erb), and
+# guide's first chapter and on the Sonic Pi and MIDI pages (site/templates/_install.html.erb), and
 # .github/workflows/install.yml runs the commands on real machines. `code` is code; [text](address)
 # is a link. A step is one thing to do. It has a title and a text, and may have, in this order:
 #   command: what to paste (one copy button, all its lines at once)

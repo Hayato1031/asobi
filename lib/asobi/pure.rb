@@ -25,7 +25,7 @@ require_relative "image"
 # Parts that live in their own files: pictures in motion, the reel a
 # browser plays, reactions, sounds, values (Asobi.by ...) and what a picture
 # sends over OSC. None touches Ruby's own classes.
-%w[motion reel reaction sound values screen sending].each do |part|
+%w[motion reel reaction sound midi values screen sending].each do |part|
   path = File.join(__dir__, "#{part}.rb")
   require path if File.exist?(path)
 end

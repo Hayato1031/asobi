@@ -143,7 +143,10 @@ module AsobiSite
   # (AsobiSite.drums), and the page's words.
   DRUMS = File.join(ROOT, "examples", "reactions", "drums.rb")
   SONIC_PI_WORDS = File.join(SITE, "data", "sonic_pi.yml")
-  # How to install Ruby and asobi: a part of the guide and of the Sonic Pi page.
+  # The MIDI page: its sketch (AsobiSite.ribbon), and its words.
+  RIBBON = File.join(ROOT, "examples", "reactions", "ribbon.rb")
+  MIDI_WORDS = File.join(SITE, "data", "midi.yml")
+  # How to install Ruby and asobi: a part of the guide, of the Sonic Pi page and of the MIDI page.
   INSTALL_WORDS = File.join(SITE, "data", "install.yml")
   INSTALL_SYSTEMS = %w[mac windows linux].freeze # site.css and site.js know these names, too
   MARKER = ".asobi-site" # marks a directory this builder may wipe and rewrite
@@ -191,8 +194,9 @@ module AsobiSite
   LANGUAGES = { ja: "日本語", en: "English" }.freeze
   GROUPS = %w[shapes combine change color effect arrange to_art motion react show].freeze
   SONIC_PI = "integrations/sonic-pi"
+  MIDI = "integrations/midi"
   PAGES = { "index" => :home, "guide" => :guide, "reference" => :reference,
-            "examples" => :examples, "playground" => :playground, SONIC_PI => :sonic_pi }.freeze
+            "examples" => :examples, "playground" => :playground, SONIC_PI => :sonic_pi, MIDI => :midi }.freeze
   NAV = %w[guide reference examples playground].freeze
   RUN_TIMEOUT = 60 # seconds for one example at build time
   # A motion's readout says its loop ("every 4s") up to this many seconds;
@@ -270,7 +274,7 @@ module AsobiSite
       sponsor_invitation: "Enjoy playing with asobi? ", sponsor_link: "Sponsor its development",
       edit_sketch: "Edit this sketch",
       sp_title: "%s - Ruby Creative Coding | asobi", sp_means: "Value",
-      sp_same_colour: "Names in the same colour", sp_same_name: "Names that are the same",
+      sp_same_colour: "Names in the same colour", sp_same_name: "Names that are the same", midi_plays: "What you play",
       install_on: "Your computer", step_see: "It worked if you see %s", step_trouble: "If it doesn't work",
       work_title: 'Example "%s" - Ruby Creative Coding | asobi',
       work_since: "asobi %s or newer", try_label: "Change this first", try_open: "Open this version", near_title: "Made in a similar way",
@@ -298,7 +302,7 @@ module AsobiSite
       community_label: "Community", community_title: "Made with asobi",
       more_examples_jump: "%d more on GitHub",
       more_examples_title: "%d more on GitHub",
-      more_examples: "%{showcase} bigger pieces in [showcase](%{showcase_url}), and %{reactions} in [reactions](%{reactions_url}) that answer clicks, keys, sound and [Sonic Pi](%{sonic_pi_url}).",
+      more_examples: "%{showcase} bigger pieces in [showcase](%{showcase_url}), and %{reactions} in [reactions](%{reactions_url}) that answer clicks, keys, sound, [MIDI](%{midi_url}) and [Sonic Pi](%{sonic_pi_url}).",
       more_examples_button: "See all %d sketches",
       stars: "stars",
       made_title: "Made something with asobi?",
@@ -410,7 +414,7 @@ module AsobiSite
       sponsor_invitation: "asobi で遊ぶのが楽しかったら、", sponsor_link: "開発を応援する",
       edit_sketch: "この作品を編集",
       sp_title: "%s - Ruby クリエイティブコーディング | asobi", sp_means: "送るもの",
-      sp_same_colour: "同じ色の名前", sp_same_name: "同じ名前",
+      sp_same_colour: "同じ色の名前", sp_same_name: "同じ名前", midi_plays: "動かすもの",
       install_on: "お使いのパソコン", step_see: "%s と出たら成功", step_trouble: "うまくいかないとき",
       work_title: 'Example "%s" - Ruby クリエイティブコーディング | asobi',
       work_since: "asobi %s から", try_label: "まず、ここを変える", try_open: "変えた絵を開く", near_title: "似た作り方の作品",
@@ -438,7 +442,7 @@ module AsobiSite
       community_label: "Community", community_title: "みんなの作品",
       more_examples_jump: "GitHub にあと%d作",
       more_examples_title: "GitHub に、あと%d作あります",
-      more_examples: "大きな作品の [showcase](%{showcase_url}) が%{showcase}作、クリックやキー、音、[Sonic Pi](%{sonic_pi_url}) に反応する [reactions](%{reactions_url}) が%{reactions}作です。",
+      more_examples: "大きな作品の [showcase](%{showcase_url}) が%{showcase}作、クリックやキー、音、[MIDI](%{midi_url})、[Sonic Pi](%{sonic_pi_url}) に反応する [reactions](%{reactions_url}) が%{reactions}作です。",
       more_examples_button: "全%d作を見る",
       stars: "スター",
       made_title: "asobiで何か作ったら、ぜひ見せてください！",
@@ -597,9 +601,9 @@ module AsobiSite
 
   # What is only on GitHub, and the invitation to tell how asobi was used, as
   # Markdown (the pages turn the links into HTML: PageView#links).
-  def more_examples(lang, sonic_pi_url: page_url(SONIC_PI, lang))
+  def more_examples(lang, sonic_pi_url: page_url(SONIC_PI, lang), midi_url: page_url(MIDI, lang))
     format(UI.fetch(lang)[:more_examples], **sketches.slice(:showcase, :reactions),
-           sonic_pi_url:, showcase_url: "#{EXAMPLES_URL}/showcase", reactions_url: "#{EXAMPLES_URL}/reactions")
+           sonic_pi_url:, midi_url:, showcase_url: "#{EXAMPLES_URL}/showcase", reactions_url: "#{EXAMPLES_URL}/reactions")
   end
 
   def made_text(lang) = format(UI.fetch(lang)[:made], contact: CONTACT_URLS.fetch(lang))
@@ -618,15 +622,30 @@ module AsobiSite
     end
   end
 
-  # A program a step of the Sonic Pi page shows: "art" and "sound" are the drums',
-  # "back_art" and "back_sound" are the page's own (asobi sends, Sonic Pi listens).
-  def program(name) = name.start_with?("back_") ? sonic_pi_words.dig("back", "programs", name.delete_prefix("back_")) : drums[name.to_sym]
+  # The sketch of the MIDI page: examples/reactions/ribbon.rb without the comment at its top.
+  def ribbon
+    @ribbon ||= File.read(RIBBON, encoding: "UTF-8").sub(/^#.*?\n\n/m, "").freeze
+  end
 
-  # The words of the Sonic Pi page, and the ones of the install steps.
-  def sonic_pi_words
-    @sonic_pi_words ||= read_words(SONIC_PI_WORDS).tap do |words|
-      %w[connect back].each { check_steps(words.dig(_1, "steps"), "site/data/sonic_pi.yml, #{_1}") }
-    end
+  # The programs that a step of these pages may show (`code:` in their words), and where each goes:
+  # the file to save it as, or Sonic Pi. "art" and "sound" are the drums'; "tempo_..." and
+  # "back_..." are the Sonic Pi page's own, in its words.
+  PROGRAMS = { "art" => "drums.rb", "sound" => "Sonic Pi", "tempo_art" => "tempo.rb", "tempo_sound" => "Sonic Pi",
+               "back_art" => "steps.rb", "back_sound" => "Sonic Pi", "ribbon" => "ribbon.rb" }.freeze
+
+  def program(name)
+    return ribbon if name == "ribbon"
+
+    part, half = name.split("_")
+    half ? sonic_pi_words.dig(part, "programs", half) : drums[name.to_sym]
+  end
+
+  # The words of the Sonic Pi page, of the MIDI page, and of the install steps.
+  def sonic_pi_words = @sonic_pi_words ||= read_steps(SONIC_PI_WORDS, %w[connect tempo back perform])
+  def midi_words = @midi_words ||= read_steps(MIDI_WORDS, %w[knobs clock])
+
+  def read_steps(file, parts)
+    read_words(file).tap { |words| parts.each { check_steps(words.dig(_1, "steps"), "site/data/#{File.basename(file)}, #{_1}") } }
   end
 
   def install_words = @install_words ||= check_install(read_words(INSTALL_WORDS))
@@ -665,7 +684,7 @@ module AsobiSite
     list: ["a list with something in it", ->(v) { v.is_a?(Array) && !v.empty? }],
     id: ["lowercase letters and underscores", ->(v) { v.is_a?(String) && v.match?(/\A[a-z_]+\z/) }],
     page: ["sonic_pi", ->(v) { v == "sonic_pi" }],
-    program: ["art, sound, back_art or back_sound", ->(v) { %w[art sound back_art back_sound].include?(v) }]
+    program: ["one of #{PROGRAMS.keys.join(", ")}", ->(v) { PROGRAMS.key?(v) }]
   }.freeze
   STEP_NEEDS = { "id" => :id, "title" => :words, "text" => :words }.freeze
   STEP_MAY = { "command" => :text, "code" => :program, "after" => :words, "see" => :text, "done" => :words, "note" => :words,
@@ -1964,6 +1983,7 @@ module AsobiSite
         list << Snippet.new(code: display_code(ex["try"]["code"]), file: "examples.yml", entry: "#{ex["id"]}, try", label: ex["id"])
       end
       list << Snippet.new(code: AsobiSite.drums[:art], file: "examples/reactions/drums.rb", entry: "the Sonic Pi page", label: "sonic_pi")
+      list << Snippet.new(code: AsobiSite.ribbon, file: "examples/reactions/ribbon.rb", entry: "the MIDI page", label: "midi")
       c.articles.each do |article|
         article.programs.each_with_index do |code, i|
           list << Snippet.new(code:, file: "learn/#{article.slug}", entry: "program #{i + 1}", label: "learn_#{article.slug}")
@@ -2152,7 +2172,7 @@ module AsobiSite
       Dir.glob(File.join(ASSETS, "*")).reject { part?(_1) }.each { FileUtils.cp(_1, assets) }
       FileUtils.cp(SONG, File.join(@out, SONG_SRC))
       AsobiSite.images.each_value { File.binwrite(File.join(@out, _1.src), _1.data) }
-      cards = (@content.examples.map { _1["id"] } + ["sonic_pi"] + @content.articles.map { "learn-#{_1.slug}" }).map { File.join(CARDS, "#{_1}.png") }.select { File.file?(_1) }
+      cards = (@content.examples.map { _1["id"] } + %w[sonic_pi midi] + @content.articles.map { "learn-#{_1.slug}" }).map { File.join(CARDS, "#{_1}.png") }.select { File.file?(_1) }
       FileUtils.mkdir_p(File.join(@out, "cards"))
       FileUtils.cp(cards, File.join(@out, "cards"))
       @content.articles.each do |article| # not under assets/: its one folder holds the parts
@@ -2314,7 +2334,7 @@ module AsobiSite
       end
     end
 
-    def write_page(page, lang) = write_view((page == SONIC_PI ? SonicPiView : PageView).new(self, page, lang))
+    def write_page(page, lang) = write_view({ SONIC_PI => SonicPiView, MIDI => MidiView }.fetch(page, PageView).new(self, page, lang))
 
     def write_view(view)
       file = page_file(view.page, view.lang)
@@ -2620,7 +2640,8 @@ module AsobiSite
 
         ## Tempo, Noise, Kaleidoscope & Anchors
 
-        - Count motions in beats: `bpm 128` on its own line before the motion words, then `flower.spin(beats: 16).pulse(beats: 1)`. `beats(4)` (alias `beat`) answers seconds, for `one_by_one(gap: beats(0.25))` or `trail(gap: beats(0.125))`. Give a motion word `every:` or `beats:`, never both. The tempo is 120 at the start of every run.
+        - Count motions in beats: `bpm 128` on its own line before the motion words, then `flower.spin(beats: 16).pulse(beats: 1)`. `beats(4)` (alias `beat`) answers seconds that remember they are beats, for `one_by_one(gap: beats(0.25))` or `trail(gap: beats(0.125))`; `every: beats(8)` is the same as `beats: 8`. Give a motion word `every:` or `beats:`, never both. The tempo is 120 at the start of every run.
+        - The beat can come from outside while the picture plays: `bpm on_osc("/beat"), start: 128` (one message, one beat), `bpm on_midi(:clock)` (a DAW, a drum machine or DJ software) or `bpm when_pressed("t")` (tapped by hand). Motions written in beats follow it; motions written in seconds do not. `start:` is the tempo until the first beat (120 if left out). NOT allowed: `bpm on_beat` (a kick is not always a beat) and `bpm by(...)`.
         - `noise(x = 0, y = 0, z = 0, loop: nil, radius: 1, seed: nil)` answers a Float from 0 to 1 (a number, not a picture) that changes smoothly. Inside `animate { |pic, t| ... }`, `noise(i * 0.2, loop: t)` loops without a seam; a bigger `radius:` changes more per loop. Without `seed:` it follows the run's seed (stable while editing, new each start), like `scattered`.
         - `art.kaleidoscope(6)` (or `kaleidoscope(slices, mirror: false)`) shows only the wedge just right of straight up from the origin, laid round in mirrored pairs: move the content into that wedge first (`.move(up: 40)`); if nothing of the picture is there, it looks from the side the picture is on. It works on motions (`star.orbit(30).kaleidoscope(8)`). The picture is written once per frame and every slice reuses it (`<use>`), so a reel stays about the size of the picture plus a small window per slice; the browser still paints every slice.
         - Anchors: `rotate(30, around: :bottom)` and `scale(height: 2, from: :bottom)` take `:center`, `:top`, `:bottom`, `:left`, `:right`, the four corners (`:top_left` ...), `:origin` (the default) or `[x, y]`. `in_row(gap: 4, align: :bottom)` / `beside(..., align:)` take `:top`, `:center`, `:bottom`; `in_column(align: :left)` / `above(..., align:)` take `:left`, `:center`, `:right`.
@@ -2633,14 +2654,14 @@ module AsobiSite
         - `by` picks the frame from a value: `by(:mouse_x)`, `by(:mouse_y)`, `by(:mic)`, `by(:mic, :low)` (also `:mid`, `:high`, `:pitch`), `by(:music)`, `by(:music, :low)`.
         - The answer is still a picture: `dot.pulse.when_clicked.repeat(12).in_ring(60)` gives twelve dots that each react on their own.
         - `play "song.mp3"` is a top-level word like `show`: one song per sketch, looped, read from the sketch's folder (`volume: 0.5` to turn it down). `:music` means the sound asobi itself plays.
-        - `sounding(sound)` comes right after `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed` or `on_beat`, never after `by(...)` or a plain motion. Sounds: `:pop`, `:kick`, `:snare`, `:hat`, `:clap`, `:bell`, or a note such as `:c4`, `:cs4`, `"Bb3"`.
+        - `sounding(sound)` comes right after `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed`, `on_beat`, `on_osc` or `on_midi`, never after `by(...)` or a plain motion. Sounds: `:pop`, `:kick`, `:snare`, `:hat`, `:clap`, `:bell`, or a note such as `:c4`, `:cs4`, `"Bb3"`.
         - Browsers start sound and the microphone only after a click or key press on the picture. A saved `.html` still reacts and carries its song (up to 20 MB); a saved `.svg` shows the picture at rest.
-        - `show art, controls: false` hides the buttons for projecting; in the player, `f` is full screen and `m` mutes.
-        - The local live view (`asobi sketch.rb`): `0` shows the picture alone, `1` or `3` puts the code beside it, `c` shows or hides the code (as subtitles over the picture), `r` records. A Stage window (`/stage`, `/stage#side`) mirrors the picture and code for a projector and makes no sound. A moving sketch keeps playing while an edit is being built.
+        - `show art, controls: false` hides the buttons for projecting; `m` mutes, and `f` fills the screen (in the local live view it is for performing, see below).
+        - The local live view (`asobi sketch.rb`): `0` shows the picture alone, `1` or `3` puts the code beside it, `c` shows or hides the code (it lies over the picture), `r` records. To perform on one screen: `f` fills it with the picture, `Enter` starts writing over the picture, `⌘/Ctrl+Enter` saves to the sketch's file and runs it, `Esc` stops writing, `Ctrl+Shift+H` hides the code at once, `Tab` shows the tempo, knobs and keys. Only the window asobi opened can write, and only to that one file; on Linux or with `--no-open`, open the address with `#` and a key that the terminal prints. A Stage window (`/stage`, `/stage#side`) mirrors the picture and code for a projector and makes no sound. A moving sketch keeps playing while an edit is being built.
 
         ## Sums with live values
 
-        - `by(...)`, `on_beat`, `on_osc(...)` and `when_pressed(...)` on their own are values from 0 to 1. Do sums with them (`+ - * / **`, `.abs`, `.clamp(0, 30)`) and write the result wherever a picture word takes a number: `circle(10 + by(:music, :low) * 40)`, `move(right: x * 50, down: y * 50)`, `colored(hsl(x * 360, 90, 60))`, `glowing(low * 8)`, `show art, glitch: low * 0.5`, `flower.pulse.by(low * 2)` (`by` and effects hold it to 0..1). The browser does the sums; Ruby does not run again. The Canvas renderer (the default) only.
+        - `by(...)`, `on_beat`, `on_osc(...)`, `on_midi(...)` and `when_pressed(...)` on their own are values from 0 to 1. Do sums with them (`+ - * / **`, `.abs`, `.clamp(0, 30)`) and write the result wherever a picture word takes a number: `circle(10 + by(:music, :low) * 40)`, `move(right: x * 50, down: y * 50)`, `colored(hsl(x * 360, 90, 60))`, `glowing(low * 8)`, `show art, glitch: low * 0.5`, `flower.pulse.by(low * 2)` (`by` and effects hold it to 0..1). The browser does the sums; Ruby does not run again. The Canvas renderer (the default) only.
         - NOT allowed: counts (`repeat(n)`, polygon and star points, `kaleidoscope(n)`, grid columns), times (`every:`, `beats:`, `animate(n)`, a gap in seconds), numbers of motion words (`pulse(to: low)`; write `flower.pulse(to: 3).by(low)` or `flower.scale(1 + low)`), `noise(low)`, the colours of `shift_color`, the background and other `show`/`save` settings (`on:`, `paper:`, `grain:`) and `volume:` (the error says what to write instead).
         - One number follows one value: `low * 10 + high * 10` is an error; only `move` can take a different value for each direction. A value cannot be compared (`low > 0.5`; use `clamp` or `fade(from: 0, to: 1).by(low)`), and Ruby's own words (`Math.sin(low)`, `low.round`) are errors too. Only `if low` and `"\#{low}"` run silently, once, and do not follow it.
         - To scatter or arrange several groups together, put them in an array: `[a, b].to_art.scattered(over: 300)` (`(a + b).scattered` scatters just the two groups).
@@ -2657,9 +2678,16 @@ module AsobiSite
         ## OSC: Sonic Pi and other music tools
 
         - Receiving: `ring.flash.on_osc("/kick")` plays once per message; `by(:osc, "/bass")` follows the first number (0 to 1; `in: 0..127` for another range). The live view listens on port 4568 (`asobi sketch.rb --osc 9000`).
+        - Following Sonic Pi's beat: `bpm on_osc("/beat"), start: 128` in the sketch, and in Sonic Pi `use_osc "127.0.0.1", 4568` with `live_loop :beat do; use_bpm 128; osc "/beat", tick; sleep 1; end`. The number says which beat it is and can be left out.
         - Sending: `sending("/step")` comes after a motion (sends each time it starts over; with `one_by_one` each copy sends with its index last) or after a reaction word (`dot.pulse.when_clicked.sending("/note", 60)`; a value is allowed there). `send_osc "/cutoff", by(:slider, :cutoff)` is a line of its own, like `show`, and needs at least one value. A still picture cannot `sending`, and `by(...)` cannot be followed by it. Up to 8 numbers or strings per message, 16 addresses per picture.
         - Where it goes: Sonic Pi on this computer (`127.0.0.1:4560`). Only the command changes it: `asobi sketch.rb --osc-to 9000` or `--osc-to 192.168.1.5:9000`; a sketch cannot. The playground and a saved `.html` send nothing.
         - In Sonic Pi always write `use_real_time` and wait with `sync "/osc*/step"`, start with `use_bpm 120`, and send back with `use_osc "127.0.0.1", 4568` (not `localhost`).
+
+        ## MIDI: controllers and clocks
+
+        - `by(:midi, cc: 21)` follows a knob or fader (0 to 1), `by(:midi, note: 36)` is how hard a pad or key is held, `by(:midi, :pitch)` how high the last key was. `ring.flash.on_midi(note: 36)` plays once per hit (`toggle: true` makes the pad a switch, `on_midi` alone means any pad or key, `on_midi(cc: 41)` a button that sends a control number). `channel: 10` (1 to 16) hears one channel only; without it, all.
+        - Numbers differ from controller to controller. Do not guess them: ask the user to press `L`, touch the knob or pad and read its number (`cc 21 0.50`).
+        - It works in Chrome, Edge and Firefox (not Safari), in the live view, the playground and a saved `.html`, after one click on the picture and the browser's permission. Up to 32 knobs, pads and keys per picture. asobi receives MIDI and does not send it.
 
         ## Limits
 
@@ -2719,8 +2747,8 @@ module AsobiSite
            - Custom classes: define `def to_art` (optionally `include Asobi::Art` to chain words like `spin`, `colored`, `move`).
         2. **Art to Object**: Every picture is an immutable Ruby value (`Data` / `Asobi::Art`). Calling `.colored(:crimson)` or `.rotate(45)` returns a new picture without mutating the original—never mutating a global canvas.
         3. **Pure-Function Motion**: Animations (`Asobi::Motion`) are pure functions of `seconds -> art`, allowing live browser reload without resetting motion phase and clean `.trail` afterimages.
-        4. **Reactions and Sound**: A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed("a")`, `on_beat`, or `by(:mouse_x)` / `by(:mic, :low)` / `by(:music)`. On its own, `by(...)` is a value you can do sums with and write where a number goes: `circle(10 + by(:music, :low) * 40)` (not for counts or times). `play "song.mp3"` loops a song, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a synthesized drum sound or note. `image("cat.jpg")` is a photo or logo as a picture (PNG, JPG, SVG). Editing the code does not restart the song, for live coding and VJ sets. In the live view a picture also talks OSC both ways: `on_osc("/kick")` receives, `sending("/step")` and `send_osc` send (to Sonic Pi on port 4560; `asobi sketch.rb --osc-to N` changes it).
-        5. **Live Coding to a Tempo**: `bpm 128` sets the tempo and every motion word takes `beats:` (`spin(beats: 8)`); `noise(x, loop: t)` gives smooth numbers that loop seamlessly inside `animate`; `kaleidoscope(6)` lays mirrored slices round the centre; gradients and `shift_color` mix colours in Oklab so their middles stay vivid. The local live view shows the picture alone (`0`) or beside its code (`1`), and opens a silent Stage window for a projector.
+        4. **Reactions and Sound**: A word after a motion says who turns its frames instead of the clock: `when_clicked`, `while_hovered`, `when_hovered`, `when_pressed("a")`, `on_beat`, `on_midi(note: 36)`, or `by(:mouse_x)` / `by(:mic, :low)` / `by(:music)` / `by(:midi, cc: 21)`. On its own, `by(...)` is a value you can do sums with and write where a number goes: `circle(10 + by(:music, :low) * 40)` (not for counts or times). `play "song.mp3"` loops a song, and `sounding(:kick)` or `sounding(:c4)` after a reaction plays a synthesized drum sound or note. `image("cat.jpg")` is a photo or logo as a picture (PNG, JPG, SVG). Editing the code does not restart the song, for live coding and VJ sets. In the live view a picture also talks OSC both ways: `on_osc("/kick")` receives, `sending("/step")` and `send_osc` send (to Sonic Pi on port 4560; `asobi sketch.rb --osc-to N` changes it).
+        5. **Live Coding to a Tempo**: `bpm 128` sets the tempo and every motion word takes `beats:` (`spin(beats: 8)`); the beat can also come from outside with `bpm on_osc("/beat")`, `bpm on_midi(:clock)` or `bpm when_pressed("t")`; `noise(x, loop: t)` gives smooth numbers that loop seamlessly inside `animate`; `kaleidoscope(6)` lays mirrored slices round the centre; gradients and `shift_color` mix colours in Oklab so their middles stay vivid. The local live view shows the picture alone (`0`) or beside its code (`1`), lets you write over the picture in full screen (`F`, then `Enter`; `⌘/Ctrl+Enter` runs it and saves the file), and opens a silent Stage window for a projector.
 
         ## Quick Example
 
@@ -2743,9 +2771,10 @@ module AsobiSite
         - [Getting Started (#{@content.guide.size} chapters)](#{SITE_URL}/guide) · [Markdown](#{SITE_URL}/guide.md): Step-by-step tutorial
         - [Reference (#{@content.words.size} words)](#{SITE_URL}/reference) · [Markdown](#{SITE_URL}/reference.md): Complete API vocabulary with live Canvas examples
         - [Examples (#{@content.examples.size} pieces)](#{SITE_URL}/examples) · [Markdown](#{SITE_URL}/examples.md): Finished sketches, each also on a page of its own
-        - [#{AsobiSite.sonic_pi_words["title"][:en]}](#{SITE_URL}/#{SONIC_PI}) · [Markdown](#{SITE_URL}/#{SONIC_PI}.md): A picture that moves with Sonic Pi, with both programs to copy#{tutorials}
+        - [#{AsobiSite.sonic_pi_words["title"][:en]}](#{SITE_URL}/#{SONIC_PI}) · [Markdown](#{SITE_URL}/#{SONIC_PI}.md): A picture that moves with Sonic Pi, with both programs to copy; following its tempo; ringing it from a picture; live coding on the full screen
+        - [#{AsobiSite.midi_words["title"][:en]}](#{SITE_URL}/#{MIDI}) · [Markdown](#{SITE_URL}/#{MIDI}.md): Knobs, pads and keys of a MIDI controller, and the tempo of a DAW (MIDI clock)#{tutorials}
         - [Browser Playground (ruby.wasm)](#{SITE_URL}/playground) · [Markdown](#{SITE_URL}/playground.md): Zero-install live Ruby editor
-        - 日本語: [トップ](#{SITE_URL}/ja/) · [はじめかた](#{SITE_URL}/ja/guide.md) · [リファレンス](#{SITE_URL}/ja/reference.md) · [見本集](#{SITE_URL}/ja/examples.md) · [#{AsobiSite.sonic_pi_words["title"][:ja]}](#{SITE_URL}/ja/#{SONIC_PI}.md) · [遊び場](#{SITE_URL}/ja/playground.md)
+        - 日本語: [トップ](#{SITE_URL}/ja/) · [はじめかた](#{SITE_URL}/ja/guide.md) · [リファレンス](#{SITE_URL}/ja/reference.md) · [見本集](#{SITE_URL}/ja/examples.md) · [#{AsobiSite.sonic_pi_words["title"][:ja]}](#{SITE_URL}/ja/#{SONIC_PI}.md) · [#{AsobiSite.midi_words["title"][:ja]}](#{SITE_URL}/ja/#{MIDI}.md) · [遊び場](#{SITE_URL}/ja/playground.md)
 
         ## Vocabulary Index (#{@content.words.size} words in #{GROUPS.size} groups)
 
@@ -2871,6 +2900,8 @@ module AsobiSite
         lines << ""
       when SONIC_PI
         lines.concat(markdown_sonic_pi_lines(lang))
+      when MIDI
+        lines.concat(markdown_midi_lines(lang))
       end
       lines.join("\n")
     end
@@ -2921,17 +2952,43 @@ module AsobiSite
     def markdown_sonic_pi_lines(lang)
       words = AsobiSite.sonic_pi_words
       say = ->(text) { markdown_words(text, lang) }
-      connect, back, own, help = words.values_at("connect", "back", "own", "help")
+      own = words["own"]
       lines = ["# #{say[words["title"]]}", "", say[words["lead"]], "", say[words["note"]], ""]
       words["drums"].each { |drum| lines << "- `osc \"#{drum["address"]}\"`: #{say[drum["does"]]}" }
-      lines.push("", "## #{say[words["ready"]]}", "", say[words["skip"]], "", *markdown_install_lines(lang, heading_level: 3, only: "sonic_pi"))
-      lines.push("## #{say[connect["title"]]}", "", *markdown_steps(connect["steps"], lang))
-      lines.push("## #{say[back["title"]]}", "", say[back["lead"]], "", *markdown_steps(back["steps"], lang))
+      lines.push("", *markdown_ready(words, lang, only: "sonic_pi"))
+      %w[connect tempo back perform].each { lines.concat(markdown_part(words[_1], lang)) }
       lines.push("## #{say[own["title"]]}", "", say[own["text"]].sub(UI.fetch(lang)[:sp_same_colour], UI.fetch(lang)[:sp_same_name]), "")
       own["lines"].each { |line| lines << "- #{say[line["where"]]}#{lang == :ja ? "：" : ": "}`#{line["code"]}`" }
       lines.push("", say[own["names"]], "", "### #{say[own["numbers"]]}", "", "| #{UI.fetch(lang)[:sp_means]} | Sonic Pi | asobi |", "| --- | --- | --- |")
       own["rows"].each { |row| lines << "| #{say[row["means"]]} | `#{row["sound"]}` | `#{row["art"]}` |" }
-      lines.push("", say[own["use"]], "", *markdown_code(own["example"], "ruby"), say[own["more"]], "", "## #{say[help["title"]]}", "", say[help["text"]], "")
+      lines.push("", say[own["use"]], "", *markdown_code(own["example"], "ruby"), say[own["more"]], "", *markdown_help(words["help"], lang))
+    end
+
+    # The MIDI page as Markdown.
+    def markdown_midi_lines(lang)
+      words = AsobiSite.midi_words
+      say = ->(text) { markdown_words(text, lang) }
+      own = words["own"]
+      lines = ["# #{say[words["title"]]}", "", say[words["lead"]], "", say[words["note"]], "", *markdown_ready(words, lang)]
+      %w[knobs clock].each { lines.concat(markdown_part(words[_1], lang)) }
+      lines.push("## #{say[own["title"]]}", "", say[own["text"]], "", "| #{UI.fetch(lang)[:midi_plays]} | asobi |", "| --- | --- |")
+      own["rows"].each { |row| lines << "| #{say[row["means"]]} | `#{row["art"]}` |" }
+      lines.push("", say[own["use"]], "", *markdown_code(own["example"], "ruby"), say[own["more"]], "", *markdown_help(words["help"], lang))
+    end
+
+    # What the two pages share (the HTML: _ready, _part and _help.html.erb): how to get ready, a part
+    # with its steps, and what to do when the picture doesn't move.
+    def markdown_ready(words, lang, only: nil)
+      ["## #{words["ready"][lang]}", "", markdown_words(words["skip"], lang), "", *markdown_install_lines(lang, heading_level: 3, only:)]
+    end
+
+    def markdown_part(part, lang)
+      ["## #{part["title"][lang]}", "", *(part["lead"] && [markdown_words(part["lead"], lang), ""]), *markdown_steps(part["steps"], lang)]
+    end
+
+    def markdown_help(help, lang)
+      say = ->(text) { markdown_words(text, lang) }
+      lines = ["## #{say[help["title"]]}", "", say[help["text"]], ""]
       help["cases"].each do |trouble|
         lines.push("### #{say[trouble["title"]]}", "", say[trouble["text"]], "", *trouble["tries"].map { "- #{say[_1]}" }, "")
       end
@@ -3410,14 +3467,15 @@ module AsobiSite
 
     # The tutorials to choose from, but this page: [page, name, description, the program of its picture].
     def tutorials
-      sonic = AsobiSite.sonic_pi_words
       list = content.articles.map { [_1.page, _1.name(@lang), _1.description(@lang), _1.top] }
-      list << [SONIC_PI, plain_text(t(sonic["title"])).sub(/\A(?:Tutorial: |チュートリアル：)/, ""), t(sonic["description"]), AsobiSite.drums[:art]]
+      [[SONIC_PI, AsobiSite.sonic_pi_words, AsobiSite.drums[:art]], [MIDI, AsobiSite.midi_words, AsobiSite.ribbon]].each do |page, words, code|
+        list << [page, plain_text(t(words["title"])).sub(/\A(?:Tutorial: |チュートリアル：)/, ""), t(words["description"]), code]
+      end
       list.reject { |page, *| page == @page }
     end
 
     def sketches = AsobiSite.sketches
-    def more_examples_text = links(AsobiSite.more_examples(@lang, sonic_pi_url: href(SONIC_PI)))
+    def more_examples_text = links(AsobiSite.more_examples(@lang, sonic_pi_url: href(SONIC_PI), midi_url: href(MIDI)))
     def made_text = links(AsobiSite.made_text(@lang))
 
     # `circle`, `circle(radius: 12)`, `.repeat` and `a.on(b)` style mentions.
@@ -3710,35 +3768,50 @@ module AsobiSite
     end
   end
 
-  # The page integrations/sonic-pi: a picture that moves with Sonic Pi, tried
-  # here with three pads (site/assets/sonic-pi.js), then the two programs.
-  class SonicPiView < PageView
-    def words = AsobiSite.sonic_pi_words
+  # A page of integrations/: a picture that moves with something outside of asobi, and the steps to
+  # get there. Its words are one file of site/data (+file+, which is also the name of its card).
+  class IntegrationView < PageView
     def nav_page = "guide"
-    def page_class = "page-sonic-pi"
     def og_type = "article"
-    def og_image = @builder.card_url("sonic_pi") || super
+    def og_image = @builder.card_url(file) || super
     def og_image_alt = plain_text(t(words["title"]))
     def title = format(ui(:sp_title), t(words["title"]))
     def meta_description = t(words["description"])
     def trail(canonical) = [[ui(:guide), AsobiSite.page_url("guide", @lang)], [plain_text(t(words["title"])), canonical]]
 
-    # One of the two programs of the Sonic Pi page (AsobiSite.drums) to paste, under the name of where it goes.
+    # One of AsobiSite::PROGRAMS to paste, under the name of where it goes.
     def program_box(name)
       id = "#{name}-code"
-      file = { "art" => "drums.rb", "back_art" => "steps.rb" }.fetch(name, "Sonic Pi")
-      %(<div class="cmd program"><p><b>#{file}</b>#{copy_button(id)}</p>) +
+      %(<div class="cmd program"><p><b>#{PROGRAMS.fetch(name)}</b>#{copy_button(id)}</p>) +
         %(<pre><code id="#{id}">#{joined(code_lines(AsobiSite.program(name)))}</code></pre></div>)
     end
 
-    # The names of the drums in both programs, each in its own colour.
-    def joined(html) = html.gsub(%r{<span class="t-s">(&quot;/(kick|snare|hat)&quot;)</span>}) { %(<b class="ad #{$2}">#{$1}</b>) }
+    def joined(html) = html
 
     def page_schema(canonical)
       { "@type" => "TechArticle", "headline" => title, "description" => meta_description, "url" => canonical, "inLanguage" => @lang.to_s,
-        "image" => og_image, "proficiencyLevel" => "Beginner", "dependencies" => "Ruby >= 3.2, Sonic Pi",
+        "image" => og_image, "proficiencyLevel" => "Beginner", "dependencies" => needs,
         "about" => { "@id" => "#{SITE_URL}/#software" }, "author" => AUTHOR }
     end
+  end
+
+  # integrations/sonic-pi: its picture is tried here with three pads (site/assets/sonic-pi.js).
+  class SonicPiView < IntegrationView
+    def file = "sonic_pi"
+    def words = AsobiSite.sonic_pi_words
+    def page_class = "page-sonic-pi"
+    def needs = "Ruby >= 3.2, Sonic Pi"
+
+    # The names of the drums in both programs, each in its own colour.
+    def joined(html) = html.gsub(%r{<span class="t-s">(&quot;/(kick|snare|hat)&quot;)</span>}) { %(<b class="ad #{$2}">#{$1}</b>) }
+  end
+
+  # integrations/midi: with a controller connected, its picture answers to it here, too.
+  class MidiView < IntegrationView
+    def file = "midi"
+    def words = AsobiSite.midi_words
+    def page_class = "page-midi"
+    def needs = "Ruby >= 3.2"
   end
 
   # A tutorial (site/data/learn/SLUG), from its Markdown. The picture of every

@@ -233,6 +233,96 @@ class SketchTest < Minitest::Test
     assert_nil Asobi::Sketch.evaluate(path)["error"]
   end
 
+  # Each of these ended the live view, and saving again changed nothing.
+  def test_whatever_a_sketch_raises_comes_back_as_an_error
+    tell = ->(source) { Asobi::Sketch.evaluate(sketch(source))["error"] }
+    assert_equal "sketch.rb:2  tree calls itself and never stops. To draw something inside itself, like a tree, " \
+                 "count down and stop at 0, like return line(20) if n == 0", tell["def tree(n)\n  [line(10), tree(n - 1)].to_art\nend\nshow tree(5)\n"]
+    assert_match(/\Asketch.rb:2  grow calls itself/, tell["show circle.animate { |c, t|\n  def grow(n) = grow(n)\n  grow(t) }\n"])
+    assert_match(/\Asketch.rb:1  This line calls itself/, tell["f = -> { f.() }\nf.()\n"])
+    assert_equal "sketch.rb:1  not here", tell["raise SecurityError, 'not here'\n"]
+    assert_equal "sketch.rb:1  not here", tell["raise Exception, 'not here'\n"]
+    assert_equal "sketch.rb:2  exit stops everything, so the picture could not be finished. To leave a block early, " \
+                 "use next with a picture, like next circle if t > 0.5",
+                 tell["show circle.animate { |c, t|\n  exit }\n"]
+    in_language(:ja) do
+      assert_match(/\Asketch.rb:1  a が自分自身を呼び続けて/, tell["def a = a()\na\n"])
+      assert_match(/\Asketch.rb:1  この行 が自分自身を/, tell["f = -> { f.() }\nf.()\n"])
+      assert_match(/next に絵を/, tell["show circle.animate { |c, t| exit }\n"])
+    end
+    assert_raises(Interrupt) { tell["raise Interrupt\n"] }
+  end
+
+  # (a name read from a file of another program)
+  def test_an_error_in_another_encoding_can_be_read
+    tell = ->(source) { Asobi::Sketch.evaluate(sketch(source))["error"] }
+    File.binwrite(File.join(@dir, "name.txt"), "\x89\xD4".b)
+    assert_equal "sketch.rb:1  no \uFFFD\uFFFD", tell["raise \"no \#{File.read(\"\#{__dir__}/name.txt\", encoding: 'UTF-8')}\""]
+    assert_equal "sketch.rb:1  花", tell["raise '花'.encode('Shift_JIS')"]
+    assert_equal "sketch.rb:1  花", tell["raise '花'.b"]
+  end
+
+  # It was "sketch.rb:3  asobi has no circl": there is no circl on that line.
+  def test_a_mistake_in_a_file_of_the_sketch_names_that_file
+    require "asobi/live"
+    { "def speck(n)\n  circl(n)\nend\n" => "parts.rb:2  asobi has no circl (did you mean circle?). Write it like circle(20)",
+      "def speck(n) = circle(\"10\")\n" => "parts.rb:1  circle needs a number for radius, like circle(radius: 10). You gave \"10\".",
+      "def speck(n)\n  circle(n）\nend\n" => /\Aparts\.rb:\d  circle\(n） has full-width/,
+      "def speck(n)\n  circle(n\nend\n" => /\Aparts\.rb:\d+: / }.each do |parts, want|
+      File.write(File.join(@dir, "parts.rb"), parts)
+      said = Asobi::Sketch.evaluate(sketch("require_relative \"parts\"\n\nshow speck(3)\n"))["error"]
+      assert_operator want, :===, said, said
+      refute_includes said, @dir
+      Asobi::Live.unload(Asobi::Live.local_requires(File.join(@dir, "sketch.rb")))
+    end
+  end
+
+  # The other way round: the mistake is in the sketch, in a block that a
+  # method of the other file calls. (It was "parts.rb:2", its yield.)
+  def test_a_mistake_in_a_block_for_another_file_names_the_sketch
+    require "asobi/live"
+    File.write(File.join(@dir, "parts.rb"), "def build\n  yield\nend\n")
+    path = sketch("require_relative \"parts\"\n\nbuild { show circl }\n")
+    assert_match(/\Asketch\.rb:3  asobi has no circl /, Asobi::Sketch.evaluate(path)["error"])
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(path))
+  end
+
+  # The block knows where it is, also when that is another file.
+  def test_a_block_of_another_file_moved_from_outside_is_told_at_its_line
+    require "asobi/live"
+    File.write(File.join(@dir, "parts.rb"), "def bloom\n  x = 0\n  circle.animate { |c| c.move(right: x += 1) }\nend\n")
+    path = sketch("require_relative \"parts\"\nshow bloom\n")
+    [true, false].each do |preview|
+      error = Asobi::Sketch.evaluate(path, preview:)["error"]
+      assert error.start_with?("parts.rb:3  The block of animate moves its picture with x,"), error
+    end
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(path))
+  end
+
+  # The error was that the file could not be read, and nobody caught that one.
+  def test_a_mistake_in_a_file_that_cannot_be_read_any_more
+    require "asobi/live"
+    parts = File.join(@dir, "parts.rb")
+    File.write(parts, "def speck\n  File.chmod(0, __FILE__)\n  circle(\"big\")\nend\n")
+    path = sketch("require_relative \"parts\"\nshow speck\n")
+    assert_equal "parts.rb:3  circle needs a number for radius, like circle(radius: 10). You gave \"big\".", Asobi::Sketch.evaluate(path)["error"]
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(path))
+  end
+
+  # From a Thread, or in a block: Ctrl-C then started a second asobi.
+  def test_a_show_that_comes_late_starts_nothing_while_the_live_view_runs
+    ENV["ASOBI_LIVE"] = "1"
+    Asobi::Sketch.live = true
+    show circle
+    refute Asobi::Sketch.instance_variable_get(:@exit_hook)
+  ensure
+    Asobi::Sketch.live = false
+    ENV["ASOBI_LIVE"] = "0"
+  end
+
   def test_evaluating_does_not_start_anything_even_without_the_switch
     ENV["ASOBI_LIVE"] = "1"
     path = sketch("show circle\n")
@@ -748,5 +838,18 @@ class SketchTest < Minitest::Test
     first = Asobi::Sketch.evaluate(sketch("show star.animate(1) { |s, t| s.rotate(72 * t) }\n"), preview: true)
     assert first["pending"]
     assert_equal [60], frame_counts(Asobi::Sketch.finish)
+  end
+
+  # `if __FILE__ == $0`, as in any Ruby file: with ruby the picture went away at
+  # the first save, with asobi there was none.
+  def test_the_sketch_is_the_program_while_it_runs
+    was = $0
+    ["if __FILE__ == $0", "if $PROGRAM_NAME == __FILE__"].each do |asks|
+      path = sketch("show circle(7) #{asks}\n", name: "絵.rb")
+      2.times { assert_nil Asobi::Sketch.evaluate(path)["error"], asks }
+      assert_nil Asobi::Sketch.run("show circle(7) #{asks}\n", name: "play.rb")["error"], asks
+    end
+    assert_match(/oops/, Asobi::Sketch.run("$0\nraise 'oops'\n")["error"])
+    assert_equal was, $0
   end
 end

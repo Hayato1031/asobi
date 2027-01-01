@@ -30,6 +30,10 @@ module Asobi
   #      painter.text(string, size, font, origin, x, y)
   #                                           words; the point +origin+ of
   #                                           them is at x, y (see "Text")
+  #                                           ... with weight: (1 to 1000) and
+  #                                           spacing: (between the letters)
+  #                                           for words that were given them,
+  #                                           and only then
   #      painter.image(file, width, height)   a photo or a logo, an Asobi::ImageFile
   #                                           (see "Photos")
   #      painter.nothing                      draws nothing (Space, or a picture
@@ -60,7 +64,7 @@ module Asobi
   #
   #      { "shape" => "circle", "r" => 5.0 }
   #      { "shape" => "text", "text" => "ruby", "size" => 16.0, "font" => "sans-serif",
-  #        "origin" => "center", "x" => 0.0, "y" => 0.0 }
+  #        "origin" => "center", "x" => 0.0, "y" => 0.0 }   (and "weight", "spacing", when given)
   #      { "shape" => "image", "id" => "a1b2c3d4e5f6", "kind" => "jpg", "width" => 100.0, "height" => 75.0,
   #        "turn" => 6 }
   #      { "transform" => [a, b, c, d, e, f], "draw" => {...} }
@@ -95,6 +99,11 @@ module Asobi
   # is exact in any font and only the far side may differ from the box.
   # Words of any size in a row flush bottom stand on one baseline, as on
   # ruled paper, and those flush top hang from one line.
+  #
+  # A browser puts the spacing after every letter, the last one too, and
+  # takes that for a part of the words. So x is moved on by it: by half for
+  # centred words, by all of it for those that end there. The letters are
+  # then where this says, and a renderer simply hands the spacing on.
   # (SVG: text-anchor start / middle / end and dominant-baseline
   # text-before-edge / central / alphabetic. A Canvas comes close with
   # textAlign left / center / right and textBaseline top / middle /
@@ -240,7 +249,7 @@ module Asobi
         return look ? painter.styled(look, node.art) : painter.nothing
       end
 
-      look = style(node.style, group: true) { Box.union(node.items.map { _1.box(IDENTITY) }) }
+      look = style(node.style, group: node.items) { Box.union(node.items.map { _1.box(IDENTITY) }) }
       look = look.merge(tiles: true) if look && slices?(node.items)
       look ? painter.group(look, node.items) : painter.nothing
     end
@@ -287,11 +296,17 @@ module Asobi
     def text(node, painter)
       font = node.font || FONT
       box = node.align == :center ? nil : node.box(IDENTITY)
-      return painter.text(node.string, node.size, font, :center, 0.0, 0.0) unless box
+      set = node.weight || node.spacing
+      return painter.text(node.string, node.size, font, :center, 0.0, 0.0) unless box || set
 
-      x = { left: box.x0, right: box.x1 }.fetch(node.across, 0.0)
-      y = { top: box.y0, bottom: box.y1 }.fetch(node.along, 0.0)
-      painter.text(node.string, node.size, font, node.align, x, y)
+      across = node.across
+      x = box ? { left: box.x0, right: box.x1 }.fetch(across, 0.0) : 0.0
+      y = box ? { top: box.y0, bottom: box.y1 }.fetch(node.along, 0.0) : 0.0
+      origin = box ? node.align : :center
+      return painter.text(node.string, node.size, font, origin, x, y) unless set
+
+      x += across == :right ? node.spacing : node.spacing / 2 if node.spacing && across != :left
+      painter.text(node.string, node.size, font, origin, x, y, **{ weight: node.weight, spacing: node.spacing }.compact)
     end
 
     # A photo, unless it is too small to see: a size of 0 draws nothing, like
@@ -307,7 +322,7 @@ module Asobi
     #
     # Answers nil when the picture is clipped by a window that shows nothing:
     # then nothing at all is drawn, as its box (nil) already says.
-    def style(style, group: false)
+    def style(style, group: nil)
       return style if Style.plain?(style)
 
       box = yield
@@ -320,22 +335,23 @@ module Asobi
       end
       if group && spread && (out[:fill].is_a?(Hash) || out[:stroke].is_a?(Hash))
         area = Box.union([Box.new(*spread.deconstruct), box]) # (its words are those of now: what they were in another frame is no part of the picture)
-        area = area.grow(Style.stroke_width(style) / 2.0) if Style.stroked?(style)
+        area = Box.union([area.grow(Style.stroke_width(style) / 2.0), Style.around(group, style, IDENTITY)]) if Style.stroked?(style)
         out[:sheet] = { paint: out[:fill].is_a?(Hash) ? :fill : :stroke, box: area.whole }
       end
-      return nil if style[:effects] && !effects(out, style, box)
+      return nil if style[:effects] && !effects(out, style, group ? Style.around(group, style, IDENTITY) : box && lined(box, style))
 
       out
     end
 
+    def lined(box, style) = Style.stroked?(style) ? box.grow(Style.stroke_width(style) / 2.0) : box
+
     # The effects of +style+, worked out one by one into +out+. Each one
-    # covers the box of everything before it (the picture, its line, and
-    # the effects already applied). An effect on a picture with nothing to
+    # covers the box of everything before it (the picture and its line: +box+,
+    # and the effects already applied). An effect on a picture with nothing to
     # see is left out. Answers false when a clip's window shows nothing (so
     # nothing at all is drawn), true otherwise.
     def effects(out, style, box)
       current = box
-      current = current.grow(Style.stroke_width(style) / 2.0) if current && Style.stroked?(style)
       list = []
       blend = nil
       style[:effects].each do |key, value|
@@ -440,14 +456,16 @@ module Asobi
     # sound (sound:) or a MIDI note number (note:), never both, nothing
     # when it is silent (see "Reacting parts" above). A value has one source:
     # from: (with what:), slider: (a slider's name), key:, beat: ("mic" or
-    # "music") or osc: (an OSC address, with lo: and hi:, the ends of its
-    # in:, or with hit: true for on_osc); toggle: true is a switch (a
-    # click's, a key's, or a value of a key's). turn "osc" has its osc:.
+    # "music"), osc: (an OSC address, with lo: and hi:, the ends of its
+    # in:, or with hit: true for on_osc) or midi: (a knob or a pad, "cc:21",
+    # with hit: true for on_midi); toggle: true is a switch (a click's, a
+    # key's, a pad's, or a value of a key's or a pad's). turn "osc" has its
+    # osc:, turn "midi" its midi:.
     # once: true is a hover that plays once (when_hovered). curve: is what a
     # sum makes of a value, by(low * 0.5) (Value#curve).
     # Only the fields it has, in this order (the order the browser's check
     # copies a react in: DESIGN.md section 16, "Canvas リール v1", and
-    # section 17); none of once:, slider:, beat:, osc:, curve: and toggle: is
+    # section 17); none of once:, slider:, beat:, osc:, midi:, curve: and toggle: is
     # in a reel of SVG frames (it cannot play them: Reel.svg_values!).
     def turn(reaction)
       out = { turn: reaction.turn }
@@ -463,8 +481,9 @@ module Asobi
         out[:osc] = reaction.osc
         out[:lo] = reaction.lo unless reaction.lo.nil?
         out[:hi] = reaction.hi unless reaction.hi.nil?
-        out[:hit] = true if reaction.hit
       end
+      out[:midi] = reaction.midi if reaction.midi
+      out[:hit] = true if reaction.hit
       out[:curve] = reaction.curve if reaction.curve
       out[:toggle] = true if reaction.toggle
       case reaction.sound
@@ -666,8 +685,9 @@ module Asobi
         { "shape" => "path", "commands" => Drawing.plain(commands), "fill_rule" => fill_rule.to_s }
       end
 
-      def text(string, size, font, origin, x, y)
-        { "shape" => "text", "text" => string, "size" => size, "font" => font, "origin" => origin.to_s, "x" => x, "y" => y }
+      def text(string, size, font, origin, x, y, **more)
+        { "shape" => "text", "text" => string, "size" => size, "font" => font, "origin" => origin.to_s, "x" => x, "y" => y,
+          **more.transform_keys(&:to_s) }
       end
 
       # What the file is, not where it is nor what is in it.

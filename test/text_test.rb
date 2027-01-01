@@ -149,6 +149,119 @@ class TextTest < Minitest::Test
     assert_equal [left], anchors(column.at(0.5)).map { _1[2] }.uniq
   end
 
+  # --- weight and spacing ------------------------------------------------------
+
+  def test_a_weight_is_normal_bold_or_a_number
+    plain = text("ruby")
+    assert_equal [nil, nil], [plain.weight, plain.spacing]
+    assert_equal Asobi::Text.new(string: "ruby", size: 16.0), plain
+    { normal: 400, bold: 700, "Bold" => 700, "NORMAL" => 400, 1 => 1, 1000 => 1000, 650.4 => 650, 650.6 => 651 }.each do |given, weight|
+      bold = text("ruby", weight: given)
+      assert_equal [weight, nil], [bold.weight, bold.spacing], given.inspect
+      assert_kind_of Integer, bold.weight
+      assert_equal plain.bounds, bold.bounds, "nothing moves when words get heavier"
+    end
+    refute_equal plain, text("ruby", weight: 400), "what was given is said"
+  end
+
+  # The window is 1.16 times as wide as the words are taken to be, and bold
+  # capitals take up to 0.87 of the size each: RUBY was cut at its edge.
+  def test_capitals_with_a_weight_have_the_room_they_take
+    %w[RUBY HELLO MUSIC WWWW].each do |word|
+      wide = text(word, size: 100, weight: :bold).estimated_width / word.size
+      assert_operator wide * 1.16, :>=, 87, word
+      [1, 400, 1000].each { |weight| assert_equal wide * word.size, text(word, size: 100, weight:).estimated_width, "nothing moves as a weight does" }
+      assert_in_delta 60 * word.size, text(word, size: 100).estimated_width, 1e-9, "words of 0.5.3 stay as they are"
+    end
+    assert_in_delta 300, text("asobi", size: 100, weight: :bold).estimated_width, 1e-9
+  end
+
+  def test_a_weight_that_is_none_teaches
+    names = "text needs weight: to be :normal, :bold or a number from 1 to 1000, like text(\"ruby\", weight: :bold). You gave "
+    range = "text needs weight to be from 1 to 1,000, like text(\"ruby\", weight: :bold). You gave "
+    { heavy: "#{names}:heavy.", bald: "#{names}:bald (did you mean :bold?).", "" => "#{names}\"\".", "700" => "#{names}\"700\".", false => "#{names}false.",
+      [] => "#{names}[].", Float::NAN => "#{names}NaN.", 0 => "#{range}0.", -3 => "#{range}-3.", 1001 => "#{range}1001.", 0.6 => "#{range}0.6.", 1000.4 => "#{range}1000.4." }
+      .each { |given, said| assert_equal said, assert_raises(ArgumentError, given.inspect) { text("ruby", weight: given) }.message }
+    in_language(:ja) do
+      assert_equal 'text の weight: には :normal か :bold、または 1 から 1000 までの数を渡してください（いまは :heavy）。例：text("ruby", weight: :bold)',
+                   assert_raises(ArgumentError) { text("ruby", weight: :heavy) }.message
+    end
+  end
+
+  def test_a_spacing_is_any_number
+    [0, 4, 0.5, -3, -200, 1r / 4].each { |given| assert_equal given.to_f, text("ruby", spacing: given).spacing }
+    ["3", :wide, false, [3], Float::NAN, Float::INFINITY].each do |given|
+      e = assert_raises(TypeError, given.inspect) { text("ruby", spacing: given) }
+      assert e.message.start_with?("text needs a number for spacing, like text(\"ruby\", spacing: 4). You gave "), e.message
+    end
+  end
+
+  # The room between the letters is part of the words' box: one less than
+  # there are letters, as they are read (an emoji of several characters is one).
+  def test_a_spacing_is_in_the_box
+    wide = ->(string, spacing) { text(string, spacing:).bounds.width }
+    { 5 => 38.4 + 15, 0.5 => 38.4 + 1.5, 0 => 38.4, -2 => 38.4 - 6, -9.6 => 9.6, -20 => 9.6 + 31.2 }.each do |spacing, width|
+      assert_close width, wide.("ruby", spacing)
+      assert_close 19.2, text("ruby", spacing:).bounds.height
+      assert_close 0, text("ruby", spacing:).bounds.cx
+    end
+    assert_close text("a").bounds.width, wide.("a", 50)
+    family = "👨‍👩‍👧"
+    assert_close text(family).bounds.width, wide.(family, 50)
+    assert_close text("か\u3099き").bounds.width + 50, wide.("か\u3099き", 50)
+    assert_nil text("", spacing: 5).box(Asobi::IDENTITY)
+  end
+
+  # The browser puts the spacing after the last letter too, so words are
+  # moved by it: their letters keep to the middle or the side they kept to.
+  def test_words_with_a_spacing_line_up_by_their_letters
+    words = [text("a", spacing: 10), text("longer", weight: :bold), text("mid", size: 20, weight: 300, spacing: -2)]
+    letters = ->(art) { anchors(art).zip([10, 0, -2]).map { |(_, origin, x, _), s| (x - ({ "right" => s, "center" => s / 2.0 }[origin] || 0)).round(9) } }
+    left, right, middle = %i[left right center].map { words.to_art.in_column(align: _1) }
+    assert_equal [left.bounds.x0.round(9)], letters[left].uniq
+    assert_equal [right.bounds.x1.round(9)], letters[right].uniq
+    assert_equal [0.0], letters[middle].uniq
+    [left, right, middle].each { |art| assert_equal [[nil, 10.0], [700, nil], [300, -2.0]], art.map { |one| [one.art.weight, one.art.spacing] } }
+    row = [text("Big", size: 40, spacing: 6), text("small", weight: :bold)].to_art.in_row(gap: 5, align: :bottom)
+    assert_equal [%w[bottom bottom], [row.bounds.y1.round(9)]], [anchors(row).map { _1[1] }, anchors(row).map { _1[3] }.uniq]
+    assert_close 5, row[1].bounds.x0 - row[0].bounds.x1
+    assert_close text("Big", size: 40).bounds.width + 12, row[0].bounds.width
+  end
+
+  # ---- words that are not in UTF-8 ----
+
+  # Whatever Ruby has them in, the picture is the one of the same words.
+  def test_words_in_another_encoding_are_the_same_words
+    words = text("日本 é", size: 20, font: "明朝")
+    %w[Windows-31J EUC-JP UTF-16LE UTF-16 UTF-32BE GB18030].each do |encoding|
+      string, font = ["日本 é", "明朝"].map { encoding =~ /31J|EUC/ ? _1.delete("é") : _1 }.map { _1.encode(encoding) }
+      same = text(string.encode("UTF-8"), size: 20, font: "明朝")
+      made = text(string, size: 20, font:)
+      assert_equal same, made, encoding
+      assert_equal same.to_svg, made.to_svg, encoding
+      assert_equal JSON.generate(Asobi::Reel.of(same)), JSON.generate(Asobi::Reel.of(made)), encoding
+      assert_equal string.encoding, Encoding.find(encoding), "yours stays as it is"
+    end
+    ["日本 é".b, "日本 é".dup.force_encoding("US-ASCII")].each do |bytes| # File.binread, or no locale (LANG=C)
+      assert_equal words, text(bytes, size: 20, font: "明朝".b)
+      assert_equal words.to_svg, text(bytes, size: 20, font: "明朝".b).to_svg
+    end
+    assert_equal text("é"), text("é".encode("ISO-8859-1"))
+    assert_equal "日本".to_art, "日本".encode("Windows-31J").to_art
+    assert_equal text("12"), text(12)
+  end
+
+  def test_words_that_nobody_can_read_teach
+    { "a\xFF".b => "UTF-8", "a\x82".dup.force_encoding("Windows-31J") => "Windows-31J", "a\0b".dup.force_encoding("UTF-16LE") => "UTF-16LE" }
+      .each do |bytes, encoding|
+        [-> { text(bytes) }, -> { text("a", font: bytes) }].each do |words|
+          assert_equal "asobi can't read these words: they are no good #{encoding}. When they come from a file, say what it is written " \
+                       'in, like text(File.read("words.txt", encoding: "Shift_JIS:UTF-8"))', assert_raises(ArgumentError, &words).message
+        end
+      end
+    in_language(:ja) { assert_includes assert_raises(ArgumentError) { text("\xFF".b) }.message, "この文字を読めません" }
+  end
+
   def test_pure_words_line_up_too
     words = [Asobi.text("a"), Asobi.text("longer")]
     column = Asobi.art(words).in_column(align: :right)

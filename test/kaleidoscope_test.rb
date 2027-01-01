@@ -116,6 +116,23 @@ class KaleidoscopeTest < Minitest::Test
     assert_equal 20, both.scan(%(<use href="##{id}"/>)).size
   end
 
+  # The box of all it can be reaches the first slice, and the picture itself
+  # does not: it was blank for most of the slider.
+  def test_a_picture_that_follows_a_value_is_seen_at_its_values
+    size = by(:slider, :size)
+    facing = ->(picture, n = 8, mirror = true) do
+      count = mirror ? n * 2 : n
+      Asobi::Kaleidoscope.facing(picture, n, mirror, count, 360.0 / count, mirror ? 0.0 : -180.0 / count).first
+    end
+    assert_equal facing[circle(6).move(right: 20)], facing[circle(6 + size * 14).move(right: 20)]
+    refute_equal 0, facing[circle(6 + size * 14).move(right: 20)]
+    assert_equal facing[circle(6).move(right: 20), 6, false], facing[circle(6 + size * 14).move(right: 20), 6, false]
+    assert_includes 4..7, facing[circle(8).move(right: 20).rotate(size * 90)]
+    # where the first slice sees it at every value, it stays that one
+    assert_equal 0, facing[circle(6 + size * 14).move(up: 25, right: 5)]
+    assert_equal 0, facing[circle(6 + size * 14)]
+  end
+
   def test_every_frame_of_a_moving_kaleidoscope_writes_its_picture_once
     reel = Asobi::Reel.of(petal.repeat(8).in_fan.colored(:crimson, :navy).spin(every: 2).kaleidoscope(6), renderer: :svg)
     reel["frames"].each do |frame|
@@ -309,17 +326,21 @@ class KaleidoscopeTest < Minitest::Test
     end
   end
 
-  # Away from the wedge, only letters may show in it, and the slice takes a
-  # point of the word's box: the same one as with the narrower window of
-  # asobi 0.5.2 (whose numbers these are).
-  def test_a_word_beside_the_wedge_takes_the_place_it_always_took
-    [["MOMO", 30, -30, 30, 6, true, [-9.31, -10.31, 9.31, 10.31]], ["MOMO", 60, -30, 0, 3, true, [-25.31, -48.21, 25.31, 27.02]],
-     ["MOMO", 120, 30, 30, 3, true, [-41.63, -24.03, 41.63, 24.03]], ["WOW", 60, 30, 30, 3, true, [-23.81, -13.75, 23.81, 13.75]],
-     ["WOW", 120, 30, 0, 6, false, [-25.26, -43.75, 25.26, 43.75]], ["WOW", 330, -30, 30, 6, false, [-5.65, -8.58, 5.65, 8.58]],
-     ["asobi", 150, 0, 30, 6, true, [-25.94, -15.71, 25.94, 15.71]]].each do |string, degrees, right, down, n, mirror, box|
-      k = text(string, size: 36).rotate(degrees).move(right:, down:).kaleidoscope(n, mirror:)
-      assert_box k.bounds, *box, 0.005
+  # Words beside the wedge, with only a corner of their box in it, or a gap
+  # between two letters: the slice that sees most of them looks. (It was blank,
+  # and the picture 11 to 51 across.)
+  def test_words_beside_the_wedge_are_looked_at
+    [["MOMO", 30, -30, 30, 6, true], ["MOMO", 60, -30, 0, 3, true], ["MOMO", 120, 30, 30, 3, true], ["WOW", 60, 30, 30, 3, true],
+     ["WOW", 120, 30, 0, 6, false], ["WOW", 330, -30, 30, 6, false], ["asobi", 150, 0, 30, 6, true], ["asobi", 0, 40, 20, 6, true]].each do |string, degrees, right, down, n, mirror|
+      word = text(string, size: 36).rotate(degrees).move(right:, down:)
+      [word, word.colored(:red), word + Asobi::Space.new(w: 1, h: 1), word.scale(2)].each do |picture|
+        k = picture.kaleidoscope(n, mirror:)
+        assert_operator [k.width, k.height].min, :>, 100, "#{string} #{degrees}"
+      end
     end
+    # In the middle the first slice sees letters, and nothing is turned.
+    assert_box text("asobi", size: 36).kaleidoscope(6).bounds, -32.33, -28, 32.33, 28, 0.005
+    refute_nil text(" ", size: 36).move(right: 40, down: 20).kaleidoscope(6), "nothing to look for"
   end
 
   def test_a_motion_in_is_a_motion_out_with_one_window_for_the_whole_loop
@@ -390,6 +411,31 @@ class KaleidoscopeTest < Minitest::Test
       assert_includes turned.svg, "<use "
       assert_operator turned.bounds.width, :>, 10
     end
+  end
+
+  # The box of the picture may reach into a wedge where there is nothing of
+  # the picture itself: beside a point of the star, between two dots.
+  def test_a_slice_that_catches_only_an_empty_corner_of_the_box_does_not_look
+    dots = circle(5).repeat(2).in_column(gap: 40)
+    [star(5, 25).move(right: 30).kaleidoscope(5), triangle(24).move(right: 25, up: 25).kaleidoscope(6),
+     dots.move(right: 30).kaleidoscope(8), dots.move(right: 30).kaleidoscope(8, mirror: false), dots.move(down: 30).kaleidoscope(3),
+     rect(4, 60).move(down: 30).kaleidoscope(3), circle(4).repeat(2).in_row(gap: 40).kaleidoscope(6),
+     circle(3).repeat(5).in_ring(22).move(right: 30).kaleidoscope(5)].each_with_index do |k, i|
+      refute_nil facing(k), "picture #{i} is looked at by the slice where it is"
+    end
+    dot = circle(5).move(right: 30, up: 22.5)
+    assert_equal dot.kaleidoscope(8).size, dots.move(right: 30).kaleidoscope(8).size
+  end
+
+  # What is not to be seen does not count: a gap, a clear picture, a window
+  # that leaves nothing of it.
+  def test_a_slice_does_not_look_at_what_is_not_there
+    far = circle(4).move(right: 50)
+    [space(10) + far, square.opacity(0) + far].each_with_index do |picture, i|
+      refute_equal ["group", []], Asobi::Reel.of(picture.kaleidoscope(6), renderer: :canvas)["scene"], "picture #{i} is blank"
+    end
+    nothing = circle.clipped_by(circle.move(right: 16, up: 16))
+    assert_box (square + nothing).kaleidoscope(4).bounds, *square.kaleidoscope(4).bounds.then { [_1.x0, _1.y0, _1.x1, _1.y1] }
   end
 
   def test_the_facing_slice_shows_the_picture_where_it_is
@@ -615,6 +661,19 @@ class KaleidoscopeTest < Minitest::Test
   end
 
   # The new words with require "asobi/pure" (no shape words on Object).
+  # A picture outside the first slice at the start may come into it later.
+  def test_the_room_of_moving_pictures_side_by_side_is_that_of_all_their_frames
+    [heart(12).animate(2) { |h, t| h.scale(1 + 2 * t) }.repeat(3).in_row(gap: 6), star(5, 12).orbit(20).drift.repeat(3).in_row(gap: 3)].each do |row|
+      turned = row.kaleidoscope(4)
+      room = Asobi::Motion.extent(turned)
+      48.times.filter_map { turned.at(turned.every * _1 / 48).bounds }.each do |frame|
+        assert_operator frame.x1, :<=, room.x1 + 0.01
+        assert_operator frame.y0, :>=, room.y0 - 0.01
+      end
+      assert_operator Asobi::Motion.extent(turned.beside(square(10))).width, :>=, room.width + 10
+    end
+  end
+
   def test_the_new_words_with_pure
     lib = File.expand_path("../lib", __dir__)
     script = <<~RUBY

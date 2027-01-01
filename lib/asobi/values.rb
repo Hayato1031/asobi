@@ -3,8 +3,8 @@
 module Asobi
   # A value: a number from 0 to 1 that changes in the browser while the
   # picture plays, and never runs Ruby again (DESIGN.md section 16, D2).
-  # by, on_beat, when_pressed and on_osc, written without a receiver, make
-  # one (see Asobi::Values):
+  # by, on_beat, when_pressed, on_osc and on_midi, written without a receiver,
+  # make one (see Asobi::Values):
   #
   #   knob = by(:slider, :size)          a slider named size: 0 to 1, 0 at first
   #   by(:slider, :size, start: 0.5)     the same slider, starting half way (0.5.0)
@@ -16,6 +16,9 @@ module Asobi
   #   by(:osc, "/bass")                  the first number OSC sends to /bass (0.4.1, DESIGN.md section 17), 0 at first
   #   by(:osc, "/note", in: 0..127)      the same, from 0..127 to 0 to 1
   #   on_osc("/kick")                    1 each time OSC sends to /kick, back to 0 in half a second
+  #   by(:midi, cc: 21)                  a knob of a MIDI controller (0.6.0, DESIGN.md section 19), 0 until it is turned
+  #   by(:midi, note: 36)                how hard a pad or key is held, 0 when it is let go
+  #   on_midi(note: 36)                  1 each time it is hit, back to 0 in half a second (toggle: true, a switch)
   #
   # Written after a motion, by picks the motion's frame by the value, as
   # by(:mouse_x) does (see Motion#by), so one value can move many pictures:
@@ -39,15 +42,18 @@ module Asobi
   # slider is the same value with start: and without.
   #
   #   source  "slider", "mouse_x", "mouse_y", "mic", "music", "beat", "key",
-  #           "toggle" (a key that switches), "osc" (a number OSC sends)
-  #           or "osc_hit" (OSC sending at all: on_osc)
+  #           "toggle" (a key that switches), "osc" (a number OSC sends),
+  #           "osc_hit" (OSC sending at all: on_osc), "midi" (a knob, a pad
+  #           held), "midi_hit" and "midi_toggle" (on_midi), or "midi_clock"
+  #           (on_midi(:clock), for bpm alone)
   #   args    what the source needs: a slider's name ("size"), the part of
   #           a sound ("low", "mid", "high" or "pitch"; none for how loud),
   #           where a beat is heard ("mic" or "music"), a key ("1"); for
   #           one band of a sound (source "band"), the sound, the band and
   #           how many bands there are (["music", 3, 32]: the fourth of
   #           by(:music, bands: 32)); for OSC, the address ("/bass"), and
-  #           the ends of in: when it has one (["/note", 0, 127])
+  #           the ends of in: when it has one (["/note", 0, 127]); for
+  #           MIDI, its name (["cc:21"]: Asobi::Midi)
   #   sum     what is done with it, or nil for the value itself: a frozen
   #           Array of the operator (see Sums.work) and what it works on,
   #           numbers and Arrays like it, with :v for the value.
@@ -139,13 +145,21 @@ module Asobi
     # Does it follow OSC (by(:osc, ...) or on_osc)?
     def osc? = source == "osc" || source == "osc_hit"
 
+    # The knob, pad or key of a MIDI controller it follows (Asobi::Midi), else nil.
+    def midi = (args.first if %w[midi midi_hit midi_toggle].include?(source))
+
+    # The key, or the pad, that switches it (toggle: true), else nil.
+    def switch = (args.first if %w[toggle midi_toggle].include?(source))
+
     # The fields of the reaction it makes after a motion (Motion#by, and
     # the react of a reel): { slider: "size" }, { beat: "mic" },
     # { key: "1" }, { key: "1", toggle: true }, or, as by(:mic, :low)
     # always made, { from: "mic", what: "low" }; one band of a sound is
     # { from: "music", band: 3, bands: 32 }; OSC is { osc: "/bass" },
     # { osc: "/note", lo: 0, hi: 127 } (in: 0..127) or, for on_osc,
-    # { osc: "/kick", hit: true }. Its sum is not in them (see curve).
+    # { osc: "/kick", hit: true }; MIDI is { midi: "cc:21" }, and for on_midi
+    # { midi: "note:36", hit: true } (toggle: true too, for a switch). Its
+    # sum is not in them (see curve). on_midi(:clock) makes none: it is for bpm.
     def reaction
       name = args.first
       return { from: args[0], band: args[1], bands: args[2] } if banded?
@@ -157,6 +171,10 @@ module Asobi
       when "toggle" then { key: name, toggle: true }
       when "osc" then ranged? ? { osc: name, lo: args[1], hi: args[2] } : { osc: name }
       when "osc_hit" then { osc: name, hit: true }
+      when "midi" then { midi: name }
+      when "midi_hit" then { midi: name, hit: true }
+      when "midi_toggle" then { midi: name, hit: true, toggle: true }
+      when "midi_clock" then raise Midi.clock_elsewhere
       else { from: source, what: name }
       end
     end
@@ -193,6 +211,10 @@ module Asobi
       when "band" then "by(:#{args[0]}, bands: #{args[2]})[#{args[1]}]"
       when "osc" then ranged? ? "by(:osc, #{name.inspect}, in: #{args[1]}..#{args[2]})" : "by(:osc, #{name.inspect})"
       when "osc_hit" then "on_osc(#{name.inspect})"
+      when "midi" then "by(:midi, #{Midi.written(name)})"
+      when "midi_hit", "midi_toggle", "midi_clock"
+        given = [Midi.written(name), ("toggle: true" if source == "midi_toggle")].compact.reject(&:empty?)
+        given.empty? ? "on_midi" : "on_midi(#{given.join(", ")})"
       else "by(#{[source, *args].map { ":#{_1}" }.join(", ")})"
       end
     end
@@ -200,8 +222,9 @@ module Asobi
     # Does it turn its numbers from a range of its own (in: 0..127)?
     def ranged? = source == "osc" && args.size == 3
 
-    # The source as inspect names it: on_osc for OSC sending at all.
-    def shown_source = source == "osc_hit" ? "on_osc" : source
+    # The source as inspect names it: on_osc for OSC sending at all, on_midi
+    # for a pad that is hit.
+    def shown_source = { "osc_hit" => "on_osc", "midi_hit" => "on_midi", "midi_clock" => "on_midi", "midi_toggle" => "toggle" }.fetch(source, source)
 
     # Names, keys and addresses as written (in quotes); the other arguments
     # are words; the ends of in: as a range.
@@ -233,13 +256,16 @@ module Asobi
       # +start+, its start:), the pointer, a sound and its part, or OSC and
       # its address (with +range+, the in: of by(:osc, "/note", in: 0..127)),
       # with the teaching errors of Motion#by. +range+ goes with :osc alone
-      # (:in_only_osc), +start+ with :slider (:bad_start).
-      def by(source, what = nil, range = nil, start = nil)
+      # (:in_only_osc), +start+ with :slider (:bad_start), and +midi+ (cc:,
+      # note: and channel:, those that were written) with :midi (:midi_only).
+      def by(source, what = nil, range = nil, start = nil, midi = {})
         from = Reactions.value_source(source)
-        no_start!(source, what, start, in: range) unless from == "slider"
+        no_start!(source, what, start, in: range, **midi) unless from == "slider"
+        Midi.none!(midi, written(source, what, **midi)) unless from == "midi"
         return osc(what, range) if from == "osc"
 
-        no_range!(source, what, range)
+        no_range!(source, what, range, **midi)
+        return new(source: "midi", args: [Midi.followed(what, midi)]) if from == "midi"
         return slider(what, start) if from == "slider"
 
         part = Reactions.sound_part(from, what)
@@ -252,14 +278,15 @@ module Asobi
       # be :mic or :music, with no +what+ (the part of the sound): the
       # bands are the parts. Teaching errors: :bands_need_sound, and
       # need_whole or need_between for +n+; an in: (+range+) is
-      # :in_only_osc, a +start+ :bad_start.
-      def bands(from, n, what = nil, range = nil, start = nil)
+      # :in_only_osc, a +start+ :bad_start, and +midi+ (cc: ...) :midi_only.
+      def bands(from, n, what = nil, range = nil, start = nil, midi = {})
         source = Reactions.value_source(from)
         unless %w[mic music].include?(source) && what.nil?
           raise Messages.error(ArgumentError, :bands_need_sound, got: written(from, what, bands: n))
         end
         no_range!(from, what, range, bands: n)
         no_start!(from, what, start, bands: n)
+        Midi.none!(midi, written(from, what, bands: n, **midi))
 
         example = "by(:music, bands: 32)"
         count = Check.whole(n, word: :by, name: :bands, example:, min: 1)
@@ -269,13 +296,15 @@ module Asobi
 
       # What Motion#by follows: +thing+ itself when it is a value (alone),
       # else the value of by(+thing+, +what+) (+range+: its in:, +start+: its
-      # start:). A value given whole takes neither (they belong inside
-      # by(:osc, ...) and by(:slider, ...)).
-      def of(thing, what, range = nil, start = nil)
-        return by(thing, what, range, start) unless thing.is_a?(Value) && what.nil?
+      # start:, +midi+: its cc:, note: and channel:). A value given whole takes
+      # none of them (they belong inside by(:osc, ...), by(:slider, ...) and
+      # by(:midi, ...)).
+      def of(thing, what, range = nil, start = nil, midi = {})
+        return by(thing, what, range, start, midi) unless thing.is_a?(Value) && what.nil?
 
         no_range!(thing, what, range)
         no_start!(thing, what, start)
+        Midi.none!(midi, written(thing, what, **midi))
         return thing unless thing.color?
 
         raise Messages.error(ArgumentError, :bad_value_source, got: thing.code, sources: Reactions.list(Reactions::VALUE_SOURCES))
@@ -309,6 +338,16 @@ module Asobi
       # The value of on_osc(+address+): 1 each time OSC sends to it, back
       # to 0 in half a second.
       def osc_hit(address) = new(source: "osc_hit", args: [osc_address(address, :on_osc)])
+
+      # The value of on_midi(+what+, cc:, note:, channel:): 1 each time a pad
+      # or key is hit (or a button's CC goes up past the middle), back to 0 in
+      # half a second; with +toggle+, each hit switches it between 0 and 1.
+      # on_midi(:clock) is the beat of a MIDI clock, for bpm alone.
+      def midi_hit(what, toggle, midi)
+        switch = Reactions.toggle(toggle)
+        name = Midi.hit(what, switch && Midi.clock?(what) ? { **midi, toggle: } : midi)
+        new(source: name == "clock" ? "midi_clock" : switch ? "midi_toggle" : "midi_hit", args: [name])
+      end
 
       # +address+ as an OSC address (OSC_ADDRESS; a frozen UTF-8 String), or
       # a teaching error for +word+ (:by or :on_osc, which listen; :sending or
@@ -372,7 +411,7 @@ module Asobi
       # read as 0..127 (only the ends count), and 127..0 turns the other
       # way. Else :bad_osc_range.
       def osc_range(range, address)
-        ends = range.is_a?(Range) ? [range.begin, range.end] : []
+        ends = range.is_a?(Range) ? [range.begin, range.end].map { Beats.plain(_1) } : []
         ok = ends.size == 2 && ends.all? { (_1.is_a?(Integer) || _1.is_a?(Float)) && _1.to_f.finite? } &&
              ends[0].to_f != ends[1].to_f
         return ends if ok
@@ -820,16 +859,67 @@ module Asobi
       def many(art) = group(art)&.many
 
       # +item+ of a one_by_one group as the word gets it, on its own with the
-      # middle of its box at the origin, and what puts the answer back where
-      # it was: for a part whose middle moves with its value. nil for any
-      # other (a part around one middle too), whose +box+ has the middle.
-      def alone(item, box)
+      # middle of its box (or another +anchor+) at the origin, and what puts
+      # the answer back where it was: for a part whose middle moves with its
+      # value. nil for any other (a part around one middle too), whose box
+      # has the middle.
+      def alone(item, anchor = :center)
         return unless (part = whole(item))
-        return if part.motion.steady?(box)
+        home = ValuePart::Homed.new(anchor:)
+        # (a part with one that follows another value in it is never steady: at home once is enough)
+        return if part.motion.steady?(anchor) || part.motion.step == home
 
-        back = ValuePart::PutBack.new(part:)
-        [part.also(ValuePart::Homed.new), ->(node) { ValuePart.of(part.value, node, back) }]
+        back = ValuePart::Follow.new(part:, anchor:, way: 1)
+        [ValuePart.unplaced(part).first.also(home), # (the same one wherever it stands)
+         ->(node, room = nil) { ValuePart.at_home(node, item) || ValuePart.of(part.value, node, back).fit(room) }]
       end
+
+      # +art+ changed by +matrix+ around its own +anchor+ (a name): for a part
+      # whose anchor moves with its value (the foot of a bar around the
+      # origin that grows), each of its pictures around its own. nil for any
+      # other, which has the point its box has; so has one that gets its size
+      # from two values (a table of the places of one for each of the other's).
+      def around(art, matrix, anchor)
+        return if matrix.identity?
+
+        if art.is_a?(Transformed) && (inside = ValuePart.before(matrix, art.matrix))
+          turned = around(art.art, inside, anchor)
+          return turned && Asobi.transform(turned, art.matrix)
+        end
+        part = whole(art)
+        return if part.nil? || part.motion.steady?(anchor, matrix)
+
+        step = part.motion.step
+        return ValuePart.of(part.value, Anchor.around(part.motion.base, matrix, anchor), step) if ValuePart.moving?(step)
+
+        part.also(ValuePart::Around.new(matrix:, anchor:)) unless part.motion.inner
+      end
+
+      # +art+ as a row or a ring takes it. That puts a part by its room, so
+      # what turned or grew each of its pictures around a point of its own
+      # (around) does it around that of the room: the pictures stay together
+      # in the place they get.
+      def by_room(art)
+        case art
+        when Transformed
+          inside = by_room(art.art)
+          inside.equal?(art.art) ? art : Asobi.transform(inside, art.matrix)
+        when Styled
+          inside = by_room(art.art)
+          inside.equal?(art.art) ? art : Styled.made(inside, art.style)
+        when ValuePart
+          base, step = art.motion.base, art.motion.step
+          inside = by_room(base)
+          return Asobi.transform(inside, Anchor.apply(step.matrix, inside, step.anchor)) if step.is_a?(ValuePart::Around)
+
+          inside.equal?(base) ? art : ValuePart.of(art.value, inside, step)
+        else art
+        end
+      end
+
+      # +part+ with its +anchor+ at the origin wherever that is, to be changed
+      # there and put back (alone).
+      def held(part, anchor) = part.also(ValuePart::Follow.new(part:, anchor:, way: -1))
 
       private
 
@@ -903,9 +993,15 @@ module Asobi
       def with(**changes) = self.class.new(**to_h, **changes)
 
       # What the word makes of +picture+ (nil: the word is a shape's) where
-      # the value is at +v+.
+      # the value is at +v+. (Around a named point of what follows another
+      # value it goes as ValuePart.on has it: around that of its room. A clock
+      # part takes no word by itself: a scale(1 + low) leaves it bare at 0.)
       def call(picture, v)
-        (picture || Asobi).public_send(word, *args.map { Value.now(_1, v) }, **options.transform_values { Value.now(_1, v) })
+        return around(picture).call(picture, v) if named? && picture && ValuePart.in?(picture)
+
+        held = picture && Clock.worded(picture)
+        made = (held || Asobi).public_send(word, *args.map { Value.now(_1, v) }, **options.transform_values { Value.now(_1, v) })
+        held.equal?(picture) ? made : made.art
       end
 
       # Does it put the same around whatever picture it is given (a move, a
@@ -920,6 +1016,23 @@ module Asobi
         else false
         end
       end
+
+      # Is it a turn or a size around a named point of the picture?
+      def named?
+        return false unless word == :rotate || word == :scale
+
+        point = options.fetch(word == :rotate ? :around : :from, :origin)
+        !point.is_a?(Array) && point.to_s != "origin"
+      end
+
+      # That, around the place of that point on +art+.
+      def around(art)
+        name = word == :rotate ? :around : :from
+        with(options: { **options, name => Anchor.point(art, Anchor.check(options[name], word:, name:, example: nil)).freeze }.freeze)
+      end
+
+      # Does it do the same to a picture wherever that is?
+      def anywhere? = named? || (word != :rotate && word != :scale && (wraps? || look? || word == :colored))
 
       # call, for the line the word is written on: what it can't take there
       # is said of the value (explained).
@@ -1168,7 +1281,7 @@ module Asobi
         inside.many if inside.is_a?(Clock::Held) # (none to pick from a group held in a look: Unexpressible)
         raise Clock::Unexpressible if inside.is_a?(Clock::HoleArt) && Clock.many?(inside)
 
-        group = Many.of(picture)
+        group = ValuePart.group_in(picture)
         item = group.items[index]
         style && !group.style.empty? ? Styled.new(item, group.style) : item
       end
@@ -1190,22 +1303,48 @@ module Asobi
       def flat? = Clock.building? # (a clock part has the room of the motion it is of)
     end
 
-    # The middle of each picture's own box at the origin, and a picture put
-    # back where the middle of +part+'s picture is (Value.alone).
-    Homed = Data.define do
+    # The +anchor+ of each picture's own box (:center, :bottom ...) at the
+    # origin (Value.alone).
+    Homed = Data.define(:anchor) do
       def call(picture, _v)
-        box = picture.box(IDENTITY)
-        box ? Asobi.transform(picture, Affine.translate(-box.cx, -box.cy)) : picture
+        x, y = Anchor.point(picture, anchor)
+        Asobi.transform(picture, Affine.translate(-x, -y))
       end
-    end
-    PutBack = Data.define(:part) do
-      def call(picture, v)
-        box = part.motion.picture(v).box(IDENTITY)
-        box ? Asobi.transform(picture, Affine.translate(box.cx, box.cy)) : picture
+
+      # The room of a picture that has the box +box+ without the step, and
+      # whether that is as exact as measuring it (Strip#boxes).
+      def moved(box, _v)
+        x, y = Anchor.point(Motion::Spot.new(box), anchor)
+        box.moved(-x, -y)
       end
+      def upright? = true
     end
 
-    SAME = [Placed, Resolve].freeze # as Step#wraps?
+    # A move by where the +anchor+ of +part+'s picture is (+way+: 1), or as
+    # far the other way (-1): what is around the origin to that point, and back.
+    Follow = Data.define(:part, :anchor, :way) do
+      def call(picture, v)
+        x, y = part.motion.point(anchor, v)
+        Asobi.transform(picture, Affine.translate(x * way, y * way))
+      end
+
+      def moved(box, v)
+        x, y = part.motion.point(anchor, v)
+        box.moved(x * way, y * way)
+      end
+      def upright? = true
+    end
+
+    # A turn or a size around the +anchor+ of each picture (Value.around).
+    Around = Data.define(:matrix, :anchor) do
+      def call(picture, _v) = Anchor.around(picture, matrix, anchor)
+      def outside?(look) = look.flat? # (a line would move the point)
+
+      def moved(box, _v) = Clock.room_box(box, Anchor.apply(matrix, Motion::Spot.new(box), anchor))
+      def upright? = matrix.b.zero? && matrix.c.zero?
+    end
+
+    SAME = [Placed, Resolve, Follow].freeze # as Step#wraps?
     STILL = [Edit, Paint, Clear, Affect, Without, Placed, Looked, Resolve].freeze # the same at every place of the value
 
     # The pictures of a part, as a motion of one second: at 0 the picture
@@ -1249,10 +1388,18 @@ module Asobi
         @most = KEPT / [size, 1].max
       end
 
+      # Its pictures as a group of parts, made by the block the first time
+      # (ValuePart#many).
+      def group_of = @group_of ||= yield
+
       # The one where it is 0. What kind of picture it is (a shape, a group,
       # what look it has) is the same at every place. A big one is made
       # again when it is asked for: a run may have thousands of parts.
       def sample = @sample || picture(0.0).tap { @sample = _1 if small?(_1) }
+
+      # How many times thicker a line around it gets in it (Style.thickest):
+      # at one of the ends.
+      def widest = @widest ||= [sample, picture(1.0)].compact.map { Style.thickest(_1) }.max || 1.0
 
       # Is each of its pictures a shape and nothing more?
       def bare? = defined?(@bare) ? @bare : (@bare = base.nil? && sample.is_a?(Bare))
@@ -1276,13 +1423,61 @@ module Asobi
       def room(_range = nil) = defined?(@room) ? @room : (@room = room_of(step, base))
       alias_method :measured, :room
 
-      # Is the middle of every one of its pictures that of +box+?
-      def steady?(box)
-        moments.all? do |v|
-          Memo.turn
-          now = picture(v).box(IDENTITY)
-          now.nil? || ((now.cx - box.cx).abs < 1e-6 && (now.cy - box.cy).abs < 1e-6)
+      def fit(room) = @room = room
+
+      # Where the +anchor+ of its picture is, where the value is at +v+.
+      def point(anchor, v)
+        i = (v * (places - 1)).round
+        Anchor.point(i / (places - 1.0) == v ? Spot.new(boxes[i]) : picture(v), anchor)
+      end
+
+      # Is the +anchor+ of every one of its pictures where that of its room is?
+      # With a +matrix+: as far as that asks (a height grows from the bottom,
+      # however far to the right that is).
+      def steady?(anchor, matrix = nil)
+        across, along = still(anchor)
+        (across || (matrix && matrix.a == 1 && matrix.b.zero?)) && (along || (matrix && matrix.c.zero? && matrix.d == 1))
+      end
+
+      # [does it stay there across?, and up and down?]
+      def still(anchor)
+        (@still ||= {})[anchor] ||= begin
+          at = Anchor.point(Spot.new(room), anchor)
+          points = boxes.compact.map { Anchor.point(Spot.new(_1), anchor) }
+          inside = inner ? inner.motion.still(anchor) : [true, true]
+          [0, 1].map { |i| inside[i] && points.all? { |point| (point[i] - at[i]).abs < 1e-6 } }
         end
+      end
+
+      # The part that follows another value in its pictures, if they are one.
+      def inner = defined?(@inner) ? @inner : (@inner = Value.whole(sample))
+
+      # The box of each of its pictures, for the words that go around a point
+      # of them: every frame of a block asks. A step that only moves or
+      # stretches them says it from those of the base.
+      def boxes
+        @boxes ||= if chained && step.respond_to?(:moved) && step.upright?
+                     base.motion.boxes.zip(moments).map { |box, v| box && step.moved(box, v) }
+                   else
+                     Memo.during { moments.map { |v| Memo.turn.then { picture(v).box(IDENTITY) } } }
+                   end
+      end
+
+      # The first and the last of the boxes when the others are on the straight
+      # way from one to the other (a bar that gets higher), or nil. Turned or
+      # stretched around a point of theirs, they are so still: the room is that
+      # of these two, for each frame of a block that does so.
+      def ends
+        return @ends if defined?(@ends)
+
+        sides = boxes.map { |box| box && box.words.nil? && [box.x0, box.y0, box.x1, box.y1] }
+        way = sides.first.zip(sides.last).map { |from, to| to - from } if sides.all?
+        far = way&.max_by(&:abs)
+        straight = way && sides.all? do |side|
+          went = far.zero? ? 0.0 : (side[way.index(far)] - sides.first[way.index(far)]) / far
+          went.between?(0.0, 1.0) && way.each_with_index.all? { |w, i| (sides.first[i] + w * went - side[i]).abs < 1e-9 }
+        end
+        @ends = (boxes.values_at(0, -1) if straight)
       end
 
       # How far they get from the middle of the room: exactly for shapes that
@@ -1307,6 +1502,8 @@ module Asobi
         when Transformed, Styled then group(art.art)
         when ValuePart then art.group?
         when Room then art.art.is_a?(Many) || Clock.many?(art.art)
+        # (What a Room had in it: Resolve.)
+        when Clock::Ticking then Clock.many?(art)
         else false
         end
       end
@@ -1321,6 +1518,12 @@ module Asobi
       def room_of(step, base)
         return base.box(IDENTITY) if step.respond_to?(:flat?) && step.flat?
         return step.spread(base.box(IDENTITY)) if step.is_a?(Affect) && step.on_top?(base)
+        # (turned, a box is as big as its corners sweep: a shape that is quick to measure is measured)
+        if chained && step.respond_to?(:moved) && (step.upright? || !plain?(sample))
+          return Box.union(base.motion.ends.map { step.moved(_1, 0.0) }) if step.is_a?(Around) && base.motion.ends
+
+          return Box.union(base.motion.boxes.zip(moments).filter_map { |box, v| box && step.moved(box, v) })
+        end
 
         if step.is_a?(Edit) && (under = base.motion).step.respond_to?(:flat?) && under.step.flat? # (a line, on colours)
           return step.call(under.base, 0.0).box(IDENTITY)
@@ -1362,18 +1565,25 @@ module Asobi
 
     class << self
       # The part of +step+ on +base+ (nil: a shape), which follows +value+.
-      # The same step on the same picture is the same part (Values.part).
+      # The same step on the same picture, after the same value, is the same
+      # part (Values.part). (A look says nothing of a value: a Paint may go
+      # with the size of a picture, or with the colour somebody gave it.)
       def of(value, base, step)
         inner = Value.whole(base) unless base.nil?
         base = inner if inner&.value&.same_source?(value)
-        Values.part(base, step) { new(motion: Strip.new(value, base, step)) }
+        Values.part(base, step.is_a?(Step) ? step : [value, step]) { new(motion: Strip.new(value, base, step)) }
       end
 
       # What +step+ (a word with a value) makes of +art+, which may be a part
       # already. The reel says each shape's look in full: a part around all of
       # a picture would have everything in it again for each of 61 colours. So
       # a look goes in as far as it can, to what is painted.
-      def on(art, step) = (step.look? && into(art, step)) || of(step.value, art, step)
+      # A turn or a size around a named point of what follows another value
+      # goes around that point of its room (as Value.around has it).
+      def on(art, step)
+        step = step.around(art) if step.named? && (part = Value.whole(art)) && !part.value.same_source?(step.value)
+        (step.look? && into(art, step)) || of(step.value, art, step)
+      end
 
       # +art+ with the look +step+ in it; nil for a clock part, which takes no
       # words (the Room it is in does). Only the frames of an animate block
@@ -1385,13 +1595,14 @@ module Asobi
           inside = into(art.art, step, deep)
           inside && Transformed.new(inside, art.matrix)
         when Room
-          inside = into(art.art, step, deep)
+          inside = into(art.art, step, deep) unless step.swells? && moves_as_one?(art)
           inside ? art.valued(inside, step) : of(step.value, art, step)
         when ValuePart
           base = art.motion.base
           mine = art.motion.step
           framed = deep && framed?(base)
-          if mine.respond_to?(:outside?) && mine.outside?(step) && (framed || !art.value.same_source?(step.value))
+          around = mine.is_a?(Around) && art.motion.chained # (a point of what follows the value: nothing comes between)
+          if !around && mine.respond_to?(:outside?) && mine.outside?(step) && (framed || !art.value.same_source?(step.value))
             inside = into(base, step, deep)
             return of(art.value, inside, mine) if inside
           end
@@ -1411,6 +1622,24 @@ module Asobi
         end
       end
 
+      # Does a motion word move what is in +room+ as one? The reel has a line by
+      # a value around that word (a clock part takes none), so where it stands
+      # in a row, and its named points, are by the line at each place of the
+      # value. (What fades is made of frames there, and so is what a block of
+      # yours moves, with the line in the pictures.)
+      def moves_as_one?(room)
+        part = room.part
+        return false unless part.is_a?(Motion) && part.plan.is_a?(Motion::Plan::Word) && !part.plan.stagger
+
+        inside = part.plan.source
+        inside = inside.plan.source while inside.is_a?(Motion) && inside.plan.is_a?(Motion::Plan::Word)
+        return false if inside.is_a?(Motion) && inside.plan.is_a?(Motion::Plan::Frames)
+
+        art = room.art
+        art = art.art while art.is_a?(Transformed)
+        !art.is_a?(Clock::Ticking) && !Clock::SEE_THROUGH.include?(part.plan.is.to_s)
+      end
+
       # The line of +step+ takes the place of the one +before+ it on +art+
       # (which left no fill, if that was outlined).
       def relined(art, before, step) = on(art, before.word == :outlined ? step.with(word: :outlined) : step)
@@ -1424,6 +1653,114 @@ module Asobi
         when Styled then Style.effects_only?(art.style) && framed?(art.art)
         when ValuePart then framed?(art.motion.base)
         else false
+        end
+      end
+
+      # +node+, what a word or a block made of +item+ on its own with its
+      # middle at the origin (Value.alone), made of +item+ where that is: the
+      # same picture when nothing in it went around the origin, and then the
+      # part has no way there and back to follow. nil when something did.
+      # +from+: +node+ was made of that instead, where it is; +same+: which
+      # is where +item+ is, so what goes around the origin does the same.
+      def at_home(node, item, from = nil, same: false)
+        return item if from && node.equal?(from)
+
+        case node
+        when Transformed then anywhere(Placed.new(matrix: node.matrix), at_home(node.art, item, from, same:), same)
+        when Styled then (inside = at_home(node.art, item, from, same:)) && Styled.made(inside, node.style)
+        when ValuePart
+          step = node.motion.step
+          step.is_a?(Homed) ? item : anywhere(step, at_home(node.motion.base, item, from, same:), same)
+        end
+      end
+
+      # +node+, what a block made of +item+, as if it had got +part+ (which
+      # shows the same) instead; nil when that cannot be told.
+      def instead(node, item, part)
+        return at_home(node, part, item, same: true) unless item.is_a?(Transformed) && item.matrix.translation?
+
+        made = at_home(node, part, item.art) # (moved once too often)
+        made && Asobi.transform(made, Affine.translate(-item.matrix.e, -item.matrix.f))
+      end
+
+      # [+part+ without the plain moves around it, those as one matrix]: the
+      # same part for all the bars of a row, each at its place.
+      def unplaced(part)
+        base, step = part.motion.base, part.motion.step
+        plain = step.is_a?(Placed) && step.matrix == Affine.translate(step.matrix.e, step.matrix.f)
+        return [part, IDENTITY] unless part.motion.chained && (plain || moving?(step))
+
+        inside, place = unplaced(base)
+        return [inside, place * step.matrix] if plain
+
+        [inside.equal?(base) ? part : ValuePart.of(part.value, inside, step), place]
+      end
+
+      # Is +art+ a part, with moves and looks around it?
+      def in?(art)
+        art = art.art while art.is_a?(Transformed) || art.is_a?(Styled)
+        art.is_a?(ValuePart)
+      end
+
+      # Does +step+ only move a picture?
+      def moving?(step) = step.is_a?(Follow) || (step.is_a?(Step) && step.word == :move)
+
+      # Is the last word of a value on +art+ a move (circle.move(up: low * 30))?
+      # What turns or grows it around a point of its own goes under that, and
+      # may not say so then (Around). (Not of what a second value moves too:
+      # its room is told better from its pictures.)
+      def carried?(art)
+        art = art.art while art.is_a?(Transformed)
+        art.is_a?(ValuePart) && moving?(art.motion.step) && !Clock.valued?(art.motion.chain.first)
+      end
+
+      # The group a +picture+ of a part is. One that a clock part moves (what a
+      # Room had in it: Resolve) is one still when each of its pictures can be
+      # moved so on its own. The size of a group that follows another value goes
+      # around its pictures: they are the same parts then at every place.
+      def group_in(picture)
+        inside = picture
+        inside = inside.art while inside.is_a?(Transformed)
+        if inside.is_a?(Clock::Word)
+          items, style = Clock.split(picture)
+          return items ? Many.new(items, style) : raise(Clock::Unexpressible)
+        end
+        return Many.of(picture) unless picture.is_a?(Transformed) && in?(inside) && picture.matrix.b.zero? && picture.matrix.c.zero?
+
+        group = group_in(picture.art)
+        Many.new(group.items.map { Asobi.transform(_1, picture.matrix) }, Style.transform(group.style, picture.matrix))
+      end
+
+      # The matrix that does before +matrix+ what +turn+ (around a point of the
+      # picture) does after it, when that stretches the picture upright, so the
+      # points of its box are where they were: grown and then turned around the
+      # top is turned and then grown, and the first is the same part in every
+      # frame. nil for any other.
+      def before(turn, matrix)
+        return unless matrix.b.zero? && matrix.c.zero? && matrix.a.positive? && matrix.d.positive?
+
+        Affine.new(turn.a, turn.b * matrix.a / matrix.d, turn.c * matrix.d / matrix.a, turn.d, 0.0, 0.0)
+      end
+
+      # The point that a block's answer +node+ goes around (Around), the first
+      # when there are more, or nil.
+      def anchor_in(node)
+        case node
+        when Transformed, Styled then anchor_in(node.art)
+        when ValuePart then anchor_in(node.motion.base) || (node.motion.step.anchor if node.motion.step.is_a?(Around))
+        end
+      end
+
+      # What +step+ makes of +art+, when it does that wherever +art+ is (or
+      # +here+: where it is).
+      def anywhere(step, art, here = false)
+        return if art.nil?
+
+        case step
+        when Step then of(step.value, art, step) if here || step.anywhere?
+        when Around then Anchor.around(art, step.matrix, step.anchor)
+        when Placed then step.call(art, 0.0) if here || step.matrix.translation?
+        else step.call(art, 0.0) if STILL.include?(step.class)
         end
       end
 
@@ -1451,6 +1788,14 @@ module Asobi
     # What it follows, without a sum.
     def value = motion.value
 
+    # The part of a moving part (a Room), whose own room is +room+: the box of
+    # all the moving part takes, where each place of the value puts it, has
+    # more in it (the highest bar where the lowest one's foot is).
+    def fit(room)
+      motion.fit(room) if room && motion.base.is_a?(Room)
+      self
+    end
+
     # One more step for each of its pictures.
     def also(step) = ValuePart.of(value, self, step)
 
@@ -1466,8 +1811,39 @@ module Asobi
     def group? = motion.group?
 
     # The part with the moving parts in its pictures as they are now, for
-    # the picture of one moment (Room.resolve).
-    def resolved = Room.resolve(motion.sample).equal?(motion.sample) ? self : also(Resolve.new)
+    # the picture of one moment (Room.resolve). A line that was left around a
+    # group that moves as one (ValuePart.moves_as_one?) goes into its pictures.
+    def resolved
+      return self if Room.resolve(motion.sample).equal?(motion.sample)
+
+      base = motion.base
+      step = motion.step
+      return ValuePart.on(Room.resolve(base), step) if base.is_a?(Room) && step.is_a?(Step) && step.swells? && ValuePart.moves_as_one?(base)
+
+      of_now || also(Resolve.new)
+    end
+
+    # A moving group that follows a value, with more of the same value around it
+    # (ring.fade(2).scale(1 + low), the ring of low too): as one part, with the
+    # words after the motion on the group as it is now. Else each of its 61
+    # pictures would have a part of 61 in it, which are always at the same
+    # place. nil for any other, and where a word needs the room of the motion.
+    def of_now
+      room, steps = motion.chain
+      return unless room.is_a?(Room) && group?
+
+      now = Room.resolve(room)
+      return unless Value.whole(now)&.value&.same_source?(value)
+
+      steps.each_with_index.reduce(now) do |art, (step, i)|
+        next (ValuePart::STILL.include?(step.class) ? Value.whole(art).also(step) : (return)) unless step.is_a?(Step)
+
+        step = step.around(room) if i.zero? && step.named?
+        return unless step.wraps? || step.look?
+
+        ValuePart.of(value, art, step)
+      end
+    end
 
     # --- the building blocks of art.rb --------------------------------------
 
@@ -1536,14 +1912,14 @@ module Asobi
         options[:seed] ||= Asobi::Random.next_seed if word == :scattered
         next Value.part(self, word, *args, **options) if Value.any?(*args, *options.values)
 
-        arranged = also(Arrange.new(word:, args: args.dup.freeze, options: options.freeze))
+        arranged = also(Arrange.new(word:, args: Motion.own(args), options: options.transform_values { Motion.own(_1) }.freeze))
         arranged.tap { _1.motion.sample } # (what is wrong with it is said now)
       end
     end
 
     # An arranging word without a value.
     Arrange = Data.define(:word, :args, :options) do
-      def call(picture, _v) = Many.of(picture).public_send(word, *args, **options)
+      def call(picture, _v) = Many.of(picture, !%i[in_fan change_each].include?(word)).public_send(word, *args, **options)
     end
 
     # (one picture of a group comes without the group's look, as many[0] does)
@@ -1555,14 +1931,9 @@ module Asobi
       end
     end
 
-    # Its groups' pictures, each a part: a group of parts.
-    def many
-      group = Many.of(motion.sample)
-      motion.keep(group.size)
-      changing = motion.moments.any? { Many.of(motion.picture(_1)).style != group.style }
-      items = Array.new(group.size) { also(Pick.new(index: _1, style: changing)) }
-      Many.made(items.freeze, changing ? Style::NONE : group.style)
-    end
+    # Its groups' pictures, each a part: a group of parts. (Made once: every
+    # word of a group asks, and so does each picture of a part around it.)
+    def many = motion.group_of { grouped }
 
     def method_missing(name, ...)
       return super unless Many.method_defined?(name) && group?
@@ -1571,6 +1942,16 @@ module Asobi
     end
 
     def respond_to_missing?(name, all = false) = (Many.method_defined?(name) && group?) || super
+
+    private
+
+    def grouped
+      group = ValuePart.group_in(motion.sample)
+      motion.keep(group.size)
+      changing = motion.moments.any? { ValuePart.group_in(motion.picture(_1)).style != group.style }
+      items = Array.new(group.size) { also(Pick.new(index: _1, style: changing)) }
+      Many.made(items.freeze, changing ? Style::NONE : group.style)
+    end
   end
 
   module Clock
@@ -1583,7 +1964,7 @@ module Asobi
       def self.of(node) = new(part: node, art: node)
       def painted(colors, all) = colors.any?(Gradient) ? raise(Unexpressible) : super
 
-      def many
+      def many(_by_room = false)
         inside = art
         inside = inside.art while inside.is_a?(Transformed) || inside.is_a?(Styled)
         Clock.many?(inside) ? raise(Unexpressible) : Many.new([self])
@@ -1594,8 +1975,8 @@ module Asobi
       def outside(k, m)
         return super if k.positive? || part.is_a?(Motion) || part.is_a?(Room::Piece)
 
-        box = part.box(m)
-        box && widen.positive? ? box.grow_under(m, widen) : box
+        # (a line is wider around what gets bigger in it, as in the box of a group)
+        widen.positive? ? Style.around([part], { stroke: "line", stroke_width: widen * 2 }, m) : part.box(m)
       end
     end
 
@@ -1640,16 +2021,17 @@ module Asobi
     # The pictures of a value part, for each place of the value from 0 to 1.
     # Its room is the part's own (Strip#room), so nobody measures them. Those
     # that are kept stay to the end of the build, as they are not asked for
-    # in order (Canvas::Builder#look_along); a part made in a frame of your
-    # block is one of many, and keeps none.
+    # in order (Canvas::Builder#look_along).
     class Along < Film
       def initialize(places, &) = super(1.0, places, value: true, &)
-      def worth?(*) = super && Clock.building?
 
       private
 
       def draw(i, count) = [at(*moment(i, count)), nil]
       def let_go(_k) = nil
+
+      # (Seven places of 61 tell how wide a line gets on the way.)
+      def thicken(picture, k = 0) = (super if (k % 10).zero? || k == @count - 1)
     end
 
     class << self
@@ -1696,6 +2078,9 @@ module Asobi
           shifted = root && shifting(part, root, steps)
           next shifted if shifted
 
+          turned = Clock.framing? && around(part, root, steps)
+          next turned if turned
+
           key = shared_key(part.value, steps) if root && Clock.framing?
           one_more(part) unless key
           frames = held_frames(part, root, steps, key) if key || held?(root)
@@ -1717,6 +2102,30 @@ module Asobi
         return if @value_parts <= MOST_VALUE_PARTS
 
         raise Messages.error(ArgumentError, :value_many_parts, most: Check.commas(MOST_VALUE_PARTS), value: part.value.code)
+      end
+
+      # In a frame, a part each of whose pictures turns or grows around a point
+      # of its own (ValuePart::Around), as three: its pictures with that point
+      # at the origin, the turn, and the way back to where the point is. Only
+      # the turn is another in every frame, and all of them share the rest.
+      # nil when there is none, or a word after it can't be shared.
+      def around(part, root, steps)
+        return unless (last = steps.rindex { _1.is_a?(ValuePart::Around) })
+
+        turn = steps[last]
+        after = steps.drop(last + 1)
+        looks = after.all? { ValuePart::STILL.include?(_1.class) } ? after : []
+        under = steps.take(last).reduce(root) { |art, step| ValuePart.of(part.value, art, step) }
+        back = [ValuePart::Follow.new(part: under, anchor: turn.anchor, way: 1), *(after if looks.empty?)]
+        return unless (key = shared_key(part.value, back))
+
+        turned = Asobi.transform(Value.held(under, turn.anchor), turn.matrix)
+        frames = held_frames(part, turned, back, key) or return
+        frames = frames.with(room: roomy(frames.room))
+        node = React.new(turn: "value", fields: fields_of(part), child: frames)
+        looks.empty? ? node : unholed(still(looks.reduce(Held.of(node)) { |art, look| look.call(art, 0.0) }))
+      rescue Unexpressible
+        nil
       end
 
       # In your animate block a part is made anew for each frame, often of
@@ -1910,13 +2319,13 @@ module Asobi
   end
 
   # The words that make values, written without a receiver: by, on_beat,
-  # when_pressed and on_osc (see Value). With require "asobi" they work everywhere,
-  # like the shape words (Asobi::TopLevel makes them private methods of
-  # every object). Inside a class that includes Asobi::Art the same bare
+  # when_pressed, on_osc and on_midi (see Value). With require "asobi" they
+  # work everywhere, like the shape words (Asobi::TopLevel makes them private
+  # methods of every object). Inside a class that includes Asobi::Art the same bare
   # words are the picture's own reaction words, as spin is its own motion
   # word (Ruby finds Art's first), and with require "asobi/pure" Object has
-  # none: there, Asobi.by(...), Asobi.on_beat, Asobi.when_pressed(...)
-  # and Asobi.on_osc(...) make values (D15).
+  # none: there, Asobi.by(...), Asobi.on_beat, Asobi.when_pressed(...),
+  # Asobi.on_osc(...) and Asobi.on_midi(...) make values (D15).
   #
   # Values also keeps the names of the sliders a run of a sketch makes, in
   # the order it makes them (the code read from the top): the order the
@@ -1938,11 +2347,16 @@ module Asobi
     # :osc follows the first number OSC sends to an address (0 to 1, or
     # with in:, from that range), 0 until one comes (DESIGN.md section 17).
     #   by(:osc, "/bass"), by(:osc, "/note", in: 0..127)
+    # :midi follows a MIDI controller (DESIGN.md section 19): a knob or fader
+    # (cc:, 0 until it is turned), a pad or key (note:, how hard it is held),
+    # or how high the last key was. channel: is for one channel of it alone.
+    #   by(:midi, cc: 21), by(:midi, note: 36), by(:midi, :pitch), by(:midi, cc: 21, channel: 2)
     # A block is a mistake (:by_no_block): no Ruby runs while it plays.
-    def by(source, what = nil, toggle: nil, bands: nil, start: nil, in: nil)
+    def by(source, what = nil, toggle: nil, bands: nil, start: nil, in: nil, cc: nil, note: nil, channel: nil)
       Reactions.no_toggle(:by, toggle)
       range = binding.local_variable_get(:in)
-      found = bands.nil? ? Value.by(source, what, range, start) : Value.bands(source, bands, what, range, start)
+      midi = { cc:, note:, channel: }.compact
+      found = bands.nil? ? Value.by(source, what, range, start, midi) : Value.bands(source, bands, what, range, start, midi)
       return found unless block_given?
 
       listed = "by(:#{source}, bands: #{found.size}).map { |band| star.pulse.by(band) }" if bands
@@ -1970,6 +2384,17 @@ module Asobi
     def on_osc(address = nil, toggle: nil)
       Reactions.no_toggle(:on_osc, toggle)
       Value.osc_hit(address)
+    end
+
+    # A value that is 1 each time a pad or key of a MIDI controller is hit
+    # (any, without note:), or a button that sends a CC (cc:), and back to 0 in
+    # half a second, as on_beat; with toggle: true, each hit switches it as
+    # when_pressed's does (DESIGN.md section 19).
+    #   show flower, glitch: on_midi(note: 36)
+    # on_midi(:clock) is the beat of a DAW or a drum machine, for bpm:
+    #   bpm on_midi(:clock)
+    def on_midi(what = nil, cc: nil, note: nil, channel: nil, toggle: false)
+      Value.midi_hit(what, toggle, { cc:, note:, channel: }.compact)
     end
 
     # Every word of this module, made private wherever it is included
@@ -2133,8 +2558,8 @@ module Asobi
     end
   end
 
-  # Asobi.by(...), Asobi.on_beat, Asobi.when_pressed(...), Asobi.on_osc(...):
-  # values anywhere, also inside a class that includes Asobi::Art and with
-  # require "asobi/pure".
+  # Asobi.by(...), Asobi.on_beat, Asobi.when_pressed(...), Asobi.on_osc(...),
+  # Asobi.on_midi(...): values anywhere, also inside a class that includes
+  # Asobi::Art and with require "asobi/pure".
   extend Values
 end

@@ -41,6 +41,15 @@ class ManyTest < Minitest::Test
     assert_equal col, square(10).repeat(3).in_column(2)
   end
 
+  # With a gap so far below 0 that the next picture starts before this one,
+  # the line still stands around the origin.
+  def test_a_row_of_pictures_that_overlap_stays_centred
+    assert_box circle(10).repeat(3).in_row(gap: -40).bounds, -30, -10, 30, 10
+    assert_equal [20.0, 0.0, -20.0], circle(10).repeat(3).in_column(gap: -40).map { _1.bounds.cy.round(9) }
+    assert_box Asobi::Many.new([square(40), square(5)]).in_row(gap: -10).bounds, -20, -20, 20, 20
+    assert_box [[square(40)], [square(5)]].to_art(gap: -10).bounds, -20, -20, 20, 20
+  end
+
   def test_in_grid_auto_columns
     grid = square(10).repeat(5).in_grid
     xs = grid.map { _1.bounds.cx.round(6) }.uniq
@@ -354,5 +363,65 @@ class ManyTest < Minitest::Test
     assert_equal one, one.last
     assert_equal 0, one.first(0).size
     assert_raises(ArgumentError) { one.take(-1) }
+  end
+
+  # A picture that was made bigger has its line made bigger with it: 5 around a
+  # circle made 4 times as big is 20. The group's box had 5, and what was saved
+  # was cut at its edges.
+  def test_the_line_around_a_bigger_group_has_room
+    dots = circle(3) + circle(2)
+    wide = (3 * 4 + 10) * 2
+    assert_size dots.scale(4).outlined(:navy, width: 5).bounds, wide
+    assert_size circle(3).scale(4).outlined(:navy, width: 5).bounds, wide
+    assert_size ((dots.scale(2) + circle(1)).scale(2) + circle(1)).outlined(:navy, width: 5).bounds, wide
+    assert_size dots.scale(4).outlined(:navy, width: 5).opacity(0.5).bounds, wide
+    assert_size Asobi::Motion.extent(dots.scale(4).pulse(to: 1).one_by_one.outlined(:navy, width: 5)), wide
+    assert_size dots.scale(width: 4).outlined(:navy, width: 5).bounds, wide, 11
+    size = by(:slider, :size)
+    assert_size (circle(3 * size) + circle(1)).scale(4).outlined(:navy, width: 5).bounds, wide
+    assert_size (circle(3).scale(4).spin.when_clicked + circle(1)).outlined(:navy, width: 5).bounds, wide
+    [circle(3).scale(4).spin, circle(3).spin.scale(4), circle(3).scale(4).spin + circle(2), dots.scale(4).animate(2) { |d, t| d.rotate(t * 180) }].each do |moving|
+      assert_size Asobi::Motion.extent(moving.outlined(:navy, width: 5)), wide
+    end
+    # Not made bigger: as before.
+    assert_size dots.outlined(:navy, width: 5).bounds, 11
+    assert_size dots.scale(0.5).outlined(:navy, width: 5).bounds, 8
+    [:svg, :canvas].each do |renderer|
+      moving = dots.scale(4).fade(every: 2).one_by_one.outlined(:navy, width: 5)
+      assert_operator Asobi::Reel.of(moving, renderer:)["view"][2], :>=, wide, renderer
+    end
+  end
+
+  # The same where the motion, the value or the click makes it bigger: the
+  # whole loop counts, whichever frame was looked at first.
+  def test_the_line_around_what_grows_has_room
+    grow = ->(c, t) { c.scale(1 + (3 * t)) }
+    a, b = [0, 0.9].map do |first|
+      picture = circle(4).animate(1, &grow).outlined(:navy, width: 6)
+      picture.at(first)
+      picture.beside(square(10)).at(0.95).svg
+    end
+    assert_equal a, b
+    last = 1 + (3 * 59 / 60.0)
+    { circle(4).animate(1, &grow) => last, circle(4).pulse(to: 4) => 4, circle(4).pulse(to: 4).when_clicked => 4, circle(4).scale(1 + (3 * by(:mouse_x))) => 4,
+      (circle(4) + circle(1)).pulse(to: 2).animate(1) { |c, t| c.scale(1 + t) } => 2 * (1 + (59 / 60.0)) }.each do |picture, times|
+      [picture.outlined(:navy, width: 6), picture.repeat(2).outlined(:navy, width: 6)].each_with_index do |lined, i|
+        view = Asobi::Reel.of(lined, renderer: :canvas)["view"]
+        assert_operator view[2], :>=, 14 * times, "#{picture.inspect} #{i}"
+        assert_operator view[2], :<, 14 * times * 1.2, "#{picture.inspect} #{i}: no more than it needs"
+      end
+    end
+  end
+
+  def test_an_animate_block_runs_once_a_frame_with_a_line_around_it
+    runs = 0
+    dots = circle(3) + circle(2)
+    Asobi::Reel.of(dots.animate(1) { |c, t| (runs += 1) && c.scale(1 + t) }.outlined(:navy, width: 5).beside(circle(4)), renderer: :canvas)
+    assert_equal 60, runs
+  end
+
+  def assert_size(box, width, height = width)
+    assert_in_delta width, box.width, 1e-6
+    assert_in_delta height, box.height, 1e-6
   end
 end

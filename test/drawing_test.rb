@@ -12,7 +12,7 @@ class DrawingTest < Minitest::Test
     module_function
 
     %i[circle ellipse rect path text nothing transformed styled group].each do |name|
-      define_method(name) { |*args| [name, *args] }
+      define_method(name) { |*args, **named| [name, *args, *([named] unless named.empty?)] }
     end
   end
 
@@ -56,6 +56,22 @@ class DrawingTest < Minitest::Test
     end
     # Nothing to put anywhere: an empty text is centred whatever its align.
     assert_equal [:text, "", 16.0, "sans-serif", :center, 0.0, 0.0], step(text("").flush_to(x: :left))
+  end
+
+  # A weight and a spacing are said only for words that were given them, so a
+  # painter that knows neither still draws all the others. x is moved on by the
+  # room a browser puts after the last letter.
+  def test_text_with_a_weight_and_a_spacing
+    plain = data(text("ruby"))
+    assert_equal plain.merge("weight" => 700), data(text("ruby", weight: :bold))
+    assert_equal plain.merge("spacing" => 4.0, "x" => 2.0), data(text("ruby", spacing: 4))
+    assert_equal [:text, "ruby", 16.0, "sans-serif", :center, -1.5, 0.0, { weight: 300, spacing: -3.0 }], step(text("ruby", weight: 300, spacing: -3))
+    words = text("ruby", weight: :bold, spacing: 4)
+    box = words.bounds
+    { left: box.x0, right: box.x1 + 4, bottom: 2.0, top_left: box.x0, bottom_right: box.x1 + 4 }.each do |side, x|
+      flush = words.flush_to(x: side.to_s[/left|right/]&.to_sym, y: side.to_s[/top|bottom/]&.to_sym)
+      assert_equal [700, 4.0, side.to_s, x], data(flush).values_at("weight", "spacing", "origin", "x")
+    end
   end
 
   def test_path_commands_and_fill_rule

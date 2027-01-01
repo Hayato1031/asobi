@@ -33,6 +33,8 @@ module Asobi
       # A motion word on +source+ (a picture, or a Motion).
       #   is        :spin :pulse :sway :orbit :fade :flash :bounce :drift :shift_color
       #   every     its own loop in seconds (Float; beats already seconds)
+      #   beats     the Beats its loop was written in, or nil (seconds): the
+      #             whole word is in beats then, one_by_one's gap too
       #   params    its numbers (Symbol keys): clockwise (false only), to, by,
       #             radius, from, height, dx, dy; shift_color from/to (CSS
       #             colours), more (the third colour on, when there are)
@@ -51,15 +53,19 @@ module Asobi
       #   effect    ->(picture, phase, alone) { picture }: the word on one
       #             picture at one point of its loop (+alone+: one picture
       #             of a one_by_one group, moved to the origin)
-      Word = Data.define(:is, :every, :params, :farthest, :source, :stagger, :step, :effect)
+      Word = Data.define(:is, :every, :params, :farthest, :source, :stagger, :step, :effect, :beats) do
+        def initialize(is:, every:, params:, farthest:, source:, stagger:, step:, effect:, beats: nil) = super
+      end
 
       # A block that draws every moment:
       #   kind :animate  block(picture, t) over +every+ (t from 0.0 to 1.0);
       #                  +source+ is the picture or Motion it gets
       #   kind :motion   Asobi.motion's block(seconds); no source
-      #   step, stagger, effect  as for Word (for :motion, step is
+      #   step, stagger, effect, beats  as for Word (for :motion, step is
       #                  ->(seconds) { ... } and effect is nil)
-      Frames = Data.define(:kind, :every, :source, :stagger, :step, :effect)
+      Frames = Data.define(:kind, :every, :source, :stagger, :step, :effect, :beats) do
+        def initialize(kind:, every:, source:, stagger:, step:, effect:, beats: nil) = super
+      end
 
       # Pictures put together (a picture word, an arranging word, +, to_art
       # ...): +block+ gets the parts' pictures (Rooms for the moving ones)
@@ -99,11 +105,12 @@ module Asobi
       # The other fields are those of Asobi::Reaction (slider, toggle and
       # beat too: flower.spin.pulse.when_pressed("1", toggle: true); band
       # and bands: flower.spin.pulse.by(by(:music, bands: 8)[3]); osc, lo,
-      # hi and hit: flower.spin.pulse.on_osc("/kick"); sent:
+      # hi and hit: flower.spin.pulse.on_osc("/kick"); midi:
+      # flower.spin.pulse.on_midi(note: 36); sent:
       # flower.spin.pulse.when_clicked.sending("/note", 60); and once:
       # flower.spin.pulse.when_hovered).
       React = Data.define(:source, :targets, :turn, :key, :from, :what, :sound, :slider, :toggle, :beat, :band, :bands,
-                          :osc, :lo, :hi, :hit, :sent, :once, :curve)
+                          :osc, :midi, :lo, :hi, :hit, :sent, :once, :curve)
     end
 
     # The plan of this motion (a Plan::...). Internal: for a canvas build.
@@ -129,9 +136,10 @@ module Asobi
                                                          example: "Asobi.motion(2) { |seconds| circle.rotate(seconds * 180) }")
       end
 
-      seconds = Motion.seconds(every, :motion, :every, "Asobi.motion(2) { |seconds| ... }")
-      setup(seconds, block, nil,
-            Plan::Frames.new(kind: :motion, every: seconds, source: nil, stagger: nil, step: block, effect: nil))
+      loop = Motion.length(every, :motion, :every, "Asobi.motion(2) { |seconds| ... }")
+      seconds = loop.to_f
+      setup(seconds, block, nil, Plan::Frames.new(kind: :motion, every: seconds, source: nil, stagger: nil, step: block,
+                                                  effect: nil, beats: (loop if loop.is_a?(Beats))))
     end
 
     # Seconds until the motion is back where it started (a positive Float).
@@ -208,7 +216,7 @@ module Asobi
     # their farthest point). Worked out once.
     def room(range = nil)
       found = measured(range)
-      found.is_a?(Clock::Pending) ? @rooms[range] = Memo.during { found.box } : found
+      found.is_a?(Clock::Pending) ? @rooms[range] = Memo.during { told(found, range) } : found
     rescue Clock::Unkept # its frames another way (measured_by) will not do
       @rooms.delete(range)
       raise if Clock.again? # nor what a room around it was about to be measured from
@@ -222,7 +230,7 @@ module Asobi
     def measured(range = nil)
       @rooms ||= {}
       found = @rooms[range]
-      return @rooms[range] = found.box if found.is_a?(Clock::Pending) && found.done?
+      return @rooms[range] = told(found, range) if found.is_a?(Clock::Pending) && found.done?
       return found if @rooms.key?(range)
 
       found = Memo.during { Motion.room_of(self, range) }
@@ -233,6 +241,13 @@ module Asobi
 
     # Is room(+range+) worked out already? Internal.
     def room_known?(range = nil) = !@rooms.nil? && @rooms.key?(range) && !measured(range).is_a?(Clock::Pending)
+
+    # How many times thicker a line gets in the frames the room is measured
+    # from (all of them: the room is). Internal.
+    def frames_times(range)
+      room(range)
+      (@times && @times[range]) || (film.done? ? film.times : 1.0)
+    end
 
     # The room is measured by +film+ from now on, which makes the motion's
     # frames another way (Clock::Builder#live_frames); nil: as it was at
@@ -246,7 +261,7 @@ module Asobi
     # What was worked out about the room goes: it may come from frames that
     # could not be kept after all (Clock::Builder#tree). Internal.
     def forget_room
-      @rooms = @room_reaches = nil
+      @rooms = @room_reaches = @scale_bounds = @times = nil
       %i[@item_rooms @item_reaches].each { remove_instance_variable(_1) if instance_variable_defined?(_1) }
     end
 
@@ -301,7 +316,10 @@ module Asobi
       define_method(word) do |*args, **options, &block|
         args = args.map { Motion.own(_1) } # (asked again at every moment)
         options = options.transform_values { Motion.own(_1) }
-        changed = Motion.combine([self]) { |(node)| Many.of(node).public_send(word, *args, **options, &block) }
+        stay = %i[in_fan change_each].include?(word)
+        changed = Motion.combine([by_room(nested: stay)]) do |(node)|
+          Many.of(node, !stay).public_send(word, *args, **options, &block)
+        end
         changed.at(0) # say what is wrong now, not when playing
         changed
       end
@@ -362,12 +380,13 @@ module Asobi
         picked = picked&.trail(count: plan.count, gap: plan.tidy ? nil : plan.gap)
         picked && sent ? picked.carrying(sent) : picked
       else
-        now = Many.of(at(0)) # the pictures at 0 seconds
+        given = by_room(nested: true)
+        now = Many.of(given.at(0)) # the pictures at 0 seconds
         return by_numbers(picked_numbers(now, word, &block)) if block
         return nil if now.public_send(word, *args).nil? # (a wrong count says so here, now)
 
         kept = moved_look
-        Motion.combine([self]) do |(node)|
+        Motion.combine([given]) do |(node)|
           group = Many.of(node)
           picked = group.public_send(word, *args)
           look = group.style.slice(*kept)
@@ -411,7 +430,7 @@ module Asobi
     # The pictures +numbers+ of the group at every moment, each where it
     # stands, with the group's style (as Many's picking keeps it).
     def by_numbers(numbers)
-      Motion.combine([self]) do |(node)|
+      Motion.combine([by_room(nested: true)]) do |(node)|
         group = Many.of(node)
         Many.new(numbers.filter_map { group.items[_1] }, group.style)
       end
@@ -593,13 +612,15 @@ module Asobi
       # or nil for one that goes one way round. +is+ and +params+ name the
       # word and its numbers for the plan; without +is+ it is your own block
       # (animate), which gets a moving picture as a Room (a hole:
-      # Asobi::Room).
+      # Asobi::Room). +period+ is its loop: seconds, or Beats (Motion.period).
       def word(receiver, period, farthest: nil, is: nil, params: {}, &effect)
         source = reach(receiver)
+        beats = period if period.is_a?(Beats)
         period = period.to_f
         every = source.is_a?(Motion) ? lcm_period([source.every, period]) : period
         live = is.nil? && source.is_a?(Motion)
         make = lambda do |gap|
+          source = source.by_room if gap && source.is_a?(Motion)
           # (a group whose places follow a value is one part, but one_by_one wants its pictures)
           given = (Value.many(source) if gap) || source
           step = lambda do |node, t, own|
@@ -607,7 +628,7 @@ module Asobi
             if gap && node.is_a?(Many) && node.size > 1
               unit = gap == :even ? period / node.size : gap
               items = node.items.each_with_index.map do |item, i|
-                on_its_own(item, t) { |alone| effect.call(alone, phase(own - i * unit, period), true) }
+                on_its_own(item, t, pivot(params)) { |alone| effect.call(alone, phase(own - i * unit, period), true) }
               end
               Many.new(items, node.style)
             else
@@ -617,9 +638,9 @@ module Asobi
           plan =
             if is
               Plan::Word.new(is:, every: period, params: params.freeze, farthest:, source: given, stagger: gap, step:,
-                             effect:)
+                             effect:, beats:)
             else
-              Plan::Frames.new(kind: :animate, every: period, source: given, stagger: gap, step:, effect:)
+              Plan::Frames.new(kind: :animate, every: period, source: given, stagger: gap, step:, effect:, beats:)
             end
           build(every, stagger: gap ? nil : make, plan:) do |t|
             node = given.is_a?(Motion) ? given.at(t) : given
@@ -632,17 +653,56 @@ module Asobi
 
       # +item+ moved so the centre of its box is at the origin, changed by
       # the block, then moved back: the change happens around its own centre.
-      def on_its_own(item, t)
+      # +home+: the point of a part that follows a value that is at the
+      # origin instead (pivot).
+      def on_its_own(item, t, home = :center)
         box = item.box(IDENTITY)
         return node_at(yield(item), t) unless box
 
-        homed, back = Value.alone(item, box)
+        homed, back = Value.alone(item, home)
         return back.call(node_at(yield(homed), t)) if back
 
         x = box.cx
         y = box.cy
         alone = Asobi.transform(item, Affine.translate(-x, -y))
         Asobi.transform(node_at(yield(alone), t), Affine.translate(x, y))
+      end
+
+      # The pulse (a Motion) that moves the group in +node+, a picture with Rooms,
+      # around a point that follows a value (Art#pulse), or nil.
+      def pulse_at_value(node)
+        case node
+        when Transformed, Styled then pulse_at_value(node.art)
+        when ValuePart
+          base = node.motion.base
+          return pulse_at_value(base) unless node.motion.step.is_a?(ValuePart::Follow) && base.is_a?(Room)
+
+          base.part if node.group?
+        when Room
+          source, = node.part.made_of if node.part.is_a?(Motion)
+          pulse_at_value(source.roomy(0.0)) if source.is_a?(Motion) && source.held?
+        end
+      end
+
+      # The word or the trail that made +plan+, on another +source+.
+      def again(plan, source)
+        return source.trail(count: plan.count, gap: plan.tidy ? nil : plan.gap) if plan.is_a?(Plan::Trail)
+
+        words = plan.is_a?(Plan::Word) ? { farthest: plan.farthest, is: plan.is, params: plan.params } : {}
+        made = word(source, plan.beats || plan.every, **words, &plan.effect)
+        plan.stagger ? made.stagger_by(plan.stagger) : made
+      end
+
+      # The point of a picture that a word with +params+ goes around after
+      # one_by_one, when that is a named one (pulse(from: :bottom)).
+      def pivot(params) = params[:from].is_a?(Symbol) ? params[:from] : :center
+
+      # The room of a pulse to +w+ times the width and +h+ times the height
+      # from the +anchor+ of +art+, a part each of whose pictures has its own.
+      def pulsed_room(art, anchor, w, h)
+        boxes = Value.whole(art).motion.boxes.compact
+        grown = ValuePart::Around.new(matrix: Affine.scale(w, h || w), anchor:)
+        Box.union(boxes + boxes.map { grown.moved(_1, nil) })
       end
 
       # --- the words' formulas, shared with the clock parts (Clock.at) ----
@@ -826,6 +886,25 @@ module Asobi
         capped_reach(found, room)
       end
 
+      # Motion#scale_bound.
+      def scale_of(motion, range)
+        case (plan = motion.plan)
+        when Plan::Word
+          source = plan.source
+          inner = source.is_a?(Motion) ? source.scale_bound : Style.thickest(Asobi.art(source))
+          return plan.is == :pulse ? inner * pulse_times(plan.params) : inner
+        when Plan::Combine
+          found, baked = Room.watching_bakes { Style.thickest(motion.roomy(0.0, range)) }
+          return found unless baked
+        when Plan::Trail then return plan.source.scale_bound(range)
+        when Plan::React then return plan.source.scale_bound(plan.turn == "value" ? :peak : nil)
+        end
+        motion.frames_times(range)
+      end
+
+      # How many times bigger a pulse (+p+: its params) makes its picture.
+      def pulse_times(p) = [1.0, p[:to], p[:height]].compact.max
+
       # How far +picture+ reaches from the centre of the box +b+.
       def reach_about(picture, b) = Room.reach(picture, Affine.translate(-b.cx, -b.cy))
 
@@ -884,7 +963,21 @@ module Asobi
       # one_by_one: each picture does the word around its own centre.
       def staggered_room(motion)
         rooms = staggered_rooms(motion)
-        rooms ? Box.union(rooms) : motion.film
+        rooms ? dressed(Box.union(rooms), motion.plan) : motion.film
+      end
+
+      # +room+, of the pictures that do the word of +plan+ one by one, with the
+      # line of their group around it (as wide as a pulse makes it) and what
+      # its effects add.
+      def dressed(room, plan)
+        group = plan.source
+        return room unless room && group.is_a?(Many) && group.size > 1
+
+        if Style.stroked?(group.style)
+          times = plan.is == :pulse ? pulse_times(plan.params) : 1.0
+          room = room.grow(Style.stroke_width(group.style) / 2.0 * times * group.layers.map { Style.thickest(_1) }.max)
+        end
+        Effects.grow(room, group.style[:effects], IDENTITY)
       end
 
       # The room of each picture of a one_by_one, or nil when its source
@@ -899,7 +992,8 @@ module Asobi
           box = item.box(IDENTITY)
           next nil unless box
 
-          homed, back = Value.alone(item, box)
+          homed, back = Value.alone(item, pivot(plan.params))
+          next pulsed_room(item, *plan.params.values_at(:from, :to, :height)) if back && pivot(plan.params) != :center
           if back
             r = (local = homed.box(IDENTITY)) && word_room(plan.is, alone_params(plan.params, local), local, homed)
             next r&.alike { back.call(Asobi.transform(Space.new(_1.width, _1.height), Affine.translate(_1.cx, _1.cy))).box(IDENTITY) }
@@ -952,6 +1046,7 @@ module Asobi
 
         found, baked = Room.watching_bakes do
           picture = source.roomy(0.0)
+          picture = Value.many(picture) || picture
           next unless picture.is_a?(Many)
 
           boxes = picture.items.map { _1.box(IDENTITY) }
@@ -978,7 +1073,7 @@ module Asobi
           elsif plan.stagger && source.is_a?(Many) && source.size > 1
             source.items.each_with_index.map do |item, i|
               box = item.box(IDENTITY)
-              next nil unless box && rooms[i] && !Value.alone(item, box)
+              next nil unless box && rooms[i] && !Value.alone(item, pivot(plan.params))
 
               home = ->(b) { b.moved(-box.cx, -box.cy) }
               word_reach(plan.is, alone_params(plan.params, home.call(box)), home.call(box), reach_about(item, box),
@@ -1009,6 +1104,15 @@ module Asobi
         end
       end
 
+      # The first reaction (a Plan::React) in what +motion+ is made of, or nil.
+      def reaction_in(motion)
+        case (plan = motion.plan)
+        when Plan::React then plan
+        when Plan::Combine then plan.parts.grep(Motion).each { |part| found = reaction_in(part) and return found } && nil
+        when Plan::Word, Plan::Frames, Plan::Trail then reaction_in(plan.source) if plan.source.is_a?(Motion)
+        end
+      end
+
       # Does anything of +motion+ still play on the page clock when the
       # motions in +moved+ follow a reaction?
       def page_clock?(motion, moved)
@@ -1036,7 +1140,7 @@ module Asobi
       # A reaction word on +motion+ (when_clicked ...): a Reaction when
       # nothing is left on the page clock, else a Motion (D1).
       def react(motion, turn:, key: nil, from: nil, what: nil, sound: nil, slider: nil, toggle: nil, beat: nil, band: nil,
-                bands: nil, osc: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil)
+                bands: nil, osc: nil, midi: nil, lo: nil, hi: nil, hit: nil, sent: nil, once: nil, curve: nil)
         word = Reactions.word(turn, once)
         early = sent_by(motion) and raise sent_early(early, word)
 
@@ -1047,21 +1151,22 @@ module Asobi
 
         moving = moved.to_h { [_1, true] }.compare_by_identity
         unless page_clock?(motion, moving)
-          return Reaction.new(motion:, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:, band:, bands:, osc:, lo:, hi:,
-                              hit:, sent:, once:, curve:)
+          return Reaction.new(motion:, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:, band:, bands:, osc:, midi:, lo:,
+                              hi:, hit:, sent:, once:, curve:)
         end
 
         plan = Plan::React.new(source: motion, targets: moved.freeze, turn:, key:, from:, what:, sound:, slider:, toggle:, beat:,
-                               band:, bands:, osc:, lo:, hi:, hit:, sent:, once:, curve:)
+                               band:, bands:, osc:, midi:, lo:, hi:, hit:, sent:, once:, curve:)
         build(lcm_period(page_loops(motion, moving)), plan:, seed: motion.seed) { |t| motion.moment(t, resting(plan)) }
       end
 
       # The second of its own loop at which each motion that +plan+ (a
-      # Plan::React) moves waits for it: 0, or for a value where that starts
-      # (a hair before the end of a loop, which is its start again).
-      def resting(plan)
+      # Plan::React, or a Reaction with its +targets+) moves waits for it: 0,
+      # or for a value where that starts (a hair before the end of a loop,
+      # which is its start again).
+      def resting(plan, targets = plan.targets)
         place = plan.turn == "value" ? Value.resting(plan) : 0.0
-        plan.targets.to_h { |motion| [motion, place * (motion.peak || (motion.every * (1 - 1e-8)))] }.compare_by_identity
+        targets.to_h { |motion| [motion, place * (motion.peak || (motion.every * (1 - 1e-8)))] }.compare_by_identity
       end
 
       # Where in its loop a motion of +period+ is at time +t+: 0.0 up to 1.0.
@@ -1097,28 +1202,60 @@ module Asobi
         lcm > LONGEST ? periods.max.to_f : lcm.to_f
       end
 
+      # The loops of the words and blocks of +motion+, each once: their
+      # Plan::Words and Plan::Frames.
+      def loops(motion)
+        found = {}.compare_by_identity
+        left = [motion]
+        until left.empty?
+          one = left.pop # (a still picture, or nil: what Asobi.motion is made from)
+          next if !one.is_a?(Motion) || found.key?(one)
+
+          found[one] = plan = one.plan
+          plan.is_a?(Plan::Combine) ? left.concat(plan.parts) : left << plan.source
+        end
+        found.values.select { _1.is_a?(Plan::Word) || _1.is_a?(Plan::Frames) }
+      end
+
+      # The whole loop of +motion+ as Beats when everything in it is written
+      # in beats, else nil.
+      def whole_beats(motion)
+        found = loops(motion).map(&:beats)
+        return if found.empty? || found.any?(&:nil?)
+
+        tempo = found.first.bpm
+        Beats.new(motion.every * tempo / 60, tempo, motion.every)
+      end
+
       # A number of seconds (more than 0), or a teaching error.
       def seconds(value, word, name, example)
-        Check.number(value, word:, name:, example:, min: 0, of: :time)
-        unless value.positive?
+        found = Check.number(value, word:, name:, example:, of: :time)
+        unless found.positive? # (1r / 10**400 is 0 as a Float)
           raise Messages.error(ArgumentError, :need_positive, word:, name:, example:, got: value.inspect)
         end
 
-        value.to_f
+        found
       end
 
-      # The loop of a motion word in seconds: +every+ (seconds; the word's
-      # +default+ when nil), or +beats+ at the tempo now (see Asobi::Tempo),
-      # never both. +example+ shows every:, +in_beats+ shows beats:.
-      #   Motion.period(:spin, nil, 8, 4, "spin(every: 4)", "spin(beats: 8)")   # 4.0 at 120 bpm
+      # A loop, checked: a Float of seconds, or the Beats it was given as.
+      def length(value, word, name, example)
+        found = seconds(value, word, name, example)
+        value.is_a?(Beats) ? value : found
+      end
+
+      # The loop of a motion word: +every+ (seconds, a Float, or Beats, as
+      # they are; the word's +default+ when nil), or +beats+ at the tempo now
+      # (Beats, see Asobi::Tempo), never both. +example+ shows every:,
+      # +in_beats+ shows beats:.
+      #   Motion.period(:spin, nil, 8, 4, "spin(every: 4)", "spin(beats: 8)")   # 4.0 seconds at 120 bpm
       def period(word, every, beats, default, example, in_beats)
-        return seconds(every.nil? ? default : every, word, :every, example) if beats.nil?
+        return length(every.nil? ? default : every, word, :every, example) if beats.nil?
         unless every.nil?
-          raise Messages.error(ArgumentError, :every_and_beats, word:, every: Check.shown(every), beats: Check.shown(beats),
+          raise Messages.error(ArgumentError, :every_and_beats, word:, every: Check.shown(Beats.plain(every)), beats: Check.shown(beats),
                                                                  example: in_beats)
         end
 
-        Tempo.seconds(beats, word:, name: :beats, example: in_beats)
+        Tempo.beats(beats, word:, name: :beats, example: in_beats)
       end
 
       # The size of a picture or motion, as a Box (nil when empty).
@@ -1183,6 +1320,27 @@ module Asobi
       end
     end
 
+    # This motion as a word gets it that takes the pictures of its group apart.
+    # A pulse of a whole group from a point of it that moves with a value
+    # (ring.pulse(from: :bottom), where the ring follows one) goes from that
+    # point of the ring's room then, as it did up to 0.5.3 and as a still size
+    # does (Value.by_room): each picture has a room of its own so. With +nested+
+    # (for the words that leave the pictures in their places) only where there
+    # is another value, around the pulse or in the ring, or a block of yours or
+    # a trail around it: every place of one (each frame of the block) would
+    # have all the places of the other again. Internal.
+    def by_room(nested: false)
+      return self unless held?
+
+      node = roomy(0.0)
+      if nested && !framed?
+        root, (step,) = Value.whole(node)&.motion&.chain
+        node = root unless step.is_a?(ValuePart::Follow) && step.part.motion.inner
+      end
+      pulse = node && Motion.pulse_at_value(node)
+      pulse ? Motion.quietly(@seed) { around_room(pulse) } : self
+    end
+
     # Each picture's room when this motion moves the pictures of a group
     # one by one alike (a motion word on a Many, or one_by_one): an Array
     # of Boxes (nil for an empty picture), or nil when it does not.
@@ -1200,13 +1358,55 @@ module Asobi
       @item_reaches = Memo.during { Motion.item_reaches_of(self) }
     end
 
-    # How much the motion can enlarge what it moves (a pulse to 2: 2; one
-    # to 2 across and 4 down: 4).
-    def scale_bound
-      return 1.0 unless @plan.is_a?(Plan::Word)
+    # How many times thicker a line put on the motion may get in it at any
+    # moment of its loop: what it moves was made bigger (Style.thickest), and
+    # a pulse to 2 doubles it (one to 2 across and 4 down: 4). For your own
+    # block it is what its frames said as they were measured for the room
+    # (Clock::Film#times), so no block runs again. +range+: as for room.
+    def scale_bound(range = nil)
+      (@scale_bounds ||= {})[range] ||= Memo.during { Motion.scale_of(self, range) }
+    end
 
-      inner = @plan.source.is_a?(Motion) ? @plan.source.scale_bound : 1.0
-      @plan.is == :pulse ? inner * [1.0, @plan.params[:to], @plan.params[:height]].compact.max : inner
+    # What this motion is made of: the pictures put together, or what its word
+    # is on (none for one that reacts). Internal.
+    def made_of
+      case @plan
+      when Plan::Combine then @plan.parts
+      when Plan::Word, Plan::Frames, Plan::Trail then [@plan.source]
+      else []
+      end
+    end
+
+    # Is there a pulse in this motion that has another way (with_room)? Internal.
+    def held? = defined?(@held) ? @held : (@held = !@rooms_way.nil? || made_of.any? { _1.is_a?(Motion) && _1.held? })
+
+    # Is there a block of yours (animate), or a trail, around such a pulse?
+    # Internal.
+    def framed?
+      whole = @plan.is_a?(Plan::Frames) || @plan.is_a?(Plan::Trail)
+      made_of.any? { _1.is_a?(Motion) && _1.held? && (whole || _1.framed?) }
+    end
+
+    # This motion with +pulse+ in it (Motion.pulse_at_value) as it is around
+    # the point of the room; itself when that is not in it. Internal.
+    def around_room(pulse)
+      parts = made_of
+      changed = parts.map { _1.is_a?(Motion) && _1.held? ? _1.around_room(pulse) : _1 }
+      made = if @rooms_way&.first.equal?(pulse) then @rooms_way.last.call
+             elsif changed.zip(parts).all? { |one, other| one.equal?(other) } then return self
+             elsif @plan.is_a?(Plan::Combine) then Motion.combine(changed, &@plan.block)
+             else Motion.again(@plan, changed.first)
+             end
+      sent ? made.carrying(sent) : made
+    end
+
+    # +way+ makes the motion that +pulse+, in this one, is around the point of
+    # its room (by_room); also what one_by_one staggers, which gives each
+    # picture its own point. Internal.
+    def with_room(pulse, &way)
+      @rooms_way = [pulse, way]
+      @stagger = ->(gap) { way.call.stagger_by(gap) }
+      self
     end
 
     def staggerable? = !@stagger.nil?
@@ -1220,6 +1420,14 @@ module Asobi
       return moment(t, rest, react) if @plan.is_a?(Plan::Combine)
 
       Room.make(self, Room.resolve(moment(t, rest, react)))
+    end
+
+    # The room that +film+ measured; how much bigger its pictures got stays
+    # with the motion too (frames_times).
+    def told(film, range)
+      box = film.box
+      (@times ||= {})[range] = film.times if film.is_a?(Clock::Film)
+      box
     end
 
     # The picture at +t+ (+at_end+: the end of the loop) with its Rooms as
@@ -1258,7 +1466,8 @@ module Asobi
   # Each takes its loop in seconds (every:, or the first number where that
   # is the loop) or in beats at the tempo (beats:, see Asobi::Tempo), not
   # both:  flower.spin(every: 4), flower.spin(4), flower.spin(beats: 8).
-  # Beats become seconds when the word is called, so write bpm first.
+  # Beats become seconds when the word is called, so write bpm first. (Only
+  # a loop in beats follows beats that come from outside: Asobi::Tempo.)
   #
   # Each takes ease: too, how it goes along its way (Asobi::Ease: :smooth,
   # :linear, :snap, :bounce):  flower.spin(beats: 4, ease: :snap) turns
@@ -1277,8 +1486,8 @@ module Asobi
 
     # Grow to +to+ times the size and back. With width: or height:, grow
     # one way more than the other (as scale does: what is not given is
-    # +to+, or 1); with from:, from that point of the picture (its box, or
-    # for a picture in motion its room), not the origin:
+    # +to+, or 1); with from:, from that point of the picture (its box, where
+    # its value is; for a picture in motion its room), not the origin:
     #   bar.pulse(height: 4, from: :bottom)   grows up from its foot
     # After one_by_one, each picture grows from its own point.
     def pulse(every_ = nil, every: nil, beats: nil, to: nil, width: nil, height: nil, from: :origin, ease: nil)
@@ -1292,15 +1501,23 @@ module Asobi
       eased = Ease.check(ease, word: :pulse, default: :smooth)
       w = width || to || 1
       h = height || to || 1
-      params = Motion.eased({ to: w.to_f }, eased)
-      params[:height] = h.to_f unless h.to_f == w.to_f
-      point = Motion.anchor_point(anchor) { Motion.extent(self) }
-      params.merge!(from: anchor) if anchor.is_a?(Symbol) ? anchor != :origin : point
-      params[:point] = point if point
-      Motion.word(self, period, farthest: 0.5, is: :pulse, params:) do |art, p, alone|
-        around = alone ? Motion.anchor_point(anchor) { art.box(IDENTITY) } : point
-        Asobi.transform(art, Motion.pulse_matrix(w, h, Ease.there_and_back(eased, p), around))
+      still = Motion.reach(self)
+      homed, back = Value.alone(still, anchor) if anchor.is_a?(Symbol) && anchor != :origin
+      around_room = lambda do
+        params = Motion.eased({ to: w.to_f }, eased)
+        params[:height] = h.to_f unless h.to_f == w.to_f
+        point = Motion.anchor_point(anchor) { Motion.extent(self) }
+        params.merge!(from: anchor) if anchor.is_a?(Symbol) ? anchor != :origin : point
+        params[:point] = point if point
+        Motion.word(self, period, farthest: 0.5, is: :pulse, params:) do |art, p, alone|
+          around = alone ? Motion.anchor_point(anchor) { art.box(IDENTITY) } : point
+          Asobi.transform(art, Motion.pulse_matrix(w, h, Ease.there_and_back(eased, p), around))
+        end
       end
+      return around_room.call unless back
+
+      pulse = homed.pulse(every: period, width: w, height: h, from:, ease:)
+      Asobi.change(pulse) { |art| back.call(art, Motion.pulsed_room(still, anchor, w, h)) }.with_room(pulse, &around_room)
     end
 
     # Rock +by+ degrees one way, then the other.

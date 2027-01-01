@@ -287,10 +287,10 @@ module Asobi
             "使ってください。例：knob = by(:slider, :size)"
       },
       too_many_toggles: {
-        en: "This picture switches with %{count} keys (toggle: true), more than the 16 asobi can keep. " \
-            "Use fewer keys: one key can switch many motions, like [flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)",
-        ja: "この絵で toggle: true に使うキーは %{count} 個で、16 個を超えています。キーを減らしてください。" \
-            "1つのキーでいくつもの動きを入・切できます。例：[flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)"
+        en: "This picture switches with %{count} keys and pads (toggle: true), more than the 16 asobi can keep. " \
+            "Use fewer: one can switch many motions, like [flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)",
+        ja: "この絵で toggle: true に使うキーとパッドは %{count} 個で、16 個を超えています。減らしてください。" \
+            "1つでいくつもの動きを入・切できます。例：[flower.spin, dot.pulse].to_art.when_pressed(\"1\", toggle: true)"
       },
       bad_toggle: {
         en: "toggle: can be true or false (true: each press switches it on or off), " \
@@ -313,10 +313,11 @@ module Asobi
       svg_values: {
         en: "Sliders, switches (toggle: true), the bands of a sound (bands:), values from when_pressed and on_beat, " \
             "numbers and sums that follow a value (circle(10 + by(:mouse_x) * 40)), " \
-            "and OSC (by(:osc, ...), on_osc) play only on the Canvas renderer. Leave out renderer: :svg, like show flower",
+            "beats from outside (bpm on_osc(\"/beat\")), " \
+            "OSC (by(:osc, ...), on_osc) and MIDI (by(:midi, ...), on_midi) play only on the Canvas renderer. Leave out renderer: :svg, like show flower",
         ja: "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値・" \
-            "値に合わせて変わる数と計算（circle(10 + by(:mouse_x) * 40)）・OSC（by(:osc, ...)・on_osc）は " \
-            "Canvas でだけ動きます。renderer: :svg を外してください。例：show flower"
+            "値に合わせて変わる数と計算（circle(10 + by(:mouse_x) * 40)）・外から来る拍（bpm on_osc(\"/beat\")）・" \
+            "OSC（by(:osc, ...)・on_osc）・MIDI（by(:midi, ...)・on_midi）は Canvas でだけ動きます。renderer: :svg を外してください。例：show flower"
       },
       bands_on_motion: {
         en: "bands: makes a list of values, one for each band, so it can't move one motion. " \
@@ -508,13 +509,19 @@ module Asobi
     def talk(value, word, name, example) = { word:, name:, example:, got: shown(value) }
 
     # +thing+ as a message shows it: as Ruby does, but a value, also one in an
-    # Array, as the sketch has it (by(:music, :low) * 10).
-    def shown(thing)
+    # Array, as the sketch has it (by(:music, :low) * 10), and a picture by
+    # that name alone (Ruby writes out all that is in it). An Array inside
+    # itself, or three deep (+around+: the ones it is in), is only [...].
+    def shown(thing, around = [])
       return thing.code if thing.is_a?(Value)
-      return thing.inspect unless thing.is_a?(Array) && thing.any?(Value)
+      return a_picture if Art === thing
+      return thing.inspect unless thing.is_a?(Array) && thing.any? { Value === _1 || Art === _1 || Array === _1 }
+      return "[...]" if around.size > 2 || around.any? { _1.equal?(thing) }
 
-      "[#{thing.map { _1.is_a?(Value) ? _1.code : _1.inspect }.join(", ")}]"
+      "[#{thing.first(8).map { shown(_1, [*around, thing]) }.join(", ")}#{", ..." if thing.size > 8}]"
     end
+
+    def a_picture = Messages.language == :ja ? "絵" : "a picture"
 
     # The error for +value+, which is no number: :need_number, or for a value
     # that is one while the picture plays what SETTLED says (+of+: see above).

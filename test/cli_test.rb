@@ -150,6 +150,20 @@ class CliTest < Minitest::Test
     JSON.parse(out.lines.last)
   end
 
+  # gets reads the files named in ARGV, when there are any: it read the sketch.
+  def test_a_sketch_asks_the_keyboard
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "f.rb"), "show circle\n")
+      File.write(File.join(dir, "ask.rb"), <<~RUBY)
+        require "asobi"
+        require "asobi/live"
+        Asobi::Live.define_singleton_method(:run) { |file, **| puts [file, gets].inspect }
+      RUBY
+      out, err, = capture3_utf8({}, RbConfig.ruby, "-I", LIB, "-r", File.join(dir, "ask.rb"), EXE, "--no-open", "f.rb", chdir: dir, stdin_data: "Hana\n")
+      assert_equal ["f.rb", "Hana\n"].inspect, out.lines.last&.chomp, err
+    end
+  end
+
   def test_osc_options_reach_the_live_view
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "f.rb"), "show circle\n")

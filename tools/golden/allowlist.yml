@@ -245,3 +245,43 @@
 # estimated box; before, its far side cut them off. The same places and views.
 - item: "words.yml: kaleidoscope, example 2"
   reason: "0.5.3: text(\"asobi\").kaleidoscope(5, mirror: false): the far sides of the five windows are further out (their straight sides are the same); window ids follow the path."
+
+# --- 0.6.0: MIDI -----------------------------------------------------------------
+- item: "words.yml: on_midi, example 1"
+  reason: "new in 0.6.0: on_midi(note: 36); 0.3.0 has no on_midi, and the SVG run stops at :svg_values."
+
+# --- 0.6.0: a beat from outside ---------------------------------------------------
+- item: "examples.yml: ridges"
+  reason: "new in 0.6.0: bpm on_osc(\"/beat\"), start: 120; 0.3.0 has no on_osc, and the SVG run stops at :svg_values."
+- item: "examples/ridges.rb"
+  reason: "new in 0.6.0: bpm on_osc(\"/beat\"), start: 120; 0.3.0 has no on_osc, and the SVG run stops at :svg_values."
+- item: "examples/reactions/ridges.rb"
+  reason: "new in 0.6.0: bpm on_osc(\"/beat\"), start: 120, by(:osc, \"/bass\") and sending(\"/far\"); 0.3.0 has none of them, and the SVG run stops at :svg_values."
+- item: "examples.yml: ribbon"
+  reason: "new in 0.6.0: bpm on_midi(:clock), start: 120, and by(:midi, cc: n) in sums; 0.3.0 has none of them, and the SVG run stops at :svg_values."
+- item: "examples/ribbon.rb"
+  reason: "new in 0.6.0: bpm on_midi(:clock), start: 120, and by(:midi, cc: n) in sums; 0.3.0 has none of them, and the SVG run stops at :svg_values."
+- item: "examples/reactions/ribbon.rb"
+  reason: "new in 0.6.0: bpm on_midi(:clock), start: 120, and by(:midi, cc: n) in sums; 0.3.0 has none of them, and the SVG run stops at :svg_values."
+
+# --- 0.6.0: outside beats, and MIDI in the guide ----------------------------------
+- item: "guide.yml: controls, step 15"
+  reason: "new in 0.6.0: bpm on_osc(\"/beat\"), start: 128; 0.3.0 has no on_osc, and the SVG run stops at :svg_values."
+- item: "guide.yml: controls, step 16"
+  reason: "new in 0.6.0: bpm when_pressed(\"t\"); 0.3.0 has no when_pressed on its own, and the SVG run stops at :svg_values."
+- item: "guide.yml: controls, step 17"
+  reason: "new in 0.6.0: by(:midi, cc: 21) and on_midi(note: 36); 0.3.0 has neither, and the SVG run stops at :svg_values."
+- item: "guide.yml: controls, step 18"
+  reason: "new in 0.6.0: bpm on_midi(:clock); 0.3.0 has no on_midi, and the SVG run stops at :svg_values."
+- item: "words.yml: bpm, example 3"
+  reason: "new in 0.6.0: bpm when_pressed(\"t\"), start: 90; 0.3.0 has no when_pressed on its own, and the SVG run stops at :svg_values."
+- item: "words.yml: bpm, example 4"
+  reason: "new in 0.6.0: bpm on_osc(\"/beat\"), start: 128; 0.3.0 has no on_osc, and the SVG run stops at :svg_values."
+
+# --- text with a weight and a spacing, and a bounce that a ring turns ---------
+- item: "words.yml: text, example 3"
+  reason: "0.6.0: weight: and spacing: are new; 0.3 answers with an error."
+- item: "words.yml: text, example 4"
+  reason: "0.6.0: weight: and spacing: are new (and by, since 0.4.0); 0.3 answers with an error."
+- item: "words.yml: bounce, example 3"
+  reason: "0.4.0: in_ring places a moving picture once, by its room. 0.3 put the dots back on the ring at every moment, so their bounce was not to be seen."

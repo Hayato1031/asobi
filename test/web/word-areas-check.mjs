@@ -4,7 +4,8 @@
 //
 // pictures.json is a list of specs as pixels.mjs paints them (an SVG, a frame
 // of a reel, or a Canvas reel, each with a label), all on white paper of
-// +size+ [width, height]: { size, pictures }. Prints, for each, the edges
+// +size+ [width, height]: { size, pictures }. One with draws is drawn as often
+// before it is looked at (letters that stay are copied from a sheet then). Prints, for each, the edges
 // [left, top, right, bottom] of the pixels that are not white, in pixels;
 // null when there are none. test/word_areas_test.rb compares words with an
 // effect with the same words without it: only the browser knows how wide its
@@ -26,6 +27,7 @@ const ink = `async (spec, W, H) => {
     if (refused) throw new Error(spec.label + ": " + refused);
     spec.kept = "reel";
   }
+  for (let i = 1; i < spec.draws; i++) await paint(spec, W, H, { background: "white" });
   const { data } = await paint(spec, W, H, { background: "white" });
   let x0 = W, y0 = H, x1 = -1, y1 = -1;
   for (let i = 0; i < W * H; i++) {

@@ -51,7 +51,7 @@ module Asobi
     ENDINGS = { ".webp" => "WebP", ".heif" => "HEIC", ".tif" => "TIFF" }.freeze
 
     @mutex = Mutex.new
-    @files = {} # [path, mtime, size] => ImageFile, the one opened last at the end
+    @files = {} # [path, *stamp] => ImageFile, the one opened last at the end
 
     class << self
       # The picture file +name+ names, as image takes it: relative to the
@@ -71,7 +71,7 @@ module Asobi
         raise missing(name, path, from) unless path && File.file?(path)
 
         stat = File.stat(path)
-        key = [path, stat.mtime, stat.size]
+        key = [path, *stamp(stat)]
         remembered(key) || begin
           raise too_big(name, megabytes(stat.size)) if stat.size > LIMIT
 
@@ -101,7 +101,9 @@ module Asobi
       # The folder a word that takes a file (image, play) looks in: that of
       # the file whose code wrote the word (the sketch, also from its to_art
       # and its blocks), or the current one when that code is not in a file
-      # (irb, a String run by Sketch.run).
+      # (irb, a String run by Sketch.run). An editor that saves may put a new
+      # file in place of the old one: for a moment there is none, and its
+      # folder is where it was.
       def folder_of_caller
         here = utf8(Dir.pwd)
         asobi = "#{utf8(__dir__)}/"
@@ -109,10 +111,16 @@ module Asobi
           file = utf8((spot.absolute_path || spot.path).to_s)
           next if file.start_with?(asobi, "<internal:") # asobi's own code, and Ruby's (then, times)
 
-          return File.file?(file) ? File.dirname(File.expand_path(file, here)) : here
+          folder = File.dirname(File.expand_path(file, here))
+          return File.file?(file) || (File.absolute_path?(file) && File.directory?(folder)) ? folder : here
         end
         here
       end
+
+      # What of a File::Stat says that this is still the same file with the
+      # same in it: also when another one takes its place (or the place its
+      # link leads to), as long and as old as the first.
+      def stamp(stat) = [stat.mtime, stat.size, stat.dev, stat.ino, stat.ctime]
 
       # The picture with this id, if a sketch opened it; nil for any other
       # id. Never a path taken from anywhere else.

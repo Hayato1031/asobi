@@ -70,7 +70,7 @@ if (process.argv[2] === "--canvas-worker") process.exit(await canvasWorker(proce
 if (process.argv[2] === "--stage-canvas") process.exit(await stageCanvas(process.argv[3], process.argv[4]));
 const [lib, data] = process.argv.slice(2);
 const { stripGrain, restFrame, frameSvg, withoutBackground, withoutGrainAtEnd, reelWithoutGrain, withViewBox, withBackgroundBox } = await import(pathToFileURL(lib).href);
-const { grainAtEnd } = await import(new URL("./grain.js", pathToFileURL(lib)).href);
+const { grainAtEnd, WindowGrain } = await import(new URL("./grain.js", pathToFileURL(lib)).href);
 const { paletteOn, contrast, LIGHT, DARK } = await import(new URL("./code.js", pathToFileURL(lib)).href);
 const X = await import(new URL("./extent.js", pathToFileURL(lib)).href);
 const T = await import(new URL("./reel-tools.js", pathToFileURL(lib)).href);
@@ -97,6 +97,7 @@ console.log(JSON.stringify({
   background: { withRect: svg.includes('fill="black"'), withoutRect: !bare.includes('fill="black"'), contentKept: bare.includes('<circle r="5" fill="white"/>') },
   palette: palettes(),
   tail: tailGrain(),
+  windowGrain: windowGrain(),
   grainSpeed: grainSpeed(),
   pack: packCheck(),
   extent: extents()
@@ -184,6 +185,18 @@ function tailGrain() {
     notAtEnd: grainAtEnd(f.grain + '<circle r="1"/>') === null,
     none: reelWithoutGrain({ frames: [f.plain] }).grain,
   };
+}
+
+// The noise cells a CSS px of the window's grain, by the paper's longer side and the screen's density.
+function windowGrain() {
+  return [[400, 1], [540, 1], [270, 1], [540, 2]].map(([long, devicePixelRatio]) => {
+    let cells;
+    globalThis.window = { devicePixelRatio };
+    const grain = Object.assign(new WindowGrain({ hidden: true, style: {} }), { make: (strength, freq) => { cells = freq; } });
+    grain.set(0.12, long);
+    delete globalThis.window;
+    return cells;
+  });
 }
 
 // A frame full of <feTurbulence/> (the playground's checker lets it through)
@@ -337,7 +350,7 @@ async function live(dir) {
   if (typeof WebSocket === "undefined") { console.error("this node has no WebSocket (Node 22 or later)"); return 2; }
   const web = path.resolve(dir), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const page = fs.readFileSync(path.join(web, "live.html"), "utf8").replace("/*ASOBI_PLAYER_JS*/", () => fs.readFileSync(path.join(web, "player.js"), "utf8"));
-  const FILES = ["flat.js", "flat.css", "grain.js", "code.js", "subtitles.js", "side.js", "tint.js", "check.js", "paint.js", "screen.js"];
+  const FILES = ["flat.js", "flat.css", "grain.js", "code.js", "subtitles.js", "side.js", "tint.js", "check.js", "paint.js", "screen.js", "write.js"];
   // ASOBI_CHECK_PORT=n: this server listens on n (otherwise any free port).
   const base0 = +process.env.ASOBI_CHECK_PORT || 0;
   const streams = new Set();

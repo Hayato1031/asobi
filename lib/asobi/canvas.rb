@@ -56,6 +56,7 @@ module Asobi
     MAX_SLIDERS = 16 # the sliders of one picture (values.sliders)
     MAX_TOGGLES = 16 # the keys one picture switches with, toggle: true (values.toggles)
     MAX_OSC = 16 # the OSC addresses one picture listens to (values.osc; DESIGN.md section 17)
+    MAX_MIDI = 32 # the knobs, pads and keys one picture follows (values.midi; DESIGN.md section 19)
     MAX_SENDS = 16 # the OSC messages one picture sends (sends; DESIGN.md section 18)
     # A reel too long to send is made again with its frames parts at the
     # next of these rates, a frames part at FPS first.
@@ -89,11 +90,12 @@ module Asobi
                     "shift_color" => %i[from to more] }.freeze
     # A react's fields, as the reel writes them, in this order (check.js
     # copies them in it): a value's one source is from (with what or band),
-    # slider, key, beat or osc (with lo and hi, or hit), and a curve when it
-    # is a sum with one; once (a hover's), toggle and hit are true. A react of
-    # turn "osc" has its osc (and sound or note). One that sends has the
-    # number of its message in sends last (Builder#numbered).
-    REACT_FIELDS = %i[turn once key from slider beat what band osc lo hi hit curve toggle sound note].freeze
+    # slider, key, beat, osc (with lo and hi, or hit) or midi (with hit, and
+    # toggle then), and a curve when it is a sum with one; once (a hover's),
+    # toggle and hit are true. A react of turn "osc" has its osc, one of turn
+    # "midi" its midi (and sound or note). One that sends has the number of its
+    # message in sends last (Builder#numbered).
+    REACT_FIELDS = %i[turn once key from slider beat what band osc midi lo hi hit curve toggle sound note].freeze
 
     module_function
 
@@ -112,12 +114,14 @@ module Asobi
     # MAX_ALL_FRAMES frames parts): those pictures can be drawn with
     # renderer: :svg. So does a picture with more than MAX_SLIDERS sliders,
     # switching with more than MAX_TOGGLES keys, listening to more than
-    # MAX_OSC OSC addresses, or sending more than MAX_SENDS messages.
+    # MAX_OSC OSC addresses, following more than MAX_MIDI knobs and pads, or
+    # sending more than MAX_SENDS messages.
     #
-    # The reel declares the sliders, the keys of the switches and the OSC
-    # addresses its reacts use, and only those (values.sliders in the order
-    # they were made, Values.in_order; values.toggles and values.osc in the
-    # order the picture first has them), as it declares the bands. +screen+
+    # The reel declares the sliders, the keys of the switches, the OSC
+    # addresses and the knobs and pads its reacts use, and only those
+    # (values.sliders in the order they were made, Values.in_order;
+    # values.toggles, values.osc and values.midi in the order the picture
+    # first has them), as it declares the bands. +screen+
     # is what Asobi::Screen.read made of the screen effects: the reel's
     # "screen" field, and the sliders, keys and addresses they use go into
     # values too (Screen.values). So do those of what the picture sends:
@@ -185,6 +189,16 @@ module Asobi
       seconds.negative? ? seconds % every.to_f : seconds
     end
 
+    # +seconds+ as beats of a tempo of +bpm+ a minute, as the reel writes
+    # them (DESIGN.md section 19). The browser counts them back into seconds,
+    # beats * 60 / bpm: written so that they are the very same ones, where
+    # there is such a number.
+    def beats(seconds, bpm)
+      count = seconds * bpm / 60
+      near = count.round(9)
+      exact(near * 60 / bpm == seconds ? near : count)
+    end
+
     # The largest share of their frames the frames +parts+ keep (the same
     # for all: each floor(natural * share), but at least its least) so that
     # the whole table has at most MAX_ALL_FRAMES; nil when it needs no less.
@@ -192,7 +206,10 @@ module Asobi
       return nil if parts.sum(&:natural) <= MAX_ALL_FRAMES
 
       fewest = parts.sum(&:least)
-      raise Messages.error(ArgumentError, :canvas_too_many_parts, count: fewest) if fewest > MAX_ALL_FRAMES
+      if fewest > MAX_ALL_FRAMES
+        by_value = parts.count { _1.node.value } > parts.size / 2 # (most often: in the frames of a click)
+        raise Messages.error(ArgumentError, by_value ? :canvas_too_many_value_parts : :canvas_too_many_parts, count: fewest)
+      end
 
       low = 0.0
       high = 1.0
@@ -294,6 +311,7 @@ module Asobi
         @preview = preview
         @screen = screen
         @sends = sends
+        @tempo = Tempo.now # what its beats are counted in, whatever a block says later
         @whole = whole || preview
         @guesses = preview ? {}.compare_by_identity : nil # the frames parts whose rooms it guessed (see unguess)
         @keeping = Clock::Keeping.new(preview ? Clock::Keeping::FEW : Clock::Keeping::ALL, staying: preview)
@@ -361,7 +379,8 @@ module Asobi
 
       def make_scene
         @tree ||= @clock ? Clock.of(@art, guesses: @guesses) : Asobi.art(@art)
-        @builder = Builder.new(fps: @rates.first, share: @share, first_only: @preview, guesses: @guesses, whole: @whole)
+        @builder = Builder.new(fps: @rates.first, share: @share, first_only: @preview, guesses: @guesses, whole: @whole,
+                               bpm: @tempo.bpm)
         scene = catch(REACTS) { [@builder.scene(@tree)] }
         if scene
           @scene = scene.first
@@ -384,11 +403,13 @@ module Asobi
         @view ||= SVG.view(@tree.box(IDENTITY), paper: @paper) # (last: the frames have told their rooms by now)
         reel = { "asobi" => "canvas", "v" => VERSION, "view" => @view.map { Canvas.num(_1) },
                  "background" => Canvas.rgba(@background) || NOWHERE, "fps" => FPS }
+        field, name = @tempo.signal
+        reel["tempo"] = { "bpm" => Canvas.exact(@tempo.bpm), field => name }.compact if field || @builder.beats?
         reel.merge!(@builder.tables)
         reel["scene"] = scene
         sends = Sending.table(@builder.sends, @art, @sends)
         reel["sends"] = sends unless sends.empty?
-        values = Screen.values(@screen, @builder.values, @builder.declared_bands, sends)
+        values = Screen.values(@screen, @builder.values, @builder.declared_bands, sends, field == "osc" ? [name] : [])
         reel["values"] = values if values
         reel["grain"] = Canvas.num(@grain) if @grain
         reel["screen"] = Screen.field(@screen) unless @screen.empty?
@@ -541,7 +562,9 @@ module Asobi
         def self.blank = new({}.compare_by_identity, {}.compare_by_identity, {}, {}.compare_by_identity, {})
       end
 
-      def initialize(fps: FPS, share: nil, first_only: false, guesses: nil, whole: false)
+      def initialize(fps: FPS, share: nil, first_only: false, guesses: nil, whole: false, bpm: Tempo.bpm)
+        @bpm = bpm # the reel's tempo
+        @beats = false # a part in it is in beats (see finish)
         @colors = []
         @color_index = {}
         @gradients = []
@@ -596,6 +619,7 @@ module Asobi
         @sliders = {} # the sliders' names the reacts use, as keys, in the order the picture has them (see finish)
         @toggles = {} # the keys of the switches, likewise
         @osc = {} # the OSC addresses, likewise (DESIGN.md section 17)
+        @midi = {} # the knobs and pads, likewise (DESIGN.md section 19)
         @sends = [] # what the reacts send (Asobi::Sendings), likewise (DESIGN.md section 18)
         @walk = [] # nodes still to look through for frames parts
         @seen = {}.compare_by_identity
@@ -681,15 +705,21 @@ module Asobi
       # What the reel declares its reacts use (once finished): the names of
       # the sliders, in the order they were made (Values.in_order), the keys
       # of the switches, in the order the picture first has them, the
-      # bands, and the OSC addresses, in the order the picture first has
-      # them; each only when a react uses it. nil when none does.
+      # bands, and the OSC addresses and the knobs and pads, in the order the
+      # picture first has them; each only when a react uses it. nil when none
+      # does.
       def values
         out = Values.sliding(Values.in_order(@sliders.keys))
         out["toggles"] = @toggles.keys unless @toggles.empty?
         out["bands"] = @bands if @banded
         out["osc"] = @osc.keys unless @osc.empty?
+        out["midi"] = @midi.keys unless @midi.empty?
         out.empty? ? nil : out
       end
+
+      # Whether something in it is written in beats (once finished): the
+      # reel says its tempo then.
+      def beats? = @beats
 
       # What the reacts send, each different message once (once finished):
       # the first of the reel's sends (Sending.table).
@@ -740,15 +770,17 @@ module Asobi
         shape ? draw(shape) : nothing
       end
 
-      # The shape of some words, or nil when they draw nothing.
-      def words(string, size, font, origin, x, y)
+      # The shape of some words, or nil when they draw nothing. Its weight and
+      # spacing are there both or not at all (400 and 0 are a browser's own).
+      def words(string, size, font, origin, x, y, weight: nil, spacing: nil)
         size = num(size)
         return nil if string.empty? || !size.positive?
 
         length = Canvas.length(string)
         raise Messages.error(ArgumentError, :canvas_text_long, length:) if length > MAX_TEXT
 
-        ["text", string, size, font_number(font), origin.to_s, num(x), num(y)]
+        shape = ["text", string, size, font_number(font), origin.to_s, num(x), num(y)]
+        weight || spacing ? shape.push(num(weight || 400), num(spacing || 0)) : shape
       end
 
       # A photo: in its own colours (a look that says "own"), or painted, as
@@ -853,7 +885,7 @@ module Asobi
         context = lasting_context
         child = node.child && lastingly { within_frame(context, false, nil) { build(node.child) } }
         part = part_for(node, context, node.child.nil?)
-        out = ["frames", part, Canvas.exact(node.every), Canvas.exact(Canvas.delay(node.delay, node.every)), nil]
+        out = ["frames", part, every_of(node), timed(node, Canvas.delay(node.delay, node.every)), nil]
         # (a node in a frame is told from the others there by its room too: see Reader#read_frames)
         if @making.nil? && node.measured.is_a?(Clock::Pending) then @roomless << [out, node]
         else out[4] = room_of(node.room)
@@ -965,9 +997,9 @@ module Asobi
       # them (each after what it uses), what it does not use is left out,
       # and everything is counted again exactly, against the limits: the
       # scene, each shared part and each frame (DESIGN.md section 16, "数え
-      # 方"), and the sliders, the keys of the switches and the OSC
-      # addresses its reacts use (16 each). A still picture is as it was
-      # built.
+      # 方"), and the sliders, the keys of the switches, the OSC addresses
+      # (16 each) and the knobs and pads (32) its reacts use. A still picture
+      # is as it was built.
       def finish(scene)
         return scene unless @clock
 
@@ -981,12 +1013,15 @@ module Asobi
         @sliders = {}
         @toggles = {}
         @osc = {}
+        @midi = {}
         @sends = []
+        @beats = false
         nodes, depth, work, = visit(scene)
         within_limits(nodes, depth, work)
         raise Messages.error(ArgumentError, :too_many_sliders, count: @sliders.size) if @sliders.size > MAX_SLIDERS
         raise Messages.error(ArgumentError, :too_many_toggles, count: @toggles.size) if @toggles.size > MAX_TOGGLES
         raise Messages.error(ArgumentError, :too_many_osc, count: @osc.size) if @osc.size > MAX_OSC
+        raise Messages.error(ArgumentError, :too_many_midi, count: @midi.size) if @midi.size > MAX_MIDI
         if @table_parts.sum(&:made) > MAX_ALL_FRAMES
           share = Canvas.share(@table_parts)
           @replan = @share ? [share, @share * 0.999].min : share
@@ -1328,11 +1363,11 @@ module Asobi
         is = node.is.to_s
         names = WORD_PARAMS.fetch(is) { raise ArgumentError, "asobi has no motion word #{node.is.inspect} for a canvas" }
         every = node.every.to_f
-        fields = { "is" => is, "every" => Canvas.exact(every) }
+        fields = { "is" => is, "every" => every_of(node) }
         delay = Canvas.delay(node.delay, every)
-        fields["delay"] = Canvas.exact(delay) if delay.positive?
+        fields["delay"] = timed(node, delay) if delay.positive?
         peak = node.peak&.to_f
-        fields["peak"] = Canvas.exact([peak, every].min) if peak&.positive?
+        fields["peak"] = peak < every ? timed(node, peak) : beats_of(node) || Canvas.exact(every) if peak&.positive?
         params = node.params || {}
         fields["ease"] = params[:ease].to_s if params[:ease]
         names.each do |name|
@@ -1349,6 +1384,22 @@ module Asobi
         end
         fields
       end
+
+      # How long the loop of a word or of frames is: seconds, or
+      # { "beats" => 8 } of the reel's tempo (DESIGN.md section 19).
+      def every_of(node) = (beats = beats_of(node)) ? { "beats" => beats } : Canvas.exact(node.every)
+
+      # The beats as they were written, or when the sketch changed its tempo
+      # after that, those that last as long at the reel's. nil: in seconds.
+      def beats_of(node)
+        return unless (beats = node.beats)
+
+        beats.bpm == @bpm ? Canvas.exact(beats.count) : Canvas.beats(node.every, @bpm)
+      end
+
+      # +seconds+ in the loop of +node+ (its delay, its peak), in the unit
+      # that is in.
+      def timed(node, seconds) = node.beats && !seconds.zero? ? Canvas.beats(seconds, @bpm) : Canvas.exact(seconds)
 
       # A react's fields (Canvas.react_fields).
       def react_fields(fields) = Canvas.react_fields(fields)
@@ -1695,7 +1746,10 @@ module Asobi
           case node[0]
           when "draw" then [1, 1, @shape_work[node[1]], 0, 0]
           when "move" then under(visit(node[3]))
-          when "place", "word", "later" then under(visit(node[2]))
+          when "word"
+            @beats = true if node[1]["every"].is_a?(Hash)
+            under(visit(node[2]))
+          when "place", "later" then under(visit(node[2]))
           when "react"
             listens(node) if node[1].key?("band")
             uses(node[1])
@@ -1744,24 +1798,28 @@ module Asobi
         @bands = bands
       end
 
-      # A react on a slider, a switch of a key (a motion's, or a value's:
-      # by(when_pressed("1", toggle: true))), or OSC (a value, or turn
-      # "osc"): the reel declares its name, key or address, once, where the
-      # picture first has it. A click's switch has no key to declare, nor a
-      # value of a key that is no switch.
+      # A react on a slider, a switch of a key or a pad (a motion's, or a
+      # value's: by(when_pressed("1", toggle: true))), OSC (a value, or turn
+      # "osc") or MIDI (a value, or turn "midi"): the reel declares its name,
+      # key or address, once, where the picture first has it. A click's switch
+      # has no key to declare, nor a value of a key that is no switch.
       def uses(fields)
         slider = fields["slider"]
         @sliders[slider] = true if slider
-        @toggles[fields["key"]] = true if fields["toggle"] && fields.key?("key")
+        midi = fields["midi"]
+        @midi[midi] = true if midi
+        switch = fields["key"] || midi
+        @toggles[switch] = true if fields["toggle"] && switch
         address = fields["osc"]
         @osc[address] = true if address
         numbered(fields) if fields["send"]
       end
 
       # A react's message gets its number: its place in the reel's sends.
+      # (By eql?: 1 and 1.0 are two messages.)
       def numbered(fields)
         sending = fields["send"].sending
-        fields["send"] = @sends.index(sending) || @sends.push(sending).size - 1
+        fields["send"] = @sends.index { _1.eql?(sending) } || @sends.push(sending).size - 1
       end
 
       def under(counts)
@@ -1799,6 +1857,7 @@ module Asobi
       end
 
       def frames_stats(node)
+        @beats = true if node[2].is_a?(Hash)
         part = node[1]
         frames, deepest, hole_depth = table_of(part)
         node.pop while node.size > 5 && hole_depth.zero? # no hole is left to draw the child
@@ -2034,6 +2093,13 @@ module Asobi
                ja: "この絵には自分のコマを持つ部品（animate、change_each）が %{count} 個あり、Canvas で流せる 7,200 を超えます。" \
                    "部品ごとに animate を書く代わりに、まとめて1つの動きにするか（例：row.animate(2) { |r, t| ... }）、" \
                    "SVG で描いてください。例：show flower, renderer: :svg")
+  Messages.add(:canvas_too_many_value_parts,
+               en: "The pictures that follow a value come to %{count} frames here, more than the 7,200 the Canvas renderer can play. " \
+                   "Write their colours and lines before the motion, like bar.outlined(:red, width: 1 + low * 3).pulse.one_by_one, " \
+                   "or react to a key instead of a click, like when_pressed(\"a\")",
+               ja: "値で変わる絵のコマが %{count} 枚になり、Canvas で流せる 7,200 を超えます。" \
+                   "色や線は動きより先に書くか（例：bar.outlined(:red, width: 1 + low * 3).pulse.one_by_one）、" \
+                   "クリックの代わりにキーで動かしてください。例：when_pressed(\"a\")")
   Messages.add(:canvas_too_many_frames,
                en: "This picture's motions inside motions make more than 7,200 frames for the Canvas renderer, even " \
                    "with fewer frames for each. Use fewer animate blocks inside each other, or the SVG renderer, like " \

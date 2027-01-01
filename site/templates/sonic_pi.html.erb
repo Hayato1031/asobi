@@ -16,22 +16,11 @@
   <p class="aside"><%= prose(words["note"]) %></p>
 </section>
 
-<section class="sp-part" id="ready" aria-labelledby="ready-title">
-  <h2 id="ready-title"><%= h(t(words["ready"])) %></h2>
-  <p><%= prose(words["skip"], words: false) %></p>
-  <%= install_part(level: 3, only: "sonic_pi") %>
-</section>
+<%= partial("_ready", file: "sonic_pi", only: "sonic_pi") %>
+<%- %w[connect tempo back perform].each do |id| -%>
 
-<section class="sp-part" id="connect" aria-labelledby="connect-title">
-  <h2 id="connect-title"><%= h(t(words["connect"]["title"])) %></h2>
-<%= partial("_steps", steps: words["connect"]["steps"], id: "connect", level: 3, file: "sonic_pi") %>
-</section>
-
-<section class="sp-part" id="back" aria-labelledby="back-title">
-  <h2 id="back-title"><%= h(t(words["back"]["title"])) %></h2>
-  <p><%= prose(words["back"]["lead"], words: false) %></p>
-<%= partial("_steps", steps: words["back"]["steps"], id: "back", level: 3, file: "sonic_pi") %>
-</section>
+<%= partial("_part", id:, part: words[id], file: "sonic_pi") %>
+<%- end -%>
 
 <section class="sp-part" id="own" aria-labelledby="own-title">
   <h2 id="own-title"><%= h(t(words["own"]["title"])) %></h2>
@@ -61,17 +50,7 @@
   <h2 id="help-title"><%= h(t(words["help"]["title"])) %></h2>
   <p><%= prose(words["help"]["text"]) %></p>
   <img class="sp-meter" src="<%= root %>assets/sonic-pi-live.png" alt="<%= h(t(words["help"]["picture"])) %>" width="780" height="600" loading="lazy">
-<%- words["help"]["cases"].each do |trouble| -%>
-  <details class="fold">
-    <summary><%= h(t(trouble["title"])) %></summary>
-    <p><%= prose(trouble["text"]) %></p>
-    <ul>
-<%- trouble["tries"].each do |try| -%>
-      <li><%= prose(try) %></li>
-<%- end -%>
-    </ul>
-  </details>
-<%- end -%>
+<%= partial("_help", help: words["help"], file: "sonic_pi") %>
 </section>
 </div>
 <script src="<%= asset("sonic-pi.js") %>" defer></script>

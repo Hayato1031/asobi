@@ -28,10 +28,12 @@ module Asobi
     #   SVG.document(art, grain: true)                 fine grain over it all
     #
     # Boxes and SVG already worked out while writing it are reused, then
-    # forgotten (see Asobi::Memo).
+    # forgotten (see Asobi::Memo). It stands alone, also when the block of a
+    # motion writes it while a reel is made: a reacting part is drawn at rest,
+    # and is no part of that reel (Parts).
     def document(art, margin: nil, background: :white, on: background, paper: nil, grain: nil)
       art = Asobi.art(art)
-      Memo.during { page(Drawing.page(art, margin:, on:, paper:, grain:)) }
+      Parts.during(nil) { Memo.apart { page(Drawing.page(art, margin:, on:, paper:, grain:)) } }
     end
 
     # The document for a page from Drawing.page.
@@ -211,11 +213,12 @@ module Asobi
 
       # The point +origin+ of the words at x, y (centred words write neither);
       # spaces kept as written.
-      def text(string, size, font, origin, x, y)
+      def text(string, size, font, origin, x, y, weight: nil, spacing: nil)
         across, along = TEXT_ORIGINS.fetch(origin)
         at = (x.zero? ? "" : %(x="#{Asobi.fmt(x)}" )) + (y.zero? ? "" : %(y="#{Asobi.fmt(y)}" ))
         %(<text #{at}text-anchor="#{across}" dominant-baseline="#{along}" xml:space="preserve" ) +
-          %(font-family="#{Asobi.escape(font)}" font-size="#{Asobi.fmt(size)}">) +
+          %(font-family="#{Asobi.escape(font)}" font-size="#{Asobi.fmt(size)}") +
+          %(#{%( font-weight="#{Asobi.fmt(weight)}") if weight}#{%( letter-spacing="#{Asobi.fmt(spacing)}") if spacing}>) +
           "#{Asobi.escape(string)}</text>"
       end
 

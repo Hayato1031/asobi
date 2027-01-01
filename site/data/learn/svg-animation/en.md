@@ -5,7 +5,7 @@ description: "Draw a crest in Ruby, move it, and save it. Still pictures and sin
 
 In this tutorial, you will draw a geometric crest with the Ruby gem **asobi**, animate it so it opens and closes, and save your work to files.
 
-Before we start, here is what asobi 0.5.3 can and cannot write to `.svg`:
+Before we start, here is what asobi 0.6.0 can and cannot write to `.svg`:
 
 - **Still pictures and single moments:** Saved as `.svg` files.
 - **asobi animations (`spin`, `drift`, etc.):** Saved as standalone **`.html` pages**, not `.svg`. Trying to save a moving picture as `.svg` raises an error.
@@ -176,7 +176,7 @@ Changed here: `.move(up: 70)` became `.move(up: 14).drift(up: 56, every: 6)` on 
 crest.save("crest.html", on: "#f5efe2")
 ```
 
-`crest.html` is a self-contained web page that plays automatically in a browser. Because asobi's player is bundled inside, it comes to about 155 KB. In the playground, that line does not write a file—click "Save HTML" on the page instead.
+`crest.html` is a self-contained web page that plays automatically in a browser. Because asobi's player is bundled inside, it comes to about 180 KB. In the playground, that line does not write a file—click "Save HTML" on the page instead.
 
 If you try to save this moving picture as `crest.svg`, asobi stops with an error and writes no file:
 

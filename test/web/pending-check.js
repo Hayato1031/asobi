@@ -59,7 +59,7 @@ function element(tag) {
     const c = Recorder(300, 150), ctx = c.getContext();
     node.getContext = () => ctx;
     for (const k of ["width", "height", "shapes"]) Object.defineProperty(node, k, { get: () => c[k], set: (v) => { c[k] = v; } });
-    node.captureStream = (fps) => ({ fps, addTrack() {} });
+    node.captureStream = (fps) => ({ fps, addTrack() {}, canvas: node });
   }
   return node;
 }
@@ -472,7 +472,7 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   clock.side = { draws: side.length, views: [...new Set(side.map((e) => e.view))], size: [...new Set(side.map((e) => e.w + "x" + e.h))] };
 
   // Recording: its own canvas (1080 px), its own picture, 60 frames a second from
-  // the screen's t and drive at 60 or 120 Hz; a still picture as in stage 1 (30)
+  // the screen's t and drive at 60 or 120 Hz; a still picture once, then itself again (a frame of the film), until a new reel
   const recorders = [];
   sandbox.MediaRecorder = class {
     constructor(stream, o) { this.stream = stream; this.mimeType = o.mimeType; this.state = "inactive"; recorders.push(this); }
@@ -510,8 +510,19 @@ out.clickEarly = [AsobiPlayer._internals.onceIndex(1000, 990, 30, 3), AsobiPlaye
   const t = mount(), button2 = t.controls.children[1];
   t.player.update(reel(["group", [["draw", 0, 0], ["move", 10, 0, ["draw", 0, 0]]]]));
   run(50);
+  n = log.length;
   button2.listeners.click.forEach((fn) => fn({}));
-  recording.still = recorders[1].stream.fps;
+  let copies = 0, over; // (only counted, and how: here the shapes of a canvas copied over itself would double each time)
+  const filmed = recorders[1].stream.canvas.getContext();
+  filmed.drawImage = () => { copies++; over = filmed.globalCompositeOperation; };
+  const lasts = (ms) => { const from = [film(n).length, copies]; run(ms); return [film(n).length - from[0], copies - from[1]]; };
+  recording.still = { fps: recorders[1].stream.fps, first: film(n).length, going: lasts(500) };
+  t.player.update(reel(["draw", 0, 0]));
+  recording.still.saved = lasts(500);
+  recording.still.over = over;
+  t.player.update(spin());
+  recording.still.moves = lasts(500);
+  button2.listeners.click.forEach((fn) => fn({}));
   const u = mount(), button3 = u.controls.children[1];
   u.player.update(all());
   run(50);

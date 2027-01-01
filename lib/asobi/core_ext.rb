@@ -28,7 +28,7 @@ module Asobi
   end
 end
 
-[Integer, Float, Rational, String, Symbol, NilClass].each do |klass|
+[Integer, Float, Rational, Asobi::Beats, String, Symbol, NilClass].each do |klass|
   klass.include(Asobi::CoreExt::ToArt)
 end
 

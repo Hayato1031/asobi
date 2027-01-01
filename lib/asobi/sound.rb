@@ -101,7 +101,7 @@ module Asobi
 
     @mutex = Mutex.new
     @known = {} # id => path: every song a sketch named in play (the live view serves only these)
-    @ids = {}   # [path, mtime, size] => id, so a long song is read once, not on every save
+    @ids = {}   # [path, *ImageFile.stamp] => id, so a long song is read once, not on every save
 
     class << self
       # The song +name+ names, as play takes it: the file +name+ (relative
@@ -148,8 +148,7 @@ module Asobi
       private
 
       def id_of(path)
-        stat = File.stat(path)
-        key = [path, stat.mtime, stat.size]
+        key = [path, *ImageFile.stamp(File.stat(path))]
         @mutex.synchronize { @ids[key] } || begin
           require "digest"
           id = Digest::SHA256.file(path).hexdigest[0, 12]
@@ -190,7 +189,7 @@ module Asobi
                    "例：dot.pulse.when_clicked.sounding(:pop)、dot.pulse.on_beat.sounding(:kick)")
   Messages.add(:sounding_needs_reaction,
                en: "sounding plays a sound when a reaction happens, so write it right after a reaction word " \
-                   "(when_clicked, while_hovered, when_hovered, when_pressed, on_beat, on_osc), like dot.pulse.when_clicked.sounding(:pop)",
-               ja: "sounding は反応したときに音を鳴らす言葉です。反応の言葉（when_clicked、while_hovered、when_hovered、when_pressed、on_beat、on_osc）の" \
+                   "(when_clicked, while_hovered, when_hovered, when_pressed, on_beat, on_osc, on_midi), like dot.pulse.when_clicked.sounding(:pop)",
+               ja: "sounding は反応したときに音を鳴らす言葉です。反応の言葉（when_clicked、while_hovered、when_hovered、when_pressed、on_beat、on_osc、on_midi）の" \
                    "すぐ後ろに書いてください。例：dot.pulse.when_clicked.sounding(:pop)")
 end

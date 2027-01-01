@@ -20,7 +20,21 @@
   #bar .now { box-shadow: inset 0 -2px 0 var(--signal); }
   #bar b { margin-right: 6px; color: #fff; }
   .idle, .idle * { cursor: none !important; }
-  .stage .asobi-wait { display: none !important; } /* the projector shows no hints */
+  /* no hints on a projector; write.js says errors itself */
+  .stage .asobi-wait, :fullscreen .asobi-wait, :fullscreen #bar, :has(> .write:not(.off)) .asobi-error { display: none !important; }
+  :fullscreen .asobi-listen { inset: 14px auto auto 50%; }
+  .foot { position: absolute; inset: auto 0 0; pointer-events: none; color: #fff; font: 500 clamp(12px, 1vw, 18px)/1.5 var(--mono); }
+  .foot > * { background: rgba(20,20,24,.8); white-space: pre-wrap; pointer-events: auto; cursor: auto; }
+  .say { width: fit-content; max-width: 72vw; margin: 0 2.6vw 2.4vh; padding: .3em .8em; }
+  .say button { margin-left: 1em; }
+  .bad { color: var(--signal); }
+  .mark { padding: 5px; border-radius: 9px; font-size: 0; }
+  .mark, .hand .on { background: var(--signal); }
+  .hand, .hand .asobi-knobs { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 2em; opacity: 1; }
+  .hand { padding: 14px 2.6vw; }
+  .hand label { display: flex; gap: 9px; }
+  .hand kbd { margin-right: 6px; padding: .3em .7em; box-shadow: 0 0 0 1px #777; }
+  .hand p { margin: 0 0 0 auto; }
 </style>
 </head>
 <body>
@@ -46,11 +60,13 @@
   import { SideCode } from "/web/side.js";
 
   const stage = location.pathname === "/stage", ja = /^ja/i.test(navigator.language || "");
-  const T = ja ? ["平面", "並べる", "コード", "全画面", "別ウィンドウ", "接続が切れました。再接続を待っています…"]
-               : ["Flat", "Side", "Code", "Full screen", "Stage window", "Disconnected. Waiting to reconnect..."];
+  const T = ja ? ["平面", "並べる", "コード", "本番", "別ウィンドウ", "接続が切れました。再接続を待っています…"]
+               : ["Flat", "Side", "Code", "Perform", "Stage window", "Disconnected. Waiting to reconnect..."];
   const $ = (id) => document.getElementById(id), root = $("flat"), bar = $("bar"), offline = $("offline"), page = document.documentElement;
   const flat = new Flat(root, stage ? undefined : { code: false, screen: page });
-  const subs = new Subtitles($("subs")), beside = new SideCode($("beside"));
+  // (No writing on a stage or in a frame.)
+  const write = stage || top !== self ? null : (await import("/web/write.js").catch(() => null))?.write(flat, toggleCode);
+  const views = write ? [write] : [new Subtitles($("subs")), new SideCode($("beside"))], beside = views.at(-1);
   const codeOn = { flat: false, side: true }; // C, per mode
   let mode = location.hash === "#side" ? "side" : "flat", fresh = true, bare, idle;
   const lang = page.lang = ja ? "ja" : "en";
@@ -58,30 +74,30 @@
   else root.querySelector(".live").style.pointerEvents = "auto"; // its parts react here
   offline.textContent = T[5];
   flat.onBackground = () => flat.side(mode === "side", beside);
-  fetch("/words").then((r) => r.json()).then((w) => { subs.setWords(w); beside.setWords(w); }, () => {});
+  fetch("/words").then((r) => r.json()).then((w) => views.forEach((v) => v.setWords(w)), () => {});
 
   // What the picture sends (player.js, out) goes to Ruby (live.rb, OSCOut): what happens at once,
   // what changes every 33 ms, all of it each second. In a frame of another page: nothing.
   const w = top === self ? Math.random().toString(36).slice(2) : "";
   let reel, last, at = 0;
-  if (w) flat.options.send = (hit, sends, c, still) => {
-    const now = Date.now(), used = document.hasFocus(), k = "" + [reel, used, still, sends];
+  if (w) flat.options.send = (hit, sends, c, still, beat) => {
+    const now = Date.now(), used = document.hasFocus(), k = "" + [reel, used, still, beat && beat[1], sends];
     if (hit === undefined) {
       if (Math.abs(now - at) < (k === last ? 1e3 : 33)) return;
       last = k; at = now;
     }
     fetch("/send", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ w, stage, used, reel, clock: [c, now, still], hit, sends }) }).catch(() => {});
+      body: JSON.stringify({ w, stage, used, reel, clock: [c, now, still], beat, hit, sends }) }).catch(() => {});
   };
 
   const source = new EventSource("/events?w=" + w); // it reconnects by itself
   source.onopen = () => { offline.hidden = true; };
-  source.onerror = () => { offline.hidden = stage; };
+  source.onerror = () => { offline.hidden = stage || source.readyState > 1; }; // (2: refused, it says why itself)
   source.onmessage = (e) => {
     const r = JSON.parse(e.data), error = r.error;
-    if (typeof r.code === "string") { subs.setCode(r.code, fresh); beside.setCode(r.code, fresh); fresh = false; }
-    if (stage) { // the error under the code, the picture going on, silent
-      subs.setError(error); beside.setError(error);
+    if (typeof r.code === "string") { views.forEach((v) => v.setCode(r.code, fresh)); fresh = false; }
+    if (stage || write) views.forEach((v) => v.setError(error)); // under the code
+    if (stage) { // the picture going on, silent
       if (error) return;
       delete r.song;
     }
@@ -105,6 +121,7 @@
     $("subs").classList.toggle("off", !codeOn.flat);
     root.classList.toggle("nocode", !codeOn.side); // the art glides to the middle
     flat.side(mode === "side", beside);
+    write?.code(codeOn[mode]);
     if (stage) return;
     const item = (key, label, now, act) => {
       const b = document.createElement("button");
@@ -120,6 +137,7 @@
   }
   // Caught first. A key that a part names is the part's; the stage's player gets none.
   addEventListener("keydown", (e) => {
+    if (write?.key(e)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (stage) e.stopPropagation();
     if (e.repeat || (!stage && flat.player?.takes(e.key))) return;

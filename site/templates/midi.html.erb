@@ -1,0 +1,39 @@
+<div class="work-page sp">
+<section class="sp-top" aria-labelledby="sp-title">
+  <h1 id="sp-title"><%= h(t(words["title"])) %></h1>
+  <p class="sp-lead"><%= prose(words["lead"], file:) %></p>
+  <div class="sp-play">
+    <div class="sp-pic"><%= picture(AsobiSite.ribbon, t(words["picture"]), readout: false) %></div>
+  </div>
+  <p class="aside"><%= prose(words["note"], file:) %></p>
+</section>
+
+<%= partial("_ready", file:, only: nil) %>
+<%- %w[knobs clock].each do |id| -%>
+
+<%= partial("_part", id:, part: words[id], file:) %>
+<%- end -%>
+
+<section class="sp-part" id="own" aria-labelledby="own-title">
+  <h2 id="own-title"><%= h(t(words["own"]["title"])) %></h2>
+  <p><%= prose(words["own"]["text"], file:) %></p>
+  <table class="sp-numbers">
+    <thead><tr><th scope="col"><%= h(ui(:midi_plays)) %></th><th scope="col">asobi</th></tr></thead>
+    <tbody>
+<%- words["own"]["rows"].each do |row| -%>
+      <tr><th scope="row"><%= h(t(row["means"])) %></th><td><code><%= AsobiSite.highlight(row["art"], word_list) %></code></td></tr>
+<%- end -%>
+    </tbody>
+  </table>
+  <p><%= prose(words["own"]["use"], file:) %></p>
+  <pre class="code"><code><%= code_lines(words["own"]["example"]) %></code></pre>
+  <p><%= prose(words["own"]["more"], file:) %></p>
+</section>
+
+<section class="sp-part" id="help" aria-labelledby="help-title">
+  <h2 id="help-title"><%= h(t(words["help"]["title"])) %></h2>
+  <p><%= prose(words["help"]["text"], file:) %></p>
+  <img class="sp-meter" src="<%= root %>assets/midi-live.png" alt="<%= h(t(words["help"]["picture"])) %>" width="780" height="600" loading="lazy">
+<%= partial("_help", help: words["help"], file:) %>
+</section>
+</div>

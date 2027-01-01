@@ -107,6 +107,41 @@ class PaintTest < Minitest::Test
     assert_equal 2, out.to_i, "a tile for the screen's size and one for the recording's"
   end
 
+  # A canvas whose longer side is 540 px (or 270) has a cell of the noise, or two, for each pixel.
+  def test_there_is_grain_at_every_size
+    script = <<~JS
+      const { Canvas, load } = require(process.argv[1]), tiles = [];
+      const { AsobiPaint } = load(process.argv[2], null, () => { const c = Canvas(); Object.defineProperty(c.getContext("2d"), "putImageData", { value: (img) => tiles.push(img.data) }); return c; });
+      const reel = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      for (const w of [400, 539, 540, 541, 270, 1080]) AsobiPaint.prepare(reel).draw(Canvas().getContext("2d"), w, w, { grain: true });
+      console.log(JSON.stringify(tiles.map((data) => { let sum = 0; for (let i = 3; i < data.length; i += 4) sum += data[i]; return sum / 65536; })));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT,
+                                     stdin_data: JSON.generate(reel(circle(20).colored(:crimson), grain: true)))
+    assert status.success?, err
+    strengths = JSON.parse(out)
+    assert_equal 6, strengths.size
+    strengths.each { assert_in_delta strengths[0], _1, strengths[0] * 0.25, strengths.inspect }
+  end
+
+  # A value turns the frames of a block as it does a word: each copy of a trail, and each picture of a
+  # row that goes one by one, is as far behind as its delay. Where the circles are (view units), at 0.5 and 0.75.
+  def test_frames_a_value_turns_are_as_late_as_their_delay
+    script = <<~JS
+      const { Recorder, load } = require(process.argv[1]), { AsobiPaint, AsobiCheck } = load(process.argv[2], process.argv[3], () => Recorder());
+      console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).map((reel) => [0.5, 0.75].map((v) => {
+        const c = Recorder(400, 400);
+        AsobiPaint.prepare(AsobiCheck.reel(reel)).draw(c.getContext("2d"), 400, 400, { drive: [v], view: [-200, -200, 400, 400] });
+        return c.shapes.filter((s) => s.path === "arc").map((s) => Math.round(s.m[4] - 200)).sort((a, b) => a - b);
+      }))));
+    JS
+    slide = ->(picture) { picture.animate(1) { |c, t| c.move(right: 100 * t) } }
+    reels = [slide[circle(5)].trail(2, gap: 0.25), slide[circle(5).repeat(3).in_column].one_by_one(gap: 0.25), slide[circle(5)]].map { reel(_1.by(:slider, :a)) }
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK, stdin_data: JSON.generate(reels))
+    assert status.success?, err
+    assert_equal [[[0, 25, 50], [25, 50, 75]], [[0, 25, 50], [25, 50, 75]], [[50], [75]]], JSON.parse(out)
+  end
+
   # The deviation of the first effect in a reel, and what the painter blurs by
   # in canvas pixels (from ctx.filter, or from shadowBlur, twice it).
   def blur_of(r, result)
@@ -185,6 +220,61 @@ class PaintTest < Minitest::Test
     assert_equal [words, "x", "y"], got["texts"], "the reel's strings go only into fillText"
     assert_equal ['"Menlo", monospace', '"Hiragino Sans", serif'], got["fonts"].map { _1.sub(/\A[\d.e+]+px /, "") }.uniq
     assert_includes got["fonts"], '12px "Menlo", monospace'
+  end
+
+  # The weight goes before the size and the spacing is the canvas's, in what
+  # is drawn and in what is measured (at 999 pixels when it moves: as many
+  # times the spacing). A canvas keeps its spacing when it gets a new font, so
+  # the words drawn next say theirs, wherever they are; a page of words with
+  # none says it once.
+  def test_words_have_their_own_weight_and_spacing
+    plain = text("plain", size: 20)
+    apart = text("apart", size: 20, spacing: 3)
+    bold = text("bold", size: 20, weight: :bold)
+    both = text("both", size: 20, weight: 250, spacing: -1.5)
+    all = [plain, apart, plain, bold, both, plain].each_with_index.map { |t, i| t.move(down: 25 * i - 60) }.to_art
+    cases = { "still" => all, "moving" => all.drift(right: 9, down: 5), "each in a layer" => all.change_each { _1.glowing(2) },
+              "in one layer" => all.glowing(2).blurred(1), "one by one" => all.pulse.one_by_one, "turned" => all.change_each { _1.rotate(20) },
+              "lined" => all.colored(:gold).stroke(:navy, width: 1), "clicked" => all.spin.when_clicked,
+              "a page of plain ones" => Array.new(60) { |i| plain.move(right: i % 6 * 60 - 160, down: i / 6 * 25 - 120) }.to_art }
+    script = <<~JS
+      const { Canvas, load, record } = require(process.argv[1]), reels = JSON.parse(require("fs").readFileSync(0, "utf8")), out = {};
+      let sets = 0, sizes = new Set();
+      const make = () => { const c = Canvas(), x = c.getContext("2d"), measure = x.measureText;
+        const mine = new Proxy(x, { get: (t, k) => k !== "measureText" ? t[k] : (s) => { sizes.add(`${s} ${t.font} ${t.letterSpacing}`); return measure(s); },
+          set: (t, k, v) => { if (k === "letterSpacing") sets++; t[k] = v; return true; } });
+        c.getContext = () => mine; return c; };
+      const page = load(process.argv[2], process.argv[3], make);
+      for (const name in reels) {
+        const p = page.AsobiPaint.prepare(page.AsobiCheck.reel(reels[name])), main = make(), seen = new Set();
+        sizes = new Set();
+        for (let i = 0; i < 4; i++) {
+          sets = 0;
+          for (const [, call, args, , f] of record(() => p.draw(main.getContext("2d"), 400, 300, { t: i / 10, drive: p.reacts.map(() => i / 10) }))) if (/Text$/.test(call)) seen.add(`${args[0]} ${f.font} ${f.letterSpacing}`);
+        }
+        out[name] = { seen: [...seen].sort(), sets, measured: [...sizes] };
+      }
+      console.log(JSON.stringify(out));
+    JS
+    out, err, status = capture3_utf8(node, "-e", script, File.expand_path("web/paint-check.js", __dir__), PAINT, CHECK,
+                                     stdin_data: JSON.generate(cases.transform_values { reel(_1, paper: [400, 300]) }))
+    assert status.success?, err
+    got = JSON.parse(out)
+    said = ["apart 400 20px sans-serif 3px", "bold 700 20px sans-serif 0px", "both 250 20px sans-serif -1.5px", "plain 20px sans-serif 0px"]
+    page = got.delete("a page of plain ones")
+    got.each do |name, result|
+      assert_equal said, result["seen"], name
+      result["measured"].each do |line|
+        string, font, spacing = line.match(/\A(\w+) (.*) (\S+)px\z/).captures
+        size = font[/\S+(?=px)/].to_f
+        assert_equal({ "apart" => "400 ", "bold" => "700 ", "both" => "250 ", "plain" => "" }[string], font[/\A(\d+ )?(?=\S+px)/], "#{name}: #{line}")
+        assert_in_delta({ "apart" => 3, "both" => -1.5 }.fetch(string, 0) * size / 20, spacing.to_f, 1e-9, "#{name}: #{line}")
+      end
+      assert_operator result["measured"].size, :>=, 4, name
+    end
+    assert(got["moving"]["measured"].any? { _1.start_with?("both 250 999px sans-serif -74.9") })
+    assert_equal ["plain 20px sans-serif 0px"], page["seen"]
+    assert_equal 1, page["sets"]
   end
 
   # Reels check.js lets through that are made to cost much or to break the
@@ -269,6 +359,19 @@ class PaintTest < Minitest::Test
     assert_equal %w[click hover click click click click click], got["reacts"].map { _1["turn"] }
     assert_equal 1, got["reacts"][3]["length"], "a react's length: the longest every of its parts"
     refute got["moving"], "parts that move only when a react drives them"
+  end
+
+  # Words with a spacing are hit from their first letter to their last: the
+  # room after that is no part of them, and put far back they go the other way.
+  def test_a_hit_on_words_with_a_spacing
+    # letters 10 wide: 40 apart, then 20 back
+    shapes = [["text", "ww", 20, 0, "center", 15, 0, 400, 30], ["text", "ww", 20, 0, "center", -15, 0, 400, -30], ["text", "ww", 20, 0, "left", 0, 0, 700, 0]]
+    scene = ["group", [click(at(100, 100, ["draw", 0, 0])), click(at(200, 100, ["draw", 1, 0])), click(at(300, 100, ["draw", 2, 0]))]]
+    points = { [74, 100] => [], [76, 100] => [0], [124, 100] => [0], [126, 100] => [], [154, 100] => [], [100, 119] => [],
+               [184, 100] => [], [186, 100] => [1], [214, 100] => [1], [216, 100] => [] }
+    got = paint({ "hits" => [moving(scene, shapes:), {}, points.keys] }, check: true)["hits"]
+    assert_nil got["error"]
+    assert_equal points.values, got["hits"], points.keys.zip(got["hits"]).inspect
   end
 
   # A window shows what it draws, as in SVG: a line at its width, a see-through
@@ -643,6 +746,25 @@ class PaintTest < Minitest::Test
     assert_equal [20, 20], got["off, both done"]
   end
 
+  # Parts in beats go by the clock and the drives draw's beat gives, parts in
+  # seconds beside them by the page's; without it, all by the page's. A
+  # react's beats: its longest loop in beats; a toggle's everys in beats are
+  # those below 0 (DESIGN.md section 19).
+  def test_parts_in_beats_go_by_the_beat_s_clock
+    pulse = ->(x, every) { at(x, 100, ["word", { "is" => "pulse", "every" => every, "to" => 2 }, ["draw", 0, 0], [-40, -40, 80, 80]]) }
+    pair = ->(x, beats, seconds) { ["group", [pulse[x, { "beats" => beats }], pulse[x + 50, seconds]]] }
+    scene = ["group", [pair[50, 2, 1], ["react", { "turn" => "click" }, pair[150, 2, 1]],
+                       ["react", { "turn" => "key", "key" => "1", "toggle" => true }, pair[250, 4, 3]]]]
+    reel = moving(scene, tempo: { bpm: 120 }, values: { toggles: ["1"] })
+    beat = { t: 0.5, drive: [0.25, 0.5], halt: [Float::MAX, 0.5] }
+    got = paint({ "one clock" => [reel, { t: 0.25, drive: [0.5, 1.5] }, [[0, 0]]],
+                  "two" => [reel, { t: 0.25, drive: [0.5, 1.5], halt: [Float::MAX, 1.5], beat: }] }, check: true)
+    radii = got.transform_values { |result| result["error"] || result["arcs"].map { _1[2].round(6) } }
+    assert_equal [30, 30, 40, 40, 30, 40], radii["one clock"], "120 BPM: 2 beats are 1 s, 4 beats 2 s"
+    assert_equal [40, 30, 30, 40, 30, 40], radii["two"]
+    assert_equal [[1, 1, nil], [3, 2, [-2, 3]]], got["one clock"]["reacts"].map { |r| [r["length"], r["beats"], r["everys"]&.sort] }
+  end
+
   # Toggles switched by 1,000 seeded random presses (test/web/paint-check.js
   # --toggles): each part where q = (v < ceil(h / every - 1e-9) * every ? v
   # : 0) - L puts it at every frame, at each press and each end, and when
@@ -791,7 +913,7 @@ class PaintTest < Minitest::Test
   # frame shows what a picture that never drew before shows then (letters checks
   # it; test/web/paint-check.js --letters).
   LETTERS = SEEN.merge(shapes: SEEN[:shapes] + [["text", "a", 40, 0, "center", 0, 0], ["text", "g", 100, 0, "top_left", 0, 0], ["text", "W", 300, 0, "center", 0, 0],
-                                                ["text", "a", 3, 0, "center", 0, 0]]).freeze
+                                                ["text", "a", 3, 0, "center", 0, 0], ["text", "ab", 9, 0, "center", 1, 0, 700, 2]]).freeze
 
   # +count+ nodes in rows, each at an angle of its own.
   def turned(count, node = ["draw", 4, 0])
@@ -841,6 +963,14 @@ class PaintTest < Minitest::Test
     assert_equal [0, 0, 0, 300, 300], got["a small canvas"][0]
     assert_equal got["still"], got["asked for hits"]
     assert_equal [0] * 6, got["fewer, asked for hits"][0], "looking for a hit counts no letters"
+  end
+
+  # Those with a weight and a spacing beside those without.
+  def test_a_sheet_keeps_each_weight_and_spacing
+    both = turned(300).each_with_index.map { |(kind, matrix, node), i| [kind, matrix, i.even? ? node : ["draw", 13, 0]] }
+    got = letters({ "both" => [[group(*both)], frames(6)], "moved" => [[["react", { "turn" => "click" }, word("drift", group(*both), dx: 40, dy: 0)]], frames(5, drive: [0]) + frames(4, drive: [0.3])] })
+    assert_equal [[0, 0, 0, 300, 300, 300], [0, 0, 300, 0, 0, 0], [300] * 6, 1], got["both"]
+    assert_equal [0, 0, 0, 300, 300, 0, 0, 300, 300], got["moved"][0]
   end
 
   def test_letters_leave_the_sheet_when_anything_about_them_changes

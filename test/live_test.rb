@@ -58,10 +58,11 @@ class LiveTest < Minitest::Test
 
   def write_file(rel, source)
     full = File.join(@dir, rel)
+    again = File.exist?(full)
     FileUtils.mkdir_p(File.dirname(full))
     File.write(full, source, encoding: "UTF-8")
     t = Time.now + (@bump = (@bump || 0) + 1)
-    File.utime(t, t, full)
+    File.utime(t, t, full) if again # (as in write; a new one from the future would look saved after it was read)
     full
   end
 
@@ -1004,6 +1005,142 @@ class LiveTest < Minitest::Test
     end
   end
 
+  # Ruby lists only what it has loaded to the end: a helper that was broken
+  # from the start, or was not there yet, was watched by nobody.
+  def test_a_helper_broken_from_the_start_recovers
+    write_file "helper.rb", "require_relative 'parts/dot'\n"
+    write_file "parts/dot.rb", "def live_reload_dot = Asobi.circle(\n"
+    write "require_relative 'helper'\nshow live_reload_dot\n"
+    start_run
+    stream = events
+    assert_match(/\Adot\.rb:1: .*syntax error/m, stream.next_event["error"])
+    write_file "parts/dot.rb", "def live_reload_dot = Asobi.circle(5)\nraise 'oops'\n"
+    assert_equal "dot.rb:2  oops", stream.next_event["error"]
+    write_file "parts/dot.rb", "def live_reload_dot = Asobi.circle(5)\n"
+    assert_equal ['<circle r="5"/>'], stream.next_event["frames"]
+
+    write "require_relative 'other'\nshow live_reload_dot\n"
+    assert_match(/cannot load such file/, stream.next_event["error"])
+    write_file "other.rb", "def live_reload_dot = Asobi.circle(7)\n"
+    assert_equal ['<circle r="7"/>'], stream.next_event["frames"]
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(@path))
+  end
+
+  def test_a_helper_that_never_ends_recovers
+    write_file "helper.rb", "loop {}\n"
+    write "require_relative 'helper'\nshow circle\n"
+    start_run(timeout: 0.3)
+    stream = events
+    assert_match(/took more than/, stream.next_event["error"])
+    write_file "helper.rb", "\n"
+    assert_equal ['<circle r="10"/>'], stream.next_event["frames"]
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(@path))
+  end
+
+  # What a helper has made on its way to a mistake goes too, and the methods
+  # that are not in it any more: the old picture went on, until asobi was
+  # started again. What others have defined stays.
+  def test_what_a_helper_defined_goes_with_it
+    evaluate = -> { Asobi::Live.evaluate(@path).values_at("frames", "error").compact }
+    unload = -> { Asobi::Live.unload(Asobi::Live.local_requires(@path)) }
+    planet = "class LiveReloadPlanet < Struct.new(:size)\n  def to_art = Asobi.circle(size)\nend\n"
+    write "require_relative 'helper'\nshow LiveReloadPlanet.new(5)\n"
+    write_file "helper.rb", "#{planet}raise 'oops'\n"
+    assert_equal ["helper.rb:4  oops"], evaluate.call
+    unload.call
+    write_file "helper.rb", planet
+    assert_equal [['<circle r="5"/>']], evaluate.call
+    unload.call
+
+    Object.define_method(:live_reload_kept) { 6 }
+    own = "alias live_reload_square square\ndef square(n) = live_reload_square(n).rotate(45)\n"
+    write_file "helper.rb", "#{own}def live_reload_dot = Asobi.circle(live_reload_kept)\npublic def live_reload_star = star\n"
+    write "require_relative 'helper'\nshow live_reload_dot\n"
+    2.times do
+      assert_equal [['<circle r="6"/>']], evaluate.call
+      square(3) # (the helper's; it called itself without an end the second time)
+      unload.call
+    end
+    assert_equal square(3).to_svg, Asobi.square(3).to_svg, "asobi's own word again"
+    assert_equal [6, false], [live_reload_kept, respond_to?(:live_reload_star)]
+    write_file "helper.rb", "def live_reload_bead = star\n"
+    assert_match(/\Alive_sketch\.rb:2 .*live_reload_dot/, evaluate.call.first)
+  ensure
+    unload.call
+    %i[live_reload_kept live_reload_square].each { |name| Object.send(:remove_method, name) if Object.method_defined?(name) || Object.private_method_defined?(name) }
+  end
+
+  # Saved after it was read and before anybody watched it: the picture stayed
+  # as it was.
+  def test_a_helper_saved_during_the_first_render_is_read_again
+    write_file "helper.rb", "def live_reload_dot = Asobi.circle(4)\n"
+    write <<~'RUBY'
+      require_relative "helper"
+      sleep 0.05
+      File.write(File.join(__dir__, "helper.rb"), "def live_reload_dot = Asobi.circle(19)\n") if live_reload_dot.to_svg.include?('r="4"')
+      show live_reload_dot
+    RUBY
+    start_run
+    stream = events
+    frames = stream.next_event["frames"]
+    frames = stream.next_event["frames"] if frames == ['<circle r="4"/>']
+    assert_equal ['<circle r="19"/>'], frames
+
+    # The same with one that comes in later.
+    write_file "late.rb", "def live_reload_dot = Asobi.circle(5)\n"
+    write File.read(@path).gsub('"helper', '"late').gsub('r="4"', 'r="5"').gsub("19", "21")
+    frames = stream.next_event["frames"]
+    frames = stream.next_event["frames"] if frames == ['<circle r="5"/>']
+    assert_equal ['<circle r="21"/>'], frames
+  ensure
+    Asobi::Live.unload(Asobi::Live.local_requires(@path))
+  end
+
+  # ruby flower.rb: the picture is made by the time the live view begins.
+  def test_a_save_while_ruby_ran_the_sketch_is_seen
+    File.write(@path, "show circle(radius: 9)\n")
+    saved = Time.now
+    File.utime(saved, saved, @path)
+    made = Asobi::Reel.of(circle(7))
+    start_run(initial: made, began: saved - 0.5)
+    stream = events
+    frames = stream.next_event["frames"]
+    frames = stream.next_event["frames"] if frames == ['<circle r="7"/>']
+    assert_equal ['<circle r="9"/>'], frames
+    @server.stop
+    @runner.join(5)
+
+    start_run(initial: made, began: saved + 0.5)
+    stream = events
+    assert_equal ['<circle r="7"/>'], stream.next_event["frames"]
+    assert_raises(Timeout::Error, "nothing was saved since") { stream.next_event(0.5) }
+  end
+
+  # The same from end to end, in a process of its own.
+  def test_a_plain_script_saved_while_it_runs
+    write <<~'RUBY'
+      require "asobi"
+      require "asobi/live"
+      class Asobi::Live::Server
+        said = instance_method(:push)
+        define_method(:push) do |reel|
+          puts reel["shapes"].inspect
+          stop if reel["shapes"] == [["circle", 9]]
+          said.bind_call(self, reel)
+        end
+        def listen(_) = TCPServer.new("127.0.0.1", 0)
+      end
+      Thread.new { sleep 20; exit! } # (it goes in any case)
+      show circle(7)
+      sleep 0.05
+      File.write(__FILE__, "show circle(9)\n")
+    RUBY
+    out, err, = capture3_utf8({ "ASOBI_LIVE" => nil, "ASOBI_BROWSER" => "0" }, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), @path)
+    assert_equal ['[["circle", 7]]', '[["circle", 9]]'], out.lines(chomp: true).grep(/circle/), err
+  end
+
   def test_local_requires_never_includes_asobi_library
     root_sketch = File.expand_path("../play.rb", __dir__)
     found = Asobi::Live.local_requires(root_sketch)
@@ -1047,29 +1184,34 @@ class LiveTest < Minitest::Test
   # counted the way 0.3.0 counted its own (it added 48,831 bytes to 0.2.2):
   # a new file whole, and a file 0.3.0 had by how much it grew since. These
   # are their sizes in 0.3.0 (git show v0.3.0:lib/asobi/web/player.js | wc -c).
-  # The everyday parts stay under 103,000 bytes (0.4.0 and 0.4.1: 85,000; 0.5.0: 98,000,
+  # The everyday parts stay under 117,000 bytes (0.4.0 and 0.4.1: 85,000; 0.5.0: 98,000,
   # with numbers as tracks, images, sums of live values and sending OSC: section 18;
   # then 99,000, for a save to know the reacts it still has by what they move; 0.5.2: 103,000,
-  # for windows, moving words and stretched effects to look as they should);
-  # the screen effects, a file of their own that only the pages using them load,
-  # under 20,000 apart.
+  # for windows, moving words and stretched effects to look as they should; 0.6.0: 110,000,
+  # for the beat to come from outside, and for performing; then 115,000, for MIDI
+  # controllers and their clock, and 117,000, for what the last looks found and the
+  # weight and spacing of words: section 19); the screen effects, a file of their own that only the pages using them load, under
+  # 20,000 apart; and writing over the picture, which only the live view loads,
+  # 10,600 at most.
   SIZES_0_3_0 = { "player.js" => 64_788, "live.html" => 9_296, "side.js" => 8_757, "flat.css" => 7_146,
                   "grain.js" => 6_869, "code.js" => 4_583, "flat.js" => 4_125, "subtitles.js" => 3_929,
                   "tint.js" => 2_055 }.freeze
   SCREEN_EFFECTS = %w[screen.js].freeze
+  WRITING = %w[write.js].freeze
 
   # What each browser file of lib/asobi/web adds to 0.3.0, in bytes: everyday
-  # parts and screen effects, each { name => bytes }.
+  # parts, screen effects and writing, each { name => bytes }.
   def added_since_0_3_0
     added = Dir.glob("*.{js,css,html}", base: WEB).sort.to_h { [_1, File.size(File.join(WEB, _1)) - SIZES_0_3_0.fetch(_1, 0)] }
-    [added.reject { SCREEN_EFFECTS.include?(_1) }, added.slice(*SCREEN_EFFECTS)]
+    [added.except(*SCREEN_EFFECTS, *WRITING), added.slice(*SCREEN_EFFECTS), added.slice(*WRITING)]
   end
 
-  def test_what_v040_and_v050_add_to_lib_web_stays_under_103_kb_and_screen_effects_under_20_kb
-    everyday, screen = added_since_0_3_0
+  def test_what_v040_to_v060_add_to_lib_web_stays_under_117_kb_screen_effects_under_20_kb_and_writing_under_10_6_kb
+    everyday, screen, writing = added_since_0_3_0
     say = ->(sizes) { "#{sizes.values.sum} bytes (#{sizes.reject { _2.zero? }.map { |name, n| "#{name} #{n}" }.join(", ")})" }
-    assert_operator everyday.values.sum, :<, 103_000, "D7: ふだんの部品は 103 KB 未満 / everyday parts under 103 KB: now #{say[everyday]}"
+    assert_operator everyday.values.sum, :<, 117_000, "D7: ふだんの部品は 117 KB 未満 / everyday parts under 117 KB: now #{say[everyday]}"
     assert_operator screen.values.sum, :<, 20_000, "D7: 画面効果は別枠 20 KB 未満 / screen effects under 20 KB: now #{say[screen]}"
+    assert_operator writing.values.sum, :<=, 10_600, "D7: 本番のエディタは別枠 10.6 KB まで / writing 10.6 KB at most: now #{say[writing]}"
     assert_equal SIZES_0_3_0.keys.sort, (SIZES_0_3_0.keys & Dir.children(WEB)).sort, "every file 0.3.0 had is still there"
   end
 
@@ -1080,7 +1222,7 @@ class LiveTest < Minitest::Test
     start_run
     page = get("/").force_encoding(Encoding::UTF_8)
     %w[/web/flat.css /web/tint.js /web/flat.js /web/subtitles.js /web/side.js].each { assert_includes page, _1 }
-    ["Stage window", "別ウィンドウ", "Side", "並べる", "Full screen", "全画面"].each { assert_includes page, _1 }
+    ["Stage window", "別ウィンドウ", "Side", "並べる", "Perform", "本番"].each { assert_includes page, _1 }
     assert_includes page, 'new BroadcastChannel("asobi-live")'
   end
 
@@ -1104,7 +1246,7 @@ class LiveTest < Minitest::Test
   def test_the_pages_modules_are_served_from_a_fixed_list
     write "show circle\n"
     start_run
-    assert_equal %w[check.js code.js flat.css flat.js grain.js paint.js screen.js side.js subtitles.js tint.js],
+    assert_equal %w[check.js code.js flat.css flat.js grain.js paint.js screen.js side.js subtitles.js tint.js write.js],
                  Asobi::Live::WEB_FILES.keys.map { File.basename(_1) }.sort
     Asobi::Live::WEB_FILES.each do |address, (path, _)|
       status, headers, body = request(address)
@@ -1130,20 +1272,21 @@ class LiveTest < Minitest::Test
 
   # A Canvas reel needs its check and its painter: the page loads both as
   # classic scripts. With them, screen.js (the screen effects, which the page
-  # loads only for a reel that has "screen") are the only addresses 0.4.0 adds.
+  # loads only for a reel that has "screen") are the only addresses 0.4.0 adds;
+  # 0.6.0 adds write.js, which the page asks for unless it is a stage or in a frame.
   def test_the_page_loads_the_check_and_the_painter_and_nothing_else_is_new
     write "show circle\n"
     start_run
     page = get("/").force_encoding(Encoding::UTF_8)
     assert_includes page, %(<script src="/web/check.js"></script>\n<script src="/web/paint.js"></script>\n<script type="module">)
-    %w[check.js paint.js screen.js].each do |name|
+    %w[check.js paint.js screen.js write.js].each do |name|
       status, headers, body = request("/web/#{name}")
       assert_equal "HTTP/1.1 200 OK", status, name
       assert_equal "text/javascript; charset=utf-8", headers["Content-Type"], name
       assert_equal File.binread(File.join(WEB, name)), body, name
     end
     v030 = %w[flat.js flat.css grain.js code.js subtitles.js side.js tint.js].map { "/web/#{_1}" }
-    assert_equal %w[/web/check.js /web/paint.js /web/screen.js], Asobi::Live::WEB_FILES.keys - v030
+    assert_equal %w[/web/check.js /web/paint.js /web/screen.js /web/write.js], Asobi::Live::WEB_FILES.keys - v030
     %w[/web/screen /web/Screen.js /web/screen.js/ /web/screen.js.map /screen.js /web/paint /web/Paint.js /web/check.js/ /web/paint.js.map /check.js /paint.js].each do |address|
       assert_equal "HTTP/1.1 404 Not Found", request(address).first, address
     end
@@ -1442,11 +1585,21 @@ class LiveTest < Minitest::Test
 
     rec = m["recording"]
     assert_equal({ "fps" => 60, "state" => "inactive", "startedAt" => 1, "same" => true, "size" => ["1080x1080"], "grain" => true,
-                   "clicked" => true, "prepared" => 1, "afterStop" => 0, "still" => 30, "reacting" => 60 },
-                 rec.except("frames", "fast", "renewed"), "its own picture and canvas, the screen's t and drive, with grain")
+                   "clicked" => true, "prepared" => 1, "afterStop" => 0, "reacting" => 60 },
+                 rec.except("frames", "fast", "renewed", "still"), "its own picture and canvas, the screen's t and drive, with grain")
     assert_in_delta 61, rec["frames"], 1, "a frame when it starts, then 60 a second"
     assert_in_delta 60, rec["fast"], 1, "60 a second at 120 Hz too"
     assert_equal({ "frames" => 30, "prepared" => 2 }, rec["renewed"], "a new reel while recording: its own picture again")
+    # A still: drawn once, then copied over itself for the film's frames. It
+    # was all the film had, whatever was saved while it ran.
+    still = rec["still"]
+    assert_equal [60, 1, 0], [still["fps"], still["first"], still["going"][0]]
+    assert_in_delta 30, still["going"][1], 1
+    assert_equal 1, still["saved"][0], "the new still, once"
+    assert_in_delta 29, still["saved"][1], 1
+    assert_in_delta 30, still["moves"][0], 1, "and one that moves, 60 times a second"
+    assert_equal 0, still["moves"][1]
+    assert_equal "copy", still["over"], "in place of what was there: a see-through picture stays as it is"
   end
 
   # Photos in the same pretend page, with pictures that come when told
@@ -1564,8 +1717,8 @@ class LiveTest < Minitest::Test
 
   # The windows' messages (DESIGN.md section 16, 窓どうしのメッセージ): every
   # type and its fields.
-  MESSAGES = { "hello" => %w[type], "clock" => %w[type id origin paused hidden], "values" => %w[type id sliders mouse],
-               "sound" => %w[type id mic music], "react" => %w[type id n plays hovers switches presses],
+  MESSAGES = { "hello" => %w[type], "clock" => %w[type id origin paused hidden beat], "values" => %w[type id sliders mouse midi],
+               "sound" => %w[type id mic music], "react" => %w[type id n plays hovers switches presses marks],
                "picture" => %w[type markup view], "bye" => %w[type id] }.freeze
 
   def test_the_live_view_side_view_and_stage_play_a_moving_canvas_reel
@@ -1890,6 +2043,18 @@ class LiveTest < Minitest::Test
     skip "this machine has no ::1"
   end
 
+  # An OSCIn on ::1 too. The port it gets over IPv4 may be somebody else's
+  # there (another test at the same time), so it tries a few.
+  def osc_on_both(**ways, &deliver)
+    5.times do
+      osc = Asobi::Live::OSCIn.new(port: 0, **ways, &deliver)
+      return osc if osc_hosts(osc).size == 2
+
+      osc.stop
+    end
+    flunk "no port that is free over IPv4 and on ::1"
+  end
+
   # Where an OSCIn listens, IPv4 first.
   def osc_hosts(osc) = osc.instance_variable_get(:@sockets).map { _1.local_address.ip_address }
 
@@ -1907,7 +2072,8 @@ class LiveTest < Minitest::Test
 
   # A raw socket on /events that tells the events apart: next_event answers
   # [name, data] (the name is nil for a reel, "osc" for OSC); quiet? is
-  # true when nothing comes for a while.
+  # true when nothing comes for a while. A message that came just now, and
+  # no other, says when ("t"): taken out of the data, for +at+ to answer.
   def named_events
     socket = TCPSocket.new("127.0.0.1", @server.port)
     socket.write "GET /events HTTP/1.1\r\nHost: 127.0.0.1:#{@server.port}\r\nAccept: text/event-stream\r\n\r\n"
@@ -1923,10 +2089,17 @@ class LiveTest < Minitest::Test
           raise EOFError, "stream closed" if line.nil?
 
           name = line.chomp.delete_prefix("event: ") if line.start_with?("event: ")
-          return [name, JSON.parse(line.chomp.delete_prefix("data: "))] if line.start_with?("data: ")
+          next unless line.start_with?("data: ")
+
+          data = JSON.parse(line.chomp.delete_prefix("data: "))
+          @at = data.delete("t")
+          raise "a time at the wrong place: #{line}" if @at.nil? == (name == "osc" && data.key?("a") && !data.key?("was"))
+
+          return [name, data]
         end
       end
     end
+    stream.define_singleton_method(:at) { @at }
     stream.define_singleton_method(:quiet?) do |seconds = 0.4|
       next_event(seconds)
       false
@@ -1945,8 +2118,10 @@ class LiveTest < Minitest::Test
     assert_equal ["/bass", "/kick"], reel["values"]["osc"]
     port = @server.osc.port
     assert_equal ["osc", { "on" => port }], tab.next_event, "the tabs hear that OSC is open"
+    before = Time.now.to_f
     send_osc(osc_message("/bass", "f", f32(0.62)))
     assert_equal ["osc", { "a" => "/bass", "v" => 0.62 }], tab.next_event
+    assert_includes before.round(3)..Time.now.to_f.round(3), tab.at, "when it came, to the ms, for the beat"
     send_osc(osc_message("/kick"))
     assert_equal ["osc", { "a" => "/kick" }], tab.next_event
     send_osc(bundle(1, osc_message("/kick", "i", i32(3)), osc_message("/bass", "T")))
@@ -1967,10 +2142,10 @@ class LiveTest < Minitest::Test
     seen = +""
     Timeout.timeout(5) { seen << socket.readpartial(65_536) until seen.include?("{\"on\":#{port}}\n\n") }
     send_osc(osc_message("/bass", "f", f32(0.5)))
-    Timeout.timeout(5) { seen << socket.readpartial(65_536) until seen.include?("/bass\",\"v\":0.5}\n\n") }
+    Timeout.timeout(5) { seen << socket.readpartial(65_536) until seen.match?(%r{/bass.*\n\n}) }
     assert_includes seen, "\n\ndata: {\"asobi\":\"canvas\""
     assert_includes seen, "\n\nevent: osc\ndata: {\"on\":#{port}}\n\n"
-    assert_includes seen, "\n\nevent: osc\ndata: {\"a\":\"/bass\",\"v\":0.5}\n\n"
+    assert_match(/\n\nevent: osc\ndata: \{"a":"\/bass","v":0\.5,"t":\d{10}\.\d{1,3}\}\n\n/, seen)
   end
 
   def test_an_address_the_picture_does_not_use_is_not_passed_on_and_is_told_once
@@ -2140,7 +2315,9 @@ class LiveTest < Minitest::Test
     assert_equal ["osc", { "a" => "/bass", "v" => 0.5 }], tab.next_event, "at once, before the timed ones"
     assert_equal ["osc", { "a" => "/snare" }], tab.next_event
     assert_operator Time.now.to_f - sent, :>=, 0.28
+    assert_in_delta sent + 0.3, tab.at, 0.002, "its time, as the bundle says"
     assert_equal ["osc", { "a" => "/kick" }], tab.next_event
+    assert_in_delta sent + 0.5, tab.at, 0.002
     waited = Time.now.to_f - sent
     assert_operator waited, :>=, 0.48
     assert_operator waited, :<, 1.5
@@ -2217,7 +2394,7 @@ class LiveTest < Minitest::Test
   def test_osc_lan_keeps_ipv6_to_this_computer
     needs_ipv6
     got = Queue.new
-    osc = Asobi::Live::OSCIn.new(port: 0, lan: true) { got << _1.address }
+    osc = osc_on_both(lan: true) { got << _1.address }
     assert_equal ["0.0.0.0", "::1"], osc_hosts(osc)
     ["::1", "127.0.0.1"].each do |host|
       send_osc(osc_message("/from#{host.delete(":")}"), osc.port, host:)
@@ -2273,8 +2450,7 @@ class LiveTest < Minitest::Test
 
   def test_both_osc_ports_are_free_after_stop
     needs_ipv6
-    osc = Asobi::Live::OSCIn.new(port: 0) { flunk "nothing is sent" }
-    assert_equal 2, osc_hosts(osc).size
+    osc = osc_on_both { flunk "nothing is sent" }
     ["127.0.0.1", "::1"].each { |host| assert_raises(Errno::EADDRINUSE) { udp_on(host, osc.port) } }
     osc.stop
     osc.stop # twice is fine

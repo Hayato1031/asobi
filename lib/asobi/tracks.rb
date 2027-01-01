@@ -198,6 +198,8 @@ module Asobi
       LINE = Token.new(:look, %i[color number], [["stroke"], ["width"]].freeze)
       BOTH = Token.new(:look, %i[color color number], [["fill"], ["stroke"], ["width"]].freeze)
       FADED = Token.new(:layer, %i[number], [["alpha"]].freeze)
+      THREE = Array.new(3, :number).freeze
+      FIVE = Array.new(5, :number).freeze
       NOTHING = [].freeze
       NO_LINE = "none" # (the very String of Builder::DEFAULT, most of the time)
       COLORS = 4096 # colours it remembers
@@ -353,6 +355,8 @@ module Asobi
           end
           art = art.art
         end
+        return false if @measure && !spill.zero? && Room.most_stretch(m) > 1.000001 # (the line is thicker there)
+
         x = num(m.e)
         y = num(m.f)
         if m.translation?
@@ -555,8 +559,7 @@ module Asobi
       def outline(art)
         if art.is_a?(Text)
           shape = @words.call(art) or return NOTHING
-          _, string, size, font, origin, x, y = shape
-          return [token(:text, [string, font, origin], %i[number number number]), [size, x, y], Canvas.length(string)]
+          return [words_token(shape), words_numbers(shape), Canvas.length(shape[1])]
         end
         return NOTHING if art.commands.empty?
 
@@ -691,6 +694,7 @@ module Asobi
       # measured of it so far is in its own box.
       def read_settled(art, fill, stroke, width, spill)
         reach(art.box(IDENTITY), spill) if @measure
+        reach(Style.thicker(art, IDENTITY, spill), 0) if @measure && !spill.zero?
         art = @film.settle(art, @met ||= {}.compare_by_identity) if @film
         read_nodes(art, fill, stroke, width)
       end
@@ -799,14 +803,19 @@ module Asobi
           @row << points
           step(token(:path, [commands, shape[2]], %i[points]))
         when "text"
-          @row.push(shape[2], shape[5], shape[6])
-          step(token(:text, [shape[1], shape[3], shape[4]], %i[number number number]))
+          @row.concat(words_numbers(shape))
+          step(words_token(shape))
         when "image"
           @row.push(shape[2], shape[3])
           step(token(:image, shape[1], %i[number number]))
         else raise ArgumentError, "asobi met a canvas shape it does not know: #{shape[0].inspect}"
         end
       end
+
+      # Words are three numbers (the size and where they are) or five (the
+      # weight and the spacing too), and one is never a frame of the other.
+      def words_token(shape) = token(:text, [shape[1], shape[3], shape[4], shape.size], shape.size > 7 ? FIVE : THREE)
+      def words_numbers(shape) = [shape[2], *shape.drop(5)]
 
       # A path's commands and its points, each as one list.
       def path_apart(numbers)
@@ -1591,7 +1600,8 @@ module Asobi
         when :path then write_draw(["path", write_points(token.data[0]), token.data[1]])
         when :text
           string, font, origin = token.data
-          write_draw(["text", string, write_number, font, origin, write_number, write_number])
+          size, *more = Array.new(token.size) { write_number }
+          write_draw(["text", string, size, font, origin, *more])
         when :image then write_draw(["image", token.data, write_number, write_number])
         when :group, :tiles then [token.kind.to_s, token.data.map { write_picture(_1) }]
         when :layer then write_layer(token.data)

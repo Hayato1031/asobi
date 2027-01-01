@@ -8,7 +8,7 @@
 //
 // Serves the built site as beside-check.mjs does, with a pretend
 // ruby-worker.js that answers each code from answers.json. ASK (in the
-// environment): { flower, fewer, plain, started: codes; sent, switches: ids of pieces
+// environment): { flower, fewer, plain, started, pad: codes; sent, switches: ids of pieces
 // people sent; word }. Prints what the pages said as JSON;
 // test/settings_test.rb checks it. Exits with 2 when there is no Chrome.
 import fs from "node:fs";
@@ -109,6 +109,29 @@ const zero = await c.evaluate("sent()");
 await open(zero.link);
 await until(`!!knob("#stage") && !by("remix").hidden`);
 out.started = [untouched, [await value(), zero.settings]];
+
+// ---- a pad of a MIDI controller (a stand-in): connected at a click, hit, shared, opened, Remix ------
+await open("/ja/playground#code=" + Buffer.from(ask.pad).toString("base64url"));
+const pad = `document.querySelector("#stage canvas")`, hint = `(document.querySelector("#stage .asobi-listen") || {}).textContent`;
+await until(`${pad} && ${pad}.width > 0`);
+await c.evaluate(`(() => { window.pads = { id: "1", name: "Pads", state: "connected", onmidimessage: null };
+  navigator.requestMIDIAccess = async () => ({ inputs: new Map([["1", pads]]), onstatechange: null }); })()`);
+await until(`!!${hint}`);
+const off = [await c.evaluate(hint), (await c.evaluate("sent()")).settings ?? null];
+await c.evaluate(`${pad}.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 5, clientY: 5 }))`);
+await until(`!!pads.onmidimessage`);
+await c.evaluate(`pads.onmidimessage({ data: Uint8Array.from([0x90, 36, 100]), timeStamp: performance.now() })`);
+await until(`!!sent().settings && !${hint}`);
+const hit = await c.evaluate("sent()"), on = [await c.evaluate(hint), hit.settings];
+await open(hit.link);
+await until(`!!document.querySelector("#stage canvas") && !by("remix").hidden`);
+await c.evaluate(`window.looks = new Set(); (function look() { const c = ${pad}; if (c && c.width) looks.add(c.toDataURL()); requestAnimationFrame(look); })()`);
+const turns = await until("looks.size > 3").then(() => true, () => false);
+const seenAt = await c.evaluate("location.pathname");
+await c.evaluate(`press(by("remix"))`);
+await until(`/\\/remix$/.test(location.pathname) && !!document.querySelector("#stage canvas")`);
+await sleep(300);
+out.pad = [off, on, hit.link, [seenAt, turns, JSON.parse((await c.evaluate("sent()")).settings || "null")]];
 
 // ---- the tools for AI agents, on every kind of page ---------------------------------------------
 out.tools = {};

@@ -209,7 +209,7 @@ class TracksTest < Minitest::Test
       when 3 then Asobi::Ellipse.new(pick.(0, r.rand * 5), pick.(1, r.rand * 5))
       when 4 then Asobi::Path.polyline([[0, 0], [r.rand * 9, 1], [3, r.rand * 9]], closed: r.rand(2).zero?)
       when 5 then Asobi::Path.new(commands: [])
-      when 6 then Asobi::Text.new(string: pick.("", "ab"), size: pick.(0, r.rand * 9), align: pick.(:center, :bottom_right))
+      when 6 then Asobi::Text.new(string: pick.("", "ab"), size: pick.(0, r.rand * 9), align: pick.(:center, :bottom_right), weight: pick.(nil, nil, 700), spacing: pick.(nil, nil, r.rand * 3))
       else Asobi::Space.new(r.rand * 9, 4)
       end
     end
@@ -361,6 +361,8 @@ class TracksTest < Minitest::Test
       still_kaleidoscope: beat.move(right: 10).animate(1) { |s, t| s.kaleidoscope(4).rotate(90 * t) },
       kaleidoscopes: beat.move(right: 10).animate(1) { |s, t| s.scale(1 + t).kaleidoscope(3).move(right: 9).kaleidoscope(4) },
       words: text("0").animate(1) { |_, t| text((9 * t).to_i.to_s, size: 9 + (3 * t)).move(right: 10 * t) },
+      words_that_get_heavier: circle(3).animate(1) { |_, t| text("ab", weight: 100 + (800 * t), spacing: 3 * t) + text("ab").move(down: 20 * t) },
+      words_with_both_at_times: circle(3).animate(1) { |_, t| text("ab", weight: (700 if t > 0.5), spacing: (t if t < 0.7)).move(down: 20 * t) },
       a_hole: beat.spin.animate(1) { |s, t| s.move(right: 10 * t) + circle(2) },
       a_hole_in_two_looks: circle(2).spin.animate(1) { |s, t| s.colored(t < 0.5 ? :red : :blue).move(right: 10 * t) },
       a_hole_in_a_kaleidoscope: beat.spin.animate(1) { |s, t| s.kaleidoscope(4).rotate(90 * t) },

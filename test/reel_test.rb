@@ -218,6 +218,21 @@ class ReelTest < Minitest::Test
     assert_nil Asobi::Song.find("000000000000")
   end
 
+  # As long, and as old by its time stamp: another song all the same.
+  def test_another_song_in_the_place_of_the_first_has_its_own_id
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "loop.wav")
+      ids = ["one song", "two song"].map do |bytes|
+        File.binwrite("#{path}.new", bytes)
+        File.utime(Time.at(1000), Time.at(1000), "#{path}.new")
+        File.rename("#{path}.new", path)
+        assert_equal Digest::SHA256.hexdigest(bytes)[0, 12], Asobi::Song.open(path).id
+        Asobi::Song.open(path).id
+      end
+      assert_equal 2, ids.uniq.size
+    end
+  end
+
   def test_every_kind_of_song_file_has_its_type
     { ".mp3" => "audio/mpeg", ".wav" => "audio/wav", ".m4a" => "audio/mp4", ".aac" => "audio/aac",
       ".ogg" => "audio/ogg", ".oga" => "audio/ogg", ".opus" => "audio/ogg", ".flac" => "audio/flac",
@@ -262,6 +277,51 @@ class ReelTest < Minitest::Test
       assert_equal "data:audio/wav;base64", head
       assert_equal bytes, data.unpack1("m0")
       assert_equal %w[frames fps view background code error song], reel.keys
+    end
+  end
+
+  # A reel names the live view's address of its song: its page needs the sound.
+  def test_the_page_of_a_reel_holds_its_song_too
+    with_song("beat.wav", "RIFF not really music".b, volume: 0.5) do |song, dir|
+      reel = Asobi::Reel.of(Asobi.circle, song:)
+      assert_equal Asobi::Reel.html(Asobi.circle, song:), Asobi::Reel.html(reel)
+      assert_equal "/song/#{song.id}", reel["song"]["src"], "the reel itself stays as it is"
+      other = Asobi::Song.open("beat.wav", from: dir)
+      assert_equal Asobi::Reel.html(Asobi.circle, song: other), Asobi::Reel.html(reel, song: other), "a song: you give goes first"
+      beside = reel.merge("song" => { "id" => song.id, "src" => "assets/beat.wav" })
+      assert_includes Asobi::Reel.html(beside), '"src":"assets/beat.wav"'
+
+      File.binwrite(song.path, "another song") # the one of the reel is nowhere now
+      message = assert_raises(ArgumentError) { Asobi::Reel.html(reel) }.message
+      assert_equal "The song of this reel is not here (#{song.id}), and a saved page needs the sound itself. Save the picture " \
+                   'instead of its reel, after its play line, like flower.save("flower.html")', message
+      File.delete(song.path)
+      in_language(:ja) { assert_includes assert_raises(ArgumentError) { Asobi::Reel.html(reel) }.message, "音のファイルそのものが要ります" }
+    end
+    unknown = Asobi::Reel.of(Asobi.circle).merge("song" => { "id" => "0" * 12, "src" => "/song/#{"0" * 12}" })
+    assert_raises(ArgumentError) { Asobi::Reel.html(unknown) }
+  end
+
+  # What a Hash says of itself, not one of its names, makes it a reel.
+  def test_a_hash_with_frames_in_it_is_a_picture_like_any_other
+    [{ "frames" => 4 }, { "frames" => [1, 2] }, { "frames" => 24, "view" => 3 }].each do |data|
+      refute Asobi::Reel.reel?(data)
+      assert_equal Asobi::Reel.html(data.to_art), Asobi::Reel.html(data)
+    end
+    %i[svg canvas].each { |renderer| assert Asobi::Reel.reel?(Asobi::Reel.of(Asobi.circle, renderer:)) }
+    assert Asobi::Reel.reel?(Asobi::Reel.preview(Slide.new(1.0), renderer: :svg))
+  end
+
+  # A block may save a picture of its own while the reel of its motion is made.
+  def test_a_picture_saved_in_a_block_stands_alone
+    dot = Asobi.circle(5).pulse.when_clicked
+    alone = [dot.to_svg, Asobi::Reel.html(dot)]
+    %i[svg canvas].each do |renderer|
+      inside = nil
+      moving = Asobi.motion(0.1) { dot.tap { inside ||= [dot.to_svg, Asobi::Reel.html(dot)] } }
+      reel = Asobi::Reel.of(moving, renderer:)
+      assert_equal alone, inside, renderer.to_s
+      assert_equal JSON.generate(Asobi::Reel.of(Asobi.motion(0.1) { dot }, renderer:)), JSON.generate(reel), "and the reel is the same"
     end
   end
 
@@ -548,7 +608,8 @@ class ReelTest < Minitest::Test
               (star.spin(every: 2) + Asobi.circle.pulse(every: 3)).when_pressed("1", toggle: true)]
     text = "Sliders, switches (toggle: true), the bands of a sound (bands:), values from when_pressed and on_beat, " \
            "numbers and sums that follow a value (circle(10 + by(:mouse_x) * 40)), " \
-           "and OSC (by(:osc, ...), on_osc) play only on the Canvas renderer. Leave out renderer: :svg"
+           "beats from outside (bpm on_osc(\"/beat\")), OSC (by(:osc, ...), on_osc) and MIDI (by(:midi, ...), on_midi) " \
+           "play only on the Canvas renderer. Leave out renderer: :svg"
     stage3.each do |picture|
       assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(picture, renderer: :svg) }.message, text, picture.inspect
       assert_equal "canvas", Asobi::Reel.of(picture)["asobi"], picture.inspect
@@ -558,7 +619,8 @@ class ReelTest < Minitest::Test
     in_language(:ja) do
       assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(stage3[0], renderer: :svg) }.message,
                       "つまみ・入切（toggle: true）・音の帯（bands:）・when_pressed と on_beat の値・" \
-                      "値に合わせて変わる数と計算（circle(10 + by(:mouse_x) * 40)）・OSC（by(:osc, ...)・on_osc）は " \
+                      "値に合わせて変わる数と計算（circle(10 + by(:mouse_x) * 40)）・外から来る拍（bpm on_osc(\"/beat\")）・OSC（by(:osc, ...)・on_osc）・" \
+                      "MIDI（by(:midi, ...)・on_midi）は " \
                       "Canvas でだけ動きます。renderer: :svg を外してください"
       assert_includes Asobi::Sketch.run("show circle.spin.when_clicked(toggle: true), renderer: :svg\n", name: "s.rb")["error"],
                       "Canvas でだけ動きます"
@@ -598,7 +660,7 @@ class ReelTest < Minitest::Test
     assert_raises(ArgumentError) { Asobi::Reel.preview(osc[5], renderer: :svg) }
     in_language(:ja) do
       assert_includes assert_raises(ArgumentError) { Asobi::Reel.of(osc[3], renderer: :svg) }.message,
-                      "OSC（by(:osc, ...)・on_osc）は Canvas でだけ動きます。"
+                      "OSC（by(:osc, ...)・on_osc）・MIDI（by(:midi, ...)・on_midi）は Canvas でだけ動きます。"
     end
     assert_includes Asobi::Sketch.run(%(show circle.flash.on_osc("/kick"), renderer: :svg\n), name: "s.rb")["error"], message
     {

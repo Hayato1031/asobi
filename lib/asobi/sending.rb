@@ -24,7 +24,8 @@ module Asobi
   #   loops    of a :loop in a reel (Sending.loops), when it is sent:
   #            [[every, [[at, number], ...]], ...]: +at+ seconds into a loop
   #            of +every+ seconds, for copy +number+ of a one_by_one (added
-  #            to args), or nil
+  #            to args), or nil. A third element true: the loop was written
+  #            in beats, and goes by them when they come from outside
   Sending = Data.define(:on, :address, :args, :loops) do
     def initialize(on:, address:, args: [], loops: nil) = super
 
@@ -92,23 +93,30 @@ module Asobi
       # picture has them. However often the same moving part is drawn, a
       # start is sent once.
       def loops(art)
-        found = {} # [address, args] => { every => { [at, number] => true } }
-        seen = {}.compare_by_identity
-        left = [art]
-        while (motion = left.pop)
-          next if !motion.is_a?(Motion) || seen.key?(motion)
+        found = {} # [address, args] => { [every, in beats?] => { [at, number] => true } }
+        words = Hash.new { |all, motion| all[motion] = Motion.targets(motion).uniq(&:__id__) }.compare_by_identity
+        seen = Hash.new { |all, taken| all[taken] = {}.compare_by_identity }.compare_by_identity
+        left = [[art, nil]] # (each with the words that a sending around it has taken)
+        until left.empty?
+          motion, taken = left.pop
+          next if !motion.is_a?(Motion) || seen[nil].key?(motion) || seen[taken].key?(motion)
 
-          seen[motion] = true
+          seen[taken][motion] = true
           if (sent = motion.sent)
-            table = (found[[sent.address, sent.args]] ||= {})
-            Motion.targets(motion).each { |word| starts(word.plan).each { (table[word.plan.every] ||= {})[_1] = true } }
+            own = words[motion]
+            # dot.spin.sending("/a").colored(:red).sending("/b"): the second replaces the first
+            own.each { |word| add(found, sent, word.plan) } unless own == taken
+            taken = own
           end
-          plan = motion.plan
-          left.concat(plan.parts.reverse) if plan.is_a?(Motion::Plan::Combine)
-          left << plan.source if plan.respond_to?(:source)
+          case (plan = motion.plan)
+          when Motion::Plan::Combine then left.concat(plan.parts.reverse.map { [_1, taken] })
+          when Motion::Plan::Trail then left << [plan.source, taken]
+          else left << [plan.source, nil]
+          end
         end
         found.map do |(address, args), table|
-          new(on: :loop, address:, args:, loops: table.map { |every, at| [every, at.keys.freeze].freeze }.freeze)
+          loops = table.map { |(every, beats), at| [every, at.keys.freeze, *(true if beats)].freeze }
+          new(on: :loop, address:, args:, loops: loops.freeze)
         end
       end
 
@@ -128,7 +136,7 @@ module Asobi
       # nil when it cannot be.
       def one(given)
         case given
-        when Value then given unless given.color?
+        when Value then given unless given.color? || !given.reaction # (on_midi(:clock) has none, and says so)
         when Integer then given if WHOLE.cover?(given)
         when Numeric
           number = given.to_f if given.real?
@@ -142,6 +150,17 @@ module Asobi
         -text if text.valid_encoding? && text.bytesize <= MAX_TEXT && !text.include?("\0")
       rescue EncodingError
         nil
+      end
+
+      # The starts of +plan+ (a word's, or frames') send +sent+: into +found+ of
+      # loops. (circle.repeat(0).pulse.one_by_one has none.)
+      def add(found, sent, plan)
+        times = starts(plan)
+        return if times.empty?
+
+        loops = (found[[sent.address, sent.args]] ||= {})
+        at = (loops[[plan.every, !plan.beats.nil?]] ||= {})
+        times.each { at[_1] = true }
       end
 
       # When in its loop the word or frames of +plan+ start: [[0.0, nil]], or

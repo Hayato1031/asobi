@@ -203,7 +203,7 @@ class ScreenTest < Minitest::Test
       [2, -0.1, 1.0001, "high", :high, Float::NAN, Float::INFINITY, Complex(1, 1), Object.new.freeze, dot].each do |given|
         error = assert_raises(ArgumentError, "#{name}: #{given.inspect}") { Asobi::Reel.of(dot, name => given) }
         assert_includes error.message, "#{name}: can be true, a number from 0 to 1, or a value"
-        assert_includes error.message, "like show flower, #{name}: 0.5 or show flower, #{name}: by(:slider, :#{name}). You gave #{given.inspect}."
+        assert_includes error.message, "like show flower, #{name}: 0.5 or show flower, #{name}: by(:slider, :#{name}). You gave #{Asobi::Check.shown(given)}."
       end
     end
     in_language(:ja) do

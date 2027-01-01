@@ -286,6 +286,19 @@ class CanvasTest < Minitest::Test
     assert_equal [["sans-serif"]], reel(text("a", font: ""))["fonts"]
   end
 
+  # Words that were given neither are written as ever, the others with both.
+  def test_words_with_a_weight_and_a_spacing
+    r = reel([text("a"), text("b", weight: :bold), text("c", spacing: 3), text("d", size: 9, weight: 250, spacing: -0.5)].to_art.in_column(align: :right))
+    assert_equal 1, r["v"]
+    assert_equal [["text", "a", 16, 0, "right", 4.8, 0], ["text", "b", 16, 0, "right", 4.8, 0, 700, 0], ["text", "c", 16, 0, "right", 7.8, 0, 400, 3],
+                  ["text", "d", 9, 0, "right", 2.2, 0, 250, -0.5]], r["shapes"]
+    low = by(:music, :low)
+    r = reel(text("a", weight: 100 + low * 800, spacing: low * 4))
+    shape = r["shapes"].first
+    assert_equal [9, "text", "a", 16], [shape.size, *shape.first(3)]
+    assert_equal [[100, 900], [0, 4], [0, 2]], [7, 8, 5].map { |i| WholeReel.numbers(r["tracks"][shape[i][0]]).minmax }, "x goes with the spacing"
+  end
+
   def test_a_font_with_other_signs_is_a_teaching_error_in_both_languages
     ["'Comic Sans MS'", "Menlo; color: red", "a\"b", "x(y)"].each do |font|
       error = assert_raises(ArgumentError) { reel(text("a", font:)) }
@@ -790,8 +803,8 @@ class CanvasTest < Minitest::Test
     assert_equal %w[is every delay peak ease to], pulse[1].keys
     assert_equal({ "is" => "sway", "every" => 2, "by" => 10 }, sway[1])
     scene = ->(motion) { Asobi::Reel.of(motion, renderer: :canvas)["scene"] }
-    assert_equal({ "is" => "spin", "every" => 4, "ease" => "snap" }, scene.(circle(8).spin(beats: 8, ease: :snap))[1])
-    assert_equal({ "is" => "pulse", "every" => 0.5, "ease" => "bounce", "to" => 1.6 },
+    assert_equal({ "is" => "spin", "every" => { "beats" => 8 }, "ease" => "snap" }, scene.(circle(8).spin(beats: 8, ease: :snap))[1])
+    assert_equal({ "is" => "pulse", "every" => { "beats" => 1 }, "ease" => "bounce", "to" => 1.6 },
                  scene.(circle(8).pulse(to: 1.6, beats: 1, ease: :bounce))[1])
     sway = scene.(square(8).sway(by: 10, ease: :bounce))[1]
     assert_equal %w[is every delay ease by], sway.keys
@@ -817,7 +830,7 @@ class CanvasTest < Minitest::Test
     assert_equal [[255, 0, 255, 1], [0, 255, 255, 1], [255, 215, 0, 1], [0, 128, 128, 0.502]],
                  [r["scene"][1]["from"], r["scene"][1]["to"], *r["scene"][1]["more"]].map { r["colors"][_1] }
     three = Asobi::Reel.of(circle(30).shift_color(:magenta, :cyan, :gold, beats: 3), renderer: :canvas)
-    assert_equal({ "is" => "shift_color", "every" => 1.5, "from" => 0, "to" => 1, "more" => [2] }, three["scene"][1])
+    assert_equal({ "is" => "shift_color", "every" => { "beats" => 3 }, "from" => 0, "to" => 1, "more" => [2] }, three["scene"][1])
     assert_equal [[255, 0, 255, 1], [0, 255, 255, 1], [255, 215, 0, 1]], [0, 1, 2].map { three["colors"][_1] }
     two = Asobi::Reel.of(circle(30).shift_color(:magenta, :cyan, beats: 3), renderer: :canvas)
     assert_equal %w[is every from to], two["scene"][1].keys, "two colours: as before"
@@ -979,11 +992,11 @@ class CanvasTest < Minitest::Test
     error = assert_raises(ArgumentError) { reel(on_sliders(17)) }
     assert_includes error.message, "This picture has 17 sliders, more than the 16 asobi can show"
     error = assert_raises(ArgumentError) { reel(on_keys(17, value: 8)) }
-    assert_includes error.message, "This picture switches with 17 keys (toggle: true), more than the 16 asobi can keep"
+    assert_includes error.message, "This picture switches with 17 keys and pads (toggle: true), more than the 16 asobi can keep"
     assert_raises(ArgumentError) { Asobi::Reel.preview(on_sliders(17).one_by_one, renderer: :canvas) }
     in_language(:ja) do
       assert_includes assert_raises(ArgumentError) { reel(on_sliders(17)) }.message, "この絵のつまみは 17 個で、出せる 16 個を超えています"
-      assert_includes assert_raises(ArgumentError) { reel(on_keys(17)) }.message, "この絵で toggle: true に使うキーは 17 個で、16 個を超えています"
+      assert_includes assert_raises(ArgumentError) { reel(on_keys(17)) }.message, "この絵で toggle: true に使うキーとパッドは 17 個で、16 個を超えています"
     end
     code = "show Array.new(17) { |i| circle(2).pulse.by(by(:slider, \"s\#{i}\")).move(right: 5 * i) }.to_art\n"
     assert_includes Asobi::Sketch.run(code, name: "many.rb")["error"], "This picture has 17 sliders"
@@ -2040,6 +2053,40 @@ class CanvasTest < Minitest::Test
     end
   ensure
     Asobi::Sketch.forget
+  end
+
+  # one_by_one on a moving group goes below its words, and a reaction among
+  # them stays around the motion it plays: written the other way round, it is
+  # the same picture. The reaction, and what it sends, were gone from the reel.
+  def test_one_by_one_after_a_reaction_keeps_it
+    stars = star.repeat(2).in_row
+    { "pad" => ->(m) { m.on_midi(note: 36).sending("/n") }, "key" => ->(m) { m.when_pressed("a") }, "osc" => ->(m) { m.on_osc("/a") },
+      "click" => ->(m) { m.when_clicked }, "value" => ->(m) { m.by(:mouse_x) } }.each do |name, react|
+      assert_equal reel(react.call(stars.bounce.one_by_one.spin.pulse)), reel(react.call(stars.spin.pulse).bounce.one_by_one), name
+    end
+  end
+
+  # Clock.at asks for the frames of a tree when the build that made it is over.
+  def test_frames_are_changed_outside_a_build_too
+    moving = Asobi::Clock.of(star.spin(every: 2).animate(1) { |s, t| s.scale(1 + t) })
+    changed = Asobi::Clock.each_frame(moving) { |frame| Asobi.transform(frame, Asobi::Affine.scale(2)) }
+    assert_equal moving.count, changed.count
+  end
+
+  # Where it cannot be kept, a reaction would be a picture at rest: a key that
+  # does nothing on stage. That is said, with what to write.
+  def test_a_reaction_that_would_never_play_teaches
+    stars = star.repeat(2).in_row
+    pressed = stars.spin.pulse.when_pressed("a")
+    { "another one_by_one" => stars.spin.pulse.one_by_one.when_pressed("a").bounce.one_by_one, "in_grid" => pressed.in_grid.bounce.one_by_one,
+      "your block" => pressed.animate(1) { |s, t| s.rotate(t * 90) }.one_by_one, "in a row" => [pressed, circle].to_art.in_row.bounce.one_by_one }.each do |name, picture|
+      error = assert_raises(ArgumentError, name) { reel(picture) }
+      assert_includes error.message, "when_pressed would never play here", name
+      assert_includes error.message, 'stars.bounce.one_by_one.spin.pulse.when_pressed("a")', name
+    end
+    in_language(:ja) { assert_includes assert_raises(ArgumentError) { reel(pressed.in_grid.bounce.one_by_one) }.message, "ここでは when_pressed が動きません" }
+    # what it says to write
+    assert_includes JSON.generate(reel(stars.bounce.one_by_one.spin.pulse.when_pressed("a"))), '"turn":"key"'
   end
 
   # D13: what an SVG reel cannot draw is a teaching error, not a different motion.

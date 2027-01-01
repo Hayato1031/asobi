@@ -11,7 +11,7 @@ module Asobi
   #
   # A strength is nil or false (no effect), true (the strength in STRENGTH),
   # a number from 0 to 1, or a value (Asobi::Value: a slider, a key, a
-  # switch, a beat, the pointer, how loud or high a sound is, OSC), or a sum
+  # switch, a beat, the pointer, how loud or high a sound is, OSC, MIDI), or a sum
   # with one (glitch: low * 0.5), which is kept from 0 to 1. The reel
   # writes them in its "screen" field (Canvas.reel), in the order they are
   # laid on, whatever order they were written in.
@@ -48,7 +48,7 @@ module Asobi
     def strength(name, given)
       return nil if given.nil? || given == false
       return STRENGTH.fetch(name) if given == true
-      return given if Value.number?(given)
+      return given if Value.number?(given) && given.reaction # (on_midi(:clock) has none, and says so)
 
       raise Messages.error(ArgumentError, :screen_bands, name:, got: Check.shown(given)) if given.is_a?(Array)
       return given.to_f if Check.number?(given) && given >= 0 && given <= 1
@@ -70,12 +70,13 @@ module Asobi
       end
     end
 
-    # The "values" of a reel with the sliders, the keys of the switches and
-    # the OSC addresses the effects use added to what the picture declares
-    # (+base+, or nil): sliders in the order they were made, keys and
-    # addresses after the picture's, in the order the effects were written.
-    # Counted with the picture's against Canvas::MAX_SLIDERS,
-    # Canvas::MAX_TOGGLES and Canvas::MAX_OSC (DESIGN.md section 17).
+    # The "values" of a reel with the sliders, the keys of the switches, the
+    # OSC addresses and the knobs and pads (MIDI) the effects use added to what
+    # the picture declares (+base+, or nil): sliders in the order they were
+    # made, the others after the picture's, in the order the effects were
+    # written. Counted with the picture's against Canvas::MAX_SLIDERS,
+    # Canvas::MAX_TOGGLES, Canvas::MAX_OSC (DESIGN.md section 17) and
+    # Canvas::MAX_MIDI (section 19).
     #
     # A band of a sound (glitch: by(:music, bands: 32).first) declares the
     # bands too: how many the picture's values said (+declared+, or nil)
@@ -83,18 +84,21 @@ module Asobi
     # listens to as many as they say.
     #
     # The values that go with what the picture sends (+sends+: Asobi::Sendings)
-    # are used as those of the effects are, and come after them.
-    def values(read, base, declared = nil, sends = [])
+    # are used as those of the effects are, and come after them; then the
+    # OSC address that says the beats (+heard+: bpm on_osc("/beat")).
+    def values(read, base, declared = nil, sends = [], heard = [])
       sliders = []
       toggles = []
       osc = []
+      midi = []
       bands = declared
       [*read.values, *sends.flat_map(&:values)].each do |strength|
         next unless strength.is_a?(Value)
 
         sliders << strength.args.first if strength.source == "slider"
-        toggles << strength.args.first if strength.source == "toggle"
+        toggles << strength.switch if strength.switch
         osc << strength.args.first if strength.osc?
+        midi << strength.midi if strength.midi
         next unless strength.banded?
 
         n = strength.args.last # args: sound, band, bands
@@ -102,21 +106,25 @@ module Asobi
 
         bands = n
       end
-      return base if sliders.empty? && toggles.empty? && osc.empty? && bands == declared
+      osc.concat(heard)
+      return base if [sliders, toggles, osc, midi].all?(&:empty?) && bands == declared
 
       base ||= {}
       sliders = Values.in_order((base["sliders"] || []) | sliders)
       toggles = (base["toggles"] || []) | toggles
       osc = (base["osc"] || []) | osc
+      midi = (base["midi"] || []) | midi
       raise Messages.error(ArgumentError, :too_many_sliders, count: sliders.size) if sliders.size > Canvas::MAX_SLIDERS
       raise Messages.error(ArgumentError, :too_many_toggles, count: toggles.size) if toggles.size > Canvas::MAX_TOGGLES
       raise Messages.error(ArgumentError, :too_many_osc, count: osc.size) if osc.size > Canvas::MAX_OSC
+      raise Messages.error(ArgumentError, :too_many_midi, count: midi.size) if midi.size > Canvas::MAX_MIDI
 
       out = Values.sliding(sliders)
       out["toggles"] = toggles unless toggles.empty?
       listened = [base.fetch("bands", 0), bands || 0].max
       out["bands"] = listened if listened.positive?
       out["osc"] = osc unless osc.empty?
+      out["midi"] = midi unless midi.empty?
       out
     end
 

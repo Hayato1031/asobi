@@ -15,6 +15,17 @@ module Asobi
   Messages.add(:sketch_no_show,
                en: "%{file} never calls show, so there is nothing to see yet. Add a line at the end, like:  show circle",
                ja: "%{file} に show がありません。最後に1行足してください。例：show circle")
+  Messages.add(:sketch_endless,
+               en: "%{word} calls itself and never stops. To draw something inside itself, like a tree, count down and stop at 0, " \
+                   "like return line(20) if n == 0",
+               ja: "%{word} が自分自身を呼び続けて、終わりません。木のように自分の中に自分を描くときは、数を減らしていって 0 で止めてください。" \
+                   "例：return line(20) if n == 0")
+  Say.add(:sketch_this_line, en: "This line", ja: "この行")
+  Messages.add(:sketch_exit,
+               en: "exit stops everything, so the picture could not be finished. To leave a block early, " \
+                   "use next with a picture, like next circle if t > 0.5",
+               ja: "exit は全部を終わらせるので、絵を最後まで作れませんでした。ブロックを途中で抜けるには、next に絵を渡してください。" \
+                   "例：next circle if t > 0.5")
   Say.add(:sketch_did_you_mean,
                en: " Did you mean: %{words}?",
                ja: " もしかして：%{words}")
@@ -103,12 +114,29 @@ module Asobi
     end
 
     # What Ruby prints for an error nobody rescued (and irb shows): its own
-    # message, then the hint on the next line.
+    # message, then the hint on the next line. "Did you mean" is left out where
+    # it would lead away: under a hint on how to write it, and when it knows
+    # only words of Ruby's own (redo for red).
     module Detailed
-      def detailed_message(highlight: false, **)
-        text = super
+      def detailed_message(highlight: false, **options)
         hint = Retired.hint(self) || InMath.hint(self)
-        hint ? "#{text}\n#{hint}" : text
+        writing = Writing.hint(self) unless hint
+        options[:did_you_mean] = false if writing || (!hint && Writing.misleading?(self))
+        text = super(highlight:, **options)
+        hint ||= writing
+        return text unless hint
+
+        text = text.dup.force_encoding(message.encoding) if text.encoding == Encoding::BINARY # (as Ruby 3.2 gives it)
+        "#{text}\n#{hint}"
+      rescue Encoding::CompatibilityError # (a file in Shift_JIS)
+        text
+      end
+
+      # The same text and bytes, but as UTF-8: irb shows the hint in the
+      # encoding of this, and Ruby's own words are in plain ASCII.
+      def message
+        text = super
+        Messages.language == :ja && text.encoding != Encoding::UTF_8 && text.ascii_only? ? text.dup.force_encoding(Encoding::UTF_8) : text
       end
     end
   end
@@ -156,9 +184,12 @@ module Asobi
     @sends = [].freeze # what send_osc asked for (Asobi::Sendings), one for each address
     @playground = false
     @evaluating = false
-    @waiting = nil # what finish will make: { shown:, song:, sends:, code:, path:, bpm: } (and steps: once finish_some began), or nil
+    @waiting = nil # what finish will make: { shown:, song:, sends:, code:, path:, tempo: } (and steps: once finish_some began), or nil
     @exit_hook = false
+    @live = false
     @server = nil
+    @began = Time.now
+    @stopped_in = [].freeze
 
     class << self
       # What the last show asked for (a Shown with thing, on, paper, grain,
@@ -180,9 +211,15 @@ module Asobi
       # your computer. true means no songs at all. false everywhere else.
       attr_accessor :playground
 
+      # The files the last run was in when a mistake, or the live view (after
+      # too long), stopped it. A file the sketch requires that could not be
+      # read to its end is in no list of Ruby's.
+      attr_reader :stopped_in
+
       # Drop what the last sketch showed, played and sent, the whole Reel
-      # still waiting to be made, its tempo (back to 120 bpm) and the
-      # sliders it made (Values.sliders).
+      # still waiting to be made, its tempo (back to 120 bpm, with nothing
+      # that says the beats from outside) and the sliders it made
+      # (Values.sliders).
       def forget
         @shown = nil
         @song = nil
@@ -193,6 +230,14 @@ module Asobi
       end
 
       def evaluating? = @evaluating
+
+      # Does the live view run already (Live.run)? Then a show that comes late,
+      # from a Thread or from inside a block, does not start it once more (nor
+      # when it ends: a Thread may show until the very last moment).
+      attr_writer :live
+
+      # Is +thing+ what the last sketch ran on, its self at the top?
+      def main?(thing) = !@main.nil? && @main.equal?(thing)
 
       def show(picture, on: :white, paper: nil, grain: nil, controls: true, renderer: nil, **screen)
         # Fail on the line of the show, with a teaching message.
@@ -209,7 +254,7 @@ module Asobi
         if ENV["ASOBI_LIVE"] == "0" || @evaluating
           # only remember
         elsif (path = script_file)
-          register_exit_hook(path)
+          register_exit_hook(path) unless @live
         else
           push_to_server
         end
@@ -262,6 +307,21 @@ module Asobi
 
       # File.expand_path that survives the same (the folder it starts from too).
       def expand_path(path) = File.expand_path(utf8_path(path), utf8_path(Dir.pwd))
+
+      # `if __FILE__ == $0` is true in a sketch, as it is for ruby itself: +path+
+      # is the program while it runs. (Only for a sketch that asks: it also
+      # changes what the computer lists as the name of this process.)
+      def as_program(code, path)
+        return yield unless code.scrub.match?(/\$0|\$PROGRAM_NAME/)
+
+        was = $PROGRAM_NAME
+        $PROGRAM_NAME = path
+        begin
+          yield
+        ensure
+          $PROGRAM_NAME = was
+        end
+      end
 
       # The script being run by plain `ruby x.rb`, or nil (irb, ruby -e ...).
       def script_file
@@ -318,7 +378,7 @@ module Asobi
           next nil unless waiting
 
           shown = waiting[:shown]
-          Tempo.during(waiting[:bpm]) do
+          Tempo.during(waiting[:tempo]) do
             guarded(waiting[:path], waiting[:code]) do
               Reel.of(shown.thing, **shown.options, **waiting.slice(:code, :song, :sends))
             end
@@ -347,7 +407,7 @@ module Asobi
 
           shown = waiting[:shown]
           made = Clock.unless_stopped(stop) do
-            Tempo.during(waiting[:bpm]) do
+            Tempo.during(waiting[:tempo]) do
               guarded(waiting[:path], waiting[:code]) do
                 waiting[:steps] ||= Reel.steps(shown.thing, **shown.options, **waiting.slice(:code, :song, :sends))
                 waiting[:steps].step(seconds)
@@ -393,11 +453,12 @@ module Asobi
           def main.inspect = "main"
           def main.to_s = "main"
           @main = main
-          run_on(main, code, path)
+          @stopped_in = [].freeze
+          as_program(code, path) { noting_where { run_on(main, code, path) } }
         rescue SystemExit
           # a sketch that says exit still gets to show what it showed
-        rescue ScriptError, StandardError => e
-          return Reel.error(describe(e, path), code:)
+        rescue *MISTAKES => e
+          return Reel.error(describe(e, path, code), code:)
         ensure
           @evaluating = false
         end
@@ -406,6 +467,19 @@ module Asobi
         return first_reel(code, path) if preview
 
         guarded(path, code) { reel(code:) }
+      end
+
+      # See stopped_in. (A SyntaxError and a LoadError know the file that is
+      # not on the way there: the broken one, the one that is missing.)
+      def noting_where
+        yield
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        named = case e
+                when SyntaxError then [e.path]
+                when LoadError then [e.path, "#{e.path}.rb"]
+                end
+        @stopped_in = [*named, *e.backtrace_locations&.map(&:path)].compact.uniq.freeze
+        raise
       end
 
       # The first Reel to show for what was shown last. A still picture is
@@ -422,7 +496,7 @@ module Asobi
         first = guarded(path, code) do
           Reel.preview(shown.thing, **shown.options, code:, song:, sends:)
         end
-        @waiting = { shown:, song:, sends:, code:, path:, bpm: Tempo.bpm } if first["pending"]
+        @waiting = { shown:, song:, sends:, code:, path:, tempo: Tempo.now } if first["pending"]
         first
       end
 
@@ -430,27 +504,72 @@ module Asobi
       # while the pictures are being made.
       def guarded(path, code)
         yield
-      rescue ScriptError, StandardError => e
-        Reel.error(describe(e, path), code:)
+      rescue SystemExit, *MISTAKES => e
+        Reel.error(describe(e, path, code), code:)
       end
 
+      # What a sketch can get wrong. Not Ctrl-C, nor what Live raises to stop it.
+      # (Plain is `raise Exception` itself, not the other kinds of it.)
+      Plain = Module.new { def self.===(error) = error.instance_of?(Exception) }
+      MISTAKES = [ScriptError, StandardError, SystemStackError, SecurityError, NoMemoryError, Plain].freeze
+      private_constant :Plain, :MISTAKES
+
       # "flower.rb:4  undefined local variable or method 'petl' ..."
-      def describe(error, path)
+      # (parts.rb:2, when it is in a file the sketch requires.)
+      def describe(error, path, code = nil)
+        part = part_of(error, path)
+        path, code = part, (File.read(part, encoding: "UTF-8") rescue nil) if part
         name = File.basename(path)
-        message = error.message.to_s.gsub(path, name)
+        message = readable(error.message.to_s).gsub(path, name).gsub(/#<Class:0x\h+>::/, "") # (a class of the sketch)
         # the sketch's own "main" reads as main, like the top level of a file
-        message = message.sub(/ for (?:an instance of Object|#<Object:0x\h+>)/, " for main") if error.respond_to?(:receiver) && (error.receiver.equal?(@main) rescue false)
-        if error.is_a?(SyntaxError)
+        message = message.sub(/ for (?:an instance of Object|main:Object|#<Object:0x\h+>)/, " for main") if error.respond_to?(:receiver) && (error.receiver.equal?(@main) rescue false)
+        hint = Retired.hint(error) || InMath.hint(error) || Writing.hint(error, code) || without_end(error, path)
+        if error.is_a?(SyntaxError) && !hint
           lines = message.lines.map(&:rstrip).reject(&:empty?).first(4)
           lines[0] = "#{name}: #{lines[0]}" unless lines[0].to_s.start_with?("#{name}:")
           return lines.join("\n")
         end
 
-        line = line_in(error, path)
-        hint = Retired.hint(error) || InMath.hint(error)
+        line = error.is_a?(SyntaxError) ? Writing.line(error) : line_in(error, path)
         head = hint || message.lines.first.to_s.strip
         text = line ? "#{name}:#{line}  #{head}" : head
         hint ? text : text + suggestion(error)
+      end
+
+      # Text of any encoding (what a file or another program said) as UTF-8.
+      def readable(text)
+        text = text.dup.force_encoding(Encoding::UTF_8) if [Encoding::BINARY, Encoding::US_ASCII].include?(text.encoding)
+        text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace).scrub
+      end
+
+      # The sketch's own file +error+ is in, when that is not the sketch.
+      def part_of(error, path)
+        return unless path.start_with?("/") && File.file?(path)
+
+        at, = error.instance_variable_get(:@asobi_at) # (see line_in)
+        places = if at then [File.expand_path(at)]
+                 elsif error.is_a?(SyntaxError) then [error.path]
+                 else (error.backtrace_locations || []).map { _1.absolute_path || _1.path } # (the sketch itself has only a path)
+                 end
+        own = [path, File.realpath(path)]
+        folders = own.map { File.join(File.dirname(_1), "") }
+        place = places.find { _1 && (own.include?(_1) || (_1.start_with?(*folders) && !_1.start_with?(__dir__) && !_1.include?("/gems/") && File.file?(_1))) }
+        place unless own.include?(place)
+      rescue SystemCallError, NoMethodError
+        nil
+      end
+
+      # tree(n - 1) in tree(n), and nothing that stops it; exit in a block.
+      def without_end(error, path)
+        return Messages.text(:sketch_exit) if error.is_a?(SystemExit)
+        return unless error.is_a?(SystemStackError)
+
+        inside = (error.backtrace_locations || []).select { _1.absolute_path == path || _1.path == path }
+        word, times = inside.map(&:base_label).tally.max_by(&:last)
+        return unless times.to_i > 50
+
+        # (a lambda that calls itself has no name: it is in run_on, below)
+        Messages.text(:sketch_endless, word: word == "run_on" ? Say.text(:sketch_this_line) : word)
       end
 
       def line_in(error, path)
@@ -462,9 +581,7 @@ module Asobi
       end
 
       def suggestion(error)
-        return "" unless error.respond_to?(:corrections)
-
-        words = error.corrections.first(3).map(&:to_s)
+        words = Writing.suggestions(error).first(3)
         words.empty? ? "" : Say.text(:sketch_did_you_mean, words: words.join(", "))
       rescue StandardError
         ""
@@ -483,7 +600,7 @@ module Asobi
             code = File.read(path, encoding: "UTF-8")
             # A preview first; Live.run asks finish for the rest. Not kept
             # in a variable here, so it goes once Live.run has pushed it.
-            Live.run(path, initial: @mutex.synchronize { first_reel(code, path) })
+            Live.run(path, began: @began, initial: @mutex.synchronize { first_reel(code, path) })
           rescue Interrupt
             nil
           end
@@ -563,5 +680,4 @@ Asobi::Sketch.private_class_method :run_on
 Object.include(Asobi::ShowWord)
 Object.include(Asobi::PlayWord)
 Object.include(Asobi::SendOscWord)
-NameError.prepend(Asobi::Retired::Detailed)
-TypeError.prepend(Asobi::Retired::Detailed)
+[NameError, TypeError, ArgumentError, SyntaxError].each { _1.prepend(Asobi::Retired::Detailed) }

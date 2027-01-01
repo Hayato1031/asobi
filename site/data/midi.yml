@@ -1,0 +1,237 @@
+# The words of the MIDI page (integrations/midi, site/templates/midi.html.erb). Its sketch is
+# examples/reactions/ribbon.rb, without the comment at its top (AsobiSite.ribbon). The steps are
+# written as in sonic_pi.yml. `code` is code; [text](address) is a link, to https:... or to a page
+# of this site ("guide#controls").
+
+title: { en: "Tutorial: asobi × MIDI controllers and DAWs", ja: "チュートリアル：asobi × MIDI コントローラ・DAW" }
+description:
+  en: "Move a picture with the knobs and pads of a MIDI controller, in Ruby, and keep it on the beat of your DAW. Every step, from an empty computer."
+  ja: "MIDI コントローラのつまみとパッドで、Ruby の絵を動かします。DAW の曲のテンポにも合わせられます。何も入っていないパソコンから、1つずつ進めます。"
+
+lead:
+  en: "Knobs bend, twist and spread the ribbon, and a pad shakes the screen. MIDI is the signal that controllers, keyboards and music software send. The browser has to be Chrome, Edge or Firefox."
+  ja: "つまみで帯が曲がり、ねじれ、広がります。パッドで画面がゆれます。MIDI は、コントローラや鍵盤、音楽ソフトが送る合図です。ブラウザは Chrome・Edge・Firefox を使います。"
+picture: { en: "a ribbon of light, made of thin lines", ja: "細い線でできた、光の帯" }
+note:
+  en: "Do you have a controller? Connect it, and click this picture. Knobs with the numbers 21 to 23 move it right here."
+  ja: "コントローラがあれば、つないでから、この絵をクリックします。番号が 21〜23 のつまみなら、ここでもう動きます。"
+
+ready: { en: "Get ready", ja: "準備する" } # the steps are in install.yml
+skip:
+  en: "Already have asobi? Skip to [Play it with knobs and pads](integrations/midi#knobs)."
+  ja: "asobi がもう入っていれば、「[つまみとパッドで動かす](integrations/midi#knobs)」へ進みます。"
+
+knobs:
+  title: { en: "Play it with knobs and pads", ja: "つまみとパッドで動かす" }
+  steps:
+    - id: plug
+      title: { en: "Connect the controller", ja: "コントローラをつなぐ" }
+      text:
+        en: "Connect your MIDI controller to the computer with a USB cable, and switch it on."
+        ja: "MIDI コントローラを USB ケーブルでパソコンにつなぎ、電源を入れます。"
+      note:
+        en: "No controller, only a DAW? Go on with the next step."
+        ja: "コントローラがなく、DAW だけのときは、このまま次へ進みます。"
+    - id: save
+      title: { en: "Save the picture's code", ja: "絵のコードを保存する" }
+      text:
+        en: "Open your code editor. If you don't have one, [VS Code](https://code.visualstudio.com/) is free. Make a new file with ⌘N (Ctrl+N), and paste this."
+        ja: "コードを書くソフト（エディタ）を開きます。なければ、無料の [VS Code](https://code.visualstudio.com/) を入れます。⌘N（Windows と Linux は Ctrl+N）で新しいファイルを作り、これを貼ります。"
+      code: ribbon
+      after:
+        en: "Press ⌘S (Ctrl+S), choose the desktop, and save it as `ribbon.rb`."
+        ja: "⌘S（Ctrl+S）を押して、場所はデスクトップ、名前は `ribbon.rb` にして保存します。"
+      note: { en: "You don't need to understand it yet.", ja: "中身は、まだ分からなくて大丈夫です。" }
+    - id: run
+      title: { en: "Show the picture", ja: "絵を出す" }
+      text:
+        en: "Go back to the terminal (PowerShell on Windows). Paste both lines at once, and press return (Enter)."
+        ja: "ターミナル（Windows なら PowerShell）に戻り、2行まとめて貼って return（Enter）を押します。"
+      command: |
+        cd ~/Desktop
+        ruby ribbon.rb
+      done: { en: "It worked if a ribbon of light beats in your browser", ja: "ブラウザで光の帯が脈を打ったら成功" }
+      note:
+        en: "Leave the terminal open. If the page opened in Safari, copy its address (`http://127.0.0.1:…`), and open it in Chrome, Edge or Firefox."
+        ja: "ターミナルは、開いたままにします。Safari で開いたときは、アドレス（`http://127.0.0.1:…`）をコピーして、Chrome・Edge・Firefox で開きます。"
+      trouble:
+        - says: "unknown keyword: :cc"
+          fix:
+            en: "Your asobi is older than 0.6.0. Run `gem update asobi`, and then `ruby ribbon.rb` again."
+            ja: "asobi が 0.6.0 より古い版です。`gem update asobi` を実行してから、もう一度 `ruby ribbon.rb` を動かします。"
+        - says: "No such file or directory -- ribbon.rb"
+          fix:
+            en: "The terminal isn't where `ribbon.rb` is (on Windows, the desktop is often inside OneDrive; on Linux, its folder may have a name in your language). Type `cd` and a space, drag the folder where you saved the file onto the terminal window, and press return (Enter). Then type `ruby ribbon.rb`. If it says the same, check that the name isn't `ribbon.rb.txt`."
+            ja: "ターミナルが、`ribbon.rb` のある場所にいません（デスクトップは、Windows では OneDrive の中に、日本語の Linux では「デスクトップ」という名前になっていることがあります）。`cd` と空白を1つ打ち、保存したフォルダをターミナルのウィンドウにドラッグして、return（Enter）を押します。それから `ruby ribbon.rb` と打ちます。同じなら、名前が `ribbon.rb.txt` になっていないかを見ます。"
+        - says: "cannot load such file -- asobi"
+          fix:
+            en: "asobi isn't installed yet. Do “Install asobi” above again."
+            ja: "asobi がまだ入っていません。上の「asobi を入れる」を、もう一度やります。"
+    - id: allow
+      title: { en: "Let the browser use MIDI", ja: "ブラウザに MIDI を許可する" }
+      text:
+        en: "Click the picture once. When the browser asks whether the page may use your MIDI devices, allow it."
+        ja: "絵を1回クリックします。MIDI の機材を使ってよいかブラウザに聞かれたら、許可します。"
+      done:
+        en: "It worked if “click to connect MIDI” goes away from the bottom of the picture"
+        ja: "絵の下の「クリックで MIDI につなぎます」が消えたら成功"
+      note:
+        en: "“no MIDI device: plug one in” is fine if you only have a DAW: go on to [Follow the tempo of a DAW](integrations/midi#clock). Firefox says “MIDI is blocked” there: use Chrome or Edge for this."
+        ja: "DAW だけのときは、「MIDI の機材がありません」と出て大丈夫です。「[DAW のテンポに合わせる](integrations/midi#clock)」へ進みます。Firefox では「MIDI が止められています」と出るので、Chrome か Edge を使います。"
+    - id: number
+      title: { en: "Find the numbers of your knobs", ja: "つまみの番号を調べる" }
+      text:
+        en: "Every knob and pad has a number, and each controller has its own. Press `L`, and turn a knob."
+        ja: "つまみとパッドには番号があり、機材ごとに違います。`L` キーを押してから、つまみを1つ回します。"
+      done:
+        en: "It worked if a line at the bottom right lights up, like `● cc 74 0.50`: that knob is number 74"
+        ja: "右下で `● cc 74 0.50` のように行が光ったら成功。このつまみは 74 番です"
+      note:
+        en: "Find three knobs, and one pad in the same way. A pad says `note 40 0.80`: that one is number 40."
+        ja: "同じように、つまみを3つと、パッドを1つ調べます。パッドは `note 40 0.80` のように出ます（これは 40 番）。"
+    - id: write
+      title: { en: "Write your own numbers", ja: "自分の番号に書きかえる" }
+      text:
+        en: "At the top of `ribbon.rb`, put the numbers of your knobs after `cc:`, and the number of your pad after `note:`. Save the file."
+        ja: "`ribbon.rb` のはじめの4行で、`cc:` の後ろをつまみの番号に、`note:` の後ろをパッドの番号に書きかえて、保存します。"
+      done:
+        en: "It worked if the first knob bends the ribbon, the second twists it, the third spreads it, and the pad shakes the screen"
+        ja: "1つ目のつまみで帯が曲がり、2つ目でねじれ、3つ目で広がり、パッドで画面がゆれたら成功"
+      note:
+        en: "Only one knob? Write its number in all three places."
+        ja: "つまみが1つだけなら、3か所とも同じ番号で大丈夫です。"
+
+clock:
+  title: { en: "Follow the tempo of a DAW", ja: "DAW のテンポに合わせる" }
+  lead:
+    en: "A DAW (software to make music with), DJ software or a drum machine can send MIDI clock, a signal for the beat. The picture goes on from the steps above, and beats with the song. If a machine on a USB cable sends the clock, go straight to “Play the song”."
+    ja: "DAW（曲を作るソフト）や DJ ソフト、ドラムマシンは、MIDI クロックという拍の合図を送れます。上で出した絵のまま、曲の拍に合わせます。USB でつないだ機材が送るときは、「曲を再生する」まで飛ばします。"
+  steps:
+    - id: mac
+      title: { en: "On a Mac: switch on the IAC driver", ja: "Mac：IAC ドライバを使えるようにする" }
+      text:
+        en: "It carries MIDI from one program to another, and comes with every Mac. Open “Audio MIDI Setup”, choose Window > Show MIDI Studio, and double-click “IAC Driver”."
+        ja: "ソフトからソフトへ MIDI を送る通り道で、Mac に最初から入っています。「Audio MIDI 設定」を開き、メニューの「ウインドウ」から「MIDI スタジオを表示」を選んで、「IAC ドライバ」をダブルクリックします。"
+      after:
+        en: "Tick “Device is online”, and click Apply."
+        ja: "「装置はオンライン」にチェックを付けて、「適用」を押します。"
+      done:
+        en: "It worked if “IAC” shows in the `MIDI:` line at the bottom right of the picture (no lines there? Press `L`)"
+        ja: "絵の右下の `MIDI:` の行に「IAC」の名前が出たら成功（行がなければ `L` キーを押す）"
+      note:
+        en: "To find it, press ⌘ and the space bar together, and type `audio midi`."
+        ja: "見つからないときは、⌘ とスペースキーを同時に押して `audio midi` と打ちます。"
+    - id: windows
+      title: { en: "On Windows: install loopMIDI", ja: "Windows：loopMIDI を入れる" }
+      text:
+        en: "[loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) carries MIDI from one program to another. Install it, open it, and press `+`: that makes a port."
+        ja: "[loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) は、ソフトからソフトへ MIDI を送る通り道を作ります。入れて開き、`+` を押すと、通り道（ポート）が1つできます。"
+      done:
+        en: "It worked if the name of the port shows in the `MIDI:` line at the bottom right of the picture (no lines there? Press `L`)"
+        ja: "絵の右下の `MIDI:` の行にポートの名前が出たら成功（行がなければ `L` キーを押す）"
+      note:
+        en: "Leave loopMIDI running. The port is only there while it runs."
+        ja: "loopMIDI は、動かしたままにします。止めると、通り道もなくなります。"
+    - id: send
+      title: { en: "Send the clock from Ableton Live", ja: "Ableton Live から拍を送る" }
+      text:
+        en: "In Live, press `⌘,` (`Ctrl+,` on Windows) to open the Settings, and choose the tab with “MIDI” in its name. In the list of MIDI ports, find the output “IAC Driver” (on Windows, the port of loopMIDI), and switch on its “Sync”."
+        ja: "Live で `⌘,`（Windows は `Ctrl+,`）を押して設定を開き、名前に「MIDI」が付いたタブを選びます。MIDI ポートの一覧から、出力の「IAC ドライバ」（Windows は loopMIDI で作ったポート）を探して、「同期（Sync）」をオンにします。"
+      note:
+        en: "In other software, look in the settings for a way to send MIDI clock (it may be called sync), and choose the same port."
+        ja: "ほかのソフトでは、設定の中から「MIDI クロック（MIDI Clock、同期信号）を外に送る」所を探して、同じポートを選びます。"
+    - id: play
+      title: { en: "Play the song", ja: "曲を再生する" }
+      text:
+        en: "Play a song in the software. Then click the picture, and press `L` if the bottom right is empty."
+        ja: "ソフトで曲を再生します。それから絵をクリックします。右下に何も出ていなければ、`L` キーを押します。"
+      done:
+        en: "It worked if the bottom right says the tempo of the song, like `126 BPM ← MIDI clock`, and the ribbon beats with it"
+        ja: "右下に、曲のテンポが `126 BPM ← MIDI clock` のように出て、帯が曲の拍で脈を打ったら成功"
+      note:
+        en: "BPM is beats per minute. Until a clock arrives, it is 120. If the song stops, the picture goes on at the last tempo."
+        ja: "BPM は、1分あたりの拍の数です。拍の合図が届くまでは 120 です。曲が止まっても、絵は最後のテンポで動き続けます。"
+
+own:
+  title: { en: "Use it in your own pictures", ja: "自分の絵で使う" }
+  text:
+    en: "Write these in your own code, with the numbers of your controller. A picture can use up to 32 knobs and pads."
+    ja: "自分のコードに、自分の機材の番号で書きます。1つの絵で、つまみとパッドを合わせて 32 個まで使えます。"
+  rows:
+    - means: { en: "A knob or a fader (0 to 1)", ja: "つまみ・フェーダー（0 から 1）" }
+      art: "by(:midi, cc: 21)"
+    - means: { en: "A pad or a key, each hit", ja: "パッド・鍵盤を、たたくたび" }
+      art: "on_midi(note: 36)"
+    - means: { en: "A pad or a key, while it is held", ja: "パッド・鍵盤を、押している間" }
+      art: "by(:midi, note: 36)"
+    - means: { en: "Any pad or key, each hit", ja: "どのパッド・鍵盤でも、たたくたび" }
+      art: "on_midi"
+    - means: { en: "How high the last key is (0 to 1)", ja: "最後に押した鍵の高さ（0 から 1）" }
+      art: "by(:midi, :pitch)"
+    - means: { en: "On, and off again", ja: "たたくたびに、入・切" }
+      art: "on_midi(note: 36, toggle: true)"
+    - means: { en: "One MIDI channel only", ja: "1つの MIDI チャンネルだけ" }
+      art: "by(:midi, cc: 21, channel: 2)"
+    - means: { en: "The tempo of a DAW", ja: "DAW のテンポ" }
+      art: "bpm on_midi(:clock)"
+  use:
+    en: "Write a value where a number goes, or put `on_midi` after a motion. This star grows with a knob, and beats with every hit of a pad:"
+    ja: "値は、数を書く所に書けます。`on_midi` は、動きの後ろにも付けられます。この星は、つまみで大きくなり、パッドをたたくたびに脈を打ちます。"
+  example: |
+    knob = by(:midi, cc: 21)
+    show star(5, 20 + knob * 40).colored(:gold).pulse.on_midi(note: 36)
+  more:
+    en: "The same code works in the [playground](playground), too. [Getting started](guide) has more shapes and motions, and [Sonic Pi](integrations/sonic-pi) can join in as well."
+    ja: "[遊び場](playground)でも、同じコードが動きます。ほかの図形や動きは、[はじめかた](guide)に、Sonic Pi とのつなぎ方は[連携のページ](integrations/sonic-pi)にあります。"
+
+help:
+  title: { en: "If it doesn't move", ja: "動かないとき" }
+  text:
+    en: "Click the picture in the browser, and press `L`. The bottom right says which device is connected, and which numbers arrive. The dot next to a number lights up (●) when it does."
+    ja: "ブラウザの絵をクリックして、`L` キーを押します。右下に、つながった機材の名前と、届いた番号が出ます。番号の横の丸は、届くと ● になります。"
+  picture: { en: "The bottom right of the picture: 120 BPM from the MIDI clock, the name of the controller, and three knobs and a pad with their numbers and values", ja: "絵の右下。MIDI クロックの 120 BPM、コントローラの名前、3つのつまみと1つのパッドの番号と値が並んでいる" }
+  cases:
+    - title: { en: "“MIDI needs https and Chrome, Edge or Firefox”", ja: "「MIDI は https の Chrome・Edge・Firefox で」と出る" }
+      text: { en: "This browser or this address has no MIDI.", ja: "このブラウザかアドレスでは、MIDI を使えません。" }
+      tries:
+        - en: "Safari has no MIDI. Open the same address in Chrome, Edge or Firefox."
+          ja: "Safari には MIDI がありません。同じアドレスを Chrome・Edge・Firefox で開きます。"
+        - en: "Open the picture on the computer where `ruby ribbon.rb` runs, at an address that starts with `http://127.0.0.1` or `http://localhost`."
+          ja: "`ruby ribbon.rb` を動かしているパソコンで、`http://127.0.0.1` か `http://localhost` で始まるアドレスを開きます。"
+    - title: { en: "“MIDI is blocked: allow it in the site settings”", ja: "「MIDI が止められています」と出る" }
+      text: { en: "The browser was told not to let this page use MIDI.", ja: "ブラウザが、このページの MIDI を止めています。" }
+      tries:
+        - en: "Click the icon to the left of the address, allow MIDI there or in the site settings, and reload the page."
+          ja: "アドレスの左のアイコンを押し、そこかサイトの設定で MIDI を許可にして、ページを読み込み直します。"
+        - en: "Firefox says this too when no device is connected. Connect the controller first, then quit Firefox and open it again."
+          ja: "Firefox は、機材がつながっていないときにもこう出します。先に機材をつないでから、Firefox を終了して開き直します。"
+    - title: { en: "“no MIDI device: plug one in”", ja: "「MIDI の機材がありません」と出る" }
+      text: { en: "The browser sees no controller.", ja: "ブラウザから、機材が見えていません。" }
+      tries:
+        - en: "Is it switched on? Try another USB cable, too: some only charge."
+          ja: "電源は入っていますか。充電しかできない USB ケーブルもあるので、別のケーブルでも試します。"
+        - en: "Close other music software, and reload the page. Some devices can only be used by one program at a time."
+          ja: "ほかの音楽ソフトを閉じて、ページを読み込み直します。1つのソフトからしか使えない機材もあります。"
+        - en: "For a DAW, check the IAC driver (Mac) or loopMIDI (Windows) in the steps above."
+          ja: "DAW のときは、上の手順の IAC ドライバ（Mac）か loopMIDI（Windows）を見直します。"
+    - title: { en: "The dots light up, but nothing moves", ja: "● は出るのに、絵が動かない" }
+      text: { en: "The numbers don't match.", ja: "番号が違っています。" }
+      tries:
+        - en: "Turn the knob. If a line is added at the bottom, that is its number. Write it in the code, and save."
+          ja: "つまみを回します。いちばん下に行が増えたら、それがそのつまみの番号です。コードをその番号に書きかえて、保存します。"
+        - en: "A knob is `cc`, and a pad or a key is `note`. A pad may also send `cc`: then write `on_midi(cc: …)`."
+          ja: "つまみは `cc`、パッドと鍵盤は `note` です。`cc` を送るパッドもあります。そのときは `on_midi(cc: …)` と書きます。"
+    - title: { en: "The tempo stays at 120", ja: "テンポが 120 のまま変わらない" }
+      text: { en: "No clock is arriving.", ja: "拍の合図が届いていません。" }
+      tries:
+        - en: "Is the song playing? The clock may only come while it does."
+          ja: "曲は再生中ですか。再生している間しか、拍を送らないことがあります。"
+        - en: "Does the line that starts with `MIDI:` have the IAC driver or the port of loopMIDI in it? If not, do that step again."
+          ja: "`MIDI:` で始まる行に、IAC ドライバか loopMIDI のポートの名前がありますか。なければ、その手順をもう一度やります。"
+        - en: "In Live, “Sync” has to be on for the output port, not for the input port."
+          ja: "Live の「同期（Sync）」は、入力ではなく、出力のポートでオンにします。"
+    - title: { en: "It moves, but it's out of sync", ja: "動くけれど、音とずれる" }
+      text: { en: "Wireless speakers and headphones add a delay.", ja: "無線のスピーカーやイヤホンは、音が遅れて鳴ります。" }
+      tries:
+        - en: "Use a cable, or the computer's own speakers."
+          ja: "線でつなぐか、パソコンのスピーカーで鳴らします。"

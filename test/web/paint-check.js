@@ -19,8 +19,14 @@ const fs = require("fs");
 const vm = require("vm");
 
 let canvases = 0, log = [], drawn = null;
-// The box of the ink of words s around their middle.
-const ink = (s, size) => ({ actualBoundingBoxLeft: s.length * size / 4, actualBoundingBoxRight: s.length * size / 4, actualBoundingBoxAscent: 0.7 * size, actualBoundingBoxDescent: 0.2 * size });
+// What measureText says of words s in a font ("700 20px Menlo") with a letterSpacing after every letter: a letter is
+// half its size wide, and the ink goes from the first one to the last, whichever way that is.
+function measured(s, font, spacing) {
+  const size = parseFloat(/\S+(?=px)/.exec(font)), gap = parseFloat(spacing) || 0, width = s.length * (size / 2 + gap);
+  const first = -width / 2, last = first + (s.length - 1) * (size / 2 + gap);
+  return { width, fontBoundingBoxAscent: 0.9 * size, fontBoundingBoxDescent: 0.25 * size,
+    actualBoundingBoxLeft: -Math.min(first, last), actualBoundingBoxRight: Math.max(first, last) + size / 2, actualBoundingBoxAscent: 0.7 * size, actualBoundingBoxDescent: 0.2 * size };
+}
 const plain = (v) => (v && v.kind ? v.kind : v && v.id !== undefined ? `canvas${v.id}` : v); // (a photo has an id, too)
 
 // Every call that draws or cuts, in order, with what it is drawn with: a path
@@ -34,7 +40,7 @@ function record(f) {
 }
 const whole = (v) => (v && v.kind ? [v.kind, ...(v.ops || v.stops || [])] : v && v.id !== undefined ? { canvas: v.id } : v);
 const FIELDS = [[/^fill/, ["fillStyle", "globalAlpha", "globalCompositeOperation"]], [/^stroke/, ["strokeStyle", "lineWidth", "globalAlpha", "globalCompositeOperation"]],
-  [/Text$/, ["font", "textAlign"]], [/^drawImage$/, ["globalAlpha", "globalCompositeOperation", "filter"]]];
+  [/Text$/, ["font", "textAlign", "letterSpacing"]], [/^drawImage$/, ["globalAlpha", "globalCompositeOperation", "filter"]]];
 const SHADOW = ["shadowColor", "shadowBlur", "shadowOffsetX", "shadowOffsetY"]; // (what is left of the last one says nothing)
 
 // A path that keeps what it is made of; as points, each part a list of
@@ -118,11 +124,11 @@ function back(m, x, y) {
 // A canvas whose 2D context keeps its state in plain fields and logs every
 // call and every field set as [canvas id, name, ...arguments].
 function Canvas() {
-  const id = canvases++, state = { filter: "none", font: "10px sans-serif", shadowColor: "rgba(0,0,0,0)", shadowOffsetX: 0, shadowOffsetY: 0, shadowBlur: 0, lineWidth: 1 };
+  const id = canvases++, state = { filter: "none", font: "10px sans-serif", letterSpacing: "0px", shadowColor: "rgba(0,0,0,0)", shadowOffsetX: 0, shadowOffsetY: 0, shadowBlur: 0, lineWidth: 1 };
   let m = [1, 0, 0, 1, 0, 0];
   const ctx = {
     getContextAttributes: () => ({ willReadFrequently: false }),
-    measureText: (s) => { const size = parseFloat(state.font); return { width: s.length * size / 2, fontBoundingBoxAscent: 0.9 * size, fontBoundingBoxDescent: 0.25 * size, ...ink(s, size) }; },
+    measureText: (s) => measured(s, state.font, state.letterSpacing),
     // A dot drawn blurred shows next to itself only where filters blur.
     getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(/blur/.test(state.filter) ? 255 : 0), width: w, height: h }),
     createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
@@ -163,12 +169,12 @@ function Recorder(width = 300, height = 150) {
   let m = [1, 0, 0, 1, 0, 0], arc = null;
   const stack = [];
   const ctx = {
-    canvas: c, fillStyle: "#000", strokeStyle: "#000", globalAlpha: 1, lineWidth: 1, filter: "none", font: "10px sans-serif",
+    canvas: c, fillStyle: "#000", strokeStyle: "#000", globalAlpha: 1, lineWidth: 1, filter: "none", font: "10px sans-serif", letterSpacing: "0px",
     globalCompositeOperation: "source-over", shadowColor: "rgba(0,0,0,0)", shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0,
     getContextAttributes: () => ({ willReadFrequently: false }),
     matrix: () => m,
-    save() { stack.push([m, ctx.globalAlpha, ctx.fillStyle, ctx.strokeStyle, ctx.lineWidth]); },
-    restore() { if (stack.length) [m, ctx.globalAlpha, ctx.fillStyle, ctx.strokeStyle, ctx.lineWidth] = stack.pop(); },
+    save() { stack.push([m, ctx.globalAlpha, ctx.fillStyle, ctx.strokeStyle, ctx.lineWidth, ctx.globalCompositeOperation]); },
+    restore() { if (stack.length) [m, ctx.globalAlpha, ctx.fillStyle, ctx.strokeStyle, ctx.lineWidth, ctx.globalCompositeOperation] = stack.pop(); },
     setTransform(a, b, cc, d, e, f) { m = [a, b, cc, d, e, f]; },
     clearRect(x, y, w, h) { if (x <= 0 && y <= 0 && x + w >= 0 && y + h >= 0) c.shapes = []; },
     beginPath() { arc = null; },
@@ -187,7 +193,7 @@ function Recorder(width = 300, height = 150) {
       }
     },
     clip() {}, putImageData() {}, createPattern: () => ({}), createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }),
-    measureText: (s) => { const size = parseFloat(ctx.font); return { width: s.length * size / 2, fontBoundingBoxAscent: 0.9 * size, fontBoundingBoxDescent: 0.25 * size, ...ink(s, size) }; },
+    measureText: (s) => measured(s, ctx.font, ctx.letterSpacing),
     getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(/blur/.test(ctx.filter) ? 255 : 0), width: w, height: h }),
     createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
     isPointInPath: (path, x, y, rule) => inside(path, ...back(m, x, y), rule),
@@ -413,8 +419,8 @@ function toggles(paintJs, checkJs, file) {
 function letters(paintJs, checkJs, file) {
   const SIDE = 2048, page = [], arrived = [], fonts = { addEventListener: (type, f) => { if (type === "loadingdone") arrived.push(f); } };
   let face = 0, round = false, now = {};
-  const measure = (text, font, align) => {
-    const size = parseFloat(font), wide = text.length * size * (0.5 + 0.05 * face), width = round && size < 8 ? Math.round(wide) : wide;
+  const measure = (text, { font, textAlign: align, letterSpacing }) => {
+    const size = parseFloat(/\S+(?=px)/.exec(font)), wide = text.length * (size * (0.5 + 0.05 * face) + parseFloat(letterSpacing)), width = round && size < 8 ? Math.round(wide) : wide;
     const left = align === "left" ? 0 : align === "right" ? width : width / 2;
     return { width, fontBoundingBoxAscent: (0.9 + 0.1 * face) * size, fontBoundingBoxDescent: 0.25 * size, actualBoundingBoxLeft: left - 0.05 * size,
       actualBoundingBoxRight: width - left - 0.05 * size, actualBoundingBoxAscent: 0.7 * size, actualBoundingBoxDescent: 0.2 * size };
@@ -423,18 +429,18 @@ function letters(paintJs, checkJs, file) {
   const make = (list) => {
     const c = Recorder(), ctx = c.getContext();
     list.push(c);
-    ctx.measureText = (text) => measure(text, ctx.font, ctx.textAlign);
+    ctx.measureText = (text) => measure(text, ctx);
     const clear = ctx.clearRect;
     ctx.clearRect = (x, y, w, h) => { clear(x, y, w, h); if (w === SIDE + 1 && h === SIDE + 1) now.sheets++; }; // (a layer is cleared a pixel past its size)
     for (const name of ["fillText", "strokeText"]) {
       const draw = ctx[name];
       ctx[name] = (text, x, y) => {
         draw(text, x, y);
-        const s = c.shapes[c.shapes.length - 1], m = s.m, q = measure(text, ctx.font, ctx.textAlign), xs = [], ys = [];
+        const s = c.shapes[c.shapes.length - 1], m = s.m, q = measure(text, ctx), xs = [], ys = [];
         for (const u of [x - q.actualBoundingBoxLeft, x + q.actualBoundingBoxRight]) for (const v of [y - q.actualBoundingBoxAscent, y + q.actualBoundingBoxDescent]) {
           xs.push(m[0] * u + m[2] * v + m[4]); ys.push(m[1] * u + m[3] * v + m[5]);
         }
-        Object.assign(s, { font: ctx.font, align: ctx.textAlign, face, line: name === "strokeText", box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
+        Object.assign(s, { font: ctx.font, spacing: ctx.letterSpacing, align: ctx.textAlign, face, line: name === "strokeText", box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
         if (c.width >= SIDE) now.kept++;
       };
     }
@@ -453,7 +459,7 @@ function letters(paintJs, checkJs, file) {
     };
     return c;
   };
-  const alike = (s, r) => ["style", "text", "font", "align", "face", "line"].every((k) => `${s[k]}` === `${r[k]}`) && typeof s.path === typeof r.path && `${s.at || s.rect}` === `${r.at || r.rect}` &&
+  const alike = (s, r) => ["style", "text", "font", "spacing", "align", "face", "line"].every((k) => `${s[k]}` === `${r[k]}`) && typeof s.path === typeof r.path && `${s.at || s.rect}` === `${r.at || r.rect}` &&
     Math.abs(s.alpha - r.alpha) < 1e-9 && s.m.every((v, i) => Math.abs(v - r.m[i]) < 1e-6);
   const live = load(paintJs, checkJs, () => make(page), fonts), other = load(paintJs, checkJs, () => make([])), out = {};
   const prepare = (box, reel) => box.AsobiPaint.prepare(box.AsobiCheck.reel(vm.runInContext("JSON.parse", box)(JSON.stringify(reel))));

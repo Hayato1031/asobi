@@ -23,6 +23,7 @@
 //   values.jsonl    [passes, reel]: stage 3's fields at random, answered by
 //                   its rules written again in Ruby: check.js answers the same
 //   items.jsonl     the same of 0.5.0's items and tracks
+//   beats.jsonl     the same of 0.6.0's tempo and beats
 //   whole.json      moving-items.json with its items in whole frames: passes
 // and each MORE_DIR (tmp/canvas/corpus, kinds and moving: rake
 // canvas_fixtures) more reels asobi made, NAME.canvas.json, checked as
@@ -146,6 +147,7 @@ function first(list, test, what) {
 
 const node = (r, kind, test = () => true) => first(nodes(r), (n) => n[0] === kind && test(n), `${kind} node`);
 const shape = (r, kind) => first(r.shapes, (s) => s[0] === kind, `${kind} shape`);
+const spaced = (r) => first(r.shapes, (s) => s[0] === "text" && s.length === 9, "text with a weight and a spacing");
 const layer = (r, key) => node(r, "look", (n) => key in n[1])[1];
 const effects = (r) => nodes(r).filter((n) => n[0] === "look" && n[1].effects).flatMap((n) => n[1].effects);
 const effect = (r, kind) => first(effects(r), (e) => e[0] === kind, `${kind} effect`);
@@ -220,6 +222,14 @@ const ATTACKS = [
   ["a sheet's gradient out of range", (r) => { layer(r, "sheet").sheet[0] = r.gradients.length; }],
   ["a shape index out of range", (r) => { node(r, "draw")[1] = r.shapes.length; }],
   ["a look index out of range", (r) => { node(r, "draw")[2] = r.looks.length; }],
+  ...[["0", 0], ["-1", -1], ["0.5", 0.5], ["1001", 1001], ["1000.5", 1000.5], ["bold", "bold"], ["as a string", "700"], ["null", null], ["true", true], ["as a list", [700]]]
+    .map(([what, v]) => [`a weight ${what}`, (r) => { spaced(r)[7] = v; }]),
+  ...[["as a string", "3"], ["3px", "3px"], ["null", null], ["true", true], ["as a list", [3]]].map(([what, v]) => [`a spacing ${what}`, (r) => { spaced(r)[8] = v; }]),
+  ["Infinity as a weight", (r) => raw(r, (x) => { spaced(r)[7] = x; }, "1e999")],
+  ["Infinity as a spacing", (r) => raw(r, (x) => { spaced(r)[8] = x; }, "-1e999")],
+  ["a text with a weight only", (r) => { shape(r, "text").push(700); }],
+  ["a text of 10", (r) => { spaced(r).push(0); }],
+  ["a shape of kind text9", (r) => { spaced(r)[0] = "text9"; }],
   ["a font index out of range", (r) => { shape(r, "text")[3] = r.fonts.length; }],
   ["a glow's colour out of range", (r) => { effect(r, "glow").splice(2, 1, r.colors.length); }],
   ["a shadow's colour out of range", (r) => { effect(r, "shadow")[4] = r.colors.length; }],
@@ -515,6 +525,29 @@ const MOVING_ATTACKS = [
     ["NaN", NaN], ["Infinity", INF], ["left out", undefined], ["null", null]]),
   ...fields("words", "a word's delay", (r) => [wordOf(r, "spin"), "delay"], [["0", 0], ["-1", -1], ["as a string", "1"],
     ["Infinity", INF], ["null", null]]),
+  // beats and their tempo (0.6.0)
+  ...fields("beats", "a word's every in beats", (r) => [wordOf(r, "spin"), "every"], [["0", { beats: 0 }], ["-1", { beats: -1 }], ["as a string", { beats: "8" }],
+    ["null", { beats: null }], ["of nothing", {}], ["with more", { beats: 8, every: 4 }], ["as a list", [8]], ["of beats of beats", { beats: { beats: 8 } }],
+    ["past the numbers", { beats: 1e308 }]]),
+  ["a word's every of Infinity beats", "beats", (r) => raw(r, (x) => { wordOf(r, "spin").every = { beats: x }; }, "1e999")],
+  ["a word's beats with __proto__", "beats", (r) => text(JSON.stringify(r).replace('{"beats":8}', '{"beats":8,"__proto__":{"polluted":1}}'))],
+  ["a word's peak after its beats", "beats", (r) => { node(r, "word", (n) => "peak" in n[1])[1].peak = 2.5; }],
+  ["a word's peak of beats", "beats", (r) => { node(r, "word", (n) => "peak" in n[1])[1].peak = { beats: 1 }; }],
+  ["a word's delay of beats", "beats", (r) => { wordOf(r, "spin").delay = { beats: 1 }; }],
+  ...[0, -1, "1", {}, { beats: 0 }, { beats: 1, x: 1 }, [1], null].map((v) => [`a frames node's every ${JSON.stringify(v)}`, "beats", (r) => { framesOf(r)[2] = v; }]),
+  ["beats and no tempo", "beats", (r) => { delete r.tempo; delete r.values.osc; }],
+  ["a tempo as a list", "beats", (r) => { r.tempo = [120]; }],
+  ["a tempo of a number", "beats", (r) => { r.tempo = 120; }],
+  ["a tempo null", "beats", (r) => { r.tempo = null; }],
+  ...fields("beats", "a tempo's bpm", (r) => [r.tempo, "bpm"], [["0", 0], ["-120", -120], ["as a string", "120"], ["left out", undefined], ["null", null], ["Infinity", INF]]),
+  ...fields("beats", "a tempo's osc", (r) => [r.tempo, "osc"], [["not declared", "/other"], ["no address", "beat"], ["null", null], ["as a list", ["/beat"]], ["left out, still declared", undefined]]),
+  ...fields("beats", "a tempo with", (r) => [r.tempo, "key"], [["osc and a key", "t"]]),
+  ...fields("beats", "a tempo with", (r) => [r.tempo, "midi"], [["osc and midi", "clock"]]),
+  ...["start", "Clock", 1, null].map((v) => [`a tempo of midi ${JSON.stringify(v)}`, "beats", (r) => { r.tempo = { bpm: 120, midi: v }; r.values = { sliders: r.values.sliders, toggles: r.values.toggles }; }]),
+  ...["", "ab-c", 1, null].map((v) => [`a tempo of a key ${JSON.stringify(v)}`, "beats", (r) => { r.tempo = { bpm: 120, key: v }; r.values = { sliders: r.values.sliders, toggles: r.values.toggles }; }]),
+  ["a tempo with another field", "beats", (r) => { r.tempo.swing = 0.5; }],
+  ["a tempo with __proto__", "beats", (r) => text(JSON.stringify(r).replace('"tempo":{', '"tempo":{"__proto__":{"polluted":1},'))],
+  ["a tempo's osc and no values", "beats", (r) => { delete r.values.osc; }],
   ...fields("react", "a word's peak", (r) => [node(r, "word", (n) => "peak" in n[1])[1], "peak"], [["0", 0], ["-1", -1],
     ["over every", 100], ["as a string", "1"], ["null", null]]),
   ...fields("words", "a spin's clockwise", (r) => [wordOf(r, "spin"), "clockwise"], [["true", true], ["as a string", "false"],
@@ -798,6 +831,53 @@ const MOVING_ATTACKS = [
     }]),
   ...[["what", "low"], ["band", 0], ["toggle", true], ["sound", "pop"], ["note", 60]]
     .map(([k, v]) => [`an OSC value with a ${k}`, "osc", (r) => { reactOf(r, "value", (f) => f.osc === "/bass")[k] = v; }]),
+  // 0.6.0's MIDI (DESIGN.md section 19): cc:N and note:N of 0 to 127, note:* and pitch, @1 to @16 or none;
+  // used and declared alike, its switches too; a pitch is a value, any key a hit, a value's toggle a hit
+  ...[["__proto__", "__proto__"], ["constructor", "constructor"], ["cc:128", "cc:128"], ["cc:-1", "cc:-1"], ["cc:021", "cc:021"], ["cc:2.5", "cc:2.5"],
+    ["cc:1e1", "cc:1e1"], ["cc:*", "cc:*"], ["cc:", "cc:"], ["cc", "cc"], ["CC:21", "CC:21"], ["cc: 21", "cc: 21"], ["'cc:21\\n'", "cc:21\n"], ["on channel 0", "cc:21@0"],
+    ["on channel 17", "cc:21@17"], ["on channel 02", "cc:21@02"], ["on no channel", "cc:21@"], ["on two channels", "cc:21@1@2"], ["on any channel", "cc:21@*"],
+    ["pitch:1", "pitch:1"], ["clock", "clock"], ["osc:1", "osc:1"], ["cc:٢١", "cc:٢١"], ["''", ""], ["as a number", 21], ["null", null], ["true", true], ["as a list", ["cc:21"]], ["as an object", {}]]
+    .map(([name, v]) => [`a MIDI name ${name}`, "midi", (r) => {
+      reactOf(r, "value", (f) => f.midi === "cc:21").midi = v;
+      r.values.midi[0] = v;
+    }]),
+  ...[["of a pitch", "pitch"], ["__proto__", "__proto__"], ["cc:128", "cc:128"], ["as a list", ["note:36"]]]
+    .map(([name, v]) => [`a turn midi's name ${name}`, "midi", (r) => {
+      reactOf(r, "midi", (f) => f.midi === "note:*@10").midi = v;
+      if (v === "pitch") r.values.midi.splice(5, 1); else r.values.midi[5] = v;
+    }]),
+  ["a MIDI name not declared", "midi", (r) => { r.values.midi.splice(0, 1); }],
+  ["a MIDI name only a screen effect uses, not declared", "midi", (r) => { r.values.midi.pop(); }],
+  ["a MIDI name declared, not used", "midi", (r) => { r.values.midi.push("cc:99"); }],
+  ["a MIDI name declared twice", "midi", (r) => { r.values.midi.push("cc:21"); }],
+  ["a MIDI name declared on a channel, used on any", "midi", (r) => { r.values.midi[0] = "cc:21@1"; }],
+  ["a MIDI name declared as a slider", "midi", (r) => { r.values.sliders.push("pitch"); r.values.midi.splice(2, 1); }],
+  ["a MIDI name declared as an OSC address", "midi", (r) => { r.values.osc = ["cc:21"]; r.values.midi.splice(0, 1); }],
+  ["a MIDI clock declared", "midi", (r) => { r.tempo = { bpm: 120, midi: "clock" }; r.values.midi.push("clock"); }],
+  ["MIDI names left out", "midi", (r) => { delete r.values.midi; }],
+  ...[["empty", []], ["as a string", "cc:21"], ["null", null], ["as an object", { 0: "cc:21" }]].map(([name, v]) => [`MIDI names ${name}`, "midi", (r) => { r.values.midi = v; }]),
+  ["33 MIDI names", "midi", (r) => {
+    const more = Array.from({ length: 33 - r.values.midi.length }, (_, i) => `cc:${50 + i}`);
+    more.forEach((midi) => push(r, ["react", { turn: "value", midi }, ["draw", 0, 0]]));
+    r.values.midi.push(...more);
+  }],
+  ["a MIDI switch not declared", "midi", (r) => { r.values.toggles.pop(); }],
+  ["a MIDI switch declared, not a switch", "midi", (r) => { r.values.toggles.push("note:36"); }],
+  ["a MIDI switch declared as a bad name", "midi", (r) => { r.values.toggles[1] = "cc:410"; }],
+  ["MIDI names with __proto__", "midi", (r) => text(JSON.stringify(r).replace('"values":{', '"values":{"__proto__":{"midi":["cc:21"]},'))],
+  ["a value of a MIDI name with __proto__", "midi", (r) => text(JSON.stringify(r).replace('{"turn":"value","midi":"cc:21"}', '{"turn":"value","__proto__":{"midi":"cc:21"}}'))],
+  ["a value of any key, no hit", "midi", (r) => { Object.assign(reactOf(r, "value", (f) => f.midi === "cc:21"), { midi: "note:*" }); r.values.midi.splice(0, 1); }],
+  ["a value of a pitch, a hit", "midi", (r) => { reactOf(r, "value", (f) => f.midi === "pitch").hit = true; }],
+  ["a MIDI value's switch, no hit", "midi", (r) => { delete reactOf(r, "value", (f) => f.midi === "note:40").hit; }],
+  ...fields("midi", "a MIDI value's hit", (r) => [reactOf(r, "value", (f) => f.midi === "note:36"), "hit"], [["false", false], ["as a string", "true"], ["1", 1], ["null", null]]),
+  ...[["slider", "size"], ["from", "mic"], ["key", "1"], ["beat", "mic"], ["osc", "/bass"], ["what", "low"], ["band", 0], ["lo", 0], ["hi", 1], ["sound", "pop"], ["note", 60], ["channel", 2], ["cc", 21]]
+    .map(([k, v]) => [`a MIDI value with a ${k}`, "midi", (r) => { reactOf(r, "value", (f) => f.midi === "cc:21")[k] = v; }]),
+  ["a MIDI value with lo and hi", "midi", (r) => Object.assign(reactOf(r, "value", (f) => f.midi === "cc:21"), { lo: 0, hi: 1 })],
+  ["a turn midi without a name", "midi", (r) => { delete reactOf(r, "midi", (f) => f.midi === "note:*@10").midi; r.values.midi.splice(5, 1); }],
+  ["a turn midi with a sound and a note", "midi", (r) => { reactOf(r, "midi", (f) => f.midi === "note:*@10").sound = "pop"; }],
+  ...[["once", true], ["key", "1"], ["from", "mic"], ["slider", "size"], ["beat", "mic"], ["osc", "/bass"], ["hit", true], ["lo", 0], ["curve", [0, 1]], ["toggle", false], ["peak", 1]]
+    .map(([k, v]) => [`a turn midi with a ${k}`, "midi", (r) => { reactOf(r, "midi", (f) => f.midi === "note:36")[k] = v; }]),
+  ["a click with a MIDI name", "midi", (r) => { reactOf(r, "midi", (f) => f.midi === "note:36").turn = "click"; }],
   // turn "osc": osc, and a sound or a note, nothing else
   ["a turn osc without an address", "osc", (r) => { delete reactOf(r, "osc", (f) => f.osc === "/snare").osc; r.values.osc.splice(4, 1); }],
   ...[["toggle", true], ["once", true], ["key", "1"], ["from", "mic"], ["slider", "size"], ["beat", "mic"], ["what", "low"], ["band", 0],
@@ -1013,14 +1093,14 @@ const MOVING_ATTACKS = [
     .map(([name, make]) => [name, "items", make]),
   // numbers out of range, by their least and their most
   ...[["a radius of 0", (r) => [r.shapes[2], 1], [4]], ["a radius below 0", (r) => [r.shapes[2], 1], [1]], ["a width of 0", (r) => [r.shapes[4], 3], [11]], ["a height below 0", (r) => [r.shapes[4], 4], [8]],
-    ["a text 0 big", (r) => [r.shapes[6], 2], [11]], ["a line 0 wide", (r) => [r.looks[5], "width"], [4]], ["a line below 0", (r) => [r.looks[5], "width"], [8]],
+    ["a text 0 big", (r) => [r.shapes[6], 2], [11]], ["a weight of 0 at last", (r) => [r.shapes[9], 7], [18]], ["a weight over 1000", (r) => [r.shapes[9], 7], [19]], ["a weight below 0", (r) => [r.shapes[9], 7], [8]], ["a line 0 wide", (r) => [r.looks[5], "width"], [4]], ["a line below 0", (r) => [r.looks[5], "width"], [8]],
     ["an alpha of 2", (r) => [r.colors[5], 3], [7]], ["an alpha below 0", (r) => [r.colors[5], 3], [1]], ["red 256 and more", (r) => [r.colors[5], 0], [16]], ["red -1", (r) => [r.colors[5], 0], [17]],
     ["red in thousandths", (r) => [r.colors[5], 0], [0]], ["a look node's alpha at 0", (r) => [r.frames[0].items[6][2][1], "alpha"], [4]],
     ["a look node's alpha at 1", (r) => [r.frames[0].items[6][2][1], "alpha"], [5]], ["a glow below 0", (r) => [r.frames[0].items[6][2][1].effects[0], 1], [1]],
     ["a blur below 0", (r) => [r.frames[0].items[7][2][1].effects[0], 1], [8]], ["a shadow's blur below 0", (r) => [r.frames[0].items[6][2][1].effects[2], 3], [1]],
     ["a radial gradient's radius below 0", (r) => [r.gradients[2], 3], [1]], ["a sheet 0 wide", (r) => [r.frames[0].items[6][2][1].sheet, 3], [4]], ["a region 0 high", (r) => [r.frames[0].items[6][2][1].region, 3], [11]]]
     .map(([name, get, k]) => [`${name} by its track`, "items", (r) => {
-      r.tracks.push(track([255, 256, 0, 1], 1), track([1, 0, -1, 3], 1)); // 16, 17
+      r.tracks.push(track([255, 256, 0, 1], 1), track([1, 0, -1, 3], 1), track([3, 2, 1, 0], 1), track([1000, 999, 1000.001, 1])); // 16 to 19
       const [o, key] = get(r);
       o[key] = k;
     }]),
@@ -1347,7 +1427,7 @@ function wrong(r) {
     const again = run(JSON.parse(JSON.stringify(r)));
     if (!again.ok) problems.push(`in whole frames: ${again.message}`);
   }
-  const values = r.values || {}, used = { sliders: new Set(), toggles: new Set(), osc: new Set() };
+  const values = r.values || {}, used = { sliders: new Set(), toggles: new Set(), osc: new Set(), midi: new Set() };
   const within = (i, size, what) => {
     if (!(Number.isInteger(i) && i >= 0 && i < size)) problems.push(`${what} ${i}`);
   };
@@ -1361,15 +1441,31 @@ function wrong(r) {
     if ("note" in f) within(f.note, 128, "note");
     if ("band" in f) within(f.band, values.bands || 0, "band");
     if ("slider" in f) used.sliders.add(f.slider);
-    if ("toggle" in f && (f.toggle !== true || !("key" in f) && f.turn !== "click")) problems.push(`a toggle ${f.toggle} on ${f.turn}`);
-    if (f.toggle && "key" in f) used.toggles.add(f.key);
-    if (f.turn === "value" && ["from", "slider", "key", "beat", "osc"].filter((k) => k in f).length !== 1) problems.push("a value's sources");
+    if ("toggle" in f && (f.toggle !== true || !("key" in f || "midi" in f) && f.turn !== "click")) problems.push(`a toggle ${f.toggle} on ${f.turn}`);
+    if (f.toggle && f.turn !== "click") used.toggles.add("key" in f ? f.key : f.midi);
+    if ("midi" in f) used.midi.add(f.midi);
+    if ("midi" in f || f.turn === "midi") {
+      const hit = f.turn === "midi" || "hit" in f, name = /^(?:(cc|note):(\d+)|note:\*|pitch)(?:@(\d+))?$/.exec(f.midi);
+      if (!name || name[2] > 127 || name[3] < 1 || name[3] > 16 || hit && f.midi.startsWith("pitch") || !hit && (f.midi.includes("*") || f.toggle)) problems.push(`a MIDI name ${f.midi} on ${f.turn}`);
+    }
+    if (f.turn === "value" && ["from", "slider", "key", "beat", "osc", "midi"].filter((k) => k in f).length !== 1) problems.push("a value's sources");
     if ("osc" in f) used.osc.add(f.osc);
     if (f.turn === "osc" && !("osc" in f)) problems.push("a turn osc of no address");
     if (("lo" in f || "hi" in f) && !(typeof f.lo === "number" && typeof f.hi === "number" && f.lo !== f.hi && "osc" in f)) problems.push("in: of an OSC value");
-    if ("hit" in f && !(f.hit === true && "osc" in f && !("lo" in f))) problems.push(`a hit ${f.hit}`);
+    if ("hit" in f && !(f.hit === true && ("osc" in f || "midi" in f) && !("lo" in f))) problems.push(`a hit ${f.hit}`);
     if ("curve" in f && !(f.turn === "value" && f.curve.length > 1 && f.curve.length <= 61 && f.curve.every((n) => n >= 0 && n <= 1))) problems.push("a curve");
     if ("send" in f) f.turn === "value" ? problems.push("a value's send") : within(f.send, (r.sends || []).length, "send");
+  };
+  const tempo = r.tempo || {}, above = (n) => typeof n === "number" && n > 0 && isFinite(n);
+  if ("tempo" in r) {
+    const follows = Object.keys(tempo).filter((k) => k !== "bpm");
+    if (!above(tempo.bpm) || follows.length > 1 || follows.some((k) => !["osc", "midi", "key"].includes(k))) problems.push(`a tempo ${JSON.stringify(tempo)}`);
+    if ("midi" in tempo && tempo.midi !== "clock") problems.push(`midi ${tempo.midi}`);
+    if ("osc" in tempo) used.osc.add(tempo.osc);
+  }
+  // a loop: seconds, or beats of the tempo
+  const every = (v) => {
+    if (!above(v) && !(v && Object.keys(v).join() === "beats" && above(v.beats) && above(v.beats * 60 / tempo.bpm))) problems.push(`a loop of ${JSON.stringify(v)}`);
   };
   if ("sends" in r) {
     const sends = r.sends;
@@ -1424,6 +1520,8 @@ function wrong(r) {
     else if (n[0] === "move") go(n[3]);
     else if (n[0] === "place" || n[0] === "later") go(n[2]);
     else if (n[0] === "word") {
+      every(n[1].every);
+      if (n[1].peak > (n[1].every.beats || n[1].every)) problems.push("a peak after its loop");
       if (n[1].is === "shift_color") [n[1].from, n[1].to, ...(n[1].more || [])].forEach((c) => within(c, r.colors.length, "colour"));
       go(n[2], shifted || n[1].is === "shift_color");
     } else if (n[0] === "react") {
@@ -1435,6 +1533,7 @@ function wrong(r) {
       else if (r.shared[n[1]]) walk(r.shared[n[1]], n[1], false, shifted, [...on, `use ${n[1]}`]);
     } else if (n[0] === "frames") {
       within(n[1], frames.length, "frames");
+      every(n[2]);
       const child = n.length > 5 && ((s) => walk(n[5], parts, false, s, on));
       if (on.includes(`frames ${n[1]}`)) problems.push(`frames ${n[1]} inside themselves`);
       else (frames[n[1]] || []).flat().forEach((c) => walk(c, r.shared.length, child, shifted, [...on, `frames ${n[1]}`]));
@@ -1584,6 +1683,7 @@ result.fuzz = fuzz("cases.jsonl");
 result.movingFuzz = fuzz("moving.jsonl");
 result.valuesFuzz = fuzz("values.jsonl");
 result.itemsFuzz = fuzz("items.jsonl");
+result.beatsFuzz = fuzz("beats.jsonl");
 
 // (g) how long the check takes
 const time = (value, times) => {

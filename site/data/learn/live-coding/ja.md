@@ -146,7 +146,7 @@ show (tunnel + twin + light).glowing(2), on: :black, paper: [480, 270]
 画面の下に赤い帯が出て、次のように表示されます。
 
 ```text
-play.rb:10  undefined method 'when_presed' for an instance of Asobi::Motion もしかして：when_pressed
+play.rb:10  when_presed という言葉はありません（when_pressed のことですか？）。例：circle.pulse.when_pressed("a")
 ```
 
 エラーの行番号と正しい言葉の候補が出ますが、**その間も、最後にうまく動いていた絵が止まらずに動き続けます**。つづりを `.when_pressed("a")` に直すと赤い帯が消え、新しい絵へ切り替わります。
@@ -191,9 +191,10 @@ show (tunnel + twin + light).glowing(2), on: :black, paper: [480, 270]
 
 ### 知っておくこと
 
+- **自分のパソコンで動かすとき：** `asobi sketch.rb` では、`F` キーが 1 画面で本番をするためのキーになります。絵が画面いっぱいに広がり、その上でコードを書けます。`Enter` で書き始め、`⌘+Enter`（Windows と Linux は `Ctrl+Enter`）で反映してファイルに保存、`Esc` で書くのをやめます。そのあと、`C` でコードを隠し、`F` で終わります。
 - **スマホやタブレット：** 「別ウィンドウ」ボタンは、マウスのないスマホやタブレットには表示されません。
 - **別ウィンドウの音：** 別ウィンドウからは音が出ません。音は自分の操作画面から鳴ります。
-- **OSC との連携：** 遊び場は、Sonic Pi などの音楽ソフトが送る合図（OSC）を受け取れません。連携させるときは、自分のパソコンで asobi を動かします。
+- **OSC と MIDI：** 遊び場は、Sonic Pi などの音楽ソフトが送る合図（OSC）を受け取れません。連携させるときは、自分のパソコンで asobi を動かします。MIDI の機材のつまみやパッドは、Chrome・Edge・Firefox なら遊び場でも使えます（[使い方](guide#controls)）。
 - **キーの選び方：** `f`・`r`・`c`・`m`・`P`・`L` は asobi 自身の操作に使うキーです。`when_pressed` にはそれ以外のキーを選んでください。スペースキーは、遊び場ではページが下へスクロールすることがあるため避けています。
 
 ## おわり
@@ -205,3 +206,4 @@ show (tunnel + twin + light).glowing(2), on: :black, paper: [480, 270]
 - [はじめかた：ライブで見る、録画する](guide#live)
 - [はじめかた：手元で操る](guide#controls)（つまみとキーの応用）
 - [チュートリアル：asobi × Sonic Pi 連携](integrations/sonic-pi)（音楽と一緒に演奏する）
+- [チュートリアル：asobi × MIDI コントローラ・DAW](integrations/midi)（つまみとパッドで絵を動かす）
