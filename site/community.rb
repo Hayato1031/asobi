@@ -44,12 +44,15 @@ module AsobiSite
     #                  /System/Library); /dev/null, /dev/random, /dev/urandom;
     #                  this Ruby's binary, its libruby and its standard
     #                  library (not its gems: the child runs with
-    #                  --disable-gems); asobi's lib/; site/piece.rb; and the
-    #                  child's own scratch folder (the code, and the files
-    #                  the site ships: beat.wav and its pictures).
+    #                  --disable-gems); the one libgmp file it is linked to,
+    #                  if any (Homebrew's, for a Ruby that rbenv built);
+    #                  asobi's lib/; site/piece.rb; and the child's own
+    #                  scratch folder (the code, and the files the site
+    #                  ships: beat.wav and its pictures).
     #   file-read-metadata
     #                  the folders above those, each by itself (Ruby looks at
-    #                  each step of a path); not what is in them.
+    #                  each step of a path), and above libgmp as it is linked
+    #                  (/opt/homebrew/opt/gmp is a link); not what is in them.
     #   file-write*    /dev/null only. Not even the scratch folder: a picture
     #                  needs no file, and so no piece can fill the disk.
     #   sysctl-read    Ruby asks the kernel about the machine when it starts.
@@ -62,6 +65,7 @@ module AsobiSite
     # prints (read up to a limit).
     class Sandbox
       EXEC = "/usr/bin/sandbox-exec"
+      OTOOL = "/usr/bin/otool"
       # Paths go into the profile as strings: only plain characters, never
       # a quote or a backslash.
       PLAIN_PATH = %r{\A/[A-Za-z0-9._/+@ -]*\z}
@@ -73,8 +77,7 @@ module AsobiSite
       # What the child may read: [literal files, folders].
       def readable(scratch)
         config = RbConfig::CONFIG
-        libruby = File.join(config["libdir"], config["LIBRUBY_SO"].to_s)
-        files = [ruby, (real(libruby) if File.file?(libruby)), real(PIECE), "/", "/dev/null", "/dev/random", "/dev/urandom"].compact
+        files = [ruby, libruby, *gmp.map { real(_1) }, real(PIECE), "/", "/dev/null", "/dev/random", "/dev/urandom"].compact
         folders = ["/usr/lib", "/System/Library", real(LIB), scratch] +
                   %w[rubylibdir sitedir vendordir].filter_map { real(config[_1]) if config[_1] && File.directory?(config[_1]) }
         [files.uniq, folders.uniq]
@@ -83,7 +86,7 @@ module AsobiSite
       # The profile for a child whose scratch folder is +scratch+.
       def profile(scratch)
         files, folders = readable(scratch)
-        steps = (files + folders).flat_map { ancestors(_1) }.uniq - files
+        steps = (files + folders + gmp).flat_map { ancestors(_1) }.uniq - files
         <<~SB
           (version 1)
           (deny default)
@@ -177,11 +180,28 @@ module AsobiSite
       # (A test's sandbox remembers the process groups it started.)
       def spawned(_pid) = nil
 
-      def real(path)
-        full = File.realpath(path)
-        raise Refused, "#{full.inspect} has characters the sandbox profile cannot hold; move it to a plain path" unless full.match?(PLAIN_PATH)
+      def libruby
+        path = File.join(RbConfig::CONFIG["libdir"], RbConfig::CONFIG["LIBRUBY_SO"].to_s)
+        real(path) if File.file?(path)
+      end
 
-        full
+      # The libgmp this Ruby is linked to, by the path it is linked with:
+      # without it, macOS's loader stops before Ruby starts. None for a Ruby
+      # without libgmp, or when otool is missing.
+      def gmp
+        @gmp ||= [ruby, libruby].compact.flat_map { |file| IO.popen([OTOOL, "-L", file], err: File::NULL, &:readlines) }
+                                .filter_map { _1[%r{\A\s+(/.*/libgmp[^/]*\.dylib) \(}, 1] }.uniq
+                                .select { File.file?(_1) }.map { plain(_1) }
+      rescue Errno::ENOENT
+        @gmp = []
+      end
+
+      def real(path) = plain(File.realpath(path))
+
+      def plain(path)
+        raise Refused, "#{path.inspect} has characters the sandbox profile cannot hold; move it to a plain path" unless path.match?(PLAIN_PATH)
+
+        path
       end
 
       def quote(path) = %("#{path}")
